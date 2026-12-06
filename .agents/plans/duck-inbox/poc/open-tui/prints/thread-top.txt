@@ -1,0 +1,40 @@
+ duck. pair-programming inbox · local                                                                      .rubber-duck
+ #one-pass walk it once                                                             ▍chat  canvas  files  explain  page
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                         │                                                                ┃│
+ INBOX                 5 │                                                                ┃│ PLAN
+ ├─ one-pass            ●│  —  7 system ducks in #one-pass — pair programmer, syntax      ┃│
+ ├─ the-shelf            │  helper, canvas, explainer, file watcher, docs, html ·         ┃│ Walk it once, with both
+ ├─ guard-clauses        │  installed: data structure                                     ┃│ hands.
+ ├─ reading-lines       ●│                                                                ┃│
+ └─ messages-catalog    ●│  du duck  09:12  main.go   +5 −1                               ┃│
+                         │     One pass, both hands                                       ┃│ NOTES
+ DUCKS                 8 │     A single walk that hands you the position and the value    ┃│ · position — where you
+ ├─ duck                 │     together. Reaching back with items[i] reads the same fact  ┃│   are.
+ ├─ syntax               │     a second time.                                             ┃│ · value — what's there,
+ ├─ structures           │                                                                ┃│   copied for this step.
+ ├─ canvas               │     ▸ 9 diff lines                                             ┃│ · condition — whether it
+ ├─ watch                │                                                                ┃│   is the thing you came
+ ├─ docs                 │  sy syntax  09:13                                              ││   for.
+ ├─ explainer            │     range doesn't give you one thing. It gives you two, in     ││
+ └─ html                 │     order: where you are, then what's there. Declare only the  ││
+                         │     hand you use.                                              ││ THIS ROOM
+                         │                                                                ││ messages                8
+                         │     ALTERNATIVES                                               ││ watching                2
+                         │     │ for i := range items  position only; reach back with     ││ canvas                 v3
+                         │     items[i] when you must write                               ││ chat         walk it once
+                         │     │ for _, v := range items  value only; the blank throws    ││
+                         │     the position away                                          ││
+                         │     │ for range items  count only, legal, occasionally what    ││ WATCHING
+                         │     you want                                                   ││ › main.go
+                         │                                                                ││ › notes/loop.md
+                         │     The blank is a promise. Don't write it and then reach      ││
+                         │     back anyway.                                               ││
+                         │                                                                ││
+                         │  yo you  09:17                                                 ││
+                         │┌───────────────────────────────────────────────────────────────┐│
+                         ││ > message #one-pass                                            │
+                         │└─ enter send ──────────────────────────────────────────────────┘│
+                         │                                                                 │
+ #one-pass · chat · 8 messages · 2 watching                                                        local · .rubber-duck
+ i compose   j/k scroll   tab view   v diff   e hidden                                                  ? keys   q quit

@@ -1,0 +1,40 @@
+                            │
+    duck.                   │  CHAT · WALK IT ONCE                                                       09:12 → 09:26
+ d  pair-programming,       │  #one-pass                                                                      8 unread
+    kept in pages           │
+                            │  chat 8 │ canvas v3 │ files 2 │ explain v2 │ page v2
+ ◧  C H A T S       5 rooms │  ━━━━━━   ━━━━━━━━━   ━━━━━━━   ━━━━━━━━━━   ━━━━━━━
+                            │  ─────────────────────────────────────────────────────────────────────────… 1/7 · ? keys
+    ▌ #one-pass           8 │  7 system ducks in #one-pass — pair programmer, syntax helper, canvas, explainer,
+ ▤    both hands, one w…    │  file watcher, docs, html · installed: data structure
+                            │
+      #the-shelf          4 │     du  duck  PAIR PROGRAMMER · EDIT  main.go                                      09:12
+ ▦    put it down, look…    │    ▎ One pass, both hands
+                            │    A single walk hands you the position and the value together. No second pass, no
+      #guard-clauses      4 │    index to remember — one trip down the slice, both hands full.
+      one question, at …    │
+                            │    ┌─ EDIT ──────────────────────────────────────────────────────────────────────────┐
+      #reading-lines      4 │    │ main.go   +5 −1   working tree                                      VIEW DIFF + │
+      one line at a time    │    └─────────────────────────────────────────────────────────────────────────────────┘
+                            │
+      #messages-catalog  20 │     sy  Syntax Helper Duck  SYNTAX · BLIND                                         09:13
+      the vocabulary, r…    │    range doesn't give you one thing. It gives you two, in order: where you are, then
+                            │    what's there. Declare only the hand you use.
+                            │
+                            │    for i := range items      position only; reach back with items[i] when you must
+                            │                              write
+                            │
+                            │    for _, v := range items   value only; the blank throws the position away
+                            │
+                            │    for range items           count only, legal, occasionally what you want
+                            │
+                            │    ▎  The blank is a promise. Don't write it and then reach back anyway.
+                            │
+                            │
+ ?                          │    ··· more below                                                                j / k
+                            │
+                            │    ╭─────────────────────────────────────────────────────────────────────────────────╮
+ ⌂                          │    │  you  message #one-pass — @ to mention a duck, /files name.md…          SEND ⏎  │
+                            │    ╰─────────────────────────────────────────────────────────────────────────────────╯
+    ──────────────────────  │
+ ●  local · .rubber-duck    │  @ mention a duck · /files watch list · /files name.md pick a file · ⏎ send
