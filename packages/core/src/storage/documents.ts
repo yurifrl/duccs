@@ -35,6 +35,11 @@ const CORE_CONVERSATION = "duck-core"
 
 export type DocumentCommit = Omit<CommitUnit, "conversation"> & { conversation?: string }
 
+/** One document's key in the taint map: no kind or id holds a NUL (§12). */
+function keyOf(kind: DocumentKind, id: string): string {
+  return `${kind}\u0000${id}`
+}
+
 export interface DocumentStoreOptions {
   engine: Engine
   log?: Logger
@@ -53,9 +58,29 @@ export interface DocumentStore {
   subscribe(listener: (changes: DocumentEnvelope[]) => void): () => void
 }
 
+/**
+ * A read of a document whose last commit failed (§12). The engine's live view
+ * can keep serving the rolled-back body until it is reopened, so the store
+ * refuses to hand one out: a later successful commit of the same document
+ * proves the view is the committed one again and lifts this.
+ */
+export class DocumentStoreError extends Error {
+  readonly kind: DocumentKind
+  readonly id: string
+
+  constructor(kind: DocumentKind, id: string, reason: string) {
+    super(`the document ${kind}/${id} is not trustworthy: its last commit failed (${reason})`)
+    this.name = "DocumentStoreError"
+    this.kind = kind
+    this.id = id
+  }
+}
+
 export function openDocumentStore(options: DocumentStoreOptions): DocumentStore {
   const { engine } = options
   const listeners = new Set<(changes: DocumentEnvelope[]) => void>()
+  /** Documents whose last commit failed, by kind and id, with the reason (§12). */
+  const tainted = new Map<string, string>()
 
   function envelope(stored: StoredDocument): DocumentEnvelope {
     return DocumentEnvelopeSchema.parse({
@@ -81,7 +106,21 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
 
   async function commit(unit: DocumentCommit): Promise<DocumentEnvelope[]> {
     const writes = (unit.documents ?? []).map((write) => DocumentWriteSchema.parse(write))
-    await engine.commit({ ...unit, conversation: unit.conversation ?? CORE_CONVERSATION })
+    try {
+      await engine.commit({ ...unit, conversation: unit.conversation ?? CORE_CONVERSATION })
+    } catch (error) {
+      // The commit rolled back, so the engine's live view may still answer with
+      // the body it held before; nothing reads those documents until a commit of
+      // them succeeds again (§12).
+      const reason = error instanceof Error ? error.message : String(error)
+      for (const write of writes) tainted.set(keyOf(write.kind, write.id), reason)
+      options.log?.error("documents", "a commit failed; its documents are not read until rewritten", {
+        documents: writes.map((write) => `${write.kind}/${write.id}`),
+        error: reason,
+      })
+      throw error
+    }
+    for (const write of writes) tainted.delete(keyOf(write.kind, write.id))
     const changes: DocumentEnvelope[] = []
     for (const write of writes) {
       const stored = await engine.reader.document(write.kind, write.id)
@@ -91,9 +130,17 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
     return changes
   }
 
+  /** Refuses a document a failed commit left behind (§12). */
+  function check(kind: DocumentKind, id: string): void {
+    const reason = tainted.get(keyOf(kind, id))
+    if (reason !== undefined) throw new DocumentStoreError(kind, id, reason)
+  }
+
   return {
     async read(kind, id) {
-      const stored = await engine.reader.document(DocumentKindSchema.parse(kind), id)
+      const wanted = DocumentKindSchema.parse(kind)
+      check(wanted, id)
+      const stored = await engine.reader.document(wanted, id)
       return stored === undefined ? undefined : envelope(stored)
     },
 
@@ -106,7 +153,10 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
           wanted,
           cursor === undefined ? { limit: PAGE } : { limit: PAGE, cursor },
         )
-        for (const stored of page.items) documents.push(envelope(stored))
+        for (const stored of page.items) {
+          check(wanted, stored.id)
+          documents.push(envelope(stored))
+        }
         if (page.cursor === undefined) break
         cursor = page.cursor
       }

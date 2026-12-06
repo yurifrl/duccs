@@ -7,7 +7,6 @@ import {
   type HookReturns,
   type HookSubscription,
   type MaybeAsync,
-  type PromptSection,
   type SurfaceActionOutcome,
 } from "@duck/contracts"
 
@@ -47,9 +46,9 @@ export interface HookBus {
   entries(): HookEntry[]
   handlerCount(hook: HookName): number
   /**
-   * Runs every handler for one hook and resolves to the folded draft (§2).
-   * `prompt.build` resolves to the one section the handlers added, folded into
-   * a single block so the assembling prompt can append it in one place.
+   * Runs every handler for one hook and resolves to the folded draft (§2): the
+   * arrays a hook accumulates, `prompt.build`'s sections included, arrive
+   * concatenated in handler order.
    */
   emit<H extends HookName>(hook: H, payload: HookPayloads[H]): Promise<HookReturns[H]>
 }
@@ -113,13 +112,7 @@ function withinDeadline<T>(
   })
 }
 
-/**
- * The one section a `prompt.build` run adds. The contract types that hop's
- * result as a single section, so the handlers' sections arrive joined here; a
- * section list in the contract would keep each handler's id and order (§2).
- */
-const ADDITIONS_ID = "prompt.build.additions"
-const ADDITIONS_ORDER = 70
+/** `prompt.build`'s draft starts empty and every handler appends to it (§2). */
 
 export function createHookBus(options: HookBusOptions): HookBus {
   const { log } = options
@@ -160,22 +153,11 @@ export function createHookBus(options: HookBusOptions): HookBus {
         })
       }
     }
-
-    if (hook === "prompt.build") {
-      const added = (draft.sections as PromptSection[] | undefined) ?? []
-      log.debug("hooks", "prompt.build settled", {
-        handlers: table[hook].length,
-        sections: added.length,
-        elapsedMs: Date.now() - started,
-      })
-      const section: PromptSection = {
-        id: ADDITIONS_ID,
-        order: ADDITIONS_ORDER,
-        text: added.map((entry) => entry.text).join("\n\n"),
-      }
-      return section as HookReturns[H]
-    }
-
+    log.debug("hooks", "hook settled", {
+      hook,
+      handlers: table[hook].length,
+      elapsedMs: Date.now() - started,
+    })
     if (hook === "surface.action") {
       // The contract types this hook's result as the outcome itself, so an
       // action no handler answered is a refusal the client hears about (§6).

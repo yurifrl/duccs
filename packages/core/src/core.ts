@@ -1,6 +1,7 @@
 import { join } from "node:path"
 
 import {
+  type ChangeCursor,
   type CoreServices,
   DOCUMENT_KINDS,
   type DocumentEnvelope,
@@ -16,7 +17,11 @@ import {
   type WakeRequest,
 } from "@duck/contracts"
 
-import { createCommandTable, type CommandTable } from "./client/commands"
+import {
+  CommandUnavailableError,
+  createCommandTable,
+  type CommandTable,
+} from "./client/commands"
 import { type ClientHub, createClientHub } from "./client/connection"
 import { messageText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
@@ -99,6 +104,8 @@ export interface Core {
   wake(event: WakeEvent, requested?: readonly WakeRequest[]): Promise<void>
   /** Answers a parked call by its conversation and call id (§5). */
   answer(conversationId: string, callId: string, value: unknown): Promise<boolean>
+  /** Tells the plugins the window opened: the cursor it last saw and the time away (§2, §4). */
+  opened(cursor: ChangeCursor, awayMs: number): Promise<void>
   /** Reads both plugin folders and seeds the ducks they register (§2, §3). */
   load(): Promise<LoadReport>
   /** Startup recovery on the engine, and the waits whose deadline passed (§5). */
@@ -184,6 +191,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       catalog,
       waits,
       paths,
+      tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
       ...(options.settings?.defaultModel === undefined
         ? {}
         : { defaultModel: options.settings.defaultModel }),
@@ -193,6 +201,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     const watch = openWatchStore({
       host,
+      documents,
       projectRoot: paths.root,
       roomLog,
       hooks,
@@ -334,11 +343,60 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return all
     }
 
+    /**
+     * One tab per tab type a member duck names, up to the duck's own max (§6):
+     * a duck owns its tab, so the room gains the tab when the duck joins it.
+     */
+    async function ensureTabs(room: Room): Promise<void> {
+      const held = await rooms.tabs(room.id)
+      const known = plugins.registrations().tabTypes
+      for (const duckId of room.duckIds) {
+        const spec = await registry.get(duckId)
+        if (spec === undefined) continue
+        const own = held.filter((tab) => tab.duckId === duckId).length
+        for (const type of spec.tabs.types.slice(0, Math.max(0, spec.tabs.max - own))) {
+          if (held.some((tab) => tab.duckId === duckId && tab.type === type)) continue
+          held.push(
+            await rooms.createTab({
+              roomId: room.id,
+              type,
+              title: known[type]?.title ?? spec.name,
+              duckId,
+            }),
+          )
+        }
+      }
+    }
+
     function registerCommands(): void {
+      commands.on("room.create", async (payload) => {
+        const room = await rooms.create({
+          name: payload.name,
+          ...(payload.duckIds === undefined ? {} : { duckIds: payload.duckIds }),
+        })
+        await ensureTabs(room)
+        return room
+      })
+
       commands.on("room.open", async (payload, client) => {
         await rooms.markRead(payload.roomId)
         await client.snapshot(payload.roomId)
-        return rooms.get(payload.roomId)
+        return null
+      })
+
+      commands.on("room.read", async (payload) => {
+        await rooms.markRead(payload.roomId)
+        return null
+      })
+
+      commands.on("room.roster.add", async (payload) => {
+        const room = await rooms.addDuck(payload.roomId, payload.duckId)
+        await ensureTabs(room)
+        return room
+      })
+
+      commands.on("room.roster.remove", async (payload) => {
+        return rooms.removeDuck(payload.roomId, payload.duckId)
       })
 
       commands.on("message.post", async (payload) => {
@@ -353,7 +411,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         })
         const posted = await hooks.emit("room.message.posted", { message, room })
         await wake({ kind: "message", id: message.id, roomId: room.id, message }, posted.wake ?? [])
-        return message
+        return null
       })
 
       commands.on("surface.action", async (action) => {
@@ -387,7 +445,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
             draft.wake,
           )
         }
-        return comment
+        return null
       })
 
       commands.on("files.search", async (payload) => {
@@ -396,16 +454,40 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return { matches: found.matches ?? [] }
       })
 
+      commands.on("watch.get", async (payload) => {
+        return watch.get(payload.roomId)
+      })
+
       commands.on("watch.set", async (payload) => {
         await watch.setList({ roomId: payload.roomId, paths: [...payload.paths] })
-        return { roomId: payload.roomId, paths: payload.paths }
+        return null
       })
 
       commands.on("duck.save", async (payload) => {
         if (payload.spec.id !== payload.duckId) {
           throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
         }
-        return registry.save(payload.spec)
+        await registry.save(payload.spec)
+        return null
+      })
+
+      commands.on("duck.versions", async (payload) => {
+        return { versions: await registry.versions(payload.duckId) }
+      })
+
+      commands.on("duck.rollback", async (payload) => {
+        const rolled = await registry.rollback(payload.duckId, payload.version)
+        return rolled.spec
+      })
+
+      commands.on("install", async (payload) => {
+        const sources = Object.keys(plugins.registrations().marketSources)
+        if (sources.length === 0) {
+          throw new CommandUnavailableError("install is not available yet: no market source is loaded")
+        }
+        throw new CommandUnavailableError(
+          `install is not available yet: no source resolves "${payload.source}"`,
+        )
       })
     }
 
@@ -465,6 +547,39 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           })
         }
         await engine.resume()
+      },
+
+      /**
+       * The window opened (§4): the hook decides whether any duck should catch up.
+       * Its wake requests run in the room the cursor names, through the router's
+       * room and roster rules — no `duck.wake` hook, because the contract's
+       * `WakeEvent` has no `app` kind to hand it (see the report).
+       */
+      async opened(cursor, awayMs) {
+        const draft = await hooks.emit("app.opened", { cursor, awayMs })
+        const requested = draft.wake ?? []
+        if (requested.length === 0) return
+        const room = await rooms.get(cursor.roomId)
+        if (room === undefined) {
+          log.warn("core", "an app.opened wake names a room that is gone", {
+            roomId: cursor.roomId,
+          })
+          return
+        }
+        const specs = await roster(room.id)
+        for (const request of requested) {
+          for (const target of routeWakes([request], { room, specs, chain: [] })) {
+            const spec = specs.find((candidate) => candidate.id === target.duckId)
+            if (spec === undefined) continue
+            await session.run({
+              roomId: room.id,
+              duckId: spec.id,
+              instruction: target.input,
+              digest: await digestFor(room.id, specs),
+              ref: `opened:${awayMs}:${spec.id}`,
+            })
+          }
+        }
       },
 
       close() {

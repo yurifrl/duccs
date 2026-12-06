@@ -3,7 +3,8 @@ import { z } from "zod"
 /**
  * Every document kind the engine commits and the wire ships (§12): a room log
  * segment and its index, the surface structure, a duck's spec, memories and
- * spend, the room and tab metadata, an unread mark, and the settings.
+ * spend, the room and tab metadata, the room's watch list, an unread mark, and
+ * the settings.
  */
 export const DOCUMENT_KINDS = [
   "room",
@@ -11,6 +12,7 @@ export const DOCUMENT_KINDS = [
   "unread",
   "room-log-segment",
   "room-log-index",
+  "room-watch",
   "surface",
   "duck-spec",
   "duck-memory",

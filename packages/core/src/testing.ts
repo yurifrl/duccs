@@ -138,6 +138,8 @@ export interface ScriptedEngine extends Engine {
   say(conversationId: string, text: string): void
   /** Parks one call for the next drain of its conversation. */
   park(call: ScriptedCall): void
+  /** Makes the next commit fail, as a rolled-back transaction does (§12). */
+  failNextCommit(reason?: string): void
 }
 
 /**
@@ -162,6 +164,8 @@ export function scriptedEngine(): ScriptedEngine {
     list.push({ id: `entry_${counter}`, ...entry })
     entries.set(conversationId, list)
   }
+  let failing: string | undefined
+
 
   function conversationEntries(conversationId: string): ConversationEntry[] {
     return entries.get(conversationId) ?? []
@@ -198,7 +202,17 @@ export function scriptedEngine(): ScriptedEngine {
       append(conversationId, { kind: "message", content: text })
     },
 
+    failNextCommit(reason = "the commit was rolled back") {
+      failing = reason
+    },
+
     async commit(unit) {
+      if (failing !== undefined) {
+        const reason = failing
+        failing = undefined
+        // Nothing lands: the caller sees the rollback it would see from SQLite (§12).
+        throw new Error(reason)
+      }
       if (unit.entry?.kind === "tool-result" && unit.entry.callId !== undefined) {
         // A delivered result is the parked call's answer, as the adapter treats it (§5).
         const list = parked.get(unit.conversation) ?? []
@@ -326,7 +340,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     pages: fakePages(),
     watch: {
       projectRoot: "/tmp/project",
-      lists: () => [],
+      lists: async () => [],
       onListsChanged: () => () => {},
       setList: async () => {},
       state: async () => ({ files: [] }),

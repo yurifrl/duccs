@@ -14,7 +14,7 @@ import {
 } from "@duck/contracts"
 
 import { describeError, type Logger } from "../log"
-import type { CommandClient, CommandTable } from "./commands"
+import { CommandUnavailableError, type CommandClient, type CommandTable } from "./commands"
 
 /**
  * One connection's protocol (§11), transport-agnostic: commands in, a snapshot
@@ -146,6 +146,11 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
             client,
           )
         } catch (error) {
+          // A command this build names but cannot serve answers under its own
+          // code, so the client can show the reason the core gave (§11).
+          if (error instanceof CommandUnavailableError) {
+            return replyError(frame.id, { code: error.code, message: error.message })
+          }
           log.error("client", "command handler failed", {
             command: name.data,
             error: describeError(error),

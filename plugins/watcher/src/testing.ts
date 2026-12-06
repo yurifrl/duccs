@@ -56,7 +56,7 @@ export function createFakePort(projectRoot: string): FakePort {
     reports,
     states,
 
-    lists: () => lists.slice(),
+    lists: async () => lists.slice(),
 
     onListsChanged(listener) {
       listeners.add(listener)

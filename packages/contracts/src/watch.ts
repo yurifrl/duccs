@@ -67,8 +67,8 @@ export interface Digest {
 export interface WatchPort {
   /** The project folder every watch-list path resolves against (§7). */
   readonly projectRoot: string
-  /** Every room's watch list, in room order. */
-  lists(): RoomWatch[]
+  /** Every room's watch list, in room order; a table read, so it is awaited (§12). */
+  lists(): Promise<RoomWatch[]>
   /** Fires when any room's list changed, by `watch.set` or by a watch tool. */
   onListsChanged(listener: () => void): () => void
   /** Writes one room's list, replacing it whole. */

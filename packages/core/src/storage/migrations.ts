@@ -37,8 +37,10 @@ export const DOCUMENT_KIND_VERSIONS: Readonly<Record<string, number>> = Object.f
 
 /**
  * The core's tables (§12). `surface_body` holds a surface version's bytes once,
- * by hash (§6); the rest are the watcher's half of §4 that has no document kind:
- * the room's watch list, the files a watch remembers, and the running card.
+ * by hash (§6); the rest are the watcher's memory of §4 that has no document
+ * kind: the mark a watch started at, the files a watch remembers, and the
+ * running card. A room's watch list is a `room-watch` document, so no table
+ * holds it.
  */
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -71,6 +73,18 @@ export const MIGRATIONS: readonly Migration[] = [
         path TEXT NOT NULL,
         at INTEGER NOT NULL
       );
+    `,
+  },
+  {
+    version: 2,
+    up: `
+      CREATE TABLE room_watch_next (
+        room_id TEXT PRIMARY KEY,
+        at INTEGER NOT NULL
+      );
+      INSERT INTO room_watch_next (room_id, at) SELECT room_id, at FROM room_watch;
+      DROP TABLE room_watch;
+      ALTER TABLE room_watch_next RENAME TO room_watch;
     `,
   },
 ]

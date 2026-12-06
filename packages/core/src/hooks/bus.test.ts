@@ -8,7 +8,7 @@ import type {
 import { describe, expect, test, vi } from "bun:test"
 
 import { createHookBus, isHookName } from "./bus"
-import { quietLogger } from "../testing"
+import { duckSpec, quietLogger } from "../testing"
 
 const WATCH: WatchList = { roomId: "r1", paths: ["src/**"] }
 
@@ -85,5 +85,32 @@ describe("hook bus", () => {
   test("a name nobody emits is not a hook", () => {
     expect(isHookName("files.search")).toBe(true)
     expect(isHookName("files.sorched")).toBe(false)
+  })
+})
+
+describe("prompt.build", () => {
+  test("every handler's sections arrive in the order they registered", async () => {
+    const bus = createHookBus({ log: quietLogger() })
+    bus.register(
+      {
+        hook: "prompt.build",
+        handler: () => ({ sections: [{ id: "one", order: 70, text: "first" }] }),
+      },
+      "plugin-a",
+    )
+    bus.register(
+      {
+        hook: "prompt.build",
+        handler: () => ({ sections: [{ id: "two", order: 71, text: "second" }] }),
+      },
+      "plugin-b",
+    )
+
+    const built = await bus.emit("prompt.build", {
+      spec: duckSpec({ id: "quack" }),
+      sections: [{ id: "base", order: 0, text: "rules" }],
+    })
+
+    expect(built.sections?.map((section) => section.text)).toEqual(["first", "second"])
   })
 })

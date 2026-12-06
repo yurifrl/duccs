@@ -26,6 +26,20 @@
         "vite": "8.4.0",
       },
     },
+    "packages/app": {
+      "name": "@duck/app",
+      "version": "0.0.0",
+      "dependencies": {
+        "@duck/contracts": "0.0.0",
+        "@duck/core": "0.0.0",
+        "@duck/engine-pi": "0.0.0",
+        "@duck/plugin-web-host": "0.0.0",
+        "@earendil-works/pi-ai": "1.8.0",
+      },
+      "devDependencies": {
+        "zod": "4.6.7",
+      },
+    },
     "packages/contracts": {
       "name": "@duck/contracts",
       "version": "0.0.0",
@@ -104,6 +118,13 @@
         "react": "19.3.1",
       },
     },
+    "plugins/web-host": {
+      "name": "@duck/plugin-web-host",
+      "version": "0.0.0",
+      "dependencies": {
+        "@duck/contracts": "0.0.0",
+      },
+    },
   },
   "packages": {
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.129.0", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@anthropic-ai/sdk/-/sdk-0.129.0.tgz", { "dependencies": { "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw=="],
@@ -180,6 +201,8 @@
 
     "@babel/types": ["@babel/types@7.29.15", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@babel/types/-/types-7.29.15.tgz", { "dependencies": { "@babel/helper-string-parser": "^7.29.15", "@babel/helper-validator-identifier": "^7.29.7" } }, "sha512-/XKpKDakL//LZ66bq1XsZOswuqeI5MZqPLDu18o3XdkU1fNJ7bdPtzgnc4ZNS+bBGHV0FJG8jjb8SwcC3nNVQQ=="],
 
+    "@duck/app": ["@duck/app@workspace:packages/app"],
+
     "@duck/contracts": ["@duck/contracts@workspace:packages/contracts"],
 
     "@duck/core": ["@duck/core@workspace:packages/core"],
@@ -191,6 +214,8 @@
     "@duck/plugin-driver-model": ["@duck/plugin-driver-model@workspace:plugins/driver-model"],
 
     "@duck/plugin-watcher": ["@duck/plugin-watcher@workspace:plugins/watcher"],
+
+    "@duck/plugin-web-host": ["@duck/plugin-web-host@workspace:plugins/web-host"],
 
     "@duck/ui": ["@duck/ui@workspace:packages/ui"],
 

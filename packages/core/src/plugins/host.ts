@@ -141,11 +141,23 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   }
 
   /** Removes one plugin from every table; the id lists are the plugin's own. */
-  function makeUnload(pluginId: string, registers: RegistrationIds): () => void {
+  function makeUnload(
+    pluginId: string,
+    registers: RegistrationIds,
+    armed: (() => void)[],
+  ): () => void {
     let live = true
     return () => {
       if (!live) return
       live = false
+      // Tasks first: a task still running would write through tables that are gone (§2, §5).
+      for (const disarm of armed.splice(0)) {
+        try {
+          disarm()
+        } catch (error) {
+          log.error("plugins", "a task did not disarm", { id: pluginId, error: describeError(error) })
+        }
+      }
       dropTables(tables, registers)
       for (const name of registers.tools) toolServices.delete(name)
       bus.unregister(pluginId)
@@ -218,8 +230,9 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     const refusal = checkRegistrations(registrations, tables)
     if (refusal) return { dir, origin, pluginId, stage: "registrations", reason: refusal }
 
-    // Past the checks the plugin loads whole: commit its tables, then its hooks.
-    unload = makeUnload(pluginId, registers)
+    // Past the checks the plugin loads whole: commit its tables, then its hooks, then arm its tasks.
+    const armed: (() => void)[] = []
+    unload = makeUnload(pluginId, registers, armed)
     commitTables(registrations, tables, registers)
     for (const subscription of (registrations.hooks ?? []) as HookSubscription[]) {
       if (!isHookName(subscription.hook)) continue
@@ -227,6 +240,16 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       registers.hooks.push(subscription.hook)
     }
     for (const name of registers.tools) toolServices.set(name, services)
+    for (const task of registrations.tasks ?? []) {
+      try {
+        armed.push(task.start(services))
+      } catch (error) {
+        log.error("plugins", `task "${task.id}" did not start`, {
+          id: pluginId,
+          error: describeError(error),
+        })
+      }
+    }
 
     log.info("plugins", "plugin loaded", { id: pluginId, origin, dir })
     loadedPlugins.push({ id: pluginId, manifest, dir, origin, registers, unload })

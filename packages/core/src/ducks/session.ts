@@ -66,6 +66,8 @@ export interface SessionOptions {
   catalog: DuckCatalog
   waits: WaitTable
   paths: Pick<ProjectPaths, "rooms" | "ducks" | "skills">
+  /** One room's tab ids, so a duck's message raises their unread marks (§1, §4). */
+  tabIds: (roomId: string) => Promise<string[]>
   /** The app's default model, used by a duck that names none (§3, §11). */
   defaultModel?: ModelRef
 }
@@ -191,6 +193,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       roomId: request.roomId,
       author: spec.id,
       parts: [...parts],
+      unreadTabs: await options.tabIds(request.roomId),
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),
     })
   }
@@ -205,12 +208,14 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     return draft.wake ?? []
   }
 
+  /** The sections `prompt.build` handlers add, appended after the base ones (§2, §3). */
   async function addHookSections(
     spec: DuckSpec,
     sections: PromptSection[],
   ): Promise<PromptSection[]> {
-    const section = await hooks.emit("prompt.build", { spec, sections })
-    return section.text === "" ? sections : [...sections, section]
+    const built = await hooks.emit("prompt.build", { spec, sections })
+    const added = built.sections ?? []
+    return added.length === 0 ? sections : [...sections, ...added]
   }
 
   async function readMemories(duckId: string): Promise<DuckMemory | undefined> {

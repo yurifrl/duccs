@@ -49,6 +49,7 @@ describe("DOCUMENT_KINDS", () => {
   test("every kind §12 names is present (§12)", () => {
     expect([...DOCUMENT_KINDS]).toContain("room-log-segment")
     expect([...DOCUMENT_KINDS]).toContain("duck-budget")
+    expect([...DOCUMENT_KINDS]).toContain("room-watch")
     expect(new Set(DOCUMENT_KINDS).size).toBe(DOCUMENT_KINDS.length)
   })
 })

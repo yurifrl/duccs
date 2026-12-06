@@ -5,7 +5,7 @@ import { MessageRefSchema, MessagePartSchema, type MessageRef } from "./message"
 import { DocumentEnvelopeSchema } from "./documents"
 import { DuckSpecSchema } from "./duck"
 import { MarketEntryKindSchema, type InstallReport } from "./market"
-import type { FileMatch } from "./room"
+import type { FileMatch, Room, WatchList } from "./room"
 import {
   SurfaceActionSchema,
   SurfaceCommentSchema,
@@ -26,16 +26,31 @@ export const WIRE_SOCKET_PATH = "/ws"
  */
 export const WIRE_TOKEN_PARAM = "token"
 
-/** A command's name; the client sends one of these, the core answers (§11). */
+/**
+ * A command's name; the client sends one of these, the core answers (§11).
+ *
+ * There is no `room.list` or `duck.list`: the snapshot ships every document
+ * envelope, rooms and `duck-spec`s included, and a later write to either
+ * arrives as a patch, so a list command would be a second source of truth.
+ * `duck.save` covers create as well as update — the first save of a spec id is
+ * its creation — and `duck.save` is therefore the only duck write.
+ */
 export const COMMAND_NAMES = [
   "auth",
+  "room.create",
   "room.open",
+  "room.read",
+  "room.roster.add",
+  "room.roster.remove",
   "message.post",
   "surface.action",
   "surface.comment",
   "files.search",
+  "watch.get",
   "watch.set",
   "duck.save",
+  "duck.versions",
+  "duck.rollback",
   "install",
 ] as const
 export const CommandNameSchema = z.enum(COMMAND_NAMES)
@@ -44,19 +59,42 @@ export type CommandName = z.infer<typeof CommandNameSchema>
 /** What each command carries. */
 export interface CommandPayloads {
   auth: { token: string }
+  "room.create": { name: string; duckIds?: string[] }
+  /** Opens the room's tab and answers with the snapshot event (§11). */
   "room.open": { roomId: string }
+  /** Marks the room read to now (§1, §4). */
+  "room.read": { roomId: string }
+  "room.roster.add": { roomId: string; duckId: string }
+  "room.roster.remove": { roomId: string; duckId: string }
+  /**
+   * Posts one message. `threadRoot` threads it under an earlier message, and
+   * `refs` carries both what it points at and whom it mentions: a duck is
+   * `{ kind: "duck" }`, a file `{ kind: "file" }`, a surface
+   * `{ kind: "surface" }` (§6).
+   */
   "message.post": { roomId: string; text: string; threadRoot?: string; refs?: MessageRef[] }
   "surface.action": z.infer<typeof SurfaceActionSchema>
   "surface.comment": z.infer<typeof SurfaceCommentSchema>
   "files.search": { roomId: string; query: string }
+  "watch.get": { roomId: string }
   "watch.set": { roomId: string; paths: string[] }
+  /** Writes a duck's spec; a spec id the registry has not seen is created (§3, §8). */
   "duck.save": { duckId: string; spec: z.infer<typeof DuckSpecSchema> }
+  "duck.versions": { duckId: string }
+  "duck.rollback": { duckId: string; version: number }
   install: { source: string; kind: z.infer<typeof MarketEntryKindSchema> }
 }
 
 export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPayloads[K]> } = {
   auth: z.object({ token: z.string().min(1) }),
+  "room.create": z.object({
+    name: z.string().min(1),
+    duckIds: z.array(z.string().min(1)).optional(),
+  }),
   "room.open": z.object({ roomId: z.string().min(1) }),
+  "room.read": z.object({ roomId: z.string().min(1) }),
+  "room.roster.add": z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
+  "room.roster.remove": z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
   "message.post": z.object({
     roomId: z.string().min(1),
     text: z.string(),
@@ -66,28 +104,38 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   "surface.action": SurfaceActionSchema,
   "surface.comment": SurfaceCommentSchema,
   "files.search": z.object({ roomId: z.string().min(1), query: z.string() }),
+  "watch.get": z.object({ roomId: z.string().min(1) }),
   "watch.set": z.object({ roomId: z.string().min(1), paths: z.array(z.string().min(1)) }),
   "duck.save": z.object({ duckId: z.string().min(1), spec: DuckSpecSchema }),
+  "duck.versions": z.object({ duckId: z.string().min(1) }),
+  "duck.rollback": z.object({ duckId: z.string().min(1), version: z.number().int().positive() }),
   install: z.object({ source: z.string().min(1), kind: MarketEntryKindSchema }),
 }
 
 /**
  * What each command answers, once it lands (§11). A `null` claim is honest: the
- * committed state arrives as a patch, and a `room.open` answers with the
- * snapshot event, so no payload is invented for either.
+ * committed state arrives as a patch, and `room.open` answers with the snapshot
+ * event, so no payload is invented for either.
  */
 export interface CommandReplies {
   /** The socket's first frame; its answer is the snapshot event (§11). */
   auth: null
+  "room.create": Room
   /** Opening a room answers with the snapshot event, not a reply payload (§11). */
   "room.open": null
+  "room.read": null
+  "room.roster.add": Room
+  "room.roster.remove": Room
   "message.post": null
-  /** An element action answers with what it produced: handled, answered or waking (§6). */
+  /** An element action answers with what it produced: handled, answered, waking or unhandled (§6). */
   "surface.action": SurfaceActionOutcome
   "surface.comment": null
   "files.search": { matches: FileMatch[] }
+  "watch.get": WatchList
   "watch.set": null
   "duck.save": null
+  "duck.versions": { versions: number[] }
+  "duck.rollback": z.infer<typeof DuckSpecSchema>
   install: InstallReport
 }
 

@@ -26,6 +26,24 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
     expect(() => schema.parse({ text: "look" })).toThrow()
   })
 
+  test("the room view's writes carry a room and the duck they touch (§1, §11)", () => {
+    expect(COMMAND_PAYLOAD_SCHEMAS["room.create"].parse({ name: "Duck" }).duckIds).toBeUndefined()
+    expect(
+      COMMAND_PAYLOAD_SCHEMAS["room.roster.add"].parse({ roomId: "room-1", duckId: "dana" }).duckId,
+    ).toBe("dana")
+    expect(() => COMMAND_PAYLOAD_SCHEMAS["room.read"].parse({ roomId: "" })).toThrow()
+  })
+
+  test("a duck version names a positive version (§8, §11)", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["duck.rollback"]
+    expect(schema.parse({ duckId: "dana", version: 2 }).version).toBe(2)
+    expect(() => schema.parse({ duckId: "dana", version: 0 })).toThrow()
+  })
+
+  test("a watch read names a room and answers its list (§4, §11)", () => {
+    expect(COMMAND_PAYLOAD_SCHEMAS["watch.get"].parse({ roomId: "room-1" }).roomId).toBe("room-1")
+  })
+
   test("a command frame carries the id its reply answers (§11)", () => {
     const command: WireCommand = {
       v: WIRE_VERSION,

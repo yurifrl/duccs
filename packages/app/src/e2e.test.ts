@@ -1,0 +1,333 @@
+import { afterAll, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { basename, join, resolve } from "node:path"
+
+import { WIRE_VERSION } from "@duck/contracts"
+
+/**
+ * The whole product, once (§1, CUJ 1): a child process starts the core on a
+ * temp project with the engine's scripted provider, a browser-shaped client
+ * talks to it over the socket the app uses, and a save becomes a card, an
+ * unread mark and a duck's answer. Then the process is killed and started
+ * again, because a room that survives a crash is the point of the store.
+ */
+
+const CHILD = resolve(import.meta.dir, "child.ts")
+const REPO = resolve(import.meta.dir, "../..")
+
+interface Frame {
+  type: string
+  id?: string
+  ok?: boolean
+  payload?: unknown
+  error?: { code: string; message: string }
+}
+
+interface Ready {
+  port: number
+  token: string
+  model: { provider: string; model: string }
+}
+
+interface ChildApp {
+  proc: Bun.Subprocess<"ignore", "pipe", "pipe">
+  ready: Ready
+  url: string
+  stop(): Promise<void>
+}
+
+function waitFor(ready: () => boolean, label: string, timeoutMs = 10_000): Promise<void> {
+  return new Promise((done, fail) => {
+    const started = Date.now()
+    const tick = (): void => {
+      if (ready()) return done()
+      if (Date.now() - started > timeoutMs) return fail(new Error(`timed out waiting for ${label}`))
+      setTimeout(tick, 20)
+    }
+    tick()
+  })
+}
+
+/** Starts the app on one project and resolves once it says where it listens. */
+async function spawnApp(project: string): Promise<ChildApp> {
+  const proc = Bun.spawn(["bun", CHILD, project], {
+    cwd: REPO,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  let ready: Ready | undefined
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let stderr = ""
+
+  void (async () => {
+    const reader = proc.stdout.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      buffer += decoder.decode(value, { stream: true })
+      let end = buffer.indexOf("\n")
+      while (end >= 0) {
+        const line = buffer.slice(0, end)
+        buffer = buffer.slice(end + 1)
+        if (line.startsWith("duck-ready ")) ready = JSON.parse(line.slice("duck-ready ".length))
+        end = buffer.indexOf("\n")
+      }
+    }
+  })()
+  void (async () => {
+    const reader = proc.stderr.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      stderr += decoder.decode(value, { stream: true })
+    }
+  })()
+
+  try {
+    await waitFor(() => ready !== undefined, "the app to start", 30_000)
+  } catch (error) {
+    proc.kill(9)
+    throw new Error(`${String(error)}; stderr: ${stderr}`)
+  }
+  if (ready === undefined) throw new Error("the app never printed where it listens")
+  return {
+    proc,
+    ready,
+    url: `http://127.0.0.1:${ready.port}/?token=${ready.token}`,
+    async stop() {
+      proc.kill("SIGTERM")
+      await proc.exited
+    },
+  }
+}
+
+/** One socket, as the browser opens it (§11). */
+class Client {
+  readonly frames: Frame[] = []
+  opened = false
+  closedCode: number | undefined
+
+  constructor(readonly socket: WebSocket) {
+    socket.onmessage = (event) => {
+      this.frames.push(JSON.parse(String(event.data)) as Frame)
+    }
+    socket.onopen = () => {
+      this.opened = true
+    }
+    socket.onclose = (event) => {
+      this.closedCode = event.code
+    }
+  }
+
+  static async open(port: number): Promise<Client> {
+    const client = new Client(new WebSocket(`ws://127.0.0.1:${port}/ws`))
+    await waitFor(() => client.opened || client.closedCode !== undefined, "the socket")
+    return client
+  }
+
+  send(type: string, payload: unknown, id?: string): void {
+    const frame = { v: WIRE_VERSION, type, payload, ...(id === undefined ? {} : { id }) }
+    this.socket.send(JSON.stringify(frame))
+  }
+
+  snapshot(): { project?: { name: string }; documents?: { kind: string; id: string; body: unknown }[] } | undefined {
+    return this.frames.find((frame) => frame.type === "snapshot")?.payload as never
+  }
+
+  async request(id: string, type: string, payload: unknown): Promise<Frame> {
+    this.send(type, payload, id)
+    await waitFor(
+      () => this.frames.some((frame) => frame.type === "reply" && frame.id === id),
+      `the reply to ${type}`,
+    )
+    const reply = this.frames.find((frame) => frame.type === "reply" && frame.id === id)
+    if (reply === undefined) throw new Error(`no reply to ${type}`)
+    return reply
+  }
+
+  close(): void {
+    this.socket.close()
+  }
+}
+
+/** Every part of every message a run of patches carried. */
+function partsIn(frames: readonly Frame[], kind: string): { type: string; text?: string }[] {
+  const parts: { type: string; text?: string }[] = []
+  for (const frame of frames) {
+    if (frame.type !== "patch") continue
+    const changes = (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
+    for (const change of changes) {
+      if (change.kind !== kind) continue
+      const messages = (change.body as { messages?: { parts?: { type: string; text?: string }[] }[] })
+        .messages
+      for (const message of messages ?? []) parts.push(...(message.parts ?? []))
+    }
+  }
+  return parts
+}
+
+const folder = mkdtempSync(join(tmpdir(), "duck-e2e-"))
+const children: ChildApp[] = []
+let app: ChildApp
+let client: Client
+let roomId = ""
+let cardMs = 0
+
+const SPEC = {
+  id: "ada",
+  name: "Ada",
+  title: "Ada",
+  description: "Notes a save in one line.",
+  color: "#3b6ea5",
+  origin: "custom",
+  driver: "model",
+  instructions: "Nudge, never answer. One line per save.",
+  blind: false,
+  skills: [],
+  capabilities: [],
+  caresAbout: ["**/*"],
+  routines: [],
+  tabs: { types: [], max: 1 },
+  limits: {
+    maxTurns: 3,
+    duckCallDepth: 1,
+    turnTimeoutMs: 30_000,
+    budgetUsd: 1,
+    compaction: { reserveTokens: 0, keepRecentTokens: 0 },
+  },
+}
+
+afterAll(async () => {
+  client?.close()
+  for (const child of children) await child.stop()
+  rmSync(folder, { recursive: true, force: true })
+})
+
+describe("the app end to end", () => {
+  test(
+    "a wrong token is refused and a right one gets the snapshot",
+    async () => {
+      app = await spawnApp(folder)
+      children.push(app)
+
+      const refused = await Client.open(app.ready.port)
+      refused.send("auth", { token: "wrong-token" })
+      await waitFor(() => refused.closedCode !== undefined, "the socket to be closed")
+      expect(refused.closedCode).toBe(1008)
+      expect(refused.snapshot()).toBeUndefined()
+
+      client = await Client.open(app.ready.port)
+      client.send("auth", { token: app.ready.token })
+      await waitFor(() => client.snapshot() !== undefined, "the snapshot")
+      expect(client.snapshot()?.project?.name).toBe(basename(folder))
+    },
+    40_000,
+  )
+
+  test(
+    "a save becomes a card, an unread mark and a duck's answer",
+    async () => {
+      const saved = await client.request("save", "duck.save", { duckId: SPEC.id, spec: SPEC })
+      expect(saved).toMatchObject({ ok: true })
+
+      const created = await client.request("room", "room.create", {
+        name: "Dry run",
+        duckIds: ["watcher", SPEC.id],
+      })
+      expect(created.ok).toBe(true)
+      roomId = (created.payload as { id: string }).id
+      expect(roomId.length).toBeGreaterThan(0)
+
+      const watch = await client.request("watch", "watch.set", {
+        roomId,
+        paths: ["notes/**"],
+      })
+      expect(watch).toMatchObject({ ok: true })
+
+      mkdirSync(join(folder, "notes"), { recursive: true })
+      const startedAt = Date.now()
+      writeFileSync(join(folder, "notes", "a.txt"), "first line\n")
+
+      await waitFor(
+        () => partsIn(client.frames, "room-log-segment").some((part) => part.type === "data-edit"),
+        "the edit card",
+        20_000,
+      )
+      cardMs = Date.now() - startedAt
+
+      // The card and the mark that says the room moved commit together (§4 step 6).
+      await waitFor(
+        () =>
+          client.frames.some(
+            (frame) =>
+              frame.type === "patch" &&
+              ((frame.payload as { changes?: { kind?: string }[] }).changes ?? []).some(
+                (change) => change.kind === "unread",
+              ),
+          ),
+        "the unread mark",
+        20_000,
+      )
+
+      await waitFor(
+        () =>
+          partsIn(client.frames, "room-log-segment").some(
+            (part) => part.type === "text" && part.text === "Noted: the file changed.",
+          ),
+        "the duck's answer",
+        20_000,
+      )
+
+      // Whole stack, save to card: the number the report carries.
+      process.stdout.write(`save-to-card: ${cardMs} ms\n`)
+      expect(cardMs).toBeLessThan(10_000)
+    },
+    60_000,
+  )
+
+  test(
+    "a second process on the same project is refused",
+    async () => {
+      const second = Bun.spawn(["bun", CHILD, folder], { cwd: REPO, stdout: "pipe", stderr: "pipe" })
+      const code = await second.exited
+      expect(code).not.toBe(0)
+      second.kill(9)
+    },
+    40_000,
+  )
+
+  test(
+    "after kill -9 the room and its messages are still there",
+    async () => {
+      app.proc.kill(9)
+      await app.proc.exited
+      client.close()
+
+      const restarted = await spawnApp(folder)
+      children.push(restarted)
+      app = restarted
+
+      const again = await Client.open(restarted.ready.port)
+      again.send("auth", { token: restarted.ready.token })
+      await waitFor(() => again.snapshot() !== undefined, "the snapshot")
+
+      const documents = again.snapshot()?.documents ?? []
+      const room = documents.find((document) => document.kind === "room" && document.id === roomId)
+      expect(room).toBeDefined()
+
+      const cards = documents
+        .filter((document) => document.kind === "room-log-segment")
+        .flatMap(
+          (document) =>
+            (document.body as { messages?: { parts?: { type: string }[] }[] }).messages ?? [],
+        )
+        .flatMap((message) => message.parts ?? [])
+        .filter((part) => part.type === "data-edit")
+      expect(cards.length).toBeGreaterThan(0)
+      again.close()
+    },
+    60_000,
+  )
+})

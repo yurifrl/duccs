@@ -17,6 +17,7 @@ import {
 
 import type { HookBus } from "../hooks/bus"
 import type { Logger } from "../log"
+import type { DocumentStore } from "../storage/documents"
 import type { RoomLog } from "./log"
 
 /**
@@ -24,6 +25,11 @@ import type { RoomLog } from "./log"
  * remembers, the cursor built from them and the running card. The file-system
  * half — seeing saves, grouping them, reading and diffing bytes — is the
  * watcher plugin's, so nothing here reads a project file.
+ *
+ * The watch list is a `room-watch` document, so it rides the snapshot and the
+ * patches the client already listens for. The files a watch remembers, the mark
+ * and the running card are the core's own tables: they are the watcher's memory,
+ * not something a client shows.
  *
  * The card is the one message the core writes on the watcher's behalf: it opens
  * as `running` and the settle supersedes it in place, which is how a group of
@@ -43,6 +49,7 @@ function runningCard(path: string): MessagePart {
 
 export interface WatchStoreOptions {
   host: HostDatabase
+  documents: DocumentStore
   /** The project folder a watch-list path resolves against (§7). */
   projectRoot: string
   roomLog: RoomLog
@@ -56,12 +63,8 @@ export interface WatchStoreOptions {
 }
 
 export interface WatchStore {
-  /**
-   * Every room's watch list, in room order. The port's shape is synchronous, so
-   * this reads the cache `refresh` filled; the core refreshes once at start and
-   * again whenever a list is written (§4).
-   */
-  lists(): RoomWatch[]
+  /** Every room's watch list, in id order, each read from its document (§4, §12). */
+  lists(): Promise<RoomWatch[]>
   /** The project folder a watch-list path resolves against (§7). */
   readonly projectRoot: string
   onListsChanged(listener: () => void): () => void
@@ -75,44 +78,31 @@ export interface WatchStore {
   noteDigest(digest: Digest): Promise<void>
   /** A watcher failure, logged with the context it happened in (§4). */
   report(context: string, error: unknown): void
-
-  /** Reads the tables and replaces the cache `lists()` answers from (§4). */
-  refresh(): Promise<RoomWatch[]>
 }
 
 export function openWatchStore(options: WatchStoreOptions): WatchStore {
-  const { host, roomLog, hooks, log } = options
-  const now = options.now ?? Date.now
+  const { documents, host, roomLog, hooks, log } = options
   const listeners = new Set<() => void>()
 
-  let cached: RoomWatch[] = []
+  /** One room's list, parsed; a document the core never wrote is an empty list (§12). */
+  async function readList(roomId: string): Promise<WatchList> {
+    const document = await documents.read("room-watch", roomId)
+    if (document === undefined) return WatchListSchema.parse({ roomId, paths: [] })
+    return WatchListSchema.parse(document.body)
+  }
 
-  async function refresh(): Promise<RoomWatch[]> {
-    const rows = await host.all<{ room_id: string; paths: string }>(
-      "SELECT room_id, paths FROM room_watch ORDER BY room_id",
-    )
-    cached = rows.map((row) => ({
-      roomId: row.room_id,
-      watch: WatchListSchema.parse({ roomId: row.room_id, paths: JSON.parse(row.paths) }),
+  async function lists(): Promise<RoomWatch[]> {
+    const written = await documents.list("room-watch")
+    return written.map((document) => ({
+      roomId: document.id,
+      watch: WatchListSchema.parse(document.body),
     }))
-    return cached
   }
 
   return {
-    lists: () => cached,
-    refresh,
+    lists,
     projectRoot: options.projectRoot,
-
-    async get(roomId) {
-      const row = await host.get<{ paths: string }>(
-        "SELECT paths FROM room_watch WHERE room_id = ?",
-        roomId,
-      )
-      return WatchListSchema.parse({
-        roomId,
-        paths: row === undefined ? [] : JSON.parse(row.paths),
-      })
-    },
+    get: readList,
 
     onListsChanged(listener) {
       listeners.add(listener)
@@ -122,14 +112,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async setList(list) {
-      await host.run(
-        "INSERT INTO room_watch (room_id, paths, at) VALUES (?, ?, ?) " +
-          "ON CONFLICT(room_id) DO UPDATE SET paths = excluded.paths, at = excluded.at",
-        list.roomId,
-        JSON.stringify(list.paths),
-        now(),
-      )
-      await refresh()
+      await documents.write([{ kind: "room-watch", id: list.roomId, body: list }])
       for (const listener of listeners) listener()
     },
 
@@ -152,10 +135,9 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         }
         if (state.cursor !== undefined) {
           await tx.run(
-            "INSERT INTO room_watch (room_id, paths, at) VALUES (?, ?, ?) " +
+            "INSERT INTO room_watch (room_id, at) VALUES (?, ?) " +
               "ON CONFLICT(room_id) DO UPDATE SET at = excluded.at",
             roomId,
-            "[]",
             state.cursor.at,
           )
         }
@@ -222,7 +204,8 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         }
       }
 
-      const rooms = cached.filter((room) => room.roomId === card.roomId)
+      const roomWatch = await readList(card.roomId)
+      const rooms: RoomWatch[] = [{ roomId: card.roomId, watch: roomWatch }]
       const draft = await hooks.emit("files.changed", { change: card.change, rooms })
       await options.fanOut(
         { kind: "file", id: card.change.id, roomId: card.roomId, change: card.change },

@@ -288,7 +288,7 @@ function startWatcher(services: CoreServices): () => void {
 
   /** Reloads every list, compiles it once, and drops rooms that no longer watch anything. */
   async function syncLists(): Promise<void> {
-    const lists = port.lists()
+    const lists = await port.lists()
     for (const list of lists) await ensureRoom(list)
     const live = new Set(lists.map((list) => list.roomId))
     for (const roomId of [...runtime.keys()]) if (!live.has(roomId)) runtime.delete(roomId)

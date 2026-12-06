@@ -1,3 +1,4 @@
+import { COMMAND_NAMES } from "@duck/contracts"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import {
@@ -14,6 +15,9 @@ import {
 import { createCore } from "./core"
 import { resolvePaths } from "./storage/paths"
 import { StorageLockError } from "./storage/lock"
+
+/** What a command handler is handed; these tests ask the table directly. */
+const STUB_CLIENT = { id: "test", send: () => {}, snapshot: async () => {} }
 
 const folders: TempProject[] = []
 const cores: { close: () => void }[] = []
@@ -99,8 +103,7 @@ describe("core", () => {
 
     await waitFor(() => socket.frames.some((frame) => frame.type === "reply"), "the reply")
     const reply = socket.frames.find((frame) => frame.type === "reply")
-    expect(reply).toMatchObject({ id: "req_1", ok: true })
-    expect(reply?.payload).toMatchObject({ author: "you", roomId: room.id })
+    expect(reply).toMatchObject({ id: "req_1", ok: true, payload: null })
 
     const posted = socket.frames.find(
       (frame) =>
@@ -149,5 +152,79 @@ describe("core", () => {
 
     const second = await coreFor(folder)
     expect(second.paths.root).toBe(first.paths.root)
+  })
+
+  test("every command in the wire contract has a handler, and auth is the connection's", async () => {
+    const core = await coreFor(project())
+
+    const missing = COMMAND_NAMES.filter((name) => name !== "auth").filter(
+      (name) => !core.commands.has(name),
+    )
+    expect(missing).toEqual([])
+    expect(core.commands.has("auth")).toBe(false)
+  })
+
+  test("a command this build names but cannot serve answers with its own code", async () => {
+    const core = await coreFor(project())
+    const socket = testSocket()
+    const client = core.clients.attach(socket)
+    client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    client.receive(
+      JSON.stringify({
+        v: 1,
+        id: "req_i",
+        type: "install",
+        payload: { source: "nowhere", kind: "skill" },
+      }),
+    )
+
+    await waitFor(() => socket.frames.some((frame) => frame.type === "reply"), "the reply")
+    expect(socket.frames.find((frame) => frame.type === "reply")).toMatchObject({
+      id: "req_i",
+      ok: false,
+      error: { code: "unavailable" },
+    })
+  })
+
+  test("a room created by command gains one tab per tab type its ducks name", async () => {
+    const core = await coreFor(project())
+    const spec = duckSpec({ id: "watcher", tabs: { types: ["files"], max: 1 } })
+    await core.registry.save(spec)
+
+    const answer = await core.commands.handle(
+      "room.create",
+      { name: "the room", duckIds: [spec.id] },
+      STUB_CLIENT,
+    )
+
+    expect(answer.handled).toBe(true)
+    const [room] = await core.rooms.list()
+    const tabs = await core.rooms.tabs(room!.id)
+    expect(tabs).toMatchObject([{ type: "files", duckId: spec.id }])
+  })
+
+  test("the watch list is a room-watch document, and lists() reads it back", async () => {
+    const core = await coreFor(project())
+    const room = await core.rooms.create({ name: "the room" })
+    const socket = testSocket()
+    const client = core.clients.attach(socket)
+    client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    await core.commands.handle("watch.set", { roomId: room.id, paths: ["src/**"] }, STUB_CLIENT)
+
+    expect(await core.watch.lists()).toMatchObject([
+      { roomId: room.id, watch: { roomId: room.id, paths: ["src/**"] } },
+    ])
+    const patch = socket.frames.find(
+      (frame) =>
+        frame.type === "patch" &&
+        (frame.payload as { changes: { kind: string }[] }).changes.some(
+          (change) => change.kind === "room-watch",
+        ),
+    )
+    expect(patch).toBeDefined()
   })
 })

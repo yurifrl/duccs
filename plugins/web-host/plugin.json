@@ -1,0 +1,6 @@
+{
+  "id": "web-host",
+  "name": "Web host",
+  "version": "0.1.0",
+  "appVersion": ">=0.0.0"
+}

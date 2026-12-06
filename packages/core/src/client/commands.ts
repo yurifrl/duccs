@@ -6,6 +6,18 @@ import type { CommandName, CommandPayloads, WireEvent } from "@duck/contracts"
  * command whose part of the app is not built yet is refused by name instead of
  * being answered with a guess.
  */
+/**
+ * A command this build names but cannot serve yet: the reply carries the reason
+ * under its own code, so the client shows why instead of a failed request (§11).
+ */
+export class CommandUnavailableError extends Error {
+  readonly code = "unavailable"
+
+  constructor(message: string) {
+    super(message)
+    this.name = "CommandUnavailableError"
+  }
+}
 
 /** What a handler is given besides its payload. */
 export interface CommandClient {

@@ -19,7 +19,8 @@ const NO_PATH = z.object({})
 /** One room's current list, as the tools read and rewrite it. */
 async function listOf(roomId: string, ctx: ToolContext): Promise<WatchList | undefined> {
   const port = ctx.services.watch
-  return port.lists().find((entry) => entry.roomId === roomId)?.watch
+  const lists = await port.lists()
+  return lists.find((entry) => entry.roomId === roomId)?.watch
 }
 
 export const watchTools: Tool[] = [

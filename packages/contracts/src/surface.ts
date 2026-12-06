@@ -46,15 +46,18 @@ export type SurfaceComment = z.infer<typeof SurfaceCommentSchema>
 
 /**
  * What an action may produce: the catalog component handled it, it answers a
- * question, or it wakes a duck (§6).
+ * question, it wakes a duck, or nothing claimed it, in which case the core
+ * answers `unhandled` instead of inventing a result (§6).
  */
 export type SurfaceActionOutcome =
   | { kind: "handled"; version: number }
   | { kind: "answer"; value: unknown }
   | { kind: "wake"; duckId: string; input: string }
+  | { kind: "unhandled" }
 
 export const SurfaceActionOutcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("handled"), version: z.number().int().nonnegative() }),
   z.object({ kind: z.literal("answer"), value: z.unknown() }),
   z.object({ kind: z.literal("wake"), duckId: z.string().min(1), input: z.string() }),
+  z.object({ kind: z.literal("unhandled") }),
 ])

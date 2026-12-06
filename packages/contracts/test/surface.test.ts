@@ -76,6 +76,7 @@ describe("SurfaceActionOutcome", () => {
       duckId: "d1",
       input: "go",
     })
+    expect(SurfaceActionOutcomeSchema.parse({ kind: "unhandled" })).toEqual({ kind: "unhandled" })
   })
 
   test("rejects an unknown route", () => {

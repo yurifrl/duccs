@@ -111,16 +111,16 @@ export function emptyDraft<H extends HookName>(name: H): HookDraft[H] {
 /**
  * What a hook yields once every handler has run, and therefore what `emit`
  * resolves to. The bus folds handler answers into it: object answers merge per
- * key, arrays under the same key accumulate, and `prompt.build` answers one
- * section (§2).
+ * key, arrays under the same key accumulate, and `prompt.build` collects every
+ * section a plugin answered, in the draft's order (§2).
  */
 export interface HookReturns {
-  "files.changed": { wake?: WakeRequest[]; line?: string }
+  "files.changed": { wake?: WakeRequest[] }
+  "prompt.build": { sections?: PromptSection[] }
   "files.search": { matches?: FileMatch[] }
   "room.message.posted": { wake?: WakeRequest[] }
   "duck.wake": { drop?: boolean; input?: string; wake?: WakeRequest[] }
   "duck.turn.settled": { wake?: WakeRequest[] }
-  "prompt.build": PromptSection
   "tool.before": { args?: unknown; wait?: { key: WaitKey; until?: number } }
   "tool.after": { output?: string; part?: MessagePart }
   "surface.published": { wake?: WakeRequest[] }

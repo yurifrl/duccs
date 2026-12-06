@@ -93,7 +93,7 @@ describe("WatchPort", () => {
     const state: RoomState = { files: [{ path: "src/a.ts", hash: "abc", size: 3, content: "hi" }] }
     const port: WatchPort = {
       projectRoot: "/tmp/project",
-      lists: () => [],
+      lists: async () => [],
       onListsChanged: () => () => {},
       setList: async () => {},
       state: async () => state,
@@ -105,6 +105,7 @@ describe("WatchPort", () => {
       noteDigest: async () => {},
       report: () => {},
     }
+    expect(await port.lists()).toEqual([])
 
     const card = await port.openCard({ roomId: "room-1", path: "src/a.ts", at: 10 })
     await port.settleCard({
