@@ -1,7 +1,5 @@
 import { z } from "zod"
-
-import { MessagePartSchema } from "./message"
-import type { MessagePart } from "./message"
+import { TextPartSchema, ToolPartSchema } from "./part"
 
 /**
  * The catalog of §6: one Zod definition per component, producing the
@@ -153,12 +151,6 @@ export const HiddenPropsSchema: z.ZodType<HiddenProps> = z.object({
   wraps: z.array(z.lazy(() => MessagePartSchema)),
 })
 
-/**
- * The `text` component as a block: its part is the text part itself, so a tool
- * that posts the component posts the part the room shows (§6).
- */
-export const TextBlockSchema = z.object({ type: z.literal("text"), text: z.string() })
-
 export const SummaryBlockSchema = z.object({
   type: z.literal("data-summary"),
   data: SummaryPropsSchema,
@@ -181,16 +173,25 @@ export const MermaidBlockSchema = z.object({
   type: z.literal("data-mermaid"),
   data: MermaidPropsSchema,
 })
-export const SlidesBlockSchema = z.object({ type: z.literal("data-slides"), data: SlidesPropsSchema })
+export const SlidesBlockSchema = z.object({
+  type: z.literal("data-slides"),
+  data: SlidesPropsSchema,
+})
 export const DeckBlockSchema = z.object({ type: z.literal("data-deck"), data: DeckPropsSchema })
 export const VideoBlockSchema = z.object({ type: z.literal("data-video"), data: VideoPropsSchema })
-export const SourceBlockSchema = z.object({ type: z.literal("data-source"), data: SourcePropsSchema })
+export const SourceBlockSchema = z.object({
+  type: z.literal("data-source"),
+  data: SourcePropsSchema,
+})
 export const SurfaceRefBlockSchema = z.object({
   type: z.literal("data-surface"),
   data: SurfaceRefPropsSchema,
 })
 export const FileBlockSchema = z.object({ type: z.literal("file"), data: FilePropsSchema })
-export const HiddenBlockSchema = z.object({ type: z.literal("data-hidden"), data: HiddenPropsSchema })
+export const HiddenBlockSchema = z.object({
+  type: z.literal("data-hidden"),
+  data: HiddenPropsSchema,
+})
 
 /** The component names the catalog declares, in the order §6 lists them. */
 export const CATALOG_COMPONENT_NAMES = [
@@ -271,7 +272,7 @@ export const CATALOG_PROPS_SCHEMAS: Record<CatalogComponentName, z.ZodTypeAny> =
 
 /** Every block a duck may send as one message part (§6), the text component included. */
 export const CatalogBlockSchema = z.discriminatedUnion("type", [
-  TextBlockSchema,
+  TextPartSchema,
   SummaryBlockSchema,
   TableBlockSchema,
   StatsBlockSchema,
@@ -291,6 +292,14 @@ export const CatalogBlockSchema = z.discriminatedUnion("type", [
   HiddenBlockSchema,
 ])
 export type CatalogBlock = z.infer<typeof CatalogBlockSchema>
+
+/**
+ * One part of a message (§6): text, a `tool-<name>` part, or a catalog block.
+ * A block carries the component's props under `data`. The union lives here
+ * rather than beside the message because its blocks recurse back into it.
+ */
+export const MessagePartSchema = z.union([TextPartSchema, ToolPartSchema, CatalogBlockSchema])
+export type MessagePart = z.infer<typeof MessagePartSchema>
 
 export type FileBlock = z.infer<typeof FileBlockSchema>
 export type SurfaceRefBlock = z.infer<typeof SurfaceRefBlockSchema>

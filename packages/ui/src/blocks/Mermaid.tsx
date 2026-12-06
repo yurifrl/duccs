@@ -1,23 +1,146 @@
-import { Text, View } from "tamagui"
+import { useEffect, useId, useRef, useState } from "react"
+import { Text, View, type TamaguiElement } from "tamagui"
 
-import { palette } from "../theme"
+import { FAMILY, palette } from "../theme"
+import { pressable } from "../shell/pressable"
 import { Block } from "./common"
 import type { MermaidProps } from "./types"
 
-/** Mermaid source kept verbatim: there is no client-side renderer for it. */
+/**
+ * The mermaid theme, drawn from the one palette: every diagram the room shows
+ * reads as the same paper as the text around it (§6).
+ */
+const THEME = {
+  background: palette.codeBg,
+  primaryColor: palette.accentSoft,
+  primaryTextColor: palette.ink,
+  primaryBorderColor: palette.accentLine,
+  secondaryColor: palette.youSoft,
+  tertiaryColor: palette.card,
+  lineColor: palette.muted,
+  textColor: palette.slate,
+  mainBkg: palette.accentSoft,
+  nodeBorder: palette.accentLine,
+  clusterBkg: palette.paper2,
+  clusterBorder: palette.line2,
+  edgeLabelBackground: palette.codeBg,
+  fontFamily: FAMILY.sans,
+  fontSize: "13px",
+} as const
+
+/** One parser and one renderer for the whole app: `mermaid` is a lazy chunk (§6). */
+let loading: Promise<typeof import("mermaid").default> | undefined
+
+function mermaidOnce() {
+  loading ??= import("mermaid").then((module) => {
+    const mermaid = module.default
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: "base",
+      themeVariables: THEME,
+      flowchart: { htmlLabels: false, curve: "basis" },
+      sequence: { mirrorActors: false },
+    })
+    return mermaid
+  })
+  return loading
+}
+
+let renders = 0
+
+/**
+ * Mermaid source, drawn when the library says it can be. A parse error leaves
+ * the source and the reason on screen instead of a blank frame, and the source
+ * is always one click away (§6).
+ */
 export function MermaidBlock({ source }: MermaidProps) {
+  const host = useRef<TamaguiElement | null>(null)
+  const [drawn, setDrawn] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  const [showSource, setShowSource] = useState(false)
+  const seed = useId().replace(/[^a-zA-Z0-9_-]/g, "")
+
+  useEffect(() => {
+    let dropped = false
+    setDrawn(false)
+    setFailure(undefined)
+    void mermaidOnce()
+      .then((mermaid) => mermaid.render(`mermaid-${seed}-${++renders}`, source))
+      .then(({ svg }) => {
+        if (dropped) return
+        const parsed = new DOMParser().parseFromString(svg, "image/svg+xml")
+        const element = parsed.documentElement
+        if (element.nodeName !== "svg") throw new Error("mermaid returned no svg")
+        const node = document.importNode(element, true)
+        node.removeAttribute("height")
+        node.setAttribute("width", "100%")
+        const target = host.current as HTMLElement | null
+        target?.replaceChildren(node)
+        setDrawn(true)
+      })
+      .catch((error: unknown) => {
+        if (dropped) return
+        setFailure(error instanceof Error ? error.message.split("\n")[0] : "mermaid could not draw it")
+      })
+    return () => {
+      dropped = true
+    }
+  }, [source, seed])
+
+  const body = showSource || failure !== undefined
+
   return (
-    <Block kind="mermaid" note="source kept">
+    <Block
+      kind="mermaid"
+      note={failure === undefined ? (showSource ? "source" : "diagram") : "source · could not draw"}
+    >
       <View
-        backgroundColor={palette.card}
-        borderWidth={1}
-        borderColor={palette.line}
-        borderRadius={9}
-        paddingVertical={10}
-        paddingHorizontal={12}
-        overflow="hidden"
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
+        paddingBottom={9}
       >
+        <Text fontFamily="mono" fontSize={9} lineHeight="9px" color={palette.faint}>
+          {failure === undefined ? "mermaid" : failure}
+        </Text>
+        <View {...pressable(() => setShowSource(!showSource), showSource ? "view diagram" : "view source")} flexDirection="row" alignItems="center" gap={7}>
+          <Text
+            fontFamily="mono"
+            fontSize={9}
+            lineHeight="9px"
+            fontWeight="600"
+            letterSpacing={0.9}
+            textTransform="uppercase"
+            color={palette.muted}
+          >
+            {showSource ? "view diagram" : "view source"}
+          </Text>
+          <Text
+            fontSize={12}
+            lineHeight="12px"
+            fontWeight="600"
+            letterSpacing={0.9}
+            color={palette.faint}
+            transform={showSource ? "rotate(45deg)" : "none"}
+          >
+            +
+          </Text>
+        </View>
+      </View>
+
+      <View display={body ? "none" : "block"} justifyContent="center" minHeight={60}>
+        <View ref={host} />
+        {drawn ? null : (
+          <Text fontFamily="mono" fontSize={9.5} color={palette.faint}>
+            drawing…
+          </Text>
+        )}
+      </View>
+
+      <View display={body ? "block" : "none"}>
         <Text
+          display="block"
           fontFamily="mono"
           fontSize={11.5}
           lineHeight="19.6px"

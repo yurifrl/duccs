@@ -50,6 +50,12 @@ describe("post_block", () => {
     }
   })
 
+  test("reads a block a provider sent as JSON text", () => {
+    const parsed = parseBlock(JSON.stringify(VALID_BLOCKS.text))
+    if ("error" in parsed) throw new Error(parsed.error)
+    expect(parsed.part).toEqual({ type: "text", text: "The router retries twice." })
+  })
+
   test("returns the block as the call's part", async () => {
     const block = blockShape.parse(VALID_BLOCKS.summary)
     const result = await postBlock.execute({ block }, callContext(fakeCore()))

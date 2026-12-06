@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import type { DocumentKind, DocumentWrite } from "./documents"
 import type { ModelRef } from "./duck"
-import { MessagePartSchema, type MessagePart } from "./message"
+import { type MessagePart, MessagePartSchema } from "./message"
 import type { CrashPolicy, ToolSpec, WaitKey } from "./tools"
 
 /** An id of one duck's whole history in one room, kept by the engine (§5). */

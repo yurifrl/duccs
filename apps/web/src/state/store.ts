@@ -1,13 +1,8 @@
-import { z } from "zod"
+import type { z } from "zod"
+
 import {
-  DuckMemorySchema,
-  DuckSpecSchema,
-  MessageSchema,
+  DOCUMENT_BODY_SCHEMAS,
   ProjectSchema,
-  RoomSchema,
-  SurfaceSchema,
-  TabSchema,
-  UnreadSchema,
   WatchListSchema,
   type DocumentEnvelope,
   type DocumentKind,
@@ -21,10 +16,19 @@ import {
   type WatchList,
 } from "@duck/contracts"
 
-/** The files a room watches, from the `room-watch` document the core sends (§4). */
+/**
+ * The files a room watches, from its `room-watch` document (§4). The contract
+ * names the list under `watch`; a core that sends the list itself is read the
+ * same way here, at the one place the document is opened.
+ */
 export function watchOf(store: Store, roomId: string | undefined): WatchList | undefined {
   if (!roomId) return undefined
-  return parseAll(store, "room-watch", WatchListSchema).find((watch) => watch.roomId === roomId)
+  for (const body of bodiesOf(store, "room-watch")) {
+    if (body.roomId !== roomId) continue
+    const list = WatchListSchema.safeParse(body.watch ?? body)
+    if (list.success) return list.data
+  }
+  return undefined
 }
 
 /**
@@ -47,14 +51,25 @@ export function keyOf(kind: DocumentKind, id: string): DocumentKey {
 
 export const EMPTY_STORE: Store = { project: undefined, documents: new Map() }
 
-/** A snapshot replaces the store: the core just told us everything it holds. */
+/**
+ * A snapshot replaces the store: the core just told us everything it holds. A
+ * `room` snapshot is the answer `room.open` gives, and it carries that room's
+ * documents alone, so it merges into what we hold instead of replacing it.
+ */
+export type SnapshotScope = "all" | "room"
+
 export function applySnapshot(
   snapshot: { project: Project; documents: readonly DocumentEnvelope[] },
   previous: Store = EMPTY_STORE,
+  scope: SnapshotScope = "all",
 ): Store {
-  const documents = new Map<DocumentKey, DocumentEnvelope>()
+  const documents =
+    scope === "all" ? new Map<DocumentKey, DocumentEnvelope>() : new Map(previous.documents)
   for (const document of snapshot.documents) {
-    documents.set(keyOf(document.kind, document.id), document)
+    const key = keyOf(document.kind, document.id)
+    const held = documents.get(key)
+    if (held !== undefined && held.version > document.version) continue
+    documents.set(key, document)
   }
   // The project name is the client's own reading of the snapshot's `project`;
   // a body that does not parse leaves the last known name alone.
@@ -74,31 +89,49 @@ export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): 
   return { project: store.project, documents }
 }
 
-function bodiesOf(store: Store, kind: DocumentKind): unknown[] {
-  const bodies: unknown[] = []
+/**
+ * Every body of one kind, each read through the schema the contract names for
+ * it. One kind carries a historical copy beside the current one — a duck's
+ * spec — so a reader that means "what is true now" names the ids it wants.
+ */
+function bodiesOfIn<K extends DocumentKind>(
+  store: Store,
+  kind: K,
+  keep: (id: string) => boolean,
+): Array<z.infer<(typeof DOCUMENT_BODY_SCHEMAS)[K]>> {
+  const schema = DOCUMENT_BODY_SCHEMAS[kind]
+  const bodies: Array<z.infer<(typeof DOCUMENT_BODY_SCHEMAS)[K]>> = []
   for (const document of store.documents.values()) {
-    if (document.kind === kind) bodies.push(document.body)
+    if (document.kind !== kind || !keep(document.id)) continue
+    // The map is per kind; a reader generic over the kind sees the union of
+    // bodies, so the one place it narrows back is here.
+    const parsed = schema.safeParse(document.body) as z.ZodSafeParseResult<
+      z.infer<(typeof DOCUMENT_BODY_SCHEMAS)[K]>
+    >
+    if (parsed.success) bodies.push(parsed.data)
   }
   return bodies
 }
 
-function parseAll<T>(store: Store, kind: DocumentKind, schema: z.ZodType<T>): T[] {
-  const parsed: T[] = []
-  for (const body of bodiesOf(store, kind)) {
-    const result = schema.safeParse(body)
-    if (result.success) parsed.push(result.data)
-  }
-  return parsed
+function bodiesOf<K extends DocumentKind>(
+  store: Store,
+  kind: K,
+): Array<z.infer<(typeof DOCUMENT_BODY_SCHEMAS)[K]>> {
+  return bodiesOfIn(store, kind, () => true)
 }
 
 /** Every room the core sent, in the order the snapshot carried them. */
 export function rooms(store: Store): Room[] {
-  return parseAll(store, "room", RoomSchema)
+  return bodiesOf(store, "room")
 }
 
-/** Every duck the core sent; the roster and the library both read this. */
+/**
+ * Every duck the core sent; the roster and the library both read this. A save
+ * also commits the spec as `duck-spec/<id>@<version>`, the copy a rollback
+ * reads, so the snapshot carries two of each and only the bare id is current.
+ */
 export function ducks(store: Store): DuckSpec[] {
-  return parseAll(store, "duck-spec", DuckSpecSchema)
+  return bodiesOfIn(store, "duck-spec", (id) => !id.includes("@"))
 }
 
 export function findRoom(store: Store, roomId: string | undefined): Room | undefined {
@@ -114,61 +147,58 @@ export function findDuck(store: Store, duckId: string | undefined): DuckSpec | u
 /** A duck's memories, from its own document: the sheet shows and edits them (§3). */
 export function memoriesOf(store: Store, duckId: string | undefined): MemoryEntry[] {
   if (!duckId) return []
-  const memory = parseAll(store, "duck-memory", DuckMemorySchema).find((entry) => entry.duckId === duckId)
+  const memory = bodiesOf(store, "duck-memory").find((entry) => entry.duckId === duckId)
   return memory?.entries ?? []
 }
 
 /** The tabs beside one room's chat, in the order the core sent them (§6). */
 export function tabsOfRoom(store: Store, roomId: string | undefined): Tab[] {
   if (!roomId) return []
-  return parseAll(store, "tab", TabSchema).filter((tab) => tab.roomId === roomId)
+  return bodiesOf(store, "tab").filter((tab) => tab.roomId === roomId)
 }
 
 /** The unread marks of one room, by tab id; the room's own dot is "any of them" (§4). */
 export function unreadOfRoom(store: Store, roomId: string | undefined): Map<string, number> {
   const marks = new Map<string, number>()
   if (!roomId) return marks
-  for (const mark of parseAll(store, "unread", UnreadSchema)) {
+  for (const mark of bodiesOf(store, "unread")) {
     if (mark.roomId === roomId) marks.set(mark.tabId, mark.at)
   }
   return marks
 }
 
+/**
+ * Whether a mark still reports something unread. The core raises a mark with
+ * the message that raised it and moves it forward to `now` when the room is
+ * read, so a tab is unread while the room's last message is at or after the
+ * mark (§4).
+ */
+export function isUnread(at: number, last: Message | undefined): boolean {
+  return last !== undefined && last.at >= at
+}
+
 export function findSurface(store: Store, surfaceId: string | undefined): Surface | undefined {
   if (!surfaceId) return undefined
-  return parseAll(store, "surface", SurfaceSchema).find((surface) => surface.id === surfaceId)
+  return bodiesOf(store, "surface").find((surface) => surface.id === surfaceId)
 }
 
 export function surfacesOfRoom(store: Store, roomId: string | undefined): Surface[] {
   if (!roomId) return []
-  return parseAll(store, "surface", SurfaceSchema).filter((surface) => surface.roomId === roomId)
+  return bodiesOf(store, "surface").filter((surface) => surface.roomId === roomId)
 }
 
 /**
- * The two room-log bodies `packages/contracts` names but does not shape (§12):
- * the index names the segments, and a segment carries a gap-free slice of the
- * log. The client decodes them here, and this is the one place that reads them.
+ * One room's log in reading order: the index names the segments in order, and a
+ * segment carries its slice of the messages, keyed by the header's index (§12).
  */
-const LogIndexBodySchema = z.object({
-  roomId: z.string().min(1),
-  segments: z.array(z.string().min(1)),
-})
-
-const LogSegmentBodySchema = z.object({
-  roomId: z.string().min(1),
-  messages: z.array(MessageSchema),
-})
-
-/** One room's log in reading order: the index's segments, then each segment's messages. */
 export function messagesOfRoom(store: Store, roomId: string | undefined): Message[] {
   if (!roomId) return []
 
-  const segments = new Map<string, Message[]>()
-  for (const document of store.documents.values()) {
-    if (document.kind !== "room-log-segment") continue
-    const result = LogSegmentBodySchema.safeParse(document.body)
-    if (!result.success || result.data.roomId !== roomId) continue
-    segments.set(document.id, result.data.messages)
+  const segments = new Map<number, Message[]>()
+  for (const body of bodiesOf(store, "room-log-segment")) {
+    if (body.roomId !== roomId) continue
+    const held = segments.get(body.index) ?? []
+    segments.set(body.index, [...held, ...body.messages])
   }
 
   const messageIds = new Set<string>()
@@ -183,15 +213,15 @@ export function messagesOfRoom(store: Store, roomId: string | undefined): Messag
 
   let indexed = false
   for (const body of bodiesOf(store, "room-log-index")) {
-    const result = LogIndexBodySchema.safeParse(body)
-    if (!result.success || result.data.roomId !== roomId) continue
+    if (body.roomId !== roomId) continue
     indexed = true
-    for (const segmentId of result.data.segments) take(segments.get(segmentId) ?? [])
+    for (const header of body.segments) take(segments.get(header.index) ?? [])
   }
 
-  // A room whose index has not arrived yet still reads in document order, which
-  // is the order the snapshot carried its segments in.
-  if (!indexed) for (const messages of segments.values()) take(messages)
+  // A room whose index has not arrived yet still reads segment by segment.
+  if (!indexed) {
+    for (const [, messages] of [...segments].sort(([a], [b]) => a - b)) take(messages)
+  }
 
   return ordered
 }

@@ -44,7 +44,10 @@ describe("MarketEntrySchema", () => {
     })
     expect(featured.featured?.rank).toBe(1)
     expect(() =>
-      MarketEntrySchema.parse({ ...entry, featured: { rank: 1, blurb: "x", preview: { source: "page", path: "p" } } }),
+      MarketEntrySchema.parse({
+        ...entry,
+        featured: { rank: 1, blurb: "x", preview: { source: "page", path: "p" } },
+      }),
     ).toThrow()
   })
 
@@ -53,7 +56,29 @@ describe("MarketEntrySchema", () => {
       MarketEntrySchema.parse({
         ...entry,
         kind: "plugin",
-        starterDuck: { id: "d", name: "d", title: "d", description: "d", color: "c", origin: "custom", driver: "model", instructions: "", blind: false, skills: [], capabilities: [], caresAbout: [], routines: [], tabs: { types: [], max: 1 }, limits: { maxTurns: 1, duckCallDepth: 1, turnTimeoutMs: 1, budgetUsd: 1, compaction: { reserveTokens: 1, keepRecentTokens: 1 } } },
+        starterDuck: {
+          id: "d",
+          name: "d",
+          title: "d",
+          description: "d",
+          color: "c",
+          origin: "custom",
+          driver: "model",
+          instructions: "",
+          blind: false,
+          skills: [],
+          capabilities: [],
+          caresAbout: [],
+          routines: [],
+          tabs: { types: [], max: 1 },
+          limits: {
+            maxTurns: 1,
+            duckCallDepth: 1,
+            turnTimeoutMs: 1,
+            budgetUsd: 1,
+            compaction: { reserveTokens: 1, keepRecentTokens: 1 },
+          },
+        },
       }),
     ).toThrow()
   })

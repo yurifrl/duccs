@@ -113,9 +113,17 @@ export interface DuckDriver {
   run(input: DuckInput): Promise<MessagePart[]>
 }
 
-/** A package of tools, a prompt section and optionally a tab type (§3). */
+/** A package of tools, a prompt section and optionally tab types (§3). */
 export interface Capability {
   id: string
+  /** The one line a duck's sheet shows for it (§3, §11). */
+  description: string
+  /**
+   * Its own config, as the schema the sheet builds a form from (§3, §11). The
+   * core converts it to JSON Schema for the wire, so the app knows no
+   * capability's fields in advance.
+   */
+  configSchema: z.ZodTypeAny
   /**
    * Its tools; §5 lists every one the app ships. They register through the
    * capability alone — a plugin does not also list them flat as `tools` (§2).
@@ -123,8 +131,8 @@ export interface Capability {
   tools: Tool[]
   /** What the duck is told it can do. */
   promptSection: string
-  /** The tab type it may own, when it registers one. */
-  tabType?: string
+  /** The tab types a duck holding it may own (§6). */
+  tabTypes?: string[]
   replay: "real" | "recorded" | "refused"
 }
 

@@ -1,5 +1,7 @@
 import { join } from "node:path"
 
+import { z } from "zod"
+
 import {
   type ChangeCursor,
   type CoreServices,
@@ -13,8 +15,11 @@ import {
   REACTION_RECORD_TTL_DAYS,
   type Project,
   type ProjectPaths,
+  type RegisteredCapability,
+  type RegisteredTabType,
   type Room,
   type Settings,
+  type SurfacePort,
   type WakeEvent,
   type WakeRequest,
 } from "@duck/contracts"
@@ -27,6 +32,7 @@ import {
 import { type ClientHub, type SnapshotPayload, createClientHub } from "./client/connection"
 import { type TurnClock, createTurnClock } from "./ducks/clock"
 import { type ChangeContext, turnInput } from "./ducks/input"
+
 import { messageText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
@@ -43,12 +49,18 @@ import { type RegistrationTables, createTableSet } from "./plugins/registrations
 import { type RoomLog, openRoomLog } from "./rooms/log"
 import { ensurePaths } from "./storage/paths"
 import { type RoomStore, openRoomStore } from "./rooms/rooms"
-import { type SurfaceStore, openSurfaceStore } from "./rooms/surfaces"
+
+import { openSurfaceStore } from "./rooms/surfaces"
 import { type ReactionStore, openReactionStore } from "./rooms/reactions"
 import { type WatchStore, openWatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
 import { type StorageLock, StorageLockError, acquireLock } from "./storage/lock"
 import { migrate } from "./storage/migrations"
+
+/** A capability's own config as the wire carries it: JSON Schema, so the sheet builds a form (§3, §11). */
+function configSchemaOf(schema: z.ZodTypeAny): Record<string, unknown> {
+  return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>
+}
 
 /**
  * The core (§1, §2): the seven parts the app is made of, assembled from what the
@@ -87,16 +99,6 @@ export interface CoreOptions {
   now?: () => number
 }
 
-/**
- * What the host hands a plugin, plus the surface store (§6). `surfaces` is the
- * one member `CoreServices` does not carry yet: a canvas capability drafts and
- * promotes through it, so it rides the same object the contract names and
- * arrives the moment the contract admits the field.
- */
-export interface CoreServiceSet extends Omit<CoreServices, "ids" | "unload"> {
-  readonly surfaces: SurfaceStore
-}
-
 export interface Core {
   readonly paths: ProjectPaths
   readonly project: Project
@@ -105,7 +107,7 @@ export interface Core {
   readonly documents: DocumentStore
   readonly rooms: RoomStore
   readonly roomLog: RoomLog
-  readonly surfaces: SurfaceStore
+  readonly surfaces: SurfacePort
   readonly watch: WatchStore
   readonly registry: DuckRegistry
   readonly session: DuckSession
@@ -116,7 +118,7 @@ export interface Core {
   readonly clients: ClientHub
   readonly commands: CommandTable
   /** What the host hands a plugin, before it adds `ids` and `unload` (§2). */
-  readonly services: CoreServiceSet
+  readonly services: Omit<CoreServices, "ids" | "unload">
   /** Fires one event: routes it, runs the ducks it wakes, and follows their wakes (§4). */
   wake(event: WakeEvent, requested?: readonly WakeRequest[]): Promise<void>
   /** Answers a parked call by its conversation and call id (§5). */
@@ -197,6 +199,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       },
       // A call that drafted a surface publishes it with the call's own result, so a
       // version never lands without the part that names it (§6 step 4).
+      discards: (conversationId) => surfaces.discard(conversationId),
       promotes: (conversationId) => surfaces.promote(conversationId),
       progress: (live) => {
         clock.mark(conversationFor(live.roomId, live.duckId), "partCommitted")
@@ -218,6 +221,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       paths,
       clock,
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+      onTurn: (edge) => clients.turn(edge),
       ...(options.settings?.defaultModel === undefined
         ? {}
         : { defaultModel: options.settings.defaultModel }),
@@ -237,7 +241,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
     })
 
-    const services: CoreServiceSet = {
+    const services: Omit<CoreServices, "ids" | "unload"> = {
       engine,
       pages: options.pages,
       watch,
@@ -431,7 +435,28 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const listed = await documents.list(kind)
         documents_.push(...listed.filter((document) => inRoom(document, roomId)))
       }
-      return { documents: documents_, views: viewsOf() }
+      return { documents: documents_, views: viewsOf(), ...registrationsOf() }
+    }
+
+    /** What the host registered, as the client reads it: no capability is hardcoded (§3, §6, §11). */
+    function registrationsOf(): Omit<SnapshotPayload, "documents" | "views"> {
+      const tables = plugins.registrations()
+      const capabilities: RegisteredCapability[] = Object.values(tables.capabilities)
+        .map((capability) => ({
+          id: capability.id,
+          description: capability.description,
+          configSchema: configSchemaOf(capability.configSchema),
+          tabTypes: [...(capability.tabTypes ?? [])],
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id))
+      const tabTypes: RegisteredTabType[] = Object.values(tables.tabTypes)
+        .map((tabType) => ({
+          id: tabType.id,
+          title: tabType.title,
+          ...(tabType.renderer === undefined ? {} : { renderer: tabType.renderer }),
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id))
+      return { capabilities, tabTypes, renderers: Object.keys(tables.renderers).sort() }
     }
 
     /** The prebuilt browser module each plugin ships, and the tab types it draws (§6). */

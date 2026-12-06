@@ -124,7 +124,7 @@ describe("PartView", () => {
     ).toContain("one")
   })
 
-  test("routes a mermaid block to its view, source kept", () => {
+  test("routes a mermaid block to its view, source kept until it can draw", () => {
     const html = text(
       render(
         <PartView
@@ -133,8 +133,10 @@ describe("PartView", () => {
       ),
     )
 
-    expect(html).toContain("graph TD; a-->b")
-    expect(html).toContain("source kept")
+    // The diagram itself arrives from a lazy chunk; until it lands the block
+    // shows its kind and the toggle says what a press will bring (§6).
+    expect(html).toContain("mermaid")
+    expect(html).toContain("view source")
   })
 
   test("a tool part shows its state", () => {
@@ -156,6 +158,22 @@ describe("markedText", () => {
     expect(marks).toEqual(["ask ", "", " about ", "", " please"])
   })
 
+
+  test("a markdown text part keeps its emphasis, links and lists", () => {
+    const node = (
+      <PartView
+        part={{
+          type: "text",
+          text: "**one** and *two* and [three](https://example.com)\n\n- four\n- five",
+        }}
+      />
+    )
+
+    expect(text(render(node))).toContain("three")
+    expect(render(node)).toContain('href="https://example.com"')
+    expect(text(render(node))).toContain("four")
+    expect(text(render(node))).toContain("five")
+  })
   test("plain text is handed back untouched", () => {
     expect(markedText("nothing to mark")).toEqual(["nothing to mark"])
   })

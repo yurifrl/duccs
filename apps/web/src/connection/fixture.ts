@@ -1,4 +1,4 @@
-import type { DocumentEnvelope, Message, Project } from "@duck/contracts"
+import type { DocumentEnvelope, Message, Project, RoomLogSegmentHeader } from "@duck/contracts"
 
 export const MOCK_PROJECT: Project = { name: "rubber-duck", root: "/Users/yuri/src/rubber-duck" }
 
@@ -24,6 +24,20 @@ const BASE = 1765000000000
 const STEP = 60000
 /** The mock clock: one message per minute from a fixed base, so `at(n)` reads as "the nth minute". */
 const at = (n: number): number => BASE + STEP * n
+
+/**
+ * One log segment's header as the index lists it (§12): how many messages the
+ * segment holds, and how many JSON bytes they took — the same count the core's
+ * log keeps as it appends.
+ */
+export const segmentHeader = (index: number, messages: Message[]): RoomLogSegmentHeader => ({
+  index,
+  count: messages.length,
+  bytes: messages.reduce(
+    (total, message) => total + new TextEncoder().encode(JSON.stringify(message)).length,
+    0,
+  ),
+})
 
 const DUCK_LIMITS = {
   maxTurns: 12,
@@ -748,6 +762,19 @@ const CATALOG_MESSAGES: Message[] = [
       },
     ],
   },
+  {
+    id: "m-messages-catalog-21",
+    roomId: "messages-catalog",
+    author: "docs",
+    at: at(21),
+    parts: [
+      {
+        type: "data-mermaid",
+        // A source mermaid cannot parse: the block keeps the text and says so.
+        data: { source: "flowchart TD\n  A[take one] --> B{seen?" },
+      },
+    ],
+  },
 ]
 
 const ROSTER = ["duck", "syntax", "structures", "canvas", "watch", "docs", "explainer", "html"]
@@ -1135,19 +1162,19 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
 
   {
     kind: "unread",
-    id: "unread/one-pass/one-pass-files",
+    id: "one-pass:one-pass-files",
     version: 1,
     body: { roomId: "one-pass", tabId: "one-pass-files", at: at(9) },
   },
   {
     kind: "unread",
-    id: "unread/messages-catalog/messages-catalog-canvas",
+    id: "messages-catalog:messages-catalog-canvas",
     version: 1,
     body: { roomId: "messages-catalog", tabId: "messages-catalog-canvas", at: at(19) },
   },
   {
     kind: "unread",
-    id: "unread/messages-catalog/messages-catalog-files",
+    id: "messages-catalog:messages-catalog-files",
     version: 1,
     body: { roomId: "messages-catalog", tabId: "messages-catalog-files", at: at(20) },
   },
@@ -1156,25 +1183,25 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "room-log-index",
     id: "room-log-index/one-pass",
     version: 1,
-    body: { roomId: "one-pass", segments: ["room-log-segment/one-pass/0001"] },
+    body: { roomId: "one-pass", segments: [segmentHeader(1, ONEPASS_MESSAGES)] },
   },
   {
     kind: "room-log-index",
     id: "room-log-index/messages-catalog",
     version: 1,
-    body: { roomId: "messages-catalog", segments: ["room-log-segment/messages-catalog/0001"] },
+    body: { roomId: "messages-catalog", segments: [segmentHeader(1, CATALOG_MESSAGES)] },
   },
 
   {
     kind: "room-log-segment",
-    id: "room-log-segment/one-pass/0001",
+    id: "one-pass:1",
     version: 1,
-    body: { roomId: "one-pass", messages: ONEPASS_MESSAGES },
+    body: { roomId: "one-pass", index: 1, messages: ONEPASS_MESSAGES },
   },
   {
     kind: "room-log-segment",
-    id: "room-log-segment/messages-catalog/0001",
+    id: "messages-catalog:1",
     version: 1,
-    body: { roomId: "messages-catalog", messages: CATALOG_MESSAGES },
+    body: { roomId: "messages-catalog", index: 1, messages: CATALOG_MESSAGES },
   },
 ]

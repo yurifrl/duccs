@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
-import { MessagePartSchema, MessageSchema, type Message, type MessagePart } from "../src/message"
+import { type Message, type MessagePart, MessagePartSchema, MessageSchema } from "../src/message"
 
 describe("MessagePart", () => {
   test("accepts text", () => {
-    expect(MessagePartSchema.parse({ type: "text", text: "hi" })).toEqual({ type: "text", text: "hi" })
+    expect(MessagePartSchema.parse({ type: "text", text: "hi" })).toEqual({
+      type: "text",
+      text: "hi",
+    })
   })
 
   test("accepts an open tool part", () => {
@@ -43,8 +46,6 @@ describe("Message", () => {
   })
 
   test("rejects a message with no parts", () => {
-    expect(() =>
-      MessageSchema.parse({ id: "m1", roomId: "r1", author: "you", at: 1 }),
-    ).toThrow()
+    expect(() => MessageSchema.parse({ id: "m1", roomId: "r1", author: "you", at: 1 })).toThrow()
   })
 })

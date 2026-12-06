@@ -4,7 +4,7 @@ import { Text, View } from "tamagui"
 import { DiffBlock } from "../blocks/Diff"
 import { PartView } from "../catalog"
 import { palette } from "../theme"
-import { markedText } from "../marks"
+import { Markdown } from "../marks"
 import { Avatar, type Tint } from "./Avatar"
 import { pressable } from "./pressable"
 
@@ -159,18 +159,41 @@ function Head({
   when,
   editFile,
   blind,
+  system,
 }: {
   author: MessageAuthorView | undefined
   when: number
   editFile?: string
   blind: boolean
+  system: boolean
 }) {
   const tint = author?.tint ?? "you"
   return (
     <View flexDirection="row" alignItems="center" gap={8} minHeight={24} marginBottom={6}>
-      <Text fontFamily="sans" fontSize={12.5} lineHeight="19.375px" fontWeight="650" letterSpacing={0.125} color={TINT_FG[tint]}>
-        {author?.name ?? "you"}
-      </Text>
+      {system ? (
+        <Text
+          fontFamily="mono"
+          fontSize={9.5}
+          lineHeight="9.5px"
+          fontWeight="600"
+          letterSpacing={0.855}
+          textTransform="uppercase"
+          color={palette.faint}
+        >
+          system
+        </Text>
+      ) : (
+        <Text
+          fontFamily="sans"
+          fontSize={12.5}
+          lineHeight="19.375px"
+          fontWeight="650"
+          letterSpacing={0.125}
+          color={TINT_FG[tint]}
+        >
+          {author?.name ?? "you"}
+        </Text>
+      )}
       {author?.role === undefined ? null : (
         <Text
           fontFamily="mono"
@@ -276,23 +299,34 @@ export function Message({
   names,
   replies,
   onReply,
+  live = false,
 }: {
   message: Message
   author: MessageAuthorView | undefined
   names: readonly string[]
   replies: number
   onReply: () => void
+  live?: boolean
 }) {
-  const mine = author === undefined
+  const mine = message.author === "you"
+  const system = author === undefined && !mine
   const edit = message.parts.length === 1 ? message.parts.filter(isEdit).at(0) : undefined
   const editFile = edit?.data.file
+  // A blind duck's card is the only thing it can post; the badge would repeat
+  // what the card already says (§3, §6).
+  const blind = author?.blind === true && edit === undefined
 
   return (
     <View display="grid" gridTemplateColumns="25px minmax(0,1fr)" gap={10} alignItems="start">
-      <Avatar name={author?.name ?? "you"} tint={author?.tint ?? "you"} />
+      {system ? <View /> : <Avatar name={author?.name ?? "you"} tint={author?.tint ?? "you"} />}
       <View minWidth={0}>
-        <Head author={author} when={message.at} editFile={editFile} blind={author?.blind === true} />
-
+        <Head
+          author={author}
+          when={message.at}
+          editFile={editFile}
+          blind={blind}
+          system={system}
+        />
         {mine ? (
           <View
             backgroundColor={palette.bubble}
@@ -301,7 +335,6 @@ export function Message({
             borderRadius={12}
             paddingVertical={10}
             maxWidth={560}
-            
           >
             <Text fontFamily="sans" fontSize={13} lineHeight="20.8px" color="#3c443a">
               <Mentions text={textOf(message.parts)} names={names} />
@@ -309,23 +342,39 @@ export function Message({
             <Refs refs={message.refs ?? []} />
           </View>
         ) : edit === undefined ? (
-          <View borderLeftWidth={2} borderColor={TINT_RULE[author?.tint ?? "duck"]} paddingLeft={13} paddingVertical={1}>
-            {message.parts.map((part, index) =>
-              index === 0 && isText(part) ? (
-                <Lead key={index} text={part.text} />
-              ) : (
-                <PartView key={index} part={part} />
-              ),
-            )}
-            <Refs refs={message.refs ?? []} />
-          </View>
+          message.parts.length === 0 ? null : (
+            <View borderLeftWidth={2} borderColor={TINT_RULE[author?.tint ?? "duck"]} paddingLeft={13} paddingVertical={1}>
+              {message.parts.map((part, index) =>
+                index === 0 && isText(part) ? (
+                  <Lead key={index} text={part.text} />
+                ) : (
+                  <PartView key={index} part={part} />
+                ),
+              )}
+              <Refs refs={message.refs ?? []} />
+            </View>
+          )
         ) : (
           <DiffBlock data={edit.data} framed={false} />
         )}
 
         <View flexDirection="row" alignItems="center" marginTop={7} minHeight={14}>
+          {live ? (
+            <Text
+              fontFamily="mono"
+              fontSize={9}
+              lineHeight="10.8px"
+              fontWeight="500"
+              letterSpacing={0.54}
+              textTransform="uppercase"
+              color={palette.faint}
+            >
+              {message.parts.length === 0 ? "thinking…" : "writing…"}
+            </Text>
+          ) : null}
           <View
             {...pressable(onReply, "reply in thread")}
+            display={live ? "none" : "flex"}
             borderWidth={1}
             borderColor={replies > 0 ? "#d3e3d7" : "transparent"}
             backgroundColor={replies > 0 ? palette.accentSoft : "transparent"}
@@ -355,16 +404,9 @@ export function Message({
 /** A duck's opening paragraph: the serif lead the room reads first (§6). */
 function Lead({ text }: { text: string }) {
   return (
-    <Text
-      maxWidth="70ch"
-      fontFamily="serif"
-      fontSize={14}
-      lineHeight="22.68px"
-      color="#3f3a32"
-      whiteSpace="pre-wrap"
-    >
-      {markedText(text)}
-    </Text>
+    <View maxWidth="70ch">
+      <Markdown text={text} tone="lead" />
+    </View>
   )
 }
 

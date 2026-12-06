@@ -61,6 +61,8 @@ export interface ToolPipelineOptions {
    * the call's result (§6 step 4). Empty when the call drafted nothing.
    */
   promotes(conversationId: string): Promise<DocumentWrite[]>
+  /** Drops the drafts one failed call wrote, so nothing it built is published (§6). */
+  discards(conversationId: string): Promise<void>
   /** Streams a part into the room while the turn still runs (§5, §11). */
   progress(live: LivePart): void
 }
@@ -165,22 +167,26 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       return
     }
 
-    await commitResult(call, settled, stream)
+    await commitResult(call, settled, stream, await options.promotes(call.conversationId))
   }
 
+  /**
+   * A call that failed leaves no version: the drafts it wrote are dropped, and
+   * only the result that says it failed lands (§6 steps 3–4).
+   */
   async function settle(call: ParkedCall, output: string): Promise<void> {
-    await commitResult(call, { output })
+    await options.discards(call.conversationId)
+    await commitResult(call, { output }, undefined, [])
   }
 
   async function commitResult(
     call: ParkedCall,
     result: ToolResultWithWrites,
-    stream?: (part: MessagePart) => void,
+    stream: ((part: MessagePart) => void) | undefined,
+    promoted: DocumentWrite[],
   ): Promise<void> {
-    // The drafts this call wrote are promoted here, in the same commit as the
-    // result and the part that names the version, so a version never lands
-    // without the call that made it (§5 step 4, §6 step 4).
-    const promoted = await options.promotes(call.conversationId)
+    // The drafts this call wrote are promoted by the result's commit, so a
+    // version never lands without the call that made it (§5 step 4, §6 step 4).
     const documents = [...(result.documents ?? []), ...promoted]
     const unit: CommitUnit = {
       conversation: call.conversationId,

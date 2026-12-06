@@ -1,5 +1,7 @@
+import type { DocumentWrite } from "./documents"
 import type { DuckInput, DuckSpec } from "./duck"
 import type { ConversationEntry } from "./engine"
+import type { CanvasTab, StoredSurface, Surface, SurfaceInput, SurfaceWriteInput } from "./surface"
 import type { WaitKey } from "./tools"
 
 /**
@@ -59,4 +61,40 @@ export interface TurnPort {
    * come back, so a driver keeps no cursor and no ref of its own (§5).
    */
   run(input: DuckInput): Promise<ConversationEntry[]>
+}
+
+/**
+ * The surface store behind a canvas (§6): versions, drafts and the tabs they
+ * are drawn in. A plugin that carries the `canvas` capability reaches it here
+ * and never owns a version table of its own.
+ */
+export interface SurfacePort {
+  /** Creates a surface and its first version. */
+  create(input: SurfaceInput): Promise<StoredSurface>
+  /** Writes version N+1, reusing any bytes that did not change. */
+  write(surfaceId: string, input: SurfaceWriteInput): Promise<StoredSurface>
+  /**
+   * Writes the draft the next version would have, without publishing it (§6 step
+   * 2). Progress commits call this at most once a second; the body comes back so
+   * the next patch starts from it.
+   */
+  draft(conversationId: string, surfaceId: string, input: SurfaceWriteInput): Promise<StoredSurface>
+  /**
+   * The writes that publish every draft one conversation made, as version N+1
+   * with its tab marked unseen (§6 step 4). The caller commits them together
+   * with the call's result and the part that names it, so a version and its
+   * message land in one document write.
+   */
+  promote(conversationId: string): Promise<DocumentWrite[]>
+  /**
+   * One version, or the current bytes when `version` is left out: the draft
+   * while a call builds, else the newest published version (§6).
+   */
+  read(surfaceId: string, version?: number): Promise<StoredSurface | undefined>
+  /** Every published version of one surface, oldest first. */
+  versions(surfaceId: string): Promise<Surface[]>
+  /** The surfaces and canvases of one room, newest published version of each. */
+  list(roomId: string): Promise<StoredSurface[]>
+  /** The room's canvas tabs, with the version each one shows (§6). */
+  listTabs(roomId: string): Promise<CanvasTab[]>
 }

@@ -3,6 +3,8 @@ import { WIRE_VERSION } from "../src/limits"
 import {
   COMMAND_NAMES,
   COMMAND_PAYLOAD_SCHEMAS,
+  type CommandReply,
+  EVENT_NAMES,
   EVENT_PAYLOAD_SCHEMAS,
   PLUGIN_FILE_PATH,
   REPLY_TYPE,
@@ -10,9 +12,8 @@ import {
   SURFACE_PAGE_PATH,
   WIRE_SOCKET_PATH,
   WIRE_TOKEN_PARAM,
-  WireFrameSchema,
-  type CommandReply,
   type WireCommand,
+  WireFrameSchema,
 } from "../src/wire"
 
 describe("COMMAND_PAYLOAD_SCHEMAS", () => {
@@ -22,9 +23,9 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
 
   test("message.post carries a room, text and optional thread (§6, §11)", () => {
     const schema = COMMAND_PAYLOAD_SCHEMAS["message.post"]
-    expect(
-      schema.parse({ roomId: "room-1", text: "look", threadRoot: "msg-1" }).threadRoot,
-    ).toBe("msg-1")
+    expect(schema.parse({ roomId: "room-1", text: "look", threadRoot: "msg-1" }).threadRoot).toBe(
+      "msg-1",
+    )
     expect(() => schema.parse({ text: "look" })).toThrow()
   })
 
@@ -112,19 +113,53 @@ describe("ReplyFrameSchema", () => {
 })
 
 describe("EVENT_PAYLOAD_SCHEMAS", () => {
-  test("a snapshot names the project, ships document envelopes and the views to import (§11, §12)", () => {
+  test("a snapshot names the project, ships envelopes, the views and the registries the app reads (§11, §12)", () => {
     const payload = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
       project: { name: "rubber-duck", root: "/tmp/rubber-duck" },
       documents: [{ kind: "room", id: "room-1", version: 3, body: { name: "Room" } }],
       views: [{ pluginId: "watcher", path: "dist/files-tab.js", tabTypes: ["files"] }],
+      capabilities: [
+        {
+          id: "blocks",
+          description: "Posts a rendered answer.",
+          configSchema: { type: "object", properties: {} },
+          tabTypes: [],
+        },
+      ],
+      tabTypes: [{ id: "files", title: "Files" }],
+      renderers: ["json-render"],
     })
     expect(payload.project.name).toBe("rubber-duck")
     expect(payload.documents[0]?.version).toBe(3)
     expect(payload.views[0]?.tabTypes).toEqual(["files"])
+    expect(payload.capabilities[0]?.description).toBe("Posts a rendered answer.")
+    expect(payload.tabTypes[0]?.title).toBe("Files")
+    expect(payload.renderers).toEqual(["json-render"])
+  })
+
+  test("a capability without its config schema is refused, so no sheet invents fields (§3, §11)", () => {
+    expect(() =>
+      EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
+        project: { name: "p", root: "/r" },
+        documents: [],
+        views: [],
+        capabilities: [{ id: "blocks", description: "", tabTypes: [] }],
+        tabTypes: [],
+        renderers: [],
+      }),
+    ).toThrow()
   })
 
   test("a snapshot without a project is refused (§11)", () => {
-    expect(() => EVENT_PAYLOAD_SCHEMAS.snapshot.parse({ documents: [], views: [] })).toThrow()
+    expect(() =>
+      EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
+        documents: [],
+        views: [],
+        capabilities: [],
+        tabTypes: [],
+        renderers: [],
+      }),
+    ).toThrow()
   })
 
   test("progress streams one part of a turn, keyed by the slot it replaces (§5, §11)", () => {
@@ -137,6 +172,39 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
     })
     expect(payload.part.type).toBe("text")
     expect(payload.slot).toBe(2)
+  })
+
+  test("every event has a payload schema (§11)", () => {
+    expect(Object.keys(EVENT_PAYLOAD_SCHEMAS).sort()).toEqual([...EVENT_NAMES].sort())
+  })
+
+  test("a turn marks its start and its settle, and says how it ended (§2, §4, §5)", () => {
+    const started = EVENT_PAYLOAD_SCHEMAS.turn.parse({
+      roomId: "room-1",
+      duckId: "duck-1",
+      turnId: "sub-1",
+      state: "started",
+    })
+    expect(started.state).toBe("started")
+    expect(started.outcome).toBeUndefined()
+
+    const settled = EVENT_PAYLOAD_SCHEMAS.turn.parse({
+      roomId: "room-1",
+      duckId: "duck-1",
+      turnId: "sub-1",
+      state: "settled",
+      outcome: { status: "parked", tokens: 12, costUsd: 0.001 },
+    })
+    expect(settled.outcome?.status).toBe("parked")
+
+    expect(() =>
+      EVENT_PAYLOAD_SCHEMAS.turn.parse({
+        roomId: "room-1",
+        duckId: "duck-1",
+        turnId: "sub-1",
+        state: "done",
+      }),
+    ).toThrow()
   })
 })
 

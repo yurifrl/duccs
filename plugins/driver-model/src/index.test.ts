@@ -63,7 +63,9 @@ function fakeCore(entries: ConversationEntry[] = []) {
         return entries
       },
     },
-    pages: { file: () => "", page: () => "" },
+    pages: { file: () => "", page: () => "", publish: () => {} },
+    // The driver never touches a surface; the stubs beside it are cast the same way (§6).
+    surfaces: {} as CoreServices["surfaces"],
     unload: () => {},
   }
   return { services, turns }

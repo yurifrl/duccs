@@ -16,6 +16,7 @@ import type {
   PageServer,
   SqlValue,
   StoredDocument,
+  SurfacePort,
   WaitRef,
 } from "@duck/contracts"
 
@@ -308,11 +309,29 @@ export function scriptedEngine(): ScriptedEngine {
   }
 }
 
-/** Page URLs for a plugin's files and a published page. */
+/** Page URLs for a plugin's files and a published page; `publish` has nothing to write to. */
 export function fakePages(): PageServer {
   return {
     file: (pluginId, path) => `core://${pluginId}/${path}`,
     page: (roomId, surfaceId, version) => `core://${roomId}/${surfaceId}/${version}`,
+    publish: () => {},
+  }
+}
+
+/** The surface store, with no surface behind it: a capability in a test owns its own (§6). */
+export function fakeSurfaces(): SurfacePort {
+  const nothing = async () => {
+    throw new Error("no surfaces in this test")
+  }
+  return {
+    create: nothing,
+    write: nothing,
+    draft: nothing,
+    promote: async () => [],
+    read: async () => undefined,
+    versions: async () => [],
+    list: async () => [],
+    listTabs: async () => [],
   }
 }
 
@@ -361,6 +380,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     unload: () => {},
     engine,
     pages: fakePages(),
+    surfaces: fakeSurfaces(),
     watch: {
       projectRoot: "/tmp/project",
       lists: async () => [],

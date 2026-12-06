@@ -106,18 +106,23 @@ export type SurfaceBridgeMessage = z.infer<typeof SurfaceBridgeMessageSchema>
  * One framed body (§6): a published page, which carries the nonce its mount
  * minted, or an outside site pointed at its own URL, which never receives one.
  */
-export type SurfaceFrame =
-  | { kind: "page"; url: string; nonce: string }
-  | { kind: "site"; url: string }
+export const SurfaceFrameSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("page"), url: z.string().min(1), nonce: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("site"), url: z.string().min(1) }).strict(),
+])
+export type SurfaceFrame = z.infer<typeof SurfaceFrameSchema>
 
 /**
  * A published page's `page.json`, written into its folder at publish time: the
- * extra origins its own scripts may reach, which the core turns into the page's
- * CSP (§6). A page's script and style bytes are inline, so without this a page
- * that fetches would be broken by its own policy.
+ * origins its own bytes may reach, which the core turns into the page's CSP
+ * (§6). A page's script and style bytes are inline, so without this a page that
+ * fetches would be broken by its own policy.
  */
 export const PageManifestSchema = z.object({
+  /** The origins its scripts may fetch and post to (`connect-src`). */
   connectSrc: z.array(z.string().min(1)).optional(),
+  /** The origins it may frame (`frame-src`) — the site an html canvas shows. */
+  frameSrc: z.array(z.string().min(1)).optional(),
 })
 export type PageManifest = z.infer<typeof PageManifestSchema>
 
@@ -185,4 +190,42 @@ export type CanvasCapabilityConfig = z.infer<typeof CanvasCapabilityConfigSchema
 export const CANVAS_TAB_PREFIX = "canvas."
 export function canvasTabType(renderer: SurfaceRenderer): string {
   return `${CANVAS_TAB_PREFIX}${renderer}`
+}
+
+/** The inputs a new surface is created with (§6). */
+export interface SurfaceInput {
+  roomId: string
+  duckId: string
+  renderer: SurfaceRenderer
+  placement: SurfacePlacement
+  title?: string
+  /** The layout: what the renderer walks. */
+  structure: unknown
+  /** The data it points at. */
+  body: unknown
+}
+
+/** What a write publishes: the next version's layout, data and title (§6). */
+export interface SurfaceWriteInput {
+  structure: unknown
+  body: unknown
+  title?: string
+}
+
+/** One surface version with the bytes it resolves to (§6). */
+export interface StoredSurface {
+  surface: Surface
+  structure: unknown
+  body: unknown
+}
+
+/** One canvas tab, the duck that owns it and the version it shows (§6). */
+export interface CanvasTab {
+  tabId: string
+  title: string
+  /** `canvas.<renderer>`. */
+  type: string
+  surfaceId: string
+  ownerDuckId: string
+  version: number
 }

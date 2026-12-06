@@ -1,4 +1,4 @@
-import type { MessagePart, ParkedCall, Tool } from "@duck/contracts"
+import type { DocumentWrite, MessagePart, ParkedCall, Tool } from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 import { z } from "zod"
 
@@ -43,27 +43,35 @@ function parked(name: string, args: unknown, callId = "call_1"): ParkedCall {
     conversationId: CONVERSATION,
     wait: { taskId: "task_1", key: "engine_key" },
     callId,
+    afterCrash: "interrupt",
     name,
     args,
-    afterCrash: "rerun",
   }
 }
 
-function pipelineFor(tools: readonly Tool[], options: { owner?: boolean } = {}) {
+function pipelineFor(
+  tools: readonly Tool[],
+  options: {
+    owner?: boolean
+    promotes?: (conversationId: string) => Promise<DocumentWrite[]>
+    discards?: (conversationId: string) => Promise<void>
+  } = {},
+) {
   const engine = scriptedEngine()
   const hooks = createHookBus({ log: quietLogger() })
   const waits = createWaitTable()
   const pipeline = createToolPipeline({
     engine,
-    hooks,
     log: quietLogger(),
+    hooks,
+    promotes: options.promotes ?? (async () => []),
+    discards: options.discards ?? (async () => {}),
     waits,
     services: () => fakeServices(),
     tools: () => new Map(tools.map((tool) => [tool.name, tool])),
     owner: async () =>
       options.owner === false ? undefined : { spec: DUCK, mounts: { "/work": "/tmp/work" } },
     progress: () => {},
-    promotes: async () => [],
   })
   return { engine, hooks, waits, pipeline }
 }
@@ -122,6 +130,47 @@ describe("the tool pipeline", () => {
     const entries = await engine.reader.entries(CONVERSATION)
     expect(entries[0]?.part).toEqual({ type: "text", text: "a card" })
     expect(entries[0]?.content).toBe("posted")
+  })
+
+  test("a version, its part and its result land in one commit, or none of them does", async () => {
+    const version = { kind: "surface", id: "surface_1@1", body: { version: 1 } } as const
+    const dropped: string[] = []
+    const { engine, pipeline } = pipelineFor([block], {
+      promotes: async () => [version],
+      discards: async (conversationId) => void dropped.push(conversationId),
+    })
+    engine.park(parked("post_blocks", { text: "a card" }))
+    await pipeline.drain(CONVERSATION, TURN)
+
+    expect(engine.stored.get("surface\u0000surface_1@1")?.body).toEqual({ version: 1 })
+    expect((await engine.reader.entries(CONVERSATION))[0]?.content).toBe("posted")
+    expect(dropped).toEqual([])
+
+    engine.park(parked("post_blocks", { text: "a second card" }, "call_2"))
+    engine.failNextCommit()
+    await expect(pipeline.drain(CONVERSATION, TURN)).rejects.toThrow()
+    expect(engine.stored.get("surface\u0000surface_1@1")?.version).toBe(1)
+    expect(await engine.reader.entries(CONVERSATION)).toHaveLength(1)
+  })
+
+  test("a call that failed drops the drafts it wrote and publishes no version", async () => {
+    const dropped: string[] = []
+    const failing: Tool = {
+      ...block,
+      execute: async () => {
+        throw new Error("the renderer refused the layout")
+      },
+    }
+    const { engine, pipeline } = pipelineFor([failing], {
+      promotes: async () => [{ kind: "surface", id: "surface_1@1", body: { version: 1 } }],
+      discards: async (conversationId) => void dropped.push(conversationId),
+    })
+    engine.park(parked("post_blocks", { text: "a card" }))
+    await pipeline.drain(CONVERSATION, TURN)
+
+    expect(dropped).toEqual([CONVERSATION])
+    expect(engine.stored.size).toBe(0)
+    expect((await engine.reader.entries(CONVERSATION))[0]?.part).toBeUndefined()
   })
 
   test("tool.before may rewrite the arguments the call runs with", async () => {

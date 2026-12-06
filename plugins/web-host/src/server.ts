@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from "node:fs"
-import { join, sep } from "node:path"
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join, sep } from "node:path"
 
 import {
   PageManifestSchema,
@@ -143,7 +143,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     const served = fileAt(under(folder, path.filter((part) => part !== "").join("/") || APP_ENTRY))
     if (served === undefined) return undefined
     const headers = new Headers(served.headers)
-    headers.set("content-security-policy", `${PAGE_CSP}; ${connectSrc(folder)}`)
+    headers.set("content-security-policy", `${PAGE_CSP}; ${pagePolicy(folder)}`)
     return new Response(served.body, { headers })
   }
 
@@ -214,6 +214,30 @@ export function createWebHost(options: WebHostOptions): WebHost {
       page(roomId, surfaceId, version) {
         return `${origin}${PAGE_PREFIX}${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
       },
+      publish(surfaceId, version, files) {
+        const base = under(options.pubDir, surfaceId)
+        if (base === undefined) return
+        const folder = join(base, `v${version}`)
+        const staging = `${folder}.staging`
+        // The folder lands by rename, so a request never sees a half-copied
+        // version: it reads the last one until this one is whole (§6 step 5).
+        rmSync(staging, { recursive: true, force: true })
+        let wrote = false
+        for (const [name, body] of Object.entries(files)) {
+          const target = under(staging, name)
+          if (target === undefined) continue
+          mkdirSync(dirname(target), { recursive: true })
+          writeFileSync(target, body)
+          wrote = true
+        }
+        if (!wrote) {
+          rmSync(staging, { recursive: true, force: true })
+          log.error("web-host", "a published page carried no files", { surfaceId, version })
+          return
+        }
+        rmSync(folder, { recursive: true, force: true })
+        renameSync(staging, folder)
+      },
     },
     appUrl(token) {
       const url = new URL(origin)
@@ -240,17 +264,24 @@ function statSafe(path: string): boolean {
 }
 
 /**
- * The `connect-src` a published page's manifest names, or `'none'`: the one
- * thing a folder can ask for beyond its own bytes (§6).
+ * The policy a published page's manifest mints, frozen with the version: the
+ * origins it may reach (`connect-src`) and the ones it may frame (`frame-src`),
+ * and nothing else (§6).
  */
-function connectSrc(folder: string): string {
+function pagePolicy(folder: string): string {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(join(folder, PAGE_MANIFEST), "utf8"))
   } catch {
-    return "connect-src 'none'"
+    return `connect-src 'none'; frame-src 'none'`
   }
   const manifest = PageManifestSchema.safeParse(parsed)
-  const origins = manifest.success ? (manifest.data.connectSrc ?? []) : []
-  return `connect-src ${origins.length === 0 ? "'none'" : origins.join(" ")}`
+  const connect = manifest.success ? (manifest.data.connectSrc ?? []) : []
+  const frame = manifest.success ? (manifest.data.frameSrc ?? []) : []
+  return `connect-src ${origins(connect)}; frame-src ${origins(frame)}`
+}
+
+/** One directive's sources, or `'none'` when the folder asked for nothing (§6). */
+function origins(list: readonly string[]): string {
+  return list.length === 0 ? "'none'" : list.join(" ")
 }

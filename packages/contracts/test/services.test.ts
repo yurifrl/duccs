@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
+import type { DocumentWrite } from "../src/documents"
 import type { DuckSpec } from "../src/duck"
 import type { ConversationEntry } from "../src/engine"
-import type { DuckCallOutcome, DuckPort, TurnPort } from "../src/services"
+import type { DuckCallOutcome, DuckPort, SurfacePort, TurnPort } from "../src/services"
 import type { CardOpen, CardSettle, RoomState, WatchPort } from "../src/watch"
 
 const SPEC: DuckSpec = {
@@ -125,5 +126,64 @@ describe("WatchPort", () => {
 
     expect(card).toBe("card-src/a.ts")
     expect(settled[0]).toMatchObject({ kind: "change", runningCard: "card-src/a.ts" })
+  })
+})
+
+describe("SurfacePort", () => {
+  test("promote answers the writes that publish the draft, so the caller commits them with the part (§6)", async () => {
+    const writes: DocumentWrite[] = [
+      { kind: "surface", id: "s1@4", body: { id: "s1", version: 4 } },
+    ]
+    const port: SurfacePort = {
+      create: async () => ({
+        surface: {
+          id: "s1",
+          roomId: "room-1",
+          ownerDuckId: "duck-1",
+          renderer: "json-render",
+          placement: "tab",
+          title: "Architecture",
+          version: 1,
+          contentHash: "a",
+          bodyHash: "b",
+          at: 1,
+        },
+        structure: {},
+        body: {},
+      }),
+      write: async () => {
+        throw new Error("not used")
+      },
+      draft: async () => {
+        throw new Error("not used")
+      },
+      promote: async () => writes,
+      read: async () => undefined,
+      versions: async () => [],
+      list: async () => [],
+      listTabs: async () => [
+        {
+          tabId: "t1",
+          title: "Architecture",
+          type: "canvas.json-render",
+          surfaceId: "s1",
+          ownerDuckId: "duck-1",
+          version: 4,
+        },
+      ],
+    }
+
+    const created = await port.create({
+      roomId: "room-1",
+      duckId: "duck-1",
+      renderer: "json-render",
+      placement: "tab",
+      title: "Architecture",
+      structure: {},
+      body: {},
+    })
+    expect(created.surface.version).toBe(1)
+    expect((await port.promote("conv-1")).map((write) => write.id)).toEqual(["s1@4"])
+    expect((await port.listTabs("room-1"))[0]?.type).toBe("canvas.json-render")
   })
 })

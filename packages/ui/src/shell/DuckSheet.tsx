@@ -1,15 +1,17 @@
-import type { ReactNode } from "react"
+import { cloneElement, isValidElement, useState, type ReactNode } from "react"
 import { Input, Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { Avatar, initials, TINT_COLORS, type Tint } from "./Avatar"
-import { pressable } from "./pressable"
+import { pressable, switchable } from "./pressable"
 
 export type DuckDraft = {
   name: string
   title: string
   description: string
   color: string
+  /** What runs the turn: `model`, or the id of a driver a plugin registered. */
+  driver: string
   instructions: string
   replyStyle: string
   memories: string
@@ -41,18 +43,15 @@ export type DuckSheetProps = {
   open: boolean
   editing: boolean
   draft: DuckDraft
+  /** Every capability id the project's ducks grant, read from their specs (§3). */
+  capabilityIds: readonly string[]
+  /** Every tab type the project's plugins and tabs draw, read from the core (§2, §6). */
+  tabTypes: readonly string[]
   onChange: (patch: Partial<DuckDraft>) => void
   onSave: () => void
   onCancel: () => void
 }
 
-export const CAPABILITIES = [
-  { id: "canvas", name: "canvas", desc: "a versioned page consolidated from the room" },
-  { id: "files", name: "files tab", desc: "publishes the list of watched files" },
-  { id: "markdown", name: "markdown", desc: "a plain explainer tab rendered from markdown" },
-  { id: "docs", name: "docs", desc: "reads documentation URLs and quotes them inline" },
-  { id: "html", name: "html page", desc: "renders a self-contained HTML page; every element is commentable" },
-] as const
 
 const TINTS: Tint[] = ["duck", "syn", "dat", "wat", "can", "htm", "tra", "edg", "arc"]
 const THINKING: Array<"" | "low" | "medium" | "high"> = ["", "low", "medium", "high"]
@@ -113,20 +112,40 @@ const CARD = {
   paddingHorizontal: 13,
 } as const
 
+/**
+ * A labelled field: the label is also the control's name in the accessibility
+ * tree, so a screen reader reads the field instead of announcing an input. A
+ * control that already carries its own name keeps it.
+ */
 function Field({ label, children }: { label: string; children: ReactNode }) {
+  const named =
+    isValidElement<{ "aria-label"?: string }>(children) && children.props["aria-label"] === undefined
+      ? cloneElement(children, { "aria-label": label })
+      : children
   return (
     <View flexDirection="column" gap={6}>
       <Text {...LABEL}>{label}</Text>
-      {children}
+      {named}
     </View>
   )
 }
 
 /**
- * The duck sheet: a blind duck's whole definition — name, one instruction, a
- * reply shape, and the tabs it may publish. It holds no state of its own.
+ * The duck sheet: a duck's whole definition — name, instruction, what runs it,
+ * the capabilities it is granted and the tabs it may publish. It holds no state
+ * but the capability id being typed.
  */
-export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: DuckSheetProps) {
+export function DuckSheet({
+  open,
+  editing,
+  draft,
+  capabilityIds,
+  tabTypes,
+  onChange,
+  onSave,
+  onCancel,
+}: DuckSheetProps) {
+  const [adding, setAdding] = useState("")
   if (!open) return null
 
   const tint = TINTS.find((value) => value === draft.color) ?? "duck"
@@ -134,11 +153,33 @@ export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: 
   const memoryCount = draft.memories.split("\n").filter((line) => line.trim() !== "").length
   const canSave = draft.name.trim() !== ""
 
+  // The ids the sheet offers: what the project grants, plus anything this draft
+  // already names, so a capability never disappears from its own editor.
+  const offered = [...new Set([...capabilityIds, ...draft.capabilities])].sort()
+  const named = draft.tabTypes
+    .split(",")
+    .map((type) => type.trim())
+    .filter(Boolean)
+
   const toggleCapability = (id: string) => {
     const next = draft.capabilities.includes(id)
       ? draft.capabilities.filter((value) => value !== id)
       : [...draft.capabilities, id]
     onChange({ capabilities: next })
+  }
+
+  const grant = () => {
+    const id = adding.trim()
+    setAdding("")
+    if (id === "" || draft.capabilities.includes(id)) return
+    onChange({ capabilities: [...draft.capabilities, id] })
+  }
+
+  const toggleTabType = (type: string) => {
+    const next = named.includes(type)
+      ? named.filter((value) => value !== type)
+      : [...named, type]
+    onChange({ tabTypes: next.join(", ") })
   }
 
   return (
@@ -372,6 +413,18 @@ export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: 
               runs on
             </Text>
 
+            <View marginBottom={10}>
+              <Field label="driver">
+                <Input
+                  {...FIELD}
+                  aria-label="driver"
+                  value={draft.driver}
+                  onChangeText={(driver) => onChange({ driver })}
+                  placeholder="model"
+                />
+              </Field>
+            </View>
+
             <View flexDirection="row" gap={10}>
               <View flex={1}>
                 <Field label="provider">
@@ -524,6 +577,37 @@ export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: 
                       placeholder="canvas, markdown"
                     />
                   </Field>
+                  {tabTypes.length === 0 ? null : (
+                    <View flexDirection="row" gap={5} flexWrap="wrap">
+                      {tabTypes.map((type) => {
+                        const on = named.includes(type)
+                        return (
+                          <View
+                            key={type}
+                            {...switchable(() => toggleTabType(type), `tab type ${type}`, on)}
+                            borderWidth={1}
+                            borderColor={on ? palette.accentLine : palette.line2}
+                            backgroundColor={on ? palette.accentSoft : palette.card}
+                            borderRadius={7}
+                            paddingVertical={4}
+                            paddingHorizontal={7}
+                          >
+                            <Text
+                              fontFamily="mono"
+                              fontSize={8.5}
+                              lineHeight="8.5px"
+                              fontWeight="600"
+                              letterSpacing={0.51}
+                              textTransform="uppercase"
+                              color={on ? palette.accentDark : palette.faint}
+                            >
+                              {type}
+                            </Text>
+                          </View>
+                        )
+                      })}
+                    </View>
+                  )}
                 </View>
                 <View width={78}>
                   <Field label="max tabs">
@@ -624,22 +708,23 @@ export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: 
 
           <View {...CARD}>
             <Text {...CARD_KICKER} marginBottom={9}>
-              capabilities
+              capabilities · granted in this project
             </Text>
 
             <View flexDirection="column">
-              {CAPABILITIES.map((capability) => {
-                const on = draft.capabilities.includes(capability.id)
+              {offered.length === 0 ? (
+                <Text fontSize={10.5} lineHeight="16.8px" color={palette.faint}>
+                  no capability is registered in this project yet
+                </Text>
+              ) : null}
+              {offered.map((id) => {
+                const on = draft.capabilities.includes(id)
                 return (
                   <View
-                    key={capability.id}
-                    {...pressable(
-                      () => toggleCapability(capability.id),
-                      `toggle ${capability.id}`,
-                      on,
-                    )}
+                    key={id}
+                    {...switchable(() => toggleCapability(id), `capability ${id}`, on)}
                     flexDirection="row"
-                    alignItems="flex-start"
+                    alignItems="center"
                     gap={9}
                     paddingVertical={8}
                     borderWidth={0}
@@ -647,34 +732,29 @@ export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: 
                     borderBottomColor={palette.line}
                     borderStyle="dashed"
                   >
-                    <View width={15} alignItems="flex-start">
-                      <View
-                        width={14}
-                        height={14}
-                        marginTop={1}
-                        alignItems="center"
-                        justifyContent="center"
-                        borderWidth={1}
-                        borderColor={on ? palette.accent : palette.line2}
-                        borderRadius={4}
-                        backgroundColor={on ? palette.accent : "#fff"}
-                      >
-                        {on ? (
-                          <View
-                            width={6}
-                            height={3}
-                            marginTop={-1}
-                            borderLeftWidth={1.6}
-                            borderBottomWidth={1.6}
-                            borderColor="#fff"
-                            rotate="-45deg"
-                          />
-                        ) : null}
-                      </View>
+                    <View
+                      width={14}
+                      height={14}
+                      alignItems="center"
+                      justifyContent="center"
+                      borderWidth={1}
+                      borderColor={on ? palette.accent : palette.line2}
+                      borderRadius={4}
+                      backgroundColor={on ? palette.accent : "#fff"}
+                    >
+                      {on ? (
+                        <View
+                          width={6}
+                          height={3}
+                          marginTop={-1}
+                          borderLeftWidth={1.6}
+                          borderBottomWidth={1.6}
+                          borderColor="#fff"
+                          rotate="-45deg"
+                        />
+                      ) : null}
                     </View>
                     <Text
-                      width={86}
-                      paddingTop={1}
                       fontFamily="mono"
                       fontSize={9}
                       lineHeight="13.5px"
@@ -683,39 +763,59 @@ export function DuckSheet({ open, editing, draft, onChange, onSave, onCancel }: 
                       textTransform="uppercase"
                       color={palette.ink}
                     >
-                      {capability.id}
-                    </Text>
-                    <Text flex={1} fontSize={10.5} lineHeight="15.75px" color={palette.faint}>
-                      {capability.desc}
+                      {id}
                     </Text>
                   </View>
                 )
               })}
             </View>
 
+            <View flexDirection="row" gap={8} marginTop={10} alignItems="flex-end">
+              <View flex={1}>
+                <Field label="add a capability id">
+                  <Input
+                    {...FIELD}
+                    aria-label="add a capability id"
+                    value={adding}
+                    onChangeText={setAdding}
+                    onSubmitEditing={grant}
+                    placeholder="blocks"
+                  />
+                </Field>
+              </View>
+              <View
+                {...pressable(grant, "add the capability")}
+                borderWidth={1}
+                borderColor={palette.line2}
+                borderRadius={8}
+                paddingVertical={8}
+                paddingHorizontal={10}
+              >
+                <Text fontFamily="mono" fontSize={9} fontWeight="600" textTransform="uppercase" color={palette.muted}>
+                  add
+                </Text>
+              </View>
+            </View>
+
             {draft.capabilities.length === 0 ? null : (
               <View flexDirection="column" gap={10} marginTop={11}>
-                {CAPABILITIES.filter((capability) => draft.capabilities.includes(capability.id)).map(
-                  (capability) => (
-                    <Field key={capability.id} label={`${capability.id} config`}>
-                      <Input
-                        {...FIELD}
-                        aria-label={`${capability.id} config`}
-                        value={draft.configs[capability.id] ?? "{}"}
-                        onChangeText={(text) =>
-                          onChange({ configs: { ...draft.configs, [capability.id]: text } })
-                        }
-                        placeholder="{}"
-                      />
-                    </Field>
-                  ),
-                )}
+                {draft.capabilities.map((id) => (
+                  <Field key={id} label={`${id} config`}>
+                    <Input
+                      {...FIELD}
+                      aria-label={`${id} config`}
+                      value={draft.configs[id] ?? "{}"}
+                      onChangeText={(text) => onChange({ configs: { ...draft.configs, [id]: text } })}
+                      placeholder="{}"
+                    />
+                  </Field>
+                ))}
               </View>
             )}
 
             <Text marginTop={10} fontSize={10.5} lineHeight="16.8px" color={palette.faint}>
-              A capability is a tab the duck may create and edit. The Canvas Duck keeps the canvas;
-              the Explainer Duck keeps a markdown tab; no duck edits another's.
+              A capability is a tab the duck may create and edit. The ids above are the ones this
+              project&apos;s ducks grant; a config is that capability&apos;s own JSON.
             </Text>
           </View>
 

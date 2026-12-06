@@ -1,6 +1,7 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
   EVENT_PAYLOAD_SCHEMAS,
+  MessagePartSchema,
   ReplyFrameSchema,
   WIRE_VERSION,
   WireFrameSchema,
@@ -11,6 +12,8 @@ import {
   type ReplyError,
   type WireEvent,
 } from "@duck/contracts"
+
+import { z } from "zod"
 
 /**
  * The browser's side of §11: one WebSocket, an `auth` frame first, a snapshot
@@ -76,6 +79,41 @@ type Inbound =
   | { kind: "event"; event: WireEvent }
   | { kind: "reply"; id: string; payload: unknown; error?: ReplyError }
 
+/**
+ * A live part as the client reads it: the slot the part will keep in the message
+ * the turn posts, or none when the core has not named one yet and the part
+ * appends. The contract requires the slot; this reads both while the core is
+ * behind it (§11).
+ */
+const LIVE_PART = z.object({
+  roomId: z.string().min(1),
+  duckId: z.string().min(1),
+  turnId: z.string().min(1),
+  slot: z.number().int().nonnegative().optional(),
+  part: MessagePartSchema,
+})
+
+/**
+ * The core and these contracts are being changed side by side (§11): a snapshot
+ * may arrive without the plugin views, and a live part keyed by the duck's
+ * conversation instead of by room, duck and slot. Both shapes are read here —
+ * the one place a frame enters the client — and this goes away once the core
+ * sends what the contracts name.
+ */
+function normalize(name: string, payload: unknown): unknown {
+  if (typeof payload !== "object" || payload === null) return payload
+  const held = payload as Record<string, unknown>
+  if (name === "snapshot") {
+    return { views: [], capabilities: [], tabTypes: [], renderers: [], ...held }
+  }
+  if (name !== "progress" || typeof held.roomId === "string") return held
+  const conversationId = held.conversationId
+  if (typeof conversationId !== "string") return held
+  const [roomId, duckId] = conversationId.split("#")
+  if (roomId === undefined || duckId === undefined) return held
+  return { roomId, duckId, turnId: conversationId, part: held.part }
+}
+
 function decode(raw: unknown): Inbound | undefined {
   if (typeof raw !== "string") return undefined
   let value: unknown
@@ -97,7 +135,8 @@ function decode(raw: unknown): Inbound | undefined {
   if (!frame.success) return undefined
   const name = frame.data.type
   if (!(name in EVENT_PAYLOAD_SCHEMAS)) return undefined
-  const payload = EVENT_PAYLOAD_SCHEMAS[name as EventName].safeParse(frame.data.payload)
+  const schema = name === "progress" ? LIVE_PART : EVENT_PAYLOAD_SCHEMAS[name as EventName]
+  const payload = (schema as z.ZodTypeAny).safeParse(normalize(name, frame.data.payload))
   if (!payload.success) return undefined
   return {
     kind: "event",

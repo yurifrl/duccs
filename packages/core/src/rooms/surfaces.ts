@@ -2,12 +2,14 @@ import { createHash, randomUUID } from "node:crypto"
 
 import {
   CANVAS_TAB_PREFIX,
+  type CanvasTab,
   type DocumentWrite,
   type HostDatabase,
+  type StoredSurface,
   type Surface,
   SurfaceSchema,
-  type SurfaceRenderer,
-  SurfaceRendererSchema,
+  type SurfacePort,
+  type SurfaceWriteInput,
   type Tab,
   TabSchema,
   type Unread,
@@ -68,80 +70,24 @@ function tabOf(surface: Surface): Tab {
   })
 }
 
-/** One canvas tab with the duck that owns it and the version it shows (§6). */
-export interface CanvasTab {
-  tabId: string
-  title: string
-  type: string
-  surfaceId: string
-  ownerDuckId: string
-  version: number
-}
-
-export interface SurfaceInput {
-  roomId: string
-  duckId: string
-  renderer: SurfaceRenderer | string
-  placement: "inline" | "tab"
-  title?: string
-  /** The layout: what the renderer walks. */
-  structure: unknown
-  /** The data it points at. */
-  body: unknown
-}
-
-export interface SurfaceWriteInput {
-  structure: unknown
-  body: unknown
-  title?: string
-}
-
-/** One surface version with the bytes it resolves to. */
-export interface StoredSurface {
-  surface: Surface
-  structure: unknown
-  body: unknown
-}
-
 export interface SurfaceStoreOptions {
   documents: DocumentStore
   host: HostDatabase
   now?: () => number
 }
 
-export interface SurfaceStore {
-  create(input: SurfaceInput): Promise<StoredSurface>
-  /** Writes version N+1, reusing any body whose bytes did not change. */
-  write(surfaceId: string, input: SurfaceWriteInput): Promise<StoredSurface>
-  /**
-   * Writes the draft the next version would have, without publishing it (§6 step
-   * 2). Progress commits call this at most once a second; the body comes back so
-   * the next patch starts from it.
-   */
-  draft(conversationId: string, surfaceId: string, input: SurfaceWriteInput): Promise<StoredSurface>
-  /**
-   * The writes that publish every draft one conversation made, as version N+1
-   * with its tab marked unseen (§6 step 4). The caller commits them with the
-   * call's result, so a version and the part that names it land together.
-   */
-  promote(conversationId: string): Promise<DocumentWrite[]>
-  /**
-   * One version, or the current structure when `version` is left out: the draft
-   * while a call builds, else the newest published version (§6).
-   */
-  read(surfaceId: string, version?: number): Promise<StoredSurface | undefined>
-  /** Every published version of one surface, oldest first. */
-  versions(surfaceId: string): Promise<Surface[]>
-  /** The surfaces and canvases of one room, newest published version of each. */
-  list(roomId: string): Promise<StoredSurface[]>
-  /** The room's canvas tabs, with the version each one shows (§6). */
-  listTabs(roomId: string): Promise<CanvasTab[]>
+/**
+ * The store a call drives: the contract's port, plus the failure path. A call
+ * that dies never promotes, so its drafts are dropped rather than left for the
+ * next call in the conversation to publish (§6 steps 2–4).
+ */
+export interface SurfaceStore extends SurfacePort {
+  discard(conversationId: string): Promise<void>
 }
 
 export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
   const { documents, host } = options
   const now = options.now ?? Date.now
-  /** The surfaces one conversation has drafted, so its result promotes only its own (§6). */
   const drafted = new Map<string, Set<string>>()
 
   async function putBody(body: unknown): Promise<string> {
@@ -243,7 +189,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
           id: `surface_${randomUUID()}`,
           roomId: input.roomId,
           ownerDuckId: input.duckId,
-          renderer: SurfaceRendererSchema.parse(input.renderer),
+          renderer: input.renderer,
           placement: input.placement,
           title: input.title ?? "",
           version: 1,
@@ -322,6 +268,24 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
         writes.push({ kind: "surface", id: surfaceDraftId(surfaceId), body: next })
       }
       return writes
+    },
+
+    /**
+     * Drops the drafts one call wrote: the draft document goes back to the
+     * version the room shows, so no later call in the conversation publishes
+     * what a dead call built (§6 steps 2–4).
+     */
+    async discard(conversationId) {
+      const mine = drafted.get(conversationId)
+      if (mine === undefined) return
+      drafted.delete(conversationId)
+      const writes: DocumentWrite[] = []
+      for (const surfaceId of mine) {
+        const published = await latest(surfaceId)
+        if (published === undefined) continue
+        writes.push({ kind: "surface", id: surfaceDraftId(surfaceId), body: published })
+      }
+      if (writes.length > 0) await documents.write(writes)
     },
 
     async listTabs(roomId) {

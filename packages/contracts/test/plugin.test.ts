@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import { DuckSpecSchema } from "../src/duck"
 import {
+  type CoreServices,
+  type PageServer,
   PLUGIN_REGISTRATION_KINDS,
   PluginManifestSchema,
   PluginRegistrationKindSchema,
@@ -31,9 +33,7 @@ describe("PluginManifestSchema", () => {
   })
 
   test("rejects a manifest without the app version range (§2)", () => {
-    expect(() =>
-      PluginManifestSchema.parse({ id: "x", name: "X", version: "1.0.0" }),
-    ).toThrow()
+    expect(() => PluginManifestSchema.parse({ id: "x", name: "X", version: "1.0.0" })).toThrow()
   })
 })
 
@@ -75,5 +75,37 @@ describe("ducks registration", () => {
       }),
     ]
     expect(spec?.[0]?.origin).toBe("system")
+  })
+})
+
+describe("PageServer", () => {
+  test("a published folder is served at its version URL, alongside the plugin's own files (§6)", () => {
+    const published = new Map<string, Readonly<Record<string, string>>>()
+    const server: PageServer = {
+      file: (pluginId, path) => `/plugin/${pluginId}/${path}`,
+      page: (roomId, surfaceId, version) => `/page/${roomId}/${surfaceId}/${version}`,
+      publish: (surfaceId, version, files) => {
+        published.set(`${surfaceId}@${version}`, files)
+      },
+    }
+
+    server.publish("s1", 4, { "index.html": "<html></html>", "page.json": "{}" })
+    expect(published.get("s1@4")?.["page.json"]).toBe("{}")
+    expect(server.page("room-1", "s1", 4)).toBe("/page/room-1/s1/4")
+  })
+})
+
+describe("CoreServices", () => {
+  test("a capability reaches the surface store through the core, never a table of its own (§6)", () => {
+    const keys: (keyof CoreServices)[] = [
+      "engine",
+      "watch",
+      "ducks",
+      "turns",
+      "surfaces",
+      "pages",
+      "unload",
+    ]
+    expect(keys).toContain("surfaces")
   })
 })

@@ -7,7 +7,7 @@
 export { Text, View, TextArea } from "tamagui"
 export { palette, FAMILY, marks, tokens, tamaguiConfig, type AppConfig } from "./theme"
 export { UiProvider } from "./provider"
-export { markedText, Marks } from "./marks"
+export { markedText, Markdown } from "./marks"
 
 export { Block, Kicker } from "./blocks/common"
 export type {
@@ -58,17 +58,12 @@ export {
   type SidebarDuck,
 } from "./shell/Sidebar"
 export { RoomHeader } from "./shell/RoomHeader"
-export { TabStrip, ROOM_TABS, type RoomTab } from "./shell/TabStrip"
+export { TabStrip, type RoomTab, type TabStatus } from "./shell/TabStrip"
 export { Composer, type ComposerRef, type MentionDuck } from "./shell/Composer"
 export { Message, SystemLine, type MessageAuthorView } from "./shell/Message"
 export { FileDock } from "./shell/FileDock"
 export { EmptyState } from "./shell/EmptyState"
-export {
-  DuckSheet,
-  CAPABILITIES,
-  type DuckDraft,
-  type DuckSheetProps,
-} from "./shell/DuckSheet"
+export { DuckSheet, type DuckDraft, type DuckSheetProps } from "./shell/DuckSheet"
 export { FilesPane, type FileRow, type FileSuggestion } from "./shell/FilesPane"
 export { ThreadPanel } from "./shell/ThreadPanel"
 export { PageHero } from "./shell/PageHero"

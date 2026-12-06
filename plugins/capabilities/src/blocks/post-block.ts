@@ -2,7 +2,11 @@ import { CatalogBlockSchema, type MessagePart, type Tool } from "@duck/contracts
 import { z } from "zod"
 
 export const postBlockParameters = z.object({
-  /** One catalog block: `{ type: "text", text }`, or `{ type: "data-<name>", data: { … } }`. */
+  /**
+   * One catalog block: `{ type: "text", text }`, or `{ type: "data-<name>", data: { … } }`.
+   * Left open so `parseBlock` can answer a misshapen block in words the model can act on;
+   * a provider that hands the object back as JSON text is read the same way (§5).
+   */
   block: z.unknown(),
 })
 
@@ -17,13 +21,23 @@ function shape(raw: unknown): string {
   }
 }
 
+/** The block as it arrived, or the JSON text of one, which providers do send (§5). */
+function asBlock(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return raw
+  }
+}
+
 /**
  * Turns one block into the part the room shows, or explains in one line what was wrong with
  * it. The contracts' block union is the same definition the renderers read, so a component
  * the catalog does not have is refused by the definition that would have rendered it (§6).
  */
 export function parseBlock(raw: unknown): ParsedBlock {
-  const parsed = CatalogBlockSchema.safeParse(raw)
+  const parsed = CatalogBlockSchema.safeParse(asBlock(raw))
   if (parsed.success) return { part: parsed.data }
 
   const reason = parsed.error.issues

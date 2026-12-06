@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import {
-  ChangeRecordSchema,
-  RoomSchema,
-  WakeRequestSchema,
-} from "../src/room"
+import { ChangeRecordSchema, RoomSchema, WakeRequestSchema } from "../src/room"
 
 describe("RoomSchema", () => {
   test("accepts a room with a roster and a fan-out", () => {
@@ -18,9 +14,7 @@ describe("RoomSchema", () => {
   })
 
   test("rejects a non-positive fan-out", () => {
-    expect(() =>
-      RoomSchema.parse({ id: "r", name: "r", duckIds: [], fanOutPerSave: 0 }),
-    ).toThrow()
+    expect(() => RoomSchema.parse({ id: "r", name: "r", duckIds: [], fanOutPerSave: 0 })).toThrow()
   })
 })
 

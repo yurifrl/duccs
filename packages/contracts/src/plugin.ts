@@ -6,7 +6,7 @@ import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
 import type { SaveTarget } from "./save"
-import type { DuckPort, TurnPort } from "./services"
+import type { DuckPort, SurfacePort, TurnPort } from "./services"
 import type { SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
@@ -127,6 +127,14 @@ export interface PageServer {
   file(pluginId: string, path: string): string
   /** One published page version, as a URL the client can frame (§6). */
   page(roomId: string, surfaceId: string, version: number): string
+  /**
+   * Publishes one version's page folder: the files are written under
+   * `<pubDir>/<surfaceId>/v<version>` and `page` then serves them (§6). A
+   * renderer that draws a page rather than a mounted body calls this when its
+   * version is promoted, and a `page.json` among the files names the origins
+   * the page may reach or frame.
+   */
+  publish(surfaceId: string, version: number, files: Readonly<Record<string, string>>): void
 }
 
 /** What the host hands a plugin, and nothing else (§2). */
@@ -154,6 +162,8 @@ export interface CoreServices {
   ducks: DuckPort
   /** Admits a duck's turn for a driver, and reads back what it wrote (§3, §5). */
   turns: TurnPort
+  /** The version store behind a canvas, so a capability owns no table (§6). */
+  surfaces: SurfacePort
   pages: PageServer
   /**
    * Unregisters what this plugin registered, idempotently: the plugin calls it

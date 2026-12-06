@@ -1,17 +1,18 @@
 import { z } from "zod"
-
-import { WIRE_VERSION } from "./limits"
-import { MessageRefSchema, MessagePartSchema, type MessageRef } from "./message"
 import { DocumentEnvelopeSchema } from "./documents"
 import { DuckSpecSchema, MemoryEntrySchema } from "./duck"
-import { MarketEntryKindSchema, type InstallReport } from "./market"
-import type { FileMatch, Room, WatchList } from "./room"
+import { WIRE_VERSION } from "./limits"
+import { type InstallReport, MarketEntryKindSchema } from "./market"
+import { MessagePartSchema, type MessageRef, MessageRefSchema } from "./message"
 import {
-  SurfaceActionSchema,
-  SurfaceCommentSchema,
-  type SurfaceActionOutcome,
-} from "./surface"
-import { PluginViewRefSchema, type PluginViewRef } from "./view"
+  type FileMatch,
+  type Room,
+  type TurnOutcome,
+  TurnOutcomeSchema,
+  type WatchList,
+} from "./room"
+import { type SurfaceActionOutcome, SurfaceActionSchema, SurfaceCommentSchema } from "./surface"
+import { type PluginViewRef, PluginViewRefSchema } from "./view"
 
 /**
  * Where the socket listens, relative to the port the OS handed out (§11). The
@@ -165,7 +166,7 @@ export type WireCommand = {
 }[CommandName]
 
 /** An event's name; the core pushes one of these (§11). */
-export const EVENT_NAMES = ["snapshot", "patch", "progress"] as const
+export const EVENT_NAMES = ["snapshot", "patch", "progress", "turn"] as const
 export const EventNameSchema = z.enum(EVENT_NAMES)
 export type EventName = z.infer<typeof EventNameSchema>
 
@@ -180,13 +181,43 @@ export const ProjectSchema = z.object({
 })
 export type Project = z.infer<typeof ProjectSchema>
 
-/** What each event carries: a full snapshot, a document patch, or a live part (§11). */
+/**
+ * One capability the host registered, as a duck's sheet lists it (§3, §6, §11):
+ * the line it shows and the schema its config form is built from, so the app
+ * hardcodes no capability of its own.
+ */
+export const RegisteredCapabilitySchema = z.object({
+  id: z.string().min(1),
+  description: z.string(),
+  /** The config form's JSON Schema, converted from the capability's own (§3). */
+  configSchema: z.record(z.string(), z.unknown()),
+  /** The tab types a duck holding it may own (§6). */
+  tabTypes: z.array(z.string().min(1)),
+})
+export type RegisteredCapability = z.infer<typeof RegisteredCapabilitySchema>
+
+/** One tab type the host registered, by id, so the client can offer a new tab of it (§6, §11). */
+export const RegisteredTabTypeSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  /** The renderer that draws it, when it draws a surface. */
+  renderer: z.string().min(1).optional(),
+})
+export type RegisteredTabType = z.infer<typeof RegisteredTabTypeSchema>
+
+/** What each event carries: a full snapshot, a document patch, a live part, or a turn's edges (§11). */
 export interface EventPayloads {
   snapshot: {
     project: Project
     documents: z.infer<typeof DocumentEnvelopeSchema>[]
     /** The plugins whose views the client may import, and the tab types each draws (§2, §6). */
     views: PluginViewRef[]
+    /** The capabilities a duck's sheet lists, so the app hardcodes none of them (§3). */
+    capabilities: RegisteredCapability[]
+    /** The tab types the host registered, by id (§6). */
+    tabTypes: RegisteredTabType[]
+    /** The renderers the host registered, by id (§6). */
+    renderers: string[]
   }
   patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[] }
   /**
@@ -202,6 +233,18 @@ export interface EventPayloads {
     slot: number
     part: z.infer<typeof MessagePartSchema>
   }
+  /**
+   * A turn's two edges (§2, §4, §5): `started` the moment the core admits it,
+   * so the window shows the duck working before its first part arrives, and
+   * `settled` with how it ended, so the placeholder stops waiting.
+   */
+  turn: {
+    roomId: string
+    duckId: string
+    turnId: string
+    state: "started" | "settled"
+    outcome?: TurnOutcome
+  }
 }
 
 export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[K]> } = {
@@ -209,6 +252,9 @@ export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[
     project: ProjectSchema,
     documents: z.array(DocumentEnvelopeSchema),
     views: z.array(PluginViewRefSchema),
+    capabilities: z.array(RegisteredCapabilitySchema),
+    tabTypes: z.array(RegisteredTabTypeSchema),
+    renderers: z.array(z.string().min(1)),
   }),
   patch: z.object({ changes: z.array(DocumentEnvelopeSchema) }),
   progress: z.object({
@@ -217,6 +263,13 @@ export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[
     turnId: z.string().min(1),
     slot: z.number().int().nonnegative(),
     part: MessagePartSchema,
+  }),
+  turn: z.object({
+    roomId: z.string().min(1),
+    duckId: z.string().min(1),
+    turnId: z.string().min(1),
+    state: z.enum(["started", "settled"]),
+    outcome: TurnOutcomeSchema.optional(),
   }),
 }
 

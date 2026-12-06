@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
+import type { SurfacePort } from "@duck/contracts"
+
 import { openDocumentStore } from "../storage/documents"
 import { migrate } from "../storage/migrations"
 import { quietLogger, scriptedEngine, testHost } from "../testing"
-import { openSurfaceStore, surfaceTabId, type SurfaceStore } from "./surfaces"
+import { openSurfaceStore, surfaceTabId } from "./surfaces"
 
 /** The conversation one duck runs in one room: the scope a draft belongs to (§6). */
 const CONVERSATION = "room_1#duck_1"
@@ -11,7 +13,7 @@ const CONVERSATION = "room_1#duck_1"
 const ROOM = "room_1"
 const DUCK = "duck_1"
 
-async function surfaceStore(): Promise<{ surfaces: SurfaceStore; documents: ReturnType<typeof openDocumentStore> }> {
+async function surfaceStore(): Promise<{ surfaces: SurfacePort; documents: ReturnType<typeof openDocumentStore> }> {
   const host = testHost()
   await migrate({ host, log: quietLogger() })
   const documents = openDocumentStore({ engine: scriptedEngine() })

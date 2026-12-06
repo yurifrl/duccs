@@ -80,9 +80,11 @@ effect for the next save, not for one already recorded.`
 
 export const filesWatch: Capability = {
   id: "files.watch",
+  description: "Watch project files and tell the room what changed.",
+  configSchema: z.object({}),
   tools: watchTools,
   promptSection: PROMPT,
-  tabType: "files",
+  tabTypes: ["files"],
   replay: "recorded",
 }
 

@@ -4,6 +4,7 @@ import {
   type CommandPayloads,
   CommandNameSchema,
   type DocumentEnvelope,
+  type EventPayloads,
   type Project,
   type ReplyError,
   type ReplyFrame,
@@ -68,6 +69,8 @@ export interface ClientHub {
   /** One patch carrying every document one commit changed (§11). */
   publish(changes: DocumentEnvelope[]): void
   progress(live: LivePart): void
+  /** A turn's edge: it started, or it settled with an outcome (§11). */
+  turn(edge: EventPayloads["turn"]): void
   /** How many sockets are past the token check. */
   connections(): number
   closeAll(code?: number, reason?: string): void
@@ -82,13 +85,8 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
   const { log } = options
   const live = new Set<ClientSocket>()
 
-  function publish(changes: DocumentEnvelope[]): void {
-    if (changes.length === 0) return
-    const frame = JSON.stringify({
-      v: WIRE_VERSION,
-      type: "patch",
-      payload: { changes },
-    } satisfies WireEvent)
+  function broadcast(event: WireEvent): void {
+    const frame = JSON.stringify(event)
     for (const socket of live) socket.send(frame)
   }
 
@@ -217,15 +215,17 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
       }
     },
 
-    publish,
+    publish(changes) {
+      if (changes.length === 0) return
+      broadcast({ v: WIRE_VERSION, type: "patch", payload: { changes } })
+    },
 
     progress(part) {
-      const frame = JSON.stringify({
-        v: WIRE_VERSION,
-        type: "progress",
-        payload: part,
-      } satisfies WireEvent)
-      for (const socket of live) socket.send(frame)
+      broadcast({ v: WIRE_VERSION, type: "progress", payload: part })
+    },
+
+    turn(edge) {
+      broadcast({ v: WIRE_VERSION, type: "turn", payload: edge })
     },
 
     connections: () => live.size,

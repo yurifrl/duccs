@@ -153,17 +153,24 @@ function Chats({
                 backgroundColor={{ default: on ? palette.card : "transparent", hover: palette.hoverRow }}
                 borderColor={on ? palette.line : "transparent"}
                 boxShadow={on ? `0 1px 0 rgba(33,29,22,0.03)` : undefined}
-                {...pressable(() => onOpenRoom(room.id), `open ${room.name}`, on)}
+                {...pressable(() => onOpenRoom(room.id), `open ${room.name}${room.unread ? ", unread" : ""}`, on)}
               >
                 <View flexDirection="row" alignItems="center" gap={6}>
                   <Text fontFamily="mono" fontSize={11} lineHeight="16px" color={palette.faint}>
                     #
                   </Text>
-        <Text fontSize={12.5} lineHeight="19.4px" fontWeight="600" letterSpacing={0.1} color={palette.ink}>
+                  <Text fontSize={12.5} lineHeight="19.4px" fontWeight="600" letterSpacing={0.1} color={palette.ink}>
                     {room.name}
                   </Text>
                   {room.unread ? (
-                    <View width={5} height={5} borderRadius={2.5} backgroundColor={palette.accent} flexShrink={0} />
+                    <View
+                      width={5}
+                      height={5}
+                      borderRadius={2.5}
+                      backgroundColor={palette.accent}
+                      flexShrink={0}
+                      aria-hidden
+                    />
                   ) : null}
                   <Text
                     marginLeft="auto"

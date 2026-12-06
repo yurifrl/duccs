@@ -3,17 +3,17 @@ import { describe, expect, test } from "bun:test"
 import {
   CANVAS_TAB_PREFIX,
   CanvasCapabilityConfigSchema,
+  canvasTabType,
   PageManifestSchema,
   SURFACE_BRIDGE_CHANNEL,
+  type Surface,
+  type SurfaceAction,
   SurfaceActionOutcomeSchema,
   SurfaceActionSchema,
   SurfaceBridgeMessageSchema,
   SurfaceCommentSchema,
+  SurfaceFrameSchema,
   SurfaceSchema,
-  canvasTabType,
-  type Surface,
-  type SurfaceAction,
-  type SurfaceFrame,
 } from "../src/surface"
 
 describe("Surface", () => {
@@ -132,11 +132,13 @@ describe("bridge, frames and canvases", () => {
   })
 
   test("a frame is a published page with a nonce, or an outside site without one (§6)", () => {
-    const frames: SurfaceFrame[] = [
-      { kind: "page", url: "/page/r1/s1/2", nonce: "nonce-1" },
-      { kind: "site", url: "https://example.com" },
-    ]
-    expect(frames.map((frame) => frame.kind)).toEqual(["page", "site"])
+    const page = SurfaceFrameSchema.parse({ kind: "page", url: "/page/r1/s1/2", nonce: "nonce-1" })
+    expect(page.kind).toBe("page")
+    expect(SurfaceFrameSchema.parse({ kind: "site", url: "https://example.com" }).kind).toBe("site")
+    expect(() => SurfaceFrameSchema.parse({ kind: "page", url: "/page/r1/s1/2" })).toThrow()
+    expect(() =>
+      SurfaceFrameSchema.parse({ kind: "site", url: "https://example.com", nonce: "n" }),
+    ).toThrow()
   })
 
   test("a canvas's tab type is spelled once, from its renderer (§6)", () => {
@@ -149,10 +151,14 @@ describe("bridge, frames and canvases", () => {
     expect(() => CanvasCapabilityConfigSchema.parse({ renderer: "svg" })).toThrow()
   })
 
-  test("a page manifest lists the origins its scripts may reach, and requires nothing (§6)", () => {
+  test("a page manifest lists the origins its scripts reach and the origins it frames (§6)", () => {
     expect(PageManifestSchema.parse({})).toEqual({})
-    expect(PageManifestSchema.parse({ connectSrc: ["https://api.example.com"] }).connectSrc).toEqual(
-      ["https://api.example.com"],
-    )
+    const manifest = PageManifestSchema.parse({
+      connectSrc: ["https://api.example.com"],
+      frameSrc: ["https://example.com"],
+    })
+    expect(manifest.connectSrc).toEqual(["https://api.example.com"])
+    expect(manifest.frameSrc).toEqual(["https://example.com"])
+    expect(() => PageManifestSchema.parse({ frameSrc: [""] })).toThrow()
   })
 })

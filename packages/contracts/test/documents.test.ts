@@ -5,8 +5,8 @@ import {
   DOCUMENT_KINDS,
   DocumentEnvelopeSchema,
   DocumentWriteSchema,
-  SchemaVersionRowSchema,
   documentBodySchema,
+  SchemaVersionRowSchema,
 } from "../src/documents"
 
 describe("DocumentEnvelopeSchema", () => {
@@ -43,7 +43,9 @@ describe("DocumentWriteSchema", () => {
     expect(DocumentWriteSchema.parse({ kind: "room", id: "r1", body: { name: "r" } }).kind).toBe(
       "room",
     )
-    expect(() => DocumentWriteSchema.parse({ kind: "room", id: "r1", version: 1, body: {} })).toThrow()
+    expect(() =>
+      DocumentWriteSchema.parse({ kind: "room", id: "r1", version: 1, body: {} }),
+    ).toThrow()
   })
 })
 

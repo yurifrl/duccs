@@ -104,25 +104,34 @@ describe("store", () => {
   })
 
   test("a room's messages follow the segment order its index names", () => {
-    const segment = (id: string, text: string): DocumentEnvelope => ({
+    const segment = (roomId: string, index: number, text: string): DocumentEnvelope => ({
       kind: "room-log-segment",
-      id,
+      id: `${roomId}:${index}`,
       version: 1,
       body: {
-        roomId: "one-pass",
-        messages: [{ id, roomId: "one-pass", author: "duck", at: 1, parts: [{ type: "text", text }] }],
+        roomId,
+        index,
+        messages: [
+          { id: `msg_${index}`, roomId, author: "duck", at: index, parts: [{ type: "text", text }] },
+        ],
       },
     })
     const store = applySnapshot(
       snap(
         {
           kind: "room-log-index",
-          id: "room-log-index/one-pass",
+          id: "one-pass",
           version: 1,
-          body: { roomId: "one-pass", segments: ["b", "a"] },
+          body: {
+            roomId: "one-pass",
+            segments: [
+              { index: 2, count: 1, bytes: 100 },
+              { index: 1, count: 1, bytes: 100 },
+            ],
+          },
         },
-        segment("a", "written first"),
-        segment("b", "written second"),
+        segment("one-pass", 1, "written first"),
+        segment("one-pass", 2, "written second"),
       ),
     )
 

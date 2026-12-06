@@ -4,17 +4,12 @@ import { palette } from "../theme"
 import { Avatar, type Tint } from "./Avatar"
 import { pressable } from "./pressable"
 
-/** The five tabs a room carries (§6): chat, canvas, files, explain, page. */
-export const ROOM_TABS = ["chat", "canvas", "files", "explain", "page"] as const
-export type RoomTab = (typeof ROOM_TABS)[number]
-
-const LABELS: Record<RoomTab, string> = {
-  chat: "chat",
-  canvas: "canvas",
-  files: "files",
-  explain: "explain",
-  page: "page",
-}
+/**
+ * One tab the strip draws: the chat, always first, and every tab the room's own
+ * tab documents name (§6). A tab's id is the document's id, so a re-render after
+ * a patch keeps the strip stable.
+ */
+export type RoomTab = { id: string; label: string }
 
 /** What a tab's badge, dot and pin say (§1, §4, §6). */
 export type TabStatus = {
@@ -30,13 +25,15 @@ export type TabStatus = {
 
 /** The tab strip under the room name; the border is the strip's, not the tab's. */
 export function TabStrip({
+  tabs,
   tab,
   onTab,
   status,
 }: {
-  tab: RoomTab
-  onTab: (next: RoomTab) => void
-  status?: Partial<Record<RoomTab, TabStatus>>
+  tabs: readonly RoomTab[]
+  tab: string
+  onTab: (next: string) => void
+  status?: Readonly<Record<string, TabStatus>>
 }) {
   return (
     <View
@@ -51,13 +48,13 @@ export function TabStrip({
       maxWidth={940}
       width="100%"
     >
-      {ROOM_TABS.map((item) => {
-        const on = item === tab
-        const state = status?.[item]
+      {tabs.map((item) => {
+        const on = item.id === tab
+        const state = status?.[item.id]
         return (
           <View
-            key={item}
-            {...pressable(() => onTab(item), `${LABELS[item]} tab`, on)}
+            key={item.id}
+            {...pressable(() => onTab(item.id), `${item.label} tab`, on)}
             position="relative"
             flexDirection="row"
             alignItems="center"
@@ -76,7 +73,7 @@ export function TabStrip({
               textTransform="uppercase"
               color={{ default: on ? palette.ink : palette.faint, hover: palette.muted }}
             >
-              {LABELS[item]}
+              {item.label}
             </Text>
             {state?.dot ? (
               <View
@@ -119,7 +116,6 @@ export function TabStrip({
                 paddingVertical={2}
                 paddingHorizontal={4}
               >
-
                 v{state.version}
               </Text>
             )}

@@ -98,6 +98,11 @@ export function fakeCore(seed: DocumentWrite[] = []): FakeCore {
     return specs
   }
 
+  /** No surface stands behind a capability's own tools in a test, so a write is refused (§6). */
+  const noSurfaces = async () => {
+    throw new Error("no surfaces in this test")
+  }
+
   return {
     services: {
       ids: {
@@ -146,7 +151,17 @@ export function fakeCore(seed: DocumentWrite[] = []): FakeCore {
           return []
         },
       },
-      pages: { file: () => "", page: () => "" },
+      pages: { file: () => "", page: () => "", publish: () => {} },
+      surfaces: {
+        create: noSurfaces,
+        write: noSurfaces,
+        draft: noSurfaces,
+        promote: async () => [],
+        read: async () => undefined,
+        versions: async () => [],
+        list: async () => [],
+        listTabs: async () => [],
+      },
       unload: () => {},
     },
     documents,

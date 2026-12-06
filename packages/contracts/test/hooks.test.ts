@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { HOOK_NAMES, emptyDraft, type HookSubscription } from "../src/hooks"
+import { emptyDraft, HOOK_NAMES, type HookSubscription } from "../src/hooks"
 import { ChangeRecordSchema, type RoomWatch } from "../src/room"
 
 describe("HOOK_NAMES", () => {
@@ -83,7 +83,10 @@ describe("HookSubscription", () => {
       handler: () => undefined,
     }
     expect(
-      await sub.handler({ cursor: { roomId: "r1", files: {}, at: 0 }, awayMs: 0 }, emptyDraft("app.opened")),
+      await sub.handler(
+        { cursor: { roomId: "r1", files: {}, at: 0 }, awayMs: 0 },
+        emptyDraft("app.opened"),
+      ),
     ).toBeUndefined()
   })
 })

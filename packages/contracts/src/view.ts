@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import type { DuckSpec } from "./duck"
-import type { Room } from "./room"
+import type { Room, Tab } from "./room"
 import type { CommandName, CommandPayloads, CommandReplies, EventName, EventPayloads } from "./wire"
 
 /**
@@ -15,6 +15,12 @@ export interface PluginView {
   readonly pluginId: string
   /** The room the window is showing (§1, §6). */
   readonly room: Room
+  /**
+   * The tab this view draws (§6): the host mounts one module per tab, and a
+   * module registered for several tab types reads its own type, title and duck
+   * from here rather than guessing which one it was handed.
+   */
+  readonly tab: Tab
   /** The room's roster, resolved so the header can name each duck (§3, §6). */
   readonly ducks: DuckSpec[]
   /**
@@ -28,10 +34,7 @@ export interface PluginView {
    * receives the pushes the app receives: the snapshot on open, a patch per
    * committed document, a part while a turn still runs (§11).
    */
-  subscribe<K extends EventName>(
-    event: K,
-    handler: (payload: EventPayloads[K]) => void,
-  ): () => void
+  subscribe<K extends EventName>(event: K, handler: (payload: EventPayloads[K]) => void): () => void
 }
 
 /**

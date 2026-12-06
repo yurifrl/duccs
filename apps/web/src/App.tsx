@@ -11,7 +11,6 @@ import {
   Rail,
   RoomHeader,
   Sidebar,
-  SystemLine,
   TabStrip,
   Text,
   ThreadPanel,
@@ -24,6 +23,7 @@ import {
   type MessageAuthorView,
   type RailSection,
   type RoomTab,
+  type TabStatus,
   type SidebarDuck,
   type SidebarRoom,
   type ThreadReply,
@@ -32,9 +32,11 @@ import {
 
 import { readLaunch } from "./connection/launch"
 import { useCore } from "./connection/use-core"
+import { liveTurnsIn, partsOf, type LiveTurn } from "./state/live"
 import {
   ducks,
   findDuck,
+  isUnread,
   memoriesOf,
   messagesOfRoom,
   rooms,
@@ -42,6 +44,7 @@ import {
   tabsOfRoom,
   unreadOfRoom,
   watchOf,
+  type Store,
 } from "./state/store"
 
 const TINTS: Tint[] = ["duck", "syn", "dat", "wat", "can", "htm", "tra", "edg", "arc"]
@@ -51,6 +54,7 @@ const BLANK: DuckDraft = {
   title: "",
   description: "",
   color: "#2e6a4e",
+  driver: "model",
   instructions: "",
   replyStyle: "",
   memories: "",
@@ -71,6 +75,45 @@ const BLANK: DuckDraft = {
   budgetUsd: 1,
   reserveTokens: 20_000,
   keepRecentTokens: 40_000,
+}
+
+/** Who a duck id names, as the room shows it: the spec's name, colour and role. */
+function authorOfId(store: Store, id: string): MessageAuthorView {
+  const spec = findDuck(store, id)
+  return {
+    name: spec?.name ?? id,
+    tint: spec ? tintOf(spec.color) : "duck",
+    ...(spec?.title ? { role: spec.title } : {}),
+    blind: spec?.blind === true,
+  }
+}
+
+/** A turn in flight, as the log renders it before the core commits its message. */
+function liveMessageOf(turn: LiveTurn): Message {
+  return {
+    id: `live-${turn.turnId}`,
+    roomId: turn.roomId,
+    author: turn.duckId,
+    at: turn.at,
+    parts: partsOf(turn),
+  }
+}
+
+/**
+ * The memories a draft's lines ask for: an unchanged line keeps the entry it
+ * already had (same id, same time), a new line gets one of its own.
+ */
+function memoryEntries(lines: string, held: readonly MemoryEntry[]): MemoryEntry[] {
+  const spare = new Map<string, MemoryEntry[]>()
+  for (const entry of held) spare.set(entry.text, [...(spare.get(entry.text) ?? []), entry])
+  const entries: MemoryEntry[] = []
+  for (const line of lines.split("\n")) {
+    const text = line.trim()
+    if (text.length === 0) continue
+    const kept = spare.get(text)?.shift()
+    entries.push(kept ?? { id: `mem_${crypto.randomUUID()}`, text, at: Date.now() })
+  }
+  return entries
 }
 
 function tintOf(color: string): Tint {
@@ -136,6 +179,7 @@ function draftOf(spec: DuckSpec | undefined, memories: readonly MemoryEntry[]): 
     title: spec.title,
     description: spec.description,
     color: spec.color,
+    driver: spec.driver,
     instructions: spec.instructions,
     replyStyle: spec.replyStyle ?? "",
     memories: memories.map((entry) => entry.text).join("\n"),
@@ -179,7 +223,7 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
     description: draft.description.trim(),
     color: draft.color,
     origin: previous?.origin ?? "custom",
-    driver: previous?.driver ?? "model",
+    driver: draft.driver.trim() || previous?.driver || "model",
     instructions: draft.instructions,
     ...(draft.replyStyle.trim() ? { replyStyle: draft.replyStyle.trim() } : {}),
     ...(model === undefined ? {} : { model }),
@@ -235,11 +279,11 @@ export function App() {
   const launch = useMemo(() => readLaunch(window.location.href), [])
   // Destructured so a dependency list can name one stable callback: the hook's
   // return object is rebuilt every render.
-  const { store, state, request, simulateSave } = useCore(launch)
+  const { store, live, views, state, request, simulateSave } = useCore(launch)
 
   const [section, setSection] = useState<RailSection>("chats")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
-  const [tab, setTab] = useState<RoomTab>("chat")
+  const [tab, setTab] = useState<string>("chat")
   const [draft, setDraft] = useState("")
   const [refs, setRefs] = useState<ComposerRef[]>([])
   const [dock, setDock] = useState(false)
@@ -255,6 +299,7 @@ export function App() {
   const allDucks = ducks(store)
   const room = allRooms.find((item) => item.id === roomId)
   const messages = messagesOfRoom(store, roomId)
+  const turns = roomId === undefined ? [] : liveTurnsIn(live, roomId)
   const roomDucks = useMemo(
     () => (room?.duckIds ?? []).map((id) => ({ id, spec: findDuck(store, id) })),
     [room, store],
@@ -364,23 +409,20 @@ export function App() {
       setNotice(saved.error.message)
       return
     }
-    // A duck's memories live in their own document, and no command writes it yet.
-    if (sheet.draft.memories !== draftOf(previous, memoriesOf(store, id)).memories) {
-      setNotice("the wire has no command for a duck's memory yet; the spec saved without it")
+    // A duck's memories are their own document, written by their own command.
+    const held = memoriesOf(store, id)
+    const wanted = memoryEntries(sheet.draft.memories, held)
+    if (wanted.length !== held.length || wanted.some((entry, at) => entry.id !== held[at]?.id)) {
+      const written = await request("duck.memory.set", { duckId: id, entries: wanted })
+      if (!written.ok) setNotice(written.error.message)
     }
     setSheet(undefined)
   }, [request, sheet, store])
 
-  const authorOf = (message: Message): MessageAuthorView | undefined => {
-    if (message.author === "you" || message.author === "system") return undefined
-    const spec = findDuck(store, message.author)
-    return {
-      name: spec?.name ?? message.author,
-      tint: spec ? tintOf(spec.color) : "duck",
-      ...(spec?.title ? { role: spec.title } : {}),
-      blind: spec?.blind === true,
-    }
-  }
+  const authorOf = (message: Message): MessageAuthorView | undefined =>
+    message.author === "you" || message.author === "system"
+      ? undefined
+      : authorOfId(store, message.author)
 
   const lastText = (message: Message | undefined): string => {
     if (message === undefined) return "nothing yet"
@@ -397,7 +439,9 @@ export function App() {
       name: item.name,
       preview: lastText(roomMessages.filter((message) => message.author !== "system").at(-1)),
       count: roomMessages.length,
-      unread: unreadOfRoom(store, item.id).size > 0,
+      unread: [...unreadOfRoom(store, item.id).values()].some((at) =>
+        isUnread(at, roomMessages.at(-1)),
+      ),
     }
   })
 
@@ -410,41 +454,47 @@ export function App() {
     inRoom: room?.duckIds.includes(spec.id) === true,
   }))
 
+  // The sheet offers only what the core already reports: the capability ids the
+  // project's own specs grant, and the tab types its plugins and tabs name.
+  const capabilityIds = [
+    ...new Set(allDucks.flatMap((spec) => spec.capabilities.map((capability) => capability.id))),
+  ].sort()
+  const tabTypes = [
+    ...new Set([
+      ...views.flatMap((view) => view.tabTypes),
+      ...allDucks.flatMap((spec) => spec.tabs.types),
+      ...roomTabs.map((item) => item.type),
+    ]),
+  ].sort()
+
+  // Every tab the room's own documents name, chat first (§6). A type the plugins
+  // draw and the ones this build draws are read the same way: from the document.
+  const stripTabs: RoomTab[] = [
+    { id: "chat", label: "chat" },
+    ...roomTabs.map((item) => ({ id: item.id, label: item.title || item.type })),
+  ]
+  const activeTab = roomTabs.find((item) => item.id === tab)
+
   const tabStatus = useMemo(() => {
-    const match = (type: string) => (candidate: string) =>
-      type === "canvas" ? candidate.startsWith("canvas") : candidate === type
-    const surfaceOf = (type: string) => {
-      const tabDoc = roomTabs.find((item) => match(type)(item.type))
-      if (tabDoc === undefined) return undefined
-      return surfaces.find(
-        (surface) => surface.placement === "tab" && surface.ownerDuckId === tabDoc.duckId,
+    const status: Record<string, TabStatus> = { chat: { count: messages.length } }
+    for (const item of roomTabs) {
+      const mark = unread.get(item.id)
+      const dot = mark !== undefined && isUnread(mark, messages.at(-1))
+      const spec = findDuck(store, item.duckId)
+      const owner =
+        spec === undefined
+          ? {}
+          : { owner: { name: spec.name, tint: tintOf(spec.color), about: spec.title } }
+      if (item.type === "files") {
+        status[item.id] = { count: watched.length, dot, ...owner }
+        continue
+      }
+      const surface = surfaces.find(
+        (item2) => item2.placement === "tab" && item2.ownerDuckId === item.duckId,
       )
+      status[item.id] = { ...(surface === undefined ? {} : { version: surface.version }), dot, ...owner }
     }
-    const dotOf = (type: string) => {
-      const tabDoc = roomTabs.find((item) => match(type)(item.type))
-      return tabDoc !== undefined && unread.has(tabDoc.id)
-    }
-    const ownerOf = (type: string) => {
-      const tabDoc = roomTabs.find((item) => match(type)(item.type))
-      const spec = findDuck(store, tabDoc?.duckId)
-      if (spec === undefined) return undefined
-      return { name: spec.name, tint: tintOf(spec.color), about: spec.title }
-    }
-    return {
-      chat: { count: messages.length, dot: false },
-      canvas: {
-        version: surfaceOf("canvas")?.version,
-        dot: dotOf("canvas"),
-        owner: ownerOf("canvas"),
-      },
-      files: { count: watched.length, dot: dotOf("files"), owner: ownerOf("files") },
-      explain: {
-        version: surfaceOf("markdown")?.version,
-        dot: dotOf("markdown"),
-        owner: ownerOf("markdown"),
-      },
-      page: { version: surfaceOf("html")?.version, dot: dotOf("html"), owner: ownerOf("html") },
-    }
+    return status
   }, [store, messages.length, roomTabs, surfaces, unread, watched.length])
 
   const threadRoot = thread === undefined ? undefined : messages.find((item) => item.id === thread)
@@ -532,7 +582,7 @@ export function App() {
               )}
             </View>
 
-            <TabStrip tab={tab} onTab={setTab} status={tabStatus} />
+            <TabStrip tabs={stripTabs} tab={tab} onTab={setTab} status={tabStatus} />
 
             {notice === undefined ? null : (
               <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color="#8d3f33">
@@ -543,15 +593,13 @@ export function App() {
             {tab === "chat" ? (
               <View flexDirection="column" flex={1} minHeight={0} width="100%">
                 <View role="log" aria-label="room log" gap={20} paddingTop={22} paddingBottom={8} maxWidth={900} width="100%">
-                  {messages.length === 0 ? (
+                  {messages.length === 0 && turns.length === 0 ? (
                     <Text fontSize={12} lineHeight="18px" color={palette.faint} paddingVertical={6}>
                       nothing yet
                     </Text>
                   ) : (
-                    messages.map((message) =>
-                      message.author === "system" ? (
-                        <SystemLine key={message.id} text={textOf(message.parts)} />
-                      ) : (
+                    <>
+                      {messages.map((message) => (
                         <MessageRow
                           key={message.id}
                           message={message}
@@ -560,8 +608,19 @@ export function App() {
                           replies={messages.filter((item) => item.threadRoot === message.id).length}
                           onReply={() => setThread(message.id)}
                         />
-                      ),
-                    )
+                      ))}
+                      {turns.map((turn) => (
+                        <MessageRow
+                          key={`live-${turn.turnId}`}
+                          message={liveMessageOf(turn)}
+                          author={authorOfId(store, turn.duckId)}
+                          names={names}
+                          replies={0}
+                          onReply={() => undefined}
+                          live
+                        />
+                      ))}
+                    </>
                   )}
                 </View>
 
@@ -603,7 +662,7 @@ export function App() {
                   }
                 />
               </View>
-            ) : tab === "files" ? (
+            ) : activeTab?.type === "files" ? (
               <View role="region" aria-label="files page" maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
                 <PageHero
                   tab="files"
@@ -625,30 +684,28 @@ export function App() {
                   onRemove={(path) => void setWatch(watched.filter((item) => item !== path))}
                 />
               </View>
+            ) : activeTab === undefined ? (
+              <View maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
+                <EmptyState
+                  kicker="tab"
+                  line="this tab is gone"
+                  note="the room's tab documents no longer name it; pick another tab"
+                />
+              </View>
             ) : (
               <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
                 <PageHero
-                  tab={tab}
+                  tab={activeTab.type}
                   roomName={room.name}
                   title={
                     surfaces.find(
                       (surface) =>
-                        surface.placement === "tab" &&
-                        surface.ownerDuckId ===
-                          roomTabs.find((item) =>
-                            tab === "canvas" ? item.type.startsWith("canvas") : item.type === TAB_TYPE[tab],
-                          )?.duckId,
-                    )?.title ?? `no ${tab} surface yet`
+                        surface.placement === "tab" && surface.ownerDuckId === activeTab.duckId,
+                    )?.title ?? `no ${activeTab.type} surface yet`
                   }
                   deck="The surface is committed by the duck that owns this tab. Its renderer arrives with stage 4; the document is already the source of truth."
                   owner={{
-                    name:
-                      findDuck(
-                        store,
-                        roomTabs.find((item) =>
-                          tab === "canvas" ? item.type.startsWith("canvas") : item.type === TAB_TYPE[tab],
-                        )?.duckId,
-                      )?.name ?? "duck",
+                    name: findDuck(store, activeTab.duckId)?.name ?? "duck",
                     tint: "duck",
                   }}
                   meta={[{ k: "room", v: `#${room.name}` }]}
@@ -684,6 +741,8 @@ export function App() {
         open={sheet !== undefined}
         editing={sheet?.editing === true}
         draft={sheet?.draft ?? BLANK}
+        capabilityIds={capabilityIds}
+        tabTypes={tabTypes}
         onChange={(patch) =>
           setSheet((current) =>
             current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
@@ -694,10 +753,4 @@ export function App() {
       />
     </View>
   )
-}
-
-const TAB_TYPE: Record<Exclude<RoomTab, "chat" | "files">, string> = {
-  canvas: "canvas",
-  explain: "markdown",
-  page: "html",
 }

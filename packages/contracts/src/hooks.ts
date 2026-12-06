@@ -1,4 +1,5 @@
 import type { DuckSpec, PromptSection } from "./duck"
+import type { Message, MessagePart } from "./message"
 import type {
   ChangeCursor,
   ChangeRecord,
@@ -10,7 +11,6 @@ import type {
   WakeRequest,
   WatchList,
 } from "./room"
-import type { Message, MessagePart } from "./message"
 import type { Surface, SurfaceActionOutcome, SurfaceComment } from "./surface"
 import type { ToolCall, ToolResult, WaitKey } from "./tools"
 

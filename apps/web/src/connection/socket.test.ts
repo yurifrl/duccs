@@ -59,11 +59,18 @@ function harness() {
   })
   return { link, sockets, pending, events, states }
 }
-/** The one snapshot payload the contract accepts: a project, then no documents. */
+/** The one snapshot payload the contract accepts: a project, no documents, no registries. */
 const SNAPSHOT = {
   v: WIRE_VERSION,
   type: "snapshot",
-  payload: { project: { name: "rubber-duck", root: "/tmp/rubber-duck" }, documents: [] },
+  payload: {
+    project: { name: "rubber-duck", root: "/tmp/rubber-duck" },
+    documents: [],
+    views: [],
+    capabilities: [],
+    tabTypes: [],
+    renderers: [],
+  },
 } as const
 
 

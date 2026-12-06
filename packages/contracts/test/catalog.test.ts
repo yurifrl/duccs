@@ -4,11 +4,11 @@ import {
   CATALOG_COMPONENT_NAMES,
   CATALOG_PART_TYPES,
   CATALOG_PROPS_SCHEMAS,
+  type CatalogBlock,
   CatalogBlockSchema,
   CodePropsSchema,
-  DiffPropsSchema,
   catalogPartType,
-  type CatalogBlock,
+  DiffPropsSchema,
 } from "../src/catalog"
 
 describe("catalog", () => {
@@ -64,9 +64,7 @@ describe("catalog", () => {
   })
 
   test("rejects a code note on a zero line", () => {
-    expect(() =>
-      CodePropsSchema.parse({ lines: ["x"], notes: [{ line: 0, text: "y" }] }),
-    ).toThrow()
+    expect(() => CodePropsSchema.parse({ lines: ["x"], notes: [{ line: 0, text: "y" }] })).toThrow()
   })
 
   test("requires a diff stat", () => {

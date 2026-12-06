@@ -290,4 +290,43 @@ describe("core", () => {
       { type: "text", text: "you return inside the loop?" },
     ])
   })
+
+  test("a turn announces itself before it produces anything, and settles after", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    const spec = await core.registry.save(duckSpec({ id: "loop", name: "Loop Duck" }))
+    const room = await core.rooms.create({ name: "Hall", duckIds: [spec.spec.id] })
+    const socket = testSocket()
+    const client = core.clients.attach(socket)
+    client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    await core.wake({
+      kind: "call",
+      id: "wake_1",
+      roomId: room.id,
+      duckId: spec.spec.id,
+      input: "say something",
+    })
+
+    const edges = socket.frames.filter((frame) => frame.type === "turn")
+    const started = edges.findIndex(
+      (frame) => (frame.payload as { state: string }).state === "started",
+    )
+    const firstPart = socket.frames.findIndex(
+      (frame) =>
+        frame.type === "patch" &&
+        (frame.payload as { changes: { kind: string }[] }).changes.some(
+          (change) => change.kind === "room-log-segment",
+        ),
+    )
+    expect(started).toBeGreaterThanOrEqual(0)
+    expect(firstPart).toBeGreaterThan(started)
+    expect(edges.at(-1)?.payload).toMatchObject({
+      roomId: room.id,
+      duckId: spec.spec.id,
+      state: "settled",
+      outcome: { status: "ok" },
+    })
+  })
 })

@@ -4,6 +4,7 @@ import {
   type DuckMemory,
   type DuckSpec,
   type Engine,
+  type EventPayloads,
   type MessagePart,
   type ModelRef,
   partsOf,
@@ -86,6 +87,11 @@ export interface SessionOptions {
   tabIds: (roomId: string) => Promise<string[]>
   /** The app's default model, used by a duck that names none (§3, §11). */
   defaultModel?: ModelRef
+  /**
+   * A turn's two edges, so a client shows the duck working and then stops (§11).
+   * Only a model turn mints an id: a code duck returns its parts in one go.
+   */
+  onTurn?: (edge: EventPayloads["turn"]) => void
 }
 
 export interface DuckSession {
@@ -139,15 +145,31 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     spec: DuckSpec,
     resolved: ResolvedDuck,
   ): Promise<TurnReport> {
+    /** The model turn this run opened: its edges bracket the whole turn (§11). */
+    let open: string | undefined
+    const edge = (state: "started" | "settled", outcome?: TurnOutcome): void => {
+      if (open === undefined) return
+      options.onTurn?.({
+        roomId: request.roomId,
+        duckId: spec.id,
+        turnId: open,
+        state,
+        ...(outcome === undefined ? {} : { outcome }),
+      })
+    }
     try {
       const parts =
         resolved.driver === "model"
-          ? await runModelTurn(request, resolved)
+          ? await runModelTurn(request, resolved, (id) => {
+              open = id
+              edge("started")
+            })
           : await runDriver(request, spec, resolved)
       await postParts(request, spec, parts)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
+      edge("settled", outcome)
       return {
         outcome,
         parts,
@@ -163,6 +185,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         costUsd: 0,
         error: describeError(error),
       }
+      edge("settled", outcome)
       log.error("ducks", "a turn failed and the room was told", {
         duckId: spec.id,
         roomId: request.roomId,
@@ -183,20 +206,23 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   async function runModelTurn(
     request: TurnRequest,
     resolved: ResolvedDuck,
+    started: (turnId: string) => void,
   ): Promise<MessagePart[]> {
-    if (resolved.model === undefined) {
+    const model = resolved.model ?? options.defaultModel
+    if (model === undefined) {
       throw new Error(`duck "${resolved.spec.id}" has no model and the app default is unset`)
     }
     const conversationId = resolved.conversationId
     await engine.configure(conversationId, {
       system: resolved.system,
       tools: resolved.tools,
-      model: resolved.model,
+      model,
     })
 
     const before = await engine.reader.entries(conversationId)
     const cursor = before.at(-1)?.id
     const turn: TurnRef = { id: randomUUID(), ...(cursor === undefined ? {} : { cursor }) }
+    started(turn.id)
     await engine.submit(conversationId, request.instruction, request.ref)
     options.clock?.mark(conversationId, "submitted")
     await drive(conversationId, resolved.spec, turn)

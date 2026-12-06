@@ -61,6 +61,8 @@ describe("prompt assembly", () => {
   }
   const capability: Capability = {
     id: "blocks",
+    description: "Blocks a duck can post.",
+    configSchema: z.object({}),
     tools: [tool],
     promptSection: "You can post blocks.",
     replay: "real",
@@ -117,6 +119,8 @@ describe("resolving a duck", () => {
     }
     const capability: Capability = {
       id: "blocks",
+      description: "Blocks a duck can post.",
+      configSchema: z.object({}),
       tools: [tool],
       promptSection: "You can post blocks.",
       replay: "real",
@@ -143,6 +147,8 @@ describe("resolving a duck", () => {
   test("two resolutions of one duck assemble the same prompt, so the provider can cache it", async () => {
     const capability: Capability = {
       id: "blocks",
+      description: "Blocks a duck can post.",
+      configSchema: z.object({}),
       tools: [],
       promptSection: "You can post blocks.",
       replay: "real",

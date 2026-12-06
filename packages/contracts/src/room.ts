@@ -74,13 +74,14 @@ export const FileMatchSchema = z.object({
 })
 export type FileMatch = z.infer<typeof FileMatchSchema>
 
-/** How a turn ended; what `duck.turn.settled` carries (§2, §4). */
-export interface TurnOutcome {
-  status: "ok" | "error" | "interrupted" | "parked"
-  tokens: number
-  costUsd: number
-  error?: string
-}
+/** How a turn ended; what the `turn` event carries when it settles (§2, §4). */
+export const TurnOutcomeSchema = z.object({
+  status: z.enum(["ok", "error", "interrupted", "parked"]),
+  tokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  error: z.string().optional(),
+})
+export type TurnOutcome = z.infer<typeof TurnOutcomeSchema>
 
 /**
  * What started a wake. Every wake carries its causality's id (§4). An `app`

@@ -3,11 +3,11 @@ import { describe, expect, test } from "bun:test"
 import {
   DuckBudgetSchema,
   DuckMemorySchema,
+  type DuckSpec,
   DuckSpecSchema,
   PromptSectionSchema,
   RoutineSchema,
   TriggerSchema,
-  type DuckSpec,
 } from "../src/duck"
 
 const spec: DuckSpec = {
@@ -95,7 +95,10 @@ describe("duck documents", () => {
   })
 
   test("parses memory and budget", () => {
-    expect(DuckMemorySchema.parse({ duckId: "duck-1", entries: [{ id: "m1", text: "x", at: 1 }] }).entries).toHaveLength(1)
+    expect(
+      DuckMemorySchema.parse({ duckId: "duck-1", entries: [{ id: "m1", text: "x", at: 1 }] })
+        .entries,
+    ).toHaveLength(1)
     expect(DuckBudgetSchema.parse({ duckId: "duck-1", tokens: 10, costUsd: 0.01 }).tokens).toBe(10)
   })
 

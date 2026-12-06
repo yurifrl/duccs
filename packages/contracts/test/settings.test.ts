@@ -24,7 +24,9 @@ describe("SettingsSchema", () => {
   })
 
   test("an http server carries a url and nothing else (§11)", () => {
-    expect(McpServerConfigSchema.parse({ transport: "http", url: "http://x" }).transport).toBe("http")
+    expect(McpServerConfigSchema.parse({ transport: "http", url: "http://x" }).transport).toBe(
+      "http",
+    )
   })
 })
 

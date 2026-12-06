@@ -33,6 +33,8 @@ export const askUser: Tool = {
 
 export const askCapability: Capability = {
   id: "ask",
+  description: "Ask the person a question and wait for their answer.",
+  configSchema: z.object({}),
   tools: [askUser],
   promptSection: [
     "`ask_user` asks the person a question and waits for the answer. Ask when the answer changes",
