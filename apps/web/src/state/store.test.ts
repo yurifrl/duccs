@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test"
+import type { DocumentEnvelope } from "@duck/contracts"
+
+import {
+  EMPTY_STORE,
+  applyPatch,
+  applySnapshot,
+  ducks,
+  findRoom,
+  keyOf,
+  messagesOfRoom,
+  rooms,
+  unreadOfRoom,
+} from "./store"
+
+const room = (version: number, name: string): DocumentEnvelope => ({
+  kind: "room",
+  id: "one-pass",
+  version,
+  body: { id: "one-pass", name, duckIds: ["duck"], fanOutPerSave: 2 },
+})
+
+const duckSpec: DocumentEnvelope = {
+  kind: "duck-spec",
+  id: "duck",
+  version: 1,
+  body: {
+    id: "duck",
+    name: "duck",
+    title: "reads the code and answers",
+    description: "the one you talk to",
+    color: "duck",
+    origin: "system",
+    driver: "model",
+    instructions: "answer plainly",
+    blind: false,
+    skills: [],
+    capabilities: [],
+    caresAbout: [],
+    routines: [],
+    tabs: { types: [], max: 1 },
+    limits: {
+      maxTurns: 6,
+      duckCallDepth: 1,
+      turnTimeoutMs: 120_000,
+      budgetUsd: 0.5,
+      compaction: { reserveTokens: 16_000, keepRecentTokens: 8_000 },
+    },
+  },
+}
+
+/** A snapshot payload: the project's own name, then the documents under test. */
+const snap = (...documents: DocumentEnvelope[]) => ({
+  project: { name: "rubber-duck", root: "/tmp/rubber-duck" },
+  documents,
+})
+describe("store", () => {
+  test("keyOf names a document by kind and id", () => {
+    expect(keyOf("room", "one-pass")).toBe("room/one-pass")
+  })
+
+  test("a snapshot replaces everything held", () => {
+    const first = applySnapshot(snap(room(1, "one-pass")))
+    const second = applySnapshot(snap(room(3, "walk it once")))
+
+    expect(first.documents.size).toBe(1)
+    expect(rooms(second)[0]?.name).toBe("walk it once")
+  })
+
+  test("a patch merges into what is held", () => {
+    const store = applyPatch(applySnapshot(snap(room(1, "one-pass"))), [duckSpec])
+
+    expect(store.documents.size).toBe(2)
+    expect(rooms(store)).toHaveLength(1)
+    expect(ducks(store)).toHaveLength(1)
+  })
+
+  test("a change older than the held version is dropped", () => {
+    const store = applyPatch(applySnapshot(snap(room(2, "kept"))), [room(1, "stale")])
+
+    expect(rooms(store)[0]?.name).toBe("kept")
+  })
+
+  test("a body that is not a room never reaches a component", () => {
+    const store = applySnapshot(snap({ kind: "room", id: "broken", version: 1, body: { id: "x" } }))
+
+    expect(rooms(store)).toHaveLength(0)
+    expect(findRoom(store, "broken")).toBeUndefined()
+  })
+
+  test("the empty store holds nothing and finds nothing", () => {
+    expect(EMPTY_STORE.documents.size).toBe(0)
+    expect(findRoom(EMPTY_STORE, "one-pass")).toBeUndefined()
+    expect(findRoom(EMPTY_STORE, undefined)).toBeUndefined()
+  })
+
+
+  test("the snapshot's project names the window, and a bad one keeps the last", () => {
+    const held = applySnapshot(snap(room(1, "one-pass")))
+    const next = applySnapshot({ project: { name: "", root: "" }, documents: [] }, held)
+
+    expect(held.project?.name).toBe("rubber-duck")
+    expect(next.project?.name).toBe("rubber-duck")
+  })
+
+  test("a room's messages follow the segment order its index names", () => {
+    const segment = (id: string, text: string): DocumentEnvelope => ({
+      kind: "room-log-segment",
+      id,
+      version: 1,
+      body: {
+        roomId: "one-pass",
+        messages: [{ id, roomId: "one-pass", author: "duck", at: 1, parts: [{ type: "text", text }] }],
+      },
+    })
+    const store = applySnapshot(
+      snap(
+        {
+          kind: "room-log-index",
+          id: "room-log-index/one-pass",
+          version: 1,
+          body: { roomId: "one-pass", segments: ["b", "a"] },
+        },
+        segment("a", "written first"),
+        segment("b", "written second"),
+      ),
+    )
+
+    const texts = messagesOfRoom(store, "one-pass").map((message) =>
+      message.parts.flatMap((part) => ("text" in part ? [part.text] : [])),
+    )
+    expect(texts).toEqual([["written second"], ["written first"]])
+  })
+
+  test("an unread mark lands on its tab, not on the room as a whole", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), {
+        kind: "unread",
+        id: "unread/one-pass/one-pass-files",
+        version: 1,
+        body: { roomId: "one-pass", tabId: "one-pass-files", at: 5 },
+      }),
+    )
+
+    expect([...unreadOfRoom(store, "one-pass").keys()]).toEqual(["one-pass-files"])
+    expect(unreadOfRoom(store, "other").size).toBe(0)
+  })
+})

@@ -1,0 +1,147 @@
+import { describe, expect, test } from "bun:test"
+import { WIRE_VERSION, type WireEvent } from "@duck/contracts"
+
+import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
+
+/** The smallest socket the module talks to, driven by hand. */
+class FakeSocket implements SocketLike {
+  readonly sent: string[] = []
+  closed = false
+  onopen: (() => void) | null = null
+  onmessage: ((message: { data: unknown }) => void) | null = null
+  onclose: (() => void) | null = null
+  onerror: (() => void) | null = null
+
+  send(data: string) {
+    this.sent.push(data)
+  }
+
+  close() {
+    if (this.closed) return
+    this.closed = true
+    this.onclose?.()
+  }
+
+  open() {
+    this.onopen?.()
+  }
+
+  deliver(frame: unknown) {
+    this.onmessage?.({ data: typeof frame === "string" ? frame : JSON.stringify(frame) })
+  }
+}
+
+function harness() {
+  const sockets: FakeSocket[] = []
+  const pending: Array<{ callback: () => void }> = []
+  const timer: Timer = {
+    after(_delayMs, callback) {
+      const entry = { callback }
+      pending.push(entry)
+      return () => {
+        pending.splice(pending.indexOf(entry), 1)
+      }
+    },
+  }
+  const events: WireEvent[] = []
+  const states: LinkState[] = []
+  const link = openLink({
+    url: "ws://127.0.0.1:1/ws",
+    token: "tok",
+    onEvent: (event) => events.push(event),
+    onState: (state) => states.push(state),
+    timer,
+    socket: () => {
+      const socket = new FakeSocket()
+      sockets.push(socket)
+      return socket
+    },
+  })
+  return { link, sockets, pending, events, states }
+}
+/** The one snapshot payload the contract accepts: a project, then no documents. */
+const SNAPSHOT = {
+  v: WIRE_VERSION,
+  type: "snapshot",
+  payload: { project: { name: "rubber-duck", root: "/tmp/rubber-duck" }, documents: [] },
+} as const
+
+
+describe("openLink", () => {
+  test("the first frame carries the token, and a snapshot is delivered", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    expect(JSON.parse(socket.sent[0]!)).toEqual({
+      v: WIRE_VERSION,
+      type: "auth",
+      id: "auth",
+      payload: { token: "tok" },
+    })
+
+    socket.deliver(SNAPSHOT)
+
+    expect(events).toHaveLength(1)
+    expect(events[0]?.type).toBe("snapshot")
+    link.close()
+  })
+
+  test("a frame that is not a contract event is dropped", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    socket.deliver("not json")
+    socket.deliver({ v: WIRE_VERSION + 1, type: "patch", payload: { changes: [] } })
+    socket.deliver({ v: WIRE_VERSION, type: "patch", payload: { changes: "nope" } })
+    socket.deliver({ v: WIRE_VERSION, type: "nodoc", payload: {} })
+
+    expect(events).toHaveLength(0)
+    link.close()
+  })
+
+  test("a lost socket reconnects and re-reads a snapshot", () => {
+    const { link, sockets, pending, events, states } = harness()
+    sockets[0]!.open()
+    sockets[0]!.deliver(SNAPSHOT)
+
+    sockets[0]!.close()
+    expect(states.at(-1)).toBe("offline")
+    expect(pending).toHaveLength(1)
+
+    pending[0]!.callback()
+    expect(sockets).toHaveLength(2)
+    sockets[1]!.open()
+
+    expect(JSON.parse(sockets[1]!.sent[0]!).payload).toEqual({ token: "tok" })
+    sockets[1]!.deliver(SNAPSHOT)
+    expect(events).toHaveLength(2)
+    link.close()
+  })
+
+  test("close stops the loop and sends nothing more", () => {
+    const { link, sockets, pending } = harness()
+    sockets[0]!.open()
+    link.close()
+
+    expect(pending).toHaveLength(0)
+    expect(sockets).toHaveLength(1)
+    void link.request("room.open", { roomId: "one-pass" })
+    expect(sockets[0]!.sent).toHaveLength(1)
+  })
+
+  test("a reply settles the command that carried its id", async () => {
+    const { link, sockets, pending } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    const waiting = link.request("files.search", { roomId: "one-pass", query: "ma" })
+    const sent = JSON.parse(socket.sent.at(-1)!) as { id: string }
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id: sent.id, ok: true, payload: { matches: [] } })
+
+    expect(await waiting).toEqual({ ok: true, payload: { matches: [] } })
+    expect(pending).toHaveLength(0)
+    link.close()
+  })
+})

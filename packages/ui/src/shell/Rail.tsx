@@ -1,0 +1,159 @@
+import { Text, View } from "tamagui"
+
+import { palette } from "../theme"
+import { pressable } from "./pressable"
+
+/** The three sections the rail switches between (§11). */
+export type RailSection = "chats" | "library" | "market"
+
+/** What the connection module reports; the rail's dot is the only place it shows. */
+export type Connection = "live" | "connecting" | "offline"
+
+const DOT_COLOR: Record<Connection, string> = {
+  live: palette.dotOn,
+  connecting: palette.faint,
+  offline: palette.dangerFg,
+}
+
+const CONNECTION_LABEL: Record<Connection, string> = {
+  live: "connected",
+  connecting: "connecting",
+  offline: "not connected",
+}
+
+const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
+  {
+    id: "chats",
+    label: "chats",
+    icon: [
+      "M3.5 5.2A2.2 2.2 0 0 1 5.7 3h8.6a2.2 2.2 0 0 1 2.2 2.2v6.1a2.2 2.2 0 0 1-2.2 2.2H9l-3.4 2.6v-2.6h-.1a2.2 2.2 0 0 1-2-2.2z",
+      "M6.4 7.2h7.2M6.4 10h4.6",
+    ],
+  },
+  {
+    id: "library",
+    label: "library of ducks",
+    icon: [
+      "M4 5.2A1.7 1.7 0 0 1 5.7 3.5h4.8v13H5.7A1.7 1.7 0 0 1 4 14.8z",
+      "M10.5 3.5h3.8A1.7 1.7 0 0 1 16 5.2v9.6a1.7 1.7 0 0 1-1.7 1.7h-3.8",
+    ],
+  },
+  {
+    id: "market",
+    label: "marketplace",
+    icon: [
+      "M4.4 7h11.2l-1 8.2a1.6 1.6 0 0 1-1.6 1.4H7a1.6 1.6 0 0 1-1.6-1.4z",
+      "M7.4 7V5.6a2.6 2.6 0 0 1 5.2 0V7",
+    ],
+  },
+]
+
+/** The icon rail: the app's three sections and the one connection light. */
+export function Rail({
+  section,
+  connection,
+  onSection,
+}: {
+  section: RailSection
+  connection: Connection
+  onSection: (next: RailSection) => void
+}) {
+  return (
+    <View
+      role="navigation"
+      aria-label="sections"
+      alignItems="center"
+      backgroundColor={palette.railBg}
+      color={palette.railInk}
+      gap={6}
+      paddingTop={12}
+      paddingBottom={14}
+      width={48}
+      paddingHorizontal={0}
+      position="sticky"
+      top={0}
+      height="100vh"
+      zIndex={20}
+      flexShrink={0}
+    >
+      <View
+        alignItems="center"
+        justifyContent="center"
+        width={26}
+        height={26}
+        borderRadius={8}
+        backgroundColor={palette.railLogo}
+        borderWidth={1}
+        borderColor="#3a332b"
+        marginBottom={10}
+        aria-hidden
+      >
+        <Text
+          fontFamily="serif"
+          fontSize={14}
+          lineHeight="14px"
+          fontWeight="600"
+          color="#efe8d8"
+        >
+          d
+        </Text>
+      </View>
+
+      {SECTIONS.map((item) => {
+        const on = item.id === section
+        return (
+          <View
+            key={item.id}
+            width={32}
+            height={32}
+            alignItems="center"
+            justifyContent="center"
+            borderRadius={9}
+            backgroundColor={{ default: on ? palette.railOn : "transparent", hover: palette.railHover }}
+            color={{ default: on ? palette.railOnFg : palette.railFg, hover: palette.railHoverFg }}
+            boxShadow={on ? `inset 0 0 0 1px #453d33` : undefined}
+            {...pressable(() => onSection(item.id), item.label, on)}
+          >
+            <svg
+              viewBox="0 0 20 20"
+              width={17}
+              height={17}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.6}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              {item.icon.map((d) => (
+                <path key={d} d={d} />
+              ))}
+            </svg>
+          </View>
+        )
+      })}
+
+      <View flex={1} />
+
+      <View
+        alignItems="center"
+        justifyContent="center"
+        width={32}
+        height={26}
+        aria-label={CONNECTION_LABEL[connection]}
+      >
+        <View
+          alignItems="center"
+          justifyContent="center"
+          width={12}
+          height={12}
+          borderRadius={6}
+          backgroundColor={DOT_COLOR[connection]}
+          opacity={0.18}
+        >
+          <View width={6} height={6} borderRadius={3} backgroundColor={DOT_COLOR[connection]} opacity={1} />
+        </View>
+      </View>
+    </View>
+  )
+}

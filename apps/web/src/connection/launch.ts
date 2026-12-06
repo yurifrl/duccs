@@ -1,0 +1,24 @@
+import { WIRE_SOCKET_PATH, WIRE_TOKEN_PARAM } from "@duck/contracts"
+
+/** What the page's own URL says about reaching the core (§11). */
+export interface Launch {
+  socketUrl: string
+  token: string
+  mock: boolean
+}
+
+/**
+ * The core prints the app's URL with its token already in it (§11). A URL with
+ * no token means no core is behind the page, so the client opens the mock
+ * transport instead of a socket.
+ */
+export function readLaunch(href: string): Launch {
+  const url = new URL(href)
+  const token = url.searchParams.get(WIRE_TOKEN_PARAM) ?? ""
+  const protocol = url.protocol === "https:" ? "wss:" : "ws:"
+  return {
+    socketUrl: `${protocol}//${url.host}${WIRE_SOCKET_PATH}`,
+    token,
+    mock: token.length === 0,
+  }
+}
