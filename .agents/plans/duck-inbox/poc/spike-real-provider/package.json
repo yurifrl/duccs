@@ -1,0 +1,16 @@
+{
+  "name": "spike-real-provider",
+  "private": true,
+  "scripts": {
+    "typecheck": "bun check"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@earendil-works/pi-durable": "1.8.0"
+  }
+}
