@@ -38,6 +38,34 @@ describe("routing an event", () => {
     expect(wakes.map((wake) => wake.duckId)).toEqual(["splash"])
   })
 
+  test("a mention of a name with spaces reaches the duck it names", () => {
+    const specs = [
+      duckSpec({ id: "loop", name: "Loop Duck" }),
+      duckSpec({ id: "quack", name: "quack" }),
+    ]
+
+    const wakes = routeEvent({
+      event: {
+        kind: "message",
+        id: "e2",
+        roomId: ROOM.id,
+        message: message("you", "@Loop Duck why does this loop?"),
+      },
+      room: ROOM,
+      specs,
+    })
+
+    expect(wakes.map((wake) => wake.duckId)).toEqual(["loop"])
+    // A longer name that merely starts with the duck's name is another duck.
+    expect(
+      routeEvent({
+        event: { kind: "message", id: "e3", roomId: ROOM.id, message: message("you", "@Looping nope") },
+        room: ROOM,
+        specs,
+      }),
+    ).toEqual([])
+  })
+
   test("a file change reaches only the ducks whose patterns cover it", () => {
     const specs = [
       duckSpec({ id: "srcs", caresAbout: ["src/**"] }),

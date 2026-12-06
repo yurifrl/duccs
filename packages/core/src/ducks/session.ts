@@ -33,6 +33,12 @@ import type { ToolPipeline } from "./tool-pipeline"
  * takes the one coalescing slot instead of starting a second turn.
  */
 
+/**
+ * How long the turn loop sleeps between looks at the parked calls, in ms (§5).
+ * The engine pushes no event when a call parks, so the loop has to look.
+ */
+const DRIVE_POLL_MS = 50
+
 export interface TurnRequest {
   roomId: string
   duckId: string
@@ -155,15 +161,45 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     return partsSince(await engine.reader.entries(conversationId, { after: cursor }))
   }
 
-  /** Drives one admitted turn until nothing in it can run any more. */
+  /**
+   * Drives one admitted turn until nothing in it can run any more (§5).
+   *
+   * A turn is over when the engine is idle *and* nothing is parked. A parked call
+   * counts as live, so waiting on idle while one waits would block forever: the
+   * loop polls the parked calls, answers them, and only then waits for the engine
+   * to settle. `maxTurns` bounds the answers, not the model's own streaming.
+   */
   async function drive(conversationId: string, spec: DuckSpec): Promise<void> {
     const maxRounds = spec.limits.maxTurns
-    for (let round = 0; round < maxRounds; round += 1) {
-      await pipeline.drain(conversationId)
-      await engine.reader.idle(conversationId)
-      if ((await engine.reader.pending(conversationId)).length === 0) return
+    let answered = 0
+    let idle = false
+    let failure: { error: unknown } | undefined
+    const settled = engine.reader.idle(conversationId).then(
+      () => {
+        idle = true
+      },
+      (error: unknown) => {
+        // The turn died in the engine; the loop stops and the caller reports it (§5).
+        failure = { error }
+        idle = true
+      },
+    )
+    for (;;) {
+      const parked = await engine.reader.pending(conversationId)
+      if (parked.length > 0) {
+        answered += 1
+        if (answered > maxRounds) {
+          throw new Error(`the turn exceeded ${maxRounds} rounds of tool calls`)
+        }
+        await pipeline.drain(conversationId)
+        continue
+      }
+      if (idle) {
+        if (failure !== undefined) throw failure.error
+        return
+      }
+      await Promise.race([settled, pause(DRIVE_POLL_MS)])
     }
-    throw new Error(`the turn exceeded ${maxRounds} rounds`)
   }
 
   /** A code duck: its driver returns the parts, and no model is called (§3). */
@@ -188,7 +224,15 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     spec: DuckSpec,
     parts: readonly MessagePart[],
   ): Promise<void> {
-    if (parts.length === 0) return
+    if (parts.length === 0) {
+      // A turn that produced nothing must not look like one that was never offered (§5).
+      log.warn("ducks", "a turn ended without a single part; nothing was posted", {
+        duckId: spec.id,
+        roomId: request.roomId,
+        ref: request.ref,
+      })
+      return
+    }
     await options.roomLog.append({
       roomId: request.roomId,
       author: spec.id,
@@ -240,4 +284,9 @@ export function partsSince(entries: readonly ConversationEntry[]): MessagePart[]
     parts.push({ type: "text", text: entry.content })
   }
   return parts
+}
+
+/** A promise that resolves after `ms`, for the turn loop's look at the parked calls (§5). */
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }

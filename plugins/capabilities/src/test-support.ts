@@ -117,7 +117,7 @@ export function fakeCore(seed: DocumentWrite[] = []): FakeCore {
       engine,
       watch: {
         projectRoot: "/project",
-        lists: () => [],
+        lists: async () => [],
         onListsChanged: () => () => {},
         setList: async () => {},
         state: async () => ({ files: [] }),

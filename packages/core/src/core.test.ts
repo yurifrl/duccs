@@ -1,4 +1,6 @@
-import { COMMAND_NAMES } from "@duck/contracts"
+import { join } from "node:path"
+
+import { COMMAND_NAMES, type Message, type Settings } from "@duck/contracts"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import {
@@ -10,9 +12,11 @@ import {
   testHost,
   testSocket,
   waitFor,
+  type ScriptedEngine,
   type TempProject,
 } from "./testing"
 import { createCore } from "./core"
+import { conversationFor } from "./ducks/resolve"
 import { resolvePaths } from "./storage/paths"
 import { StorageLockError } from "./storage/lock"
 
@@ -34,17 +38,36 @@ function project(): TempProject {
   return folder
 }
 
-async function coreFor(folder: TempProject) {
+interface CoreForOptions {
+  /** A scripted engine the test keeps, so it can park a call or fail a commit. */
+  engine?: ScriptedEngine
+  /** Turns on the repo's own plugins, for a turn that needs a capability. */
+  bundled?: boolean
+}
+
+/** The settings a test runs with: one default model, so a model duck resolves (§3, §11). */
+const SETTINGS: Settings = {
+  modelKeys: {},
+  defaultModel: { provider: "faux", model: "faux-1" },
+  mcp: { servers: {} },
+  saveFolders: {},
+}
+
+async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
   const paths = resolvePaths(folder.root)
   const host = testHost()
   const core = await createCore({
     storage: { host },
-    engine: scriptedEngine(),
+    engine: options.engine ?? scriptedEngine(),
     paths,
     project: { name: "rubber-duck", root: paths.root },
     token: "minted-at-launch",
     pages: fakePages(),
+    settings: SETTINGS,
     appVersion: "0.0.0",
+    ...(options.bundled === true
+      ? { bundledPluginsDir: join(import.meta.dir, "..", "..", "..", "plugins") }
+      : {}),
     log: quietLogger(),
   })
   cores.push(core)
@@ -226,5 +249,45 @@ describe("core", () => {
         ),
     )
     expect(patch).toBeDefined()
+  })
+
+  test("a model duck's turn answers the call it parked, and the room gets its part", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine, bundled: true })
+    await core.load()
+
+    const spec = await core.registry.save(
+      duckSpec({
+        id: "loop",
+        name: "Loop Duck",
+        driver: "model",
+        capabilities: [{ id: "blocks", config: {} }],
+      }),
+    )
+    const room = await core.rooms.create({ name: "Hall", duckIds: [spec.spec.id] })
+    const conversation = conversationFor(room.id, spec.spec.id)
+    engine.say(conversation, "Quack, look at the loop.")
+    engine.park({
+      conversationId: conversation,
+      callId: "call_1",
+      name: "post_block",
+      args: { block: { type: "text", text: "you return inside the loop?" } },
+    })
+
+    await core.wake({
+      kind: "call",
+      id: "wake_1",
+      roomId: room.id,
+      duckId: spec.spec.id,
+      input: "why does returning inside the loop matter?",
+    })
+
+    expect(engine.turns).toHaveLength(1)
+    const messages: Message[] = await core.roomLog.messages(room.id)
+    const answered = messages.find((message) => message.author === spec.spec.id)
+    expect(answered?.parts).toEqual([
+      { type: "text", text: "Quack, look at the loop." },
+      { type: "text", text: "you return inside the loop?" },
+    ])
   })
 })

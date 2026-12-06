@@ -131,6 +131,13 @@ export function checkRegistrations(
     }
   }
   const minted = new Set<string>()
+  // A plugin may list a capability's tool flat as well; that is one registration,
+  // not a second one, and the capability is what grants it (§2, §5).
+  const flat = new Set<string>(
+    ((registrations.tools ?? []) as readonly { name?: unknown }[])
+      .map((tool) => tool.name)
+      .filter((name): name is string => typeof name === "string"),
+  )
   for (const kind of PLUGIN_REGISTRATION_KINDS) {
     const items = registrations[kind] as readonly Record<string, unknown>[] | undefined
     if (items === undefined) continue
@@ -153,6 +160,19 @@ export function checkRegistrations(
       const key = item[keyField]
       if (typeof key !== "string" || key.length === 0) {
         return `a ${kind} entry has no ${keyField}`
+      }
+      if (kind === "capabilities") {
+        // A capability's tools register through it, and the tool table is the
+        // one namespace the pipeline looks a call up in (§2, §5).
+        for (const tool of (item as unknown as Capability).tools ?? []) {
+          if (typeof tool?.name !== "string" || tool.name.length === 0) {
+            return `a capability tool has no name`
+          }
+          if (flat.has(tool.name)) continue
+          if (tool.name in tables.tools) return `tools "${tool.name}" is already registered`
+          if (minted.has(`tools:${tool.name}`)) return `tools "${tool.name}" is registered twice`
+          minted.add(`tools:${tool.name}`)
+        }
       }
       if (table !== undefined && key in table) return `${kind} "${key}" is already registered`
       if (minted.has(`${kind}:${key}`)) return `${kind} "${key}" is registered twice`
@@ -178,6 +198,16 @@ export function commitTables(
       const key = String(item[keyField])
       table[key] = item
       registers[kind].push(key)
+    }
+  }
+  // A capability's tools are the plugin's tools too, so the call pipeline finds
+  // them and unloading the plugin takes them away with it (§2, §5).
+  for (const capability of Object.values(tables.capabilities)) {
+    if (!registers.capabilities.includes(capability.id)) continue
+    for (const tool of capability.tools) {
+      if (tool.name in tables.tools) continue
+      tables.tools[tool.name] = tool
+      registers.tools.push(tool.name)
     }
   }
 }

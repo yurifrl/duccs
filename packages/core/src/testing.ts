@@ -165,7 +165,26 @@ export function scriptedEngine(): ScriptedEngine {
     entries.set(conversationId, list)
   }
   let failing: string | undefined
+  /** Turns waiting for their conversation to run out of parked calls (§5). */
+  const idleWaiters = new Map<string, (() => void)[]>()
 
+  /**
+   * A parked call is live, so `idle` waits while one is unanswered — the port's
+   * own rule (§5). Waking the waiters here is what makes the core's turn loop
+   * answer a call instead of waiting for a turn that can no longer progress.
+   */
+  function waitIdle(conversationId: string): Promise<void> {
+    if ((parked.get(conversationId) ?? []).length === 0) return Promise.resolve()
+    return new Promise((resolve) => {
+      idleWaiters.set(conversationId, [...(idleWaiters.get(conversationId) ?? []), resolve])
+    })
+  }
+
+  function bumpIdle(conversationId: string): void {
+    if ((parked.get(conversationId) ?? []).length > 0) return
+    for (const wake of idleWaiters.get(conversationId) ?? []) wake()
+    idleWaiters.delete(conversationId)
+  }
 
   function conversationEntries(conversationId: string): ConversationEntry[] {
     return entries.get(conversationId) ?? []
@@ -220,6 +239,7 @@ export function scriptedEngine(): ScriptedEngine {
           unit.conversation,
           list.filter((held) => held.call.callId !== unit.entry?.callId),
         )
+        bumpIdle(unit.conversation)
       }
       for (const write of unit.documents ?? []) {
         const key = `${write.kind}\u0000${write.id}`
@@ -246,6 +266,7 @@ export function scriptedEngine(): ScriptedEngine {
         if (index < 0) continue
         list.splice(index, 1)
         parked.set(conversationId, list)
+        bumpIdle(conversationId)
         return
       }
     },
@@ -273,7 +294,9 @@ export function scriptedEngine(): ScriptedEngine {
           afterCrash: held.call.afterCrash,
         }))
       },
-      async idle() {},
+      idle(conversationId) {
+        return waitIdle(conversationId)
+      },
       async document(kind: DocumentKind, id: string) {
         return stored.get(`${kind}\u0000${id}`)
       },

@@ -90,3 +90,56 @@ describe("plugin host", () => {
     expect(report.failures[0]?.reason).toContain("0.9.0")
   })
 })
+
+describe("capability tools", () => {
+  const CAPABILITY = `export default () => ({
+    capabilities: [
+      {
+        id: "echo",
+        tools: [
+          {
+            name: "echo",
+            description: "says it back",
+            parameters: { parse: (value) => value },
+            afterCrash: "rerun",
+            execute: async () => ({ output: "ok" }),
+          },
+        ],
+        promptSection: "you can echo",
+        replay: "recorded",
+      },
+    ],
+  })`
+
+  test("a capability's tools land in the tool table and leave with the plugin", async () => {
+    const project = projectWithPlugin("echo", MANIFEST, CAPABILITY)
+    const host = hostFor(project)
+    await host.load()
+
+    expect(Object.keys(host.registrations().tools)).toEqual(["echo"])
+    expect(host.servicesFor("echo")).toBeDefined()
+
+    host.unloadAll()
+
+    expect(host.registrations().tools).toEqual({})
+    expect(host.servicesFor("echo")).toBeUndefined()
+  })
+
+  test("two capabilities cannot mint the same tool name", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      MANIFEST,
+      `export default () => ({
+        capabilities: [
+          { id: "a", tools: [{ name: "echo" }], promptSection: "", replay: "recorded" },
+          { id: "b", tools: [{ name: "echo" }], promptSection: "", replay: "recorded" },
+        ],
+      })`,
+    )
+
+    const report = await hostFor(project).load()
+
+    expect(report.plugins).toEqual([])
+    expect(report.failures[0]?.reason).toContain("registered twice")
+  })
+})

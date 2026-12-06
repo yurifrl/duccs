@@ -101,10 +101,11 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
   const { event, specs, watch } = input
 
   switch (event.kind) {
-    case "message": {
-      const mentioned = mentionsOf(event.message)
-      return specs.filter((spec) => mentioned.has(spec.id) || mentioned.has(spec.name))
-    }
+    // A mention names a duck by what it is called: `@Loop Duck` and `@loop` are
+    // the same duck, and a name may hold spaces, so it is found in the text
+    // rather than tokenized (§4).
+    case "message":
+      return specs.filter((spec) => mentions(event.message, spec))
     case "file": {
       // The watcher only reports watched paths, so an event with a watch list
       // is one this room asked for (§4).
@@ -139,16 +140,18 @@ function caresAbout(spec: DuckSpec, paths: readonly string[]): boolean {
   return paths.some((path) => patterns.some((pattern) => matches(pattern, path)))
 }
 
-/** Every `@name` and `@id` the message's text names (§4). */
-function mentionsOf(message: Message): Set<string> {
-  const mentioned = new Set<string>()
-  for (const part of message.parts) {
-    for (const match of partText(part).matchAll(/@([\w-]+)/g)) {
-      const name = match[1]
-      if (name !== undefined) mentioned.add(name)
+/** True when the message names this duck, by id or by name, whatever its case (§4). */
+function mentions(message: Message, spec: DuckSpec): boolean {
+  const text = message.parts.map(partText).join("\n").toLowerCase()
+  for (const called of [spec.id, spec.name]) {
+    const needle = `@${called.toLowerCase()}`
+    for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+      const after = text.charAt(at + needle.length)
+      // `@loop` names the duck; `@loopy` names another.
+      if (after === "" || !/[\w-]/.test(after)) return true
     }
   }
-  return mentioned
+  return false
 }
 
 /** What a duck is told happened, before its own setting decides how much it sees (§4). */
