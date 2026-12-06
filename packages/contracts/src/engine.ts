@@ -1,0 +1,196 @@
+import { z } from "zod"
+
+import type { DocumentKind, DocumentWrite } from "./documents"
+import type { ModelRef } from "./duck"
+import type { CrashPolicy, ToolSpec, WaitKey } from "./tools"
+
+/** An id of one duck's whole history in one room, kept by the engine (§5). */
+export type ConversationId = string
+
+/** The id of one turn admitted to the engine (§5). */
+export type SubmissionRef = string
+
+/**
+ * A parked call as the engine hands it out (§5): the task that holds it and the
+ * key minted for the park, together, so answering it takes no second argument.
+ */
+export interface WaitRef {
+  /** The engine task the parked call belongs to. */
+  taskId: string
+  /** Consumed on the first answer; a later use is a duplicate, not a new turn (§5). */
+  key: WaitKey
+}
+
+/** A value the engine stores as JSON: what a document body and a page cursor are (§12). */
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue }
+
+/** Where the next page of documents starts; taken from the page before it (§12). */
+export type DocumentCursor = Readonly<Record<string, JsonValue>>
+
+/** How the engine is configured for one conversation (§5). */
+export interface EngineConfig {
+  system: string
+  tools: ToolSpec[]
+  model: ModelRef
+}
+
+/** One transcript record the engine stores (§5). */
+export interface EngineEntry {
+  kind: "tool-result" | "message"
+  callId?: string
+  content: string
+  part?: unknown
+}
+
+/** One transcript record as a reader sees it (§5). */
+export interface ConversationEntry {
+  readonly id: string
+  readonly kind: "user" | "assistant" | "tool-result" | "message"
+  readonly content: string
+  readonly callId?: string
+  readonly part?: unknown
+}
+
+/** One call of the round in flight, as it stands right now (§5). */
+export interface LiveCall {
+  /** Absent until the call's task exists. */
+  readonly taskId?: string
+  readonly callId: string
+  readonly name: string
+  readonly state: "pending" | "running" | "sleeping" | "waiting" | "done"
+  readonly output?: string
+}
+
+/** What a running turn has produced so far (§5): the text as it grows, and the calls of the round. */
+export interface LiveTurn {
+  readonly text: string
+  readonly calls: readonly LiveCall[]
+  readonly running: boolean
+}
+
+/** A call parked right now, as the core reads it to run the tool and answer it (§5). */
+export interface ParkedCall {
+  readonly conversationId: ConversationId
+  /** Names the task and the one-use key; `signal` takes it as it stands (§5). */
+  readonly wait: WaitRef
+  readonly callId: string
+  readonly name: string
+  readonly args: unknown
+  /** Whether the core may run the tool again after a restart, or must report it interrupted (§5). */
+  readonly afterCrash: CrashPolicy
+}
+
+/** One stored document as a reader sees it (§12). */
+export interface StoredDocument {
+  readonly kind: DocumentKind
+  readonly id: string
+  /** The engine's own counter, so two writes of one body are told apart (§12). */
+  readonly version: number
+  readonly body: unknown
+}
+
+/** What a caller reads from the engine besides writing to it (§5, §12). */
+export interface EngineReader {
+  /** Transcript records of one conversation, oldest first, after `after` when given (§5). */
+  entries(
+    conversationId: ConversationId,
+    options?: { after?: string; limit?: number },
+  ): Promise<ConversationEntry[]>
+  /** What a turn has produced so far: the growing text and the calls of the round (§5). */
+  live(conversationId: ConversationId): Promise<LiveTurn>
+  /** The calls parked right now, waiting on the core to answer them (§5). */
+  pending(conversationId: ConversationId): Promise<ParkedCall[]>
+  /** Resolves once nothing in the conversation can run, a parked call excepted (§5). */
+  idle(conversationId: ConversationId): Promise<void>
+  /** One document the core wrote, or `undefined` when it never did (§12). */
+  document(kind: DocumentKind, id: string): Promise<StoredDocument | undefined>
+  /** The live documents of one kind, with the cursor of the next page (§12). */
+  documents(
+    kind: DocumentKind,
+    options?: { limit?: number; cursor?: DocumentCursor },
+  ): Promise<{ items: StoredDocument[]; cursor?: DocumentCursor }>
+}
+
+/**
+ * A submission admitted in the same commit as its intent (§5): the turn is
+ * admitted once, in the transaction, so a restart cannot admit it twice.
+ */
+export interface AdmittedSubmission {
+  conversation: ConversationId
+  input: string
+  /** The request id the client awaits; the engine settles it when the turn ends. */
+  ref: SubmissionRef
+}
+
+/**
+ * One commit the engine runs in a transaction: a transcript entry, the
+ * documents written beside it, and the submission admitted with them (§5, §12).
+ */
+export interface CommitUnit {
+  conversation: ConversationId
+  entry?: EngineEntry
+  documents?: DocumentWrite[]
+  admitted?: AdmittedSubmission
+}
+
+/** The engine port: the one writer, the only thing that runs a transaction (§5). */
+export interface Engine {
+  configure(conversationId: ConversationId, config: EngineConfig): Promise<void>
+  submit(conversationId: ConversationId, input: string, ref: SubmissionRef): Promise<void>
+  commit(unit: CommitUnit): Promise<void>
+  /** Answers a parked call; the ref names the task and the one-use key (§5). */
+  signal(ref: WaitRef, value: unknown): Promise<void>
+  watch(conversationId: ConversationId, onChange: () => void): () => void
+  /** Transcripts, live state, parked calls and documents the caller reads (§5, §12). */
+  readonly reader: EngineReader
+  /** Startup recovery: continue what the last process left (§5). */
+  resume(): Promise<void>
+}
+
+/** A value a SQLite statement binds (§12). */
+export type SqlValue = null | number | bigint | string | Uint8Array
+
+/** SQL a transaction handle runs; asynchronous, so one adapter serves any runtime (§12). */
+export interface HostExecutor {
+  /** SQL text, possibly several statements, without bindings. */
+  exec(sql: string): Promise<void>
+  /** One statement with positional bindings. */
+  run(sql: string, ...params: SqlValue[]): Promise<void>
+  /** One row, or `undefined` when the statement matched none. */
+  get<T extends object>(sql: string, ...params: SqlValue[]): Promise<T | undefined>
+  /** Every row the statement matched. */
+  all<T extends object>(sql: string, ...params: SqlValue[]): Promise<T[]>
+}
+
+/**
+ * The one database file (§12), as the core writes its own tables through it.
+ * The engine's tables open on the same handle, so one commit writes a transcript
+ * entry and a document together.
+ */
+export interface HostDatabase extends HostExecutor {
+  /** Runs the callback in one transaction, rolling it back when the callback rejects. */
+  transaction<T>(callback: (transaction: HostExecutor) => Promise<T>): Promise<T>
+  close(): Promise<void>
+}
+
+/**
+ * The database as the composition root holds it (§5, §12): the engine's tables
+ * and the core's share one file, and `host` is the core's way into it.
+ */
+export interface EngineStorage {
+  readonly host: HostDatabase
+}
+
+/** A transcript entry, for a caller that validates what it built. */
+export const EngineEntrySchema = z.object({
+  kind: z.enum(["tool-result", "message"]),
+  callId: z.string().min(1).optional(),
+  content: z.string(),
+  part: z.unknown().optional(),
+})

@@ -1,0 +1,78 @@
+# --- Node / JavaScript / TypeScript ---
+node_modules/
+
+# --- Duck Legion app data ---
+.rubber-duck/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Build output
+dist/
+build/
+out/
+.next/
+.nuxt/
+.svelte-kit/
+.turbo/
+.parcel-cache/
+.esbuild/
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+.vite/
+coverage/
+.nyc_output/
+*.lcov
+
+# Framework caches
+.cache/
+.node_repl_history
+.repl_history
+.webpack/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Vercel / misc tooling
+.vercel
+.serverless/
+.sst/
+.wrangler/
+
+# --- Rust ---
+target/
+**/*.rs.bk
+*.pdb
+*.profraw
+*.profdata
+tarpaulin-report.*
+
+# --- Editors / OS ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.swp
+*.swo
+*~
+
+# --- Logs / temp ---
+*.log
+tmp/
+temp/

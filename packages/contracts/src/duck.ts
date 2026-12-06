@@ -1,0 +1,149 @@
+import { z } from "zod"
+
+import type { MessagePart } from "./message"
+import type { Tool } from "./tools"
+
+/** A duck's id. Ducks are addressed by id everywhere: roster, messages, wakes. */
+export type DuckId = string
+
+/** A provider, a model id and how hard it thinks; falls back to the app default (§3). */
+export const ModelRefSchema = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  thinking: z.enum(["low", "medium", "high"]).optional(),
+})
+export type ModelRef = z.infer<typeof ModelRefSchema>
+
+/** A named block of prompt text with its place in the order (§2, §3). */
+export const PromptSectionSchema = z.object({
+  id: z.string().min(1),
+  order: z.number().int(),
+  text: z.string(),
+})
+export type PromptSection = z.infer<typeof PromptSectionSchema>
+
+/** A reason a duck wakes. The core routes the event and never interprets it (§3). */
+export const TriggerSchema = z.union([
+  z.object({ kind: z.literal("file"), pattern: z.string() }),
+  z.object({ kind: z.literal("schedule"), every: z.string() }),
+  z.object({ kind: z.literal("comment"), surface: z.string().optional() }),
+  z.object({ kind: z.literal("message"), pattern: z.string().optional() }),
+  z.object({ kind: z.string().min(1), config: z.unknown() }),
+])
+export type Trigger = z.infer<typeof TriggerSchema>
+
+/** A named instruction with a trigger (§3). */
+export const RoutineSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  instruction: z.string(),
+  on: TriggerSchema,
+})
+export type Routine = z.infer<typeof RoutineSchema>
+
+/** The tab types a duck may own, and how many (§3, §6). */
+export const DuckTabsSchema = z.object({
+  types: z.array(z.string().min(1)),
+  max: z.number().int().positive(),
+})
+export type DuckTabs = z.infer<typeof DuckTabsSchema>
+
+/** Loop bounds, not permissions (§3). */
+export const DuckLimitsSchema = z.object({
+  maxTurns: z.number().int().positive(),
+  duckCallDepth: z.number().int().nonnegative(),
+  turnTimeoutMs: z.number().int().positive(),
+  budgetUsd: z.number().nonnegative(),
+  compaction: z.object({
+    reserveTokens: z.number().int().nonnegative(),
+    keepRecentTokens: z.number().int().nonnegative(),
+  }),
+})
+export type DuckLimits = z.infer<typeof DuckLimitsSchema>
+
+/** A granted capability, with its own config (§3). */
+export const GrantedCapabilitySchema = z.object({
+  id: z.string().min(1),
+  config: z.unknown(),
+})
+export type GrantedCapability = z.infer<typeof GrantedCapabilitySchema>
+
+/** A duck, as one versioned document: data, not code (§3). */
+export const DuckSpecSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  title: z.string(),
+  description: z.string(),
+  color: z.string(),
+  origin: z.enum(["system", "installed", "custom"]),
+  /** `model`, or the id of a plugin driver. */
+  driver: z.string().min(1),
+  instructions: z.string(),
+  replyStyle: z.string().optional(),
+  model: ModelRefSchema.optional(),
+  blind: z.boolean(),
+  skills: z.array(z.string()),
+  capabilities: z.array(GrantedCapabilitySchema),
+  /** The default routine's file patterns. */
+  caresAbout: z.array(z.string()),
+  routines: z.array(RoutineSchema),
+  tabs: DuckTabsSchema,
+  limits: DuckLimitsSchema,
+})
+export type DuckSpec = z.infer<typeof DuckSpecSchema>
+
+/**
+ * What a driver receives. A code duck receives the same input a model duck
+ * would and returns parts; it calls no model and spends no tokens (§3).
+ */
+export interface DuckInput {
+  spec: DuckSpec
+  roomId: string
+  conversationId: string
+  /** The routine's or the event's instruction. */
+  instruction: string
+  /** The room digest a blind duck does not receive (§3). */
+  digest: string
+  blind: boolean
+}
+
+/** How a duck runs: the bundled model loop, or code a plugin registers (§2, §3). */
+export interface DuckDriver {
+  id: string
+  run(input: DuckInput): Promise<MessagePart[]>
+}
+
+/** A package of tools, a prompt section and optionally a tab type (§3). */
+export interface Capability {
+  id: string
+  /** Its tools; §5 lists every one the app ships. */
+  tools: Tool[]
+  /** What the duck is told it can do. */
+  promptSection: string
+  /** The tab type it may own, when it registers one. */
+  tabType?: string
+  replay: "real" | "recorded" | "refused"
+}
+
+/** One short fact a duck keeps, in `duck-memory/<duckId>` (§3, §12). */
+export const MemoryEntrySchema = z.object({
+  id: z.string().min(1),
+  text: z.string().min(1),
+  at: z.number().int().nonnegative(),
+})
+export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
+
+/** The duck's memories: a versioned document, outside the conversation (§3). */
+export const DuckMemorySchema = z.object({
+  duckId: z.string().min(1),
+  entries: z.array(MemoryEntrySchema),
+})
+export type DuckMemory = z.infer<typeof DuckMemorySchema>
+
+/** The duck's spend, in its own document at `duck-budget/<duckId>` (§3, §11). */
+export const DuckBudgetSchema = z.object({
+  duckId: z.string().min(1),
+  tokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+})
+export type DuckBudget = z.infer<typeof DuckBudgetSchema>

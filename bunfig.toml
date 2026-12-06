@@ -1,0 +1,4 @@
+[install]
+# Workspace packages link automatically, and every declared version is exact so
+# a lockfile change is always intentional.
+exact = true
