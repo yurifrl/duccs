@@ -108,15 +108,14 @@ describe("routing an event", () => {
     expect(wakes.map((wake) => wake.duckId)).toEqual(["routine-duck"])
   })
 
-  test("a blind duck is told something matched, never what was said", () => {
+  test("every route says why the duck was chosen, for the reaction record", () => {
     const wakes = routeEvent({
-      event: { kind: "message", id: "e1", roomId: ROOM.id, message: message("you", "@quiet the secret") },
+      event: { kind: "message", id: "e1", roomId: ROOM.id, message: message("you", "@quiet hi") },
       room: ROOM,
-      specs: [duckSpec({ id: "quiet", blind: true })],
+      specs: [duckSpec({ id: "quiet" })],
     })
 
-    expect(wakes[0]?.input).not.toContain("secret")
-    expect(wakes[0]?.raw).toContain("secret")
+    expect(wakes[0]?.why).toContain("@quiet")
   })
 
   test("one event starts no more ducks than the room allows", () => {

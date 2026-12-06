@@ -16,49 +16,36 @@ import { partText } from "./parts"
  * From an event to the ducks that answer it (§4). The router reads the event and
  * the roster and nothing else: a mention names a duck, a file change reaches the
  * ducks whose `caresAbout` patterns cover it, a routine fires on its own trigger,
- * and a call names its duck. Every route carries the input string the duck's
- * turn receives, built from its `blind` setting.
- *
- * Causality is bounded here too: at most `MAX_WAKES_PER_CAUSALITY` wakes in one
- * chain, at most `MAX_WAKE_DEPTH` deep, and never a duck the chain already woke.
+ * and a call names its duck. It decides *who* answers; what each duck is told is
+ * the input builder's job (`input.ts`), so there is one place for that rule.
  */
 
 export interface RouteInput {
   event: WakeEvent
   room: Room
-  /** The room's members, resolved. A duck outside the roster is never woken. */
   specs: readonly DuckSpec[]
-  /** The room's watch list, which decides whether a file event reaches it (§4). */
+  /** The room's watch list, for a `file` event: without one the room asked for nothing (§4). */
   watch?: WatchList
-  /**
-   * How many ducks may start in parallel for one event: the room's own setting,
-   * never above the design's cap (§4).
-   */
+  /** The room's own fan-out, inside the design's cap (§4). */
   fanOutPerSave?: number
-  /** The chain's wakes so far, for the depth and visited-set rules (§4). */
-  chain?: readonly string[]
 }
 
+/** One duck to wake, and why the router chose it — both read by the reaction record (§8). */
 export interface RoutedWake {
   duckId: string
-  input: string
-  /** The string the input was built from, before the blind rule (§4). */
-  raw: string
+  why: string
 }
 
 /** The ducks one event wakes, in roster order, inside the design's bounds (§4). */
 export function routeEvent(input: RouteInput): RoutedWake[] {
-  const chain = input.chain ?? []
-  if (chain.length >= MAX_WAKE_DEPTH) return []
+  // A room that turns fan-out off wakes nobody for a save; a call still arrives (§4).
+  if (input.fanOutPerSave === 0 && input.event.kind !== "call") return []
 
-  const visited = new Set(chain)
+  const visited = new Set<string>()
   const candidates = candidatesFor(input).filter((spec) => !visited.has(spec.id))
   const cap = Math.max(1, Math.min(input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE, MAX_WAKES_PER_CAUSALITY))
 
-  const raw = rawInput(input.event, input.watch)
-  return candidates.slice(0, cap).map((spec) => {
-    return { duckId: spec.id, input: blindInput(spec, raw), raw }
-  })
+  return candidates.slice(0, cap).map((spec) => ({ duckId: spec.id, why: whyCause(input.event, spec) }))
 }
 
 /** The wakes a `*.wake` hook asked for, kept to ducks in the room and not yet woken (§2, §4). */
@@ -66,21 +53,19 @@ export function routeWakes(
   requests: readonly WakeRequest[],
   options: { room: Room; specs: readonly DuckSpec[]; chain?: readonly string[] },
 ): RoutedWake[] {
-  // A chain already as deep as the design allows wakes nobody (§4).
   if ((options.chain?.length ?? 0) >= MAX_WAKE_DEPTH) return []
 
   const visited = new Set(options.chain ?? [])
-  const members = new Map(options.specs.map((spec) => [spec.id, spec]))
-  const wakes: RoutedWake[] = []
+  const kept: RoutedWake[] = []
   for (const request of requests) {
-    const spec = members.get(request.duckId)
-    if (spec === undefined || visited.has(spec.id)) continue
-    visited.add(spec.id)
-    if (wakes.length >= MAX_WAKES_PER_CAUSALITY) break
-    const raw = request.input ?? ""
-    wakes.push({ duckId: spec.id, input: blindInput(spec, raw), raw })
+    if (kept.length >= MAX_WAKES_PER_CAUSALITY) break
+    if (visited.has(request.duckId)) continue
+    const inRoom = options.specs.some((spec) => spec.id === request.duckId)
+    if (!inRoom) continue
+    visited.add(request.duckId)
+    kept.push({ duckId: request.duckId, why: "a hook asked for it" })
   }
-  return wakes
+  return kept
 }
 
 /** True when any of the paths matches the pattern, in the glob the roster writes (§4). */
@@ -108,25 +93,51 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
       return specs.filter((spec) => mentions(event.message, spec))
     case "file": {
       // The watcher only reports watched paths, so an event with a watch list
-      // is one this room asked for (§4).
+      // is one this room asked for (§4). The duck that draws the card for a
+      // change is not one of its reactors: it produced the card already.
       if (watch === undefined) return []
-      return specs.filter((spec) => caresAbout(spec, [event.change.path]))
+      return specs.filter(
+        (spec) => !drawsFileCards(spec) && caresAbout(spec, [event.change.path]),
+      )
     }
     case "call":
       return specs.filter((spec) => spec.id === event.duckId)
     case "schedule":
-      return specs.filter((spec) =>
-        spec.routines.some(
-          (routine) => routine.id === event.routineId && routine.on.kind === "schedule",
-        ),
-      )
+      return specs.filter((spec) => spec.routines.some((routine) => routine.id === event.routineId))
     case "comment":
-    case "turn":
+      return specs.filter((spec) => caresAboutSurface(spec, event.comment.surfaceId))
     case "action":
-      return []
+      return specs.filter((spec) => caresAboutSurface(spec, event.action.surfaceId))
+    case "turn":
+      return specs.filter((spec) => spec.id === event.message.author)
   }
-  // The roster only ever carries these kinds; a new one is a contract change (§4).
-  return []
+}
+
+/** True for the code duck that draws edit cards: it holds `files.watch` and no model runs it (§4). */
+export function drawsFileCards(spec: DuckSpec): boolean {
+  return (
+    spec.driver !== "model" && spec.capabilities.some((grant) => grant.id === "files.watch")
+  )
+}
+
+/** Why the router chose one duck, in the words the reaction record shows (§8). */
+function whyCause(event: WakeEvent, spec: DuckSpec): string {
+  switch (event.kind) {
+    case "message":
+      return `the message names ${mentionOf(event.message, spec) ?? spec.name}`
+    case "file":
+      return `caresAbout covers ${event.change.path}`
+    case "call":
+      return "it was called"
+    case "schedule":
+      return `routine "${event.routineId}" fired`
+    case "comment":
+      return "it owns the commented surface"
+    case "action":
+      return "it owns the surface acted on"
+    case "turn":
+      return "it wrote the message"
+  }
 }
 
 function caresAbout(spec: DuckSpec, paths: readonly string[]): boolean {
@@ -140,48 +151,30 @@ function caresAbout(spec: DuckSpec, paths: readonly string[]): boolean {
   return paths.some((path) => patterns.some((pattern) => matches(pattern, path)))
 }
 
+function caresAboutSurface(spec: DuckSpec, surfaceId: string): boolean {
+  return spec.caresAbout.includes(surfaceId) || spec.routines.some((routine) => routine.on.kind === "comment")
+}
+
 /** True when the message names this duck, by id or by name, whatever its case (§4). */
 function mentions(message: Message, spec: DuckSpec): boolean {
-  const text = message.parts.map(partText).join("\n").toLowerCase()
-  for (const called of [spec.id, spec.name]) {
-    const needle = `@${called.toLowerCase()}`
-    for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
-      const after = text.charAt(at + needle.length)
+  return mentionOf(message, spec) !== undefined
+}
+
+/** The mention as the message wrote it, so the reaction record can quote it (§8). */
+function mentionOf(message: Message, spec: DuckSpec): string | undefined {
+  const text = message.parts.map(partText).join("\n")
+  for (const name of [spec.id, spec.name]) {
+    const needle = `@${name}`.toLowerCase()
+    const haystack = text.toLowerCase()
+    let from = 0
+    for (;;) {
+      const at = haystack.indexOf(needle, from)
+      if (at < 0) break
+      const after = haystack.charAt(at + needle.length)
       // `@loop` names the duck; `@loopy` names another.
-      if (after === "" || !/[\w-]/.test(after)) return true
+      if (after === "" || !/[\w-]/.test(after)) return text.slice(at, at + needle.length)
+      from = at + needle.length
     }
   }
-  return false
-}
-
-/** What a duck is told happened, before its own setting decides how much it sees (§4). */
-function rawInput(event: WakeEvent, watch?: WatchList): string {
-  switch (event.kind) {
-    case "message":
-      return event.message.parts.map(partText).join("\n")
-    case "file": {
-      const change = event.change
-      const note = change.deleted === true ? " (deleted)" : change.tooLarge === true ? " (too large to diff)" : ""
-      return [
-        "A file in this room changed:",
-        `- ${change.path}${note}`,
-        ...(watch === undefined ? [] : [`Watching: ${watch.paths.join(", ")}`]),
-      ].join("\n")
-    }
-    case "comment":
-      return `A comment on surface ${event.comment.surfaceId}, element ${event.comment.elementId}: ${event.comment.text}`
-    case "call":
-      return event.input
-    case "schedule":
-      return `Your routine "${event.routineId}" fired.`
-    case "turn":
-      return event.message.parts.map(partText).join("\n")
-    case "action":
-      return `An action on surface ${event.action.surfaceId}.`
-  }
-}
-
-/** A blind duck hears that something happened, not what was said or where (§3, §4). */
-function blindInput(spec: DuckSpec, raw: string): string {
-  return spec.blind ? "Something happened in this room that matches your routines." : raw
+  return undefined
 }

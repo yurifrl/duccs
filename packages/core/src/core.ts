@@ -23,12 +23,14 @@ import {
   type CommandTable,
 } from "./client/commands"
 import { type ClientHub, createClientHub } from "./client/connection"
+import { type TurnClock, createTurnClock } from "./ducks/clock"
+import { type ChangeContext, turnInput } from "./ducks/input"
 import { messageText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
 import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
-import { type DuckCatalog, mountsFor, parseConversation } from "./ducks/resolve"
-import { type RoutedWake, routeEvent, routeWakes } from "./ducks/router"
+import { type DuckCatalog, conversationFor, mountsFor, parseConversation } from "./ducks/resolve"
+import { type RoutedWake, drawsFileCards, routeEvent, routeWakes } from "./ducks/router"
 import { type DuckSession, createDuckSession } from "./ducks/session"
 import { createToolPipeline } from "./ducks/tool-pipeline"
 import { createWaitTable } from "./engine/waits"
@@ -40,6 +42,7 @@ import { type RoomLog, openRoomLog } from "./rooms/log"
 import { ensurePaths } from "./storage/paths"
 import { type RoomStore, openRoomStore } from "./rooms/rooms"
 import { type SurfaceStore, openSurfaceStore } from "./rooms/surfaces"
+import { type ReactionStore, openReactionStore } from "./rooms/reactions"
 import { type WatchStore, openWatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
 import { type StorageLock, StorageLockError, acquireLock } from "./storage/lock"
@@ -94,6 +97,8 @@ export interface Core {
   readonly watch: WatchStore
   readonly registry: DuckRegistry
   readonly session: DuckSession
+  /** What each change made the ducks do, kept 30 days for the room's config page (§8). */
+  readonly reactions: ReactionStore
   readonly hooks: HookBus
   readonly plugins: PluginHost
   readonly clients: ClientHub
@@ -161,6 +166,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     })
     const waits = createWaitTable()
     const queue = createTurnQueue()
+    const clock: TurnClock = createTurnClock()
+    const reactions = openReactionStore({ host, now })
     const tables: RegistrationTables = createTableSet()
     const catalog: DuckCatalog = { capabilities: tables.capabilities, drivers: tables.drivers }
 
@@ -176,7 +183,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const spec = await registry.get(duckId)
         return spec === undefined ? undefined : { spec, mounts: mountsFor(spec, { roomId, paths }) }
       },
-      progress: (conversationId, part) => clients.progress(conversationId, part),
+      progress: (conversationId, part) => {
+        clock.mark(conversationId, "partCommitted")
+        clients.progress(conversationId, part)
+      },
     })
 
     const session = createDuckSession({
@@ -191,6 +201,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       catalog,
       waits,
       paths,
+      clock,
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
       ...(options.settings?.defaultModel === undefined
         ? {}
@@ -203,6 +214,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       host,
       documents,
       projectRoot: paths.root,
+      cardAuthor: async (roomId) => (await roster(roomId)).find(drawsFileCards)?.id,
       roomLog,
       hooks,
       log,
@@ -269,6 +281,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
      * depth and fan-out bounds the router enforces.
      */
     async function wake(event: WakeEvent, requested: readonly WakeRequest[] = []): Promise<void> {
+      const startedAt = now()
       const room = await rooms.get(event.roomId)
       if (room === undefined) {
         log.warn("core", "an event names a room that is gone", { roomId: event.roomId })
@@ -283,9 +296,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         fanOutPerSave: room.fanOutPerSave,
         ...(watchList === undefined ? {} : { watch: watchList }),
       })
+      clock.mark(conversationFor(room.id, "*"), "event", startedAt)
+      for (const target of routed) {
+        clock.mark(conversationFor(room.id, target.duckId), "event", startedAt)
+        clock.mark(conversationFor(room.id, target.duckId), "routed", now())
+      }
 
-      for (const target of routed) await fire(event, room, specs, [], target)
-      for (const request of requested) await fire(event, room, specs, [], request)
+      for (const target of routed) await fire(event, room, specs, [], target, startedAt)
+      for (const request of requested) await fire(event, room, specs, [], request, startedAt)
     }
 
     async function fire(
@@ -294,28 +312,83 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       specs: readonly DuckSpec[],
       chain: readonly string[],
       target: RoutedWake | WakeRequest,
+      startedAt: number,
     ): Promise<void> {
-      const targets =
-        "raw" in target
-          ? [target]
-          : routeWakes([target], { room, specs, chain })
+      const targets = "why" in target ? [target] : routeWakes([target], { room, specs, chain })
       for (const wakeTarget of targets) {
         const spec = specs.find((candidate) => candidate.id === wakeTarget.duckId)
         if (spec === undefined) continue
-        const opted = await hooks.emit("duck.wake", { spec, event, input: wakeTarget.input })
-        if (opted.drop === true) continue
+        const why = "why" in wakeTarget ? wakeTarget.why : "a hook asked for it"
+        const watchList = event.kind === "file" ? await watch.get(room.id) : undefined
+        // A hook that names its own text wins; otherwise the input builder says what happened.
+        const injected = askedText(wakeTarget)
+        const instruction =
+          injected ??
+          (await turnInput(spec, event, {
+            ...(watchList === undefined ? {} : { watch: watchList }),
+            ...(event.kind === "file" ? { change: await changeContext(room.id, event) } : {}),
+          }))
+        const conversationId = conversationFor(room.id, spec.id)
+        clock.start(conversationId, startedAt)
+        const opted = await hooks.emit("duck.wake", { spec, event, input: instruction })
+        if (opted.drop === true) {
+          await reactions.record({
+            roomId: room.id,
+            ...(event.kind === "file" ? { changeId: event.change.id } : {}),
+            duckId: spec.id,
+            why,
+            queue: queue.state(conversationId),
+            hook: hookAnswer(opted),
+            status: "dropped",
+            tokens: 0,
+            costUsd: 0,
+            timings: clock.take(conversationId),
+          })
+          continue
+        }
         const next = [...chain, spec.id]
-        for (const extra of opted.wake ?? []) await fire(event, room, specs, next, extra)
+        for (const extra of opted.wake ?? []) await fire(event, room, specs, next, extra, startedAt)
 
         const report = await session.run({
           roomId: room.id,
           duckId: spec.id,
-          instruction: wakeTarget.input,
+          instruction,
           digest: await digestFor(room.id, specs),
           ref: `${event.id}:${spec.id}`,
         })
-        for (const extra of report.wakes) await fire(event, room, specs, next, extra)
+        await reactions.record({
+          roomId: room.id,
+          ...(event.kind === "file" ? { changeId: event.change.id } : {}),
+          duckId: spec.id,
+          why,
+          queue: queue.state(conversationId),
+          hook: hookAnswer(opted),
+          status: report.outcome.status,
+          tokens: report.outcome.tokens,
+          costUsd: report.outcome.costUsd,
+          timings: { ...report.timings, started: startedAt },
+        })
+        // The step breakdown, for the reaction record and a real run's numbers (§8).
+        log.info("ducks", "turn settled", {
+          duck: spec.id,
+          promptChars: report.promptChars,
+          inputChars: report.inputChars,
+          ...report.timings,
+        })
+        for (const extra of report.wakes) await fire(event, room, specs, next, extra, startedAt)
       }
+    }
+
+    /** The change a file event carries, with the current text when the watch kept it (§4). */
+    async function changeContext(
+      roomId: string,
+      event: Extract<WakeEvent, { kind: "file" }>,
+    ): Promise<ChangeContext> {
+      const state = await watch.state(roomId)
+      const recorded = state.files.find((file) => file.path === event.change.path)
+      return recorded?.content === undefined
+        ? { change: event.change }
+        : { change: event.change, content: recorded.content }
     }
 
     /** The room digest a blind duck is not shown: who said what, most recent last (§3). */
@@ -521,6 +594,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       surfaces,
       watch,
       registry,
+      reactions,
       session,
       hooks,
       plugins,
@@ -546,6 +620,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
             callId: expired.callId,
           })
         }
+        // The reaction record is the only table that grows without a delete; the
+        // design keeps it 30 days (§8), and a start is when staleness is free (now).
+        await reactions.prune()
         await engine.resume()
       },
 
@@ -574,7 +651,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
             await session.run({
               roomId: room.id,
               duckId: spec.id,
-              instruction: target.input,
+              instruction: request.input ?? "",
               digest: await digestFor(room.id, specs),
               ref: `opened:${awayMs}:${spec.id}`,
             })
@@ -594,3 +671,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
 }
 
+
+/** The text a hook asked its target to carry, when the target came from a hook (§2). */
+function askedText(target: RoutedWake | WakeRequest): string | undefined {
+  return "why" in target ? undefined : target.input
+}
+
+/** What a `duck.wake` handler answered, as the reaction record keeps it (§2, §8). */
+function hookAnswer(draft: {
+  drop?: boolean
+  wake?: readonly WakeRequest[]
+}): { drop: boolean; wake: string[] } {
+  return { drop: draft.drop === true, wake: (draft.wake ?? []).map((request) => request.duckId) }
+}

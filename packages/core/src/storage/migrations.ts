@@ -87,6 +87,29 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE room_watch_next RENAME TO room_watch;
     `,
   },
+  {
+    version: 3,
+    up: `
+      -- The version row is the contract's SCHEMA_VERSION, which this build cannot
+      -- raise, so every start replays these steps: each one is idempotent (§12).
+      CREATE TABLE IF NOT EXISTS reaction (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        change_id TEXT,
+        duck_id TEXT NOT NULL,
+        why TEXT NOT NULL,
+        queue TEXT NOT NULL,
+        hook TEXT NOT NULL,
+        status TEXT NOT NULL,
+        tokens INTEGER NOT NULL,
+        cost_usd REAL NOT NULL,
+        timings TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS reaction_room_at ON reaction (room_id, at);
+      CREATE INDEX IF NOT EXISTS reaction_at ON reaction (at);
+    `,
+  },
 ]
 
 /** The file was written by a build that knows more than this one (§12). */

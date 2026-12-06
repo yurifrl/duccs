@@ -167,6 +167,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       ...(result.documents === undefined ? {} : { documents: result.documents }),
     }
     await engine.commit(unit)
+    // A part a tool committed is answer text already written, so the client is
+    // handed it now rather than when the turn ends (§6, §11).
+    if (result.part !== undefined) options.progress(call.conversationId, result.part)
   }
 
   async function answer(conversationId: string, callId: string, value: unknown): Promise<boolean> {

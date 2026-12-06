@@ -1,0 +1,145 @@
+import {
+  type ChangeRecord,
+  type DuckSpec,
+  MAX_DIFF_FILE_BYTES,
+  type WakeEvent,
+  type WatchList,
+} from "@duck/contracts"
+
+import { partText } from "./parts"
+
+/**
+ * What a duck is told happened (§3, §4). One pure function, so the rule lives in
+ * one place: a blind duck hears only that something matched its routines, and a
+ * duck that is not blind hears the message, or the save — its path, its stat, its
+ * diff and the file's text when the room still remembers it.
+ */
+
+/** A file event's own material: the record the watcher grouped, and the text it kept (§4). */
+export interface ChangeContext {
+  change: ChangeRecord
+  /** The file's current text, absent when it was too large, binary or unreadable. */
+  content?: string
+}
+
+/** What a blind duck hears: that something happened, not what, where or what was said (§3). */
+const BLIND = "Something happened in this room that matches your routines."
+
+/** The input one turn carries, built from the event and the duck's own setting (§3, §4). */
+export function turnInput(
+  spec: DuckSpec,
+  event: WakeEvent,
+  context: { watch?: WatchList; change?: ChangeContext } = {},
+): string {
+  if (spec.blind) return BLIND
+  switch (event.kind) {
+    case "file":
+      return context.change === undefined
+        ? fileNote(event.change, context.watch)
+        : changeInput(context.change, context.watch)
+    case "message":
+      return event.message.parts.map(partText).join("\n")
+    case "comment":
+      return `A comment on surface ${event.comment.surfaceId}, element ${event.comment.elementId}: ${event.comment.text}`
+    case "call":
+      return event.input
+    case "schedule":
+      return `Your routine "${event.routineId}" fired.`
+    case "turn":
+      return event.message.parts.map(partText).join("\n")
+    case "action":
+      return `An action on surface ${event.action.surfaceId}.`
+  }
+}
+
+/** A grouped save, as the reacting duck reads it: the file, the stat, the diff, the text (§4). */
+export function changeInput(change: ChangeContext, watch: WatchList | undefined): string {
+  const { path, diff, deleted, tooLarge } = change.change
+  const lines = [`A watched file changed: ${path}`]
+  if (deleted === true) {
+    lines.push("The file was deleted.")
+  } else if (tooLarge === true) {
+    lines.push("The change was too large to diff.")
+  } else {
+    lines.push(`Change: ${statOf(diff)}`)
+    const rows = diff === undefined ? "" : diff.trim()
+    if (rows === "") {
+      lines.push("The change carries no diff.")
+    } else {
+      lines.push("Diff:", fence("diff", rows))
+    }
+  }
+  if (change.content === undefined) {
+    lines.push(`The current text of ${path} is not here; read it with your tools if you need it.`)
+  } else {
+    lines.push(`Current content of ${path}:`, fence(languageOf(path), change.content))
+  }
+  if (watch !== undefined && watch.paths.length > 0) {
+    lines.push(`This room watches: ${watch.paths.join(", ")}`)
+  }
+  return lines.join("\n")
+}
+
+/** A file event with no record the watcher drew: catch-up, or a save it could not read (§4). */
+function fileNote(
+  change: { path: string; deleted?: boolean; tooLarge?: boolean },
+  watch?: WatchList,
+): string {
+  const note =
+    change.deleted === true ? " (deleted)" : change.tooLarge === true ? " (too large to diff)" : ""
+  return [
+    "A file in this room changed:",
+    `- ${change.path}${note}`,
+    ...(watch === undefined ? [] : [`Watching: ${watch.paths.join(", ")}`]),
+  ].join("\n")
+}
+
+/** The `+n −n` a diff carries, which is the line count the card shows too (§4, §6). */
+function statOf(diff: string | undefined): string {
+  if (diff === undefined) return "no diff"
+  let added = 0
+  let removed = 0
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) added += 1
+    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1
+  }
+  return `+${added} −${removed}`
+}
+
+/** A fence around text, cut at the cap so one huge file cannot crowd out the change (§4). */
+function fence(language: string, text: string): string {
+  return `\`\`\`${language}\n${bounded(text)}\n\`\`\``
+}
+
+/** The text, or its first `MAX_DIFF_FILE_BYTES` bytes with a note saying it was cut (§4). */
+function bounded(text: string): string {
+  if (Buffer.byteLength(text, "utf8") <= MAX_DIFF_FILE_BYTES) return text
+  const cut = Buffer.from(text, "utf8").subarray(0, MAX_DIFF_FILE_BYTES).toString("utf8")
+  return `${cut}\n…(cut at ${MAX_DIFF_FILE_BYTES} bytes)`
+}
+
+/** The fence language a path suggests, or none (§6). */
+function languageOf(path: string): string {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase()
+  const known: Record<string, string> = {
+    go: "go",
+    ts: "ts",
+    tsx: "tsx",
+    js: "js",
+    jsx: "jsx",
+    py: "python",
+    rs: "rust",
+    rb: "ruby",
+    java: "java",
+    kt: "kotlin",
+    sh: "bash",
+    yml: "yaml",
+    yaml: "yaml",
+    json: "json",
+    md: "markdown",
+    sql: "sql",
+    css: "css",
+    html: "html",
+  }
+  return known[extension] ?? ""
+}

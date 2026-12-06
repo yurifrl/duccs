@@ -21,6 +21,7 @@ import { type DuckCatalog, resolveDuck, type ResolvedDuck } from "./resolve"
 import type { DuckRegistry } from "./registry"
 import type { TurnQueue } from "./queue"
 import type { ToolPipeline } from "./tool-pipeline"
+import type { TurnClock, TurnTimings } from "./clock"
 
 /**
  * One duck's turn (§3, §4, §5). The session resolves the spec, assembles the
@@ -56,6 +57,11 @@ export interface TurnReport {
   outcome: TurnOutcome
   /** What the duck said, in the order it said it. */
   parts: MessagePart[]
+  /** When each step of the turn happened, in epoch ms (§8). */
+  timings: TurnTimings
+  /** The two sizes that decide how long the provider takes to start answering (§8). */
+  promptChars: number
+  inputChars: number
   /** Extra wakes the `duck.turn.settled` handlers asked for (§2). */
   wakes: WakeRequest[]
 }
@@ -68,6 +74,8 @@ export interface SessionOptions {
   pipeline: ToolPipeline
   registry: DuckRegistry
   documents: DocumentStore
+  /** Where a turn's milliseconds go, for the reaction record and the drive script (§8). */
+  clock?: TurnClock
   roomLog: RoomLog
   catalog: DuckCatalog
   waits: WaitTable
@@ -102,9 +110,24 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     const report = new Promise<TurnReport>((resolve) => {
       settle = resolve
     })
-    queue.offer(resolved.conversationId, async () => {
-      settle(await execute(request, spec, resolved))
-    })
+    queue.offer(
+      resolved.conversationId,
+      async () => {
+        settle(await execute(request, spec, resolved))
+      },
+      () => {
+        // A newer wake took this turn's slot before it started: the room is told
+        // the turn was interrupted, and its caller is not left waiting (§4).
+        settle({
+          outcome: { status: "interrupted", tokens: 0, costUsd: 0 },
+          parts: [],
+          wakes: [],
+          timings: options.clock?.take(resolved.conversationId) ?? {},
+          promptChars: resolved.system.length,
+          inputChars: 0,
+        })
+      },
+    )
     return report
   }
 
@@ -120,9 +143,17 @@ export function createDuckSession(options: SessionOptions): DuckSession {
           ? await runModelTurn(request, resolved)
           : await runDriver(request, spec, resolved)
       await postParts(request, spec, parts)
+      options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
-      return { outcome, parts, wakes: await settleHook(spec, outcome) }
+      return {
+        outcome,
+        parts,
+        wakes: await settleHook(spec, outcome),
+        timings: options.clock?.take(resolved.conversationId) ?? {},
+        promptChars: resolved.system.length,
+        inputChars: request.instruction.length,
+      }
     } catch (error) {
       const outcome: TurnOutcome = {
         status: "error",
@@ -135,7 +166,14 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         roomId: request.roomId,
         error: outcome.error,
       })
-      return { outcome, parts: [], wakes: await settleHook(spec, outcome) }
+      return {
+        outcome,
+        parts: [],
+        wakes: await settleHook(spec, outcome),
+        timings: options.clock?.take(resolved.conversationId) ?? {},
+        promptChars: resolved.system.length,
+        inputChars: request.instruction.length,
+      }
     }
   }
 
@@ -154,11 +192,20 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       model: resolved.model,
     })
 
+    // The engine's entry ids are inclusive when read after a cursor, so the
+    // cursor is a boundary and not a floor: it is read as a position and the
+    // read is filtered by it, never trusted to exclude it (§5, and the adapter's
+    // own note that the ids are compared, not parsed).
     const before = await engine.reader.entries(conversationId)
     const cursor = before.at(-1)?.id
     await engine.submit(conversationId, request.instruction, request.ref)
+    options.clock?.mark(conversationId, "submitted")
     await drive(conversationId, resolved.spec)
-    return partsSince(await engine.reader.entries(conversationId, { after: cursor }))
+    const after = await engine.reader.entries(
+      conversationId,
+      cursor === undefined ? {} : { after: cursor },
+    )
+    return partsSince(after, cursor)
   }
 
   /**
@@ -185,6 +232,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       },
     )
     for (;;) {
+      await markFirstSteps(conversationId)
       const parked = await engine.reader.pending(conversationId)
       if (parked.length > 0) {
         answered += 1
@@ -200,6 +248,17 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       }
       await Promise.race([settled, pause(DRIVE_POLL_MS)])
     }
+  }
+
+  /**
+   * The first token and the first parked call, read off the engine's live view
+   * (§5, §8): the two moments a turn's latency is judged at.
+   */
+  async function markFirstSteps(conversationId: string): Promise<void> {
+    if (options.clock === undefined) return
+    const live = await engine.reader.live(conversationId)
+    if (live.text !== "") options.clock.mark(conversationId, "firstToken")
+    if (live.calls.length > 0) options.clock.mark(conversationId, "firstCall")
   }
 
   /** A code duck: its driver returns the parts, and no model is called (§3). */
@@ -270,10 +329,22 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   return { run }
 }
 
-/** The parts a turn added: text entries and tool results, in transcript order (§5). */
-export function partsSince(entries: readonly ConversationEntry[]): MessagePart[] {
+/**
+ * The parts a turn added, in transcript order (§5). The engine's page is
+ * inclusive of the boundary entry, so the cursor a turn started after is skipped
+ * by hand: an answer never repeats the entry before it.
+ */
+export function partsSince(
+  entries: readonly ConversationEntry[],
+  boundary?: string,
+): MessagePart[] {
   const parts: MessagePart[] = []
+  let inside = boundary === undefined
   for (const entry of entries) {
+    if (!inside) {
+      inside = entry.id === boundary
+      continue
+    }
     if (entry.part !== undefined) {
       const part = MessagePartSchema.safeParse(entry.part)
       if (part.success) parts.push(part.data)

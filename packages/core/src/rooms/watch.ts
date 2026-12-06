@@ -52,6 +52,11 @@ export interface WatchStoreOptions {
   documents: DocumentStore
   /** The project folder a watch-list path resolves against (§7). */
   projectRoot: string
+  /**
+   * The room's card duck: the member whose spec draws edit cards and runs no
+   * model, so the card is that duck's message and not the app's (§4).
+   */
+  cardAuthor: (roomId: string) => Promise<string | undefined>
   roomLog: RoomLog
   hooks: HookBus
   log: Logger
@@ -89,6 +94,11 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     const document = await documents.read("room-watch", roomId)
     if (document === undefined) return WatchListSchema.parse({ roomId, paths: [] })
     return WatchListSchema.parse(document.body)
+  }
+
+  /** Who authors a card: the room's card duck, or the app when the room has none (§4). */
+  async function cardAuthorOf(roomId: string): Promise<string> {
+    return (await options.cardAuthor(roomId)) ?? CARD_AUTHOR
   }
 
   async function lists(): Promise<RoomWatch[]> {
@@ -147,7 +157,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     async openCard(card) {
       const message = await roomLog.append({
         roomId: card.roomId,
-        author: CARD_AUTHOR,
+        author: await cardAuthorOf(card.roomId),
         at: card.at,
         parts: [runningCard(card.path)],
         unreadTabs: await options.tabIds(card.roomId),
@@ -177,7 +187,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       if (card.runningCard === undefined) {
         await roomLog.append({
           roomId: card.roomId,
-          author: CARD_AUTHOR,
+          author: await cardAuthorOf(card.roomId),
           at: card.at,
           parts: [card.part],
           unreadTabs,
@@ -196,7 +206,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           })
           await roomLog.append({
             roomId: card.roomId,
-            author: CARD_AUTHOR,
+            author: await cardAuthorOf(card.roomId),
             at: card.at,
             parts: [card.part],
             unreadTabs,

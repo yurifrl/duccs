@@ -5,21 +5,27 @@
  * what makes a burst of saves one turn instead of a backlog.
  */
 
+/** What the queue holds for one conversation, as the reaction record states it (§8). */
+export type QueueState = "idle" | "running" | "queued"
+
 export interface TurnQueue {
   /**
    * Offers work for one conversation. Runs now when the conversation is idle,
-   * and otherwise replaces whatever waits in its slot; resolves once the offer
-   * is accepted, not when the turn ends.
+   * and otherwise replaces whatever waits in its slot; `onDropped` is what tells
+   * the replaced offer, so a superseded turn settles instead of waiting forever.
    */
-  offer(conversationId: string, run: () => Promise<void>): void
+  offer(conversationId: string, run: () => Promise<void>, onDropped?: () => void): void
   /** Resolves when nothing is running or waiting for the conversation, or all of them. */
   idle(conversationId?: string): Promise<void>
   /** Turns running right now. */
   running(): number
+  /** One conversation's place in the queue: nothing, running, or waiting behind it. */
+  state(conversationId: string): QueueState
 }
 
 interface Slot {
   run?: () => Promise<void>
+  onDropped?: () => void
   running: boolean
   drain: Promise<void>
   settle: () => void
@@ -49,6 +55,7 @@ export function createTurnQueue(options: TurnQueueOptions = {}): TurnQueue {
     const run = slot.run
     if (run === undefined) return
     slot.run = undefined
+    slot.onDropped = undefined
     slot.running = true
     void (async () => {
       try {
@@ -68,9 +75,13 @@ export function createTurnQueue(options: TurnQueueOptions = {}): TurnQueue {
   }
 
   return {
-    offer(conversationId, run) {
+    offer(conversationId, run, onDropped) {
       const slot = slotFor(conversationId)
+      // The offer that waited here never runs: it is told now, so its caller
+      // reports the turn it lost instead of hanging on a promise nobody keeps.
+      slot.onDropped?.()
       slot.run = run
+      slot.onDropped = onDropped
       if (!slot.running) start(conversationId, slot)
     },
 
@@ -86,6 +97,12 @@ export function createTurnQueue(options: TurnQueueOptions = {}): TurnQueue {
       let count = 0
       for (const slot of slots.values()) if (slot.running) count += 1
       return count
+    },
+
+    state(conversationId) {
+      const slot = slots.get(conversationId)
+      if (slot === undefined) return "idle"
+      return slot.running ? "running" : "queued"
     },
   }
 }

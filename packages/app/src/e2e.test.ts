@@ -168,6 +168,25 @@ function partsIn(frames: readonly Frame[], kind: string): { type: string; text?:
   return parts
 }
 
+/** Every message the patches carried, id-deduped, with its author (§4, §11). */
+function messagesIn(frames: readonly Frame[]): { id: string; author: string; parts: { type: string }[] }[] {
+  const byId = new Map<string, { id: string; author: string; parts: { type: string }[] }>()
+  for (const frame of frames) {
+    if (frame.type !== "patch") continue
+    const changes = (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
+    for (const change of changes) {
+      if (change.kind !== "room-log-segment") continue
+      const body = change.body as {
+        messages?: { id: string; author: string; parts?: { type: string }[] }[]
+      }
+      for (const message of body.messages ?? []) {
+        byId.set(message.id, { id: message.id, author: message.author, parts: message.parts ?? [] })
+      }
+    }
+  }
+  return [...byId.values()]
+}
+
 const folder = mkdtempSync(join(tmpdir(), "duck-e2e-"))
 const children: ChildApp[] = []
 let app: ChildApp
@@ -256,6 +275,19 @@ describe("the app end to end", () => {
         20_000,
       )
       cardMs = Date.now() - startedAt
+
+      // One card per save, and the duck that draws it says it: no `system` author,
+      // no second "No change record" message (§4).
+      await waitFor(() => messagesIn(client.frames).length > 0, "the card message")
+      const cards = messagesIn(client.frames).filter((message) =>
+        message.parts.some((part) => part.type === "data-edit"),
+      )
+      expect(cards).toHaveLength(1)
+      expect(cards[0]?.author).toBe("watcher")
+      const warnings = messagesIn(client.frames).filter((message) =>
+        message.parts.some((part) => part.type === "data-warning"),
+      )
+      expect(warnings).toHaveLength(0)
 
       // The card and the mark that says the room moved commit together (§4 step 6).
       await waitFor(
