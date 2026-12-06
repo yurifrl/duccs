@@ -112,4 +112,17 @@ describe("room log", () => {
     expect(updated).toBeUndefined()
     expect(await log.messages(ROOM)).toEqual([])
   })
+
+  test("a dropped card leaves the log, so the room never keeps a placeholder it cannot settle (§4 step 6)", async () => {
+    const { log } = logFor()
+
+    const card = await log.append({ roomId: ROOM, author: "system", parts: [text("reading…")] })
+    const kept = await log.append({ roomId: ROOM, author: "system", parts: [text("a real card")] })
+
+    expect(await log.remove({ roomId: ROOM, messageId: card.id })).toBe(true)
+    expect(await log.remove({ roomId: ROOM, messageId: card.id })).toBe(false)
+
+    expect((await log.messages(ROOM)).map((message) => message.id)).toEqual([kept.id])
+    expect((await log.index(ROOM)).segments[0]?.count).toBe(1)
+  })
 })

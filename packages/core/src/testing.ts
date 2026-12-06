@@ -218,7 +218,7 @@ export function scriptedEngine(): ScriptedEngine {
       turns.push({ conversation: conversationId, input, ref })
       const text = scripts.get(conversationId) ?? "ok"
       scripts.delete(conversationId)
-      append(conversationId, { kind: "message", content: text })
+      append(conversationId, { kind: "assistant", content: text })
     },
 
     failNextCommit(reason = "the commit was rolled back") {

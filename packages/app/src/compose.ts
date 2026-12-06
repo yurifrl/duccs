@@ -30,6 +30,9 @@ import { createWebHost, type WebHost } from "@duck/plugin-web-host"
 /** The build's version; a plugin whose `appVersion` this does not satisfy is refused (§2). */
 export const APP_VERSION = "0.0.0"
 
+/** How hard the default model thinks when neither the settings nor the duck say (§3). */
+export const DEFAULT_THINKING = "medium" as const
+
 /** The model a duck with none set runs on, unless the settings name another (§11). */
 export const DEFAULT_PROVIDER = {
   id: "aihub",
@@ -38,6 +41,7 @@ export const DEFAULT_PROVIDER = {
   /** The environment variable the key is read from, first one set wins (§11). */
   keyVar: "AIHUB_API_KEY",
   model: "deepseek-v4.1-flash-1017",
+  thinking: DEFAULT_THINKING,
 } as const
 
 /** The repo this build was started from, where the bundled plugins and the web build live. */
@@ -63,11 +67,17 @@ export function readSettings(file: string): Settings {
   return SettingsSchema.parse({ ...emptySettings(), ...(parsed as Record<string, unknown>) })
 }
 
-/** The default duck model: the settings' one when they name it, else `DEFAULT_PROVIDER`'s (§11). */
+/**
+ * The default duck model: the settings' one when they name it, else `DEFAULT_PROVIDER`'s
+ * (§11). Both carry a thinking level, so a duck that names a model without one still
+ * runs at a level the app chose instead of the provider's default (§3).
+ */
 export function defaultModel(settings: Settings): Settings["defaultModel"] {
-  return (
-    settings.defaultModel ?? { provider: DEFAULT_PROVIDER.id, model: DEFAULT_PROVIDER.model }
-  )
+  const named = settings.defaultModel ?? {
+    provider: DEFAULT_PROVIDER.id,
+    model: DEFAULT_PROVIDER.model,
+  }
+  return named.thinking === undefined ? { ...named, thinking: DEFAULT_THINKING } : named
 }
 
 /**
@@ -147,6 +157,7 @@ export async function start(options: StartOptions): Promise<Running> {
   let core: Core | undefined
   const host = createWebHost({
     appDist: join(repoRoot(), "apps", "web", "dist"),
+    pubDir: join(paths.dataDir, "pub"),
     pluginFolders: () => (core === undefined ? [] : core.plugins.plugins().map((p) => ({ id: p.id, dir: p.dir }))),
     log,
   })

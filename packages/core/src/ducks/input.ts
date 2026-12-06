@@ -49,6 +49,8 @@ export function turnInput(
       return event.message.parts.map(partText).join("\n")
     case "action":
       return `An action on surface ${event.action.surfaceId}.`
+    case "app":
+      return batchInput(event.changes, context.watch)
   }
 }
 
@@ -80,18 +82,38 @@ export function changeInput(change: ChangeContext, watch: WatchList | undefined)
   return lines.join("\n")
 }
 
+/**
+ * The catch-up a reopened window brings (§4): every change the room recorded while
+ * it was closed, read once, so a duck answers one turn instead of one per file.
+ */
+function batchInput(changes: readonly ChangeRecord[], watch: WatchList | undefined): string {
+  if (changes.length === 0) return "The window reopened; nothing changed while it was closed."
+  const lines = [
+    `The window reopened; ${changes.length} change${changes.length === 1 ? "" : "s"} were recorded while it was closed:`,
+    ...changes.map((change) => `- ${change.path}${changeNote(change)}`),
+    ...(watch === undefined ? [] : [`Watching: ${watch.paths.join(", ")}`]),
+  ]
+  return lines.join("\n")
+}
+
 /** A file event with no record the watcher drew: catch-up, or a save it could not read (§4). */
 function fileNote(
   change: { path: string; deleted?: boolean; tooLarge?: boolean },
   watch?: WatchList,
 ): string {
-  const note =
-    change.deleted === true ? " (deleted)" : change.tooLarge === true ? " (too large to diff)" : ""
+  const note = changeNote(change)
   return [
     "A file in this room changed:",
     `- ${change.path}${note}`,
     ...(watch === undefined ? [] : [`Watching: ${watch.paths.join(", ")}`]),
   ].join("\n")
+}
+
+/** How a change record reads in a list: the deletion, the oversize, or its line count (§4). */
+function changeNote(change: { diff?: string; deleted?: boolean; tooLarge?: boolean }): string {
+  if (change.deleted === true) return " (deleted)"
+  if (change.tooLarge === true) return " (too large to diff)"
+  return change.diff === undefined ? "" : ` (${statOf(change.diff)})`
 }
 
 /** The `+n −n` a diff carries, which is the line count the card shows too (§4, §6). */

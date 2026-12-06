@@ -78,6 +78,16 @@ export interface Renderer {
   renderer: SurfaceRenderer
   /** The catalog components it can draw. */
   components: CatalogComponentName[]
+  /**
+   * The structure a canvas holds, as a duck writes it: `canvas_create`'s
+   * `structure` is validated with this schema (§5, §6).
+   */
+  structure: z.ZodTypeAny
+  /**
+   * One edit in this library's own language: `canvas_patch`'s `patch` is
+   * validated with this schema (§5, §6).
+   */
+  patchInput: z.ZodTypeAny
   /** The prompt text that tells a duck what this renderer draws. */
   prompt(): string
   /** Validation errors, empty when the body is valid. */

@@ -31,8 +31,12 @@ function plugin(root: string): { id: string; dir: string } {
 
 const folders: string[] = []
 
-function hostWith(appDist: string, plugins: ReadonlyArray<{ id: string; dir: string }>) {
-  return createWebHost({ appDist, pluginFolders: () => plugins, log: quiet })
+function hostWith(
+  appDist: string,
+  plugins: ReadonlyArray<{ id: string; dir: string }>,
+  pubDir = join(appDist, "..", "pub"),
+) {
+  return createWebHost({ appDist, pubDir, pluginFolders: () => plugins, log: quiet })
 }
 
 /** Waits until `ready` holds; throws with `label` once `timeoutMs` passes. */
@@ -90,6 +94,43 @@ describe("web host", () => {
 
     const unknown = await fetch(`${host.origin}/plugin/nobody/view.js`)
     expect(unknown.status).toBe(404)
+
+    host.close()
+  })
+
+  test("serves a published page with the policy its manifest asks for", async () => {
+    const root = folder()
+    folders.push(root)
+    const pubDir = join(root, "pub")
+    const pageFolder = join(pubDir, "surf_1", "v3")
+    mkdirSync(pageFolder, { recursive: true })
+    writeFileSync(join(pageFolder, "index.html"), "<h1>published</h1>")
+    writeFileSync(join(pageFolder, "app.js"), "export const ready = true")
+    writeFileSync(
+      join(pageFolder, "page.json"),
+      JSON.stringify({ connectSrc: ["https://api.example.com"] }),
+    )
+    const host = hostWith(appBuild(root), [], pubDir)
+
+    const url = host.pages.page("room_1", "surf_1", 3)
+    const page = await fetch(url)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain("published")
+    expect(page.headers.get("content-security-policy")).toContain(
+      "connect-src https://api.example.com",
+    )
+
+    const asset = await fetch(`${url}/app.js`)
+    expect(await asset.text()).toContain("export const ready")
+
+    // Without a manifest a page reaches nothing but its own bytes.
+    writeFileSync(join(pageFolder, "index.html"), "<h1>a page with no manifest</h1>")
+    rmSync(join(pageFolder, "page.json"))
+    const closed = await fetch(url)
+    expect(closed.headers.get("content-security-policy")).toContain("connect-src 'none'")
+
+    const missing = await fetch(`${host.origin}/page/room_1/surf_1/9`)
+    expect(missing.status).toBe(404)
 
     host.close()
   })

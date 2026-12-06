@@ -107,10 +107,16 @@ describe("WatchPort", () => {
     }
     expect(await port.lists()).toEqual([])
 
-    const card = await port.openCard({ roomId: "room-1", path: "src/a.ts", at: 10 })
+    const card = await port.openCard({
+      roomId: "room-1",
+      duckId: "duck-1",
+      path: "src/a.ts",
+      at: 10,
+    })
     await port.settleCard({
       kind: "change",
       roomId: "room-1",
+      duckId: "duck-1",
       at: 20,
       change: { id: "change-1", roomId: "room-1", path: "src/a.ts", at: 20, hash: "def" },
       part: { type: "text", text: "changed" },

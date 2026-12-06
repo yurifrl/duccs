@@ -1,16 +1,17 @@
-import type {
-  ConversationEntry,
-  DuckMemory,
-  DuckSpec,
-  Engine,
-  MessagePart,
-  ModelRef,
-  ProjectPaths,
-  PromptSection,
-  TurnOutcome,
-  WakeRequest,
+import { randomUUID } from "node:crypto"
+
+import {
+  type DuckMemory,
+  type DuckSpec,
+  type Engine,
+  type MessagePart,
+  type ModelRef,
+  partsOf,
+  type ProjectPaths,
+  type PromptSection,
+  type TurnOutcome,
+  type WakeRequest,
 } from "@duck/contracts"
-import { MessagePartSchema } from "@duck/contracts"
 
 import type { WaitTable } from "../engine/waits"
 import type { HookBus } from "../hooks/bus"
@@ -21,6 +22,7 @@ import { type DuckCatalog, resolveDuck, type ResolvedDuck } from "./resolve"
 import type { DuckRegistry } from "./registry"
 import type { TurnQueue } from "./queue"
 import type { ToolPipeline } from "./tool-pipeline"
+import type { TurnRef } from "./parts"
 import type { TurnClock, TurnTimings } from "./clock"
 
 /**
@@ -192,20 +194,17 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       model: resolved.model,
     })
 
-    // The engine's entry ids are inclusive when read after a cursor, so the
-    // cursor is a boundary and not a floor: it is read as a position and the
-    // read is filtered by it, never trusted to exclude it (§5, and the adapter's
-    // own note that the ids are compared, not parsed).
     const before = await engine.reader.entries(conversationId)
     const cursor = before.at(-1)?.id
+    const turn: TurnRef = { id: randomUUID(), ...(cursor === undefined ? {} : { cursor }) }
     await engine.submit(conversationId, request.instruction, request.ref)
     options.clock?.mark(conversationId, "submitted")
-    await drive(conversationId, resolved.spec)
+    await drive(conversationId, resolved.spec, turn)
     const after = await engine.reader.entries(
       conversationId,
       cursor === undefined ? {} : { after: cursor },
     )
-    return partsSince(after, cursor)
+    return partsOf(after, cursor === undefined ? {} : { after: cursor })
   }
 
   /**
@@ -216,7 +215,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
    * loop polls the parked calls, answers them, and only then waits for the engine
    * to settle. `maxTurns` bounds the answers, not the model's own streaming.
    */
-  async function drive(conversationId: string, spec: DuckSpec): Promise<void> {
+  async function drive(conversationId: string, spec: DuckSpec, turn: TurnRef): Promise<void> {
     const maxRounds = spec.limits.maxTurns
     let answered = 0
     let idle = false
@@ -239,7 +238,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         if (answered > maxRounds) {
           throw new Error(`the turn exceeded ${maxRounds} rounds of tool calls`)
         }
-        await pipeline.drain(conversationId)
+        await pipeline.drain(conversationId, turn)
         continue
       }
       if (idle) {
@@ -327,34 +326,6 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   }
 
   return { run }
-}
-
-/**
- * The parts a turn added, in transcript order (§5). The engine's page is
- * inclusive of the boundary entry, so the cursor a turn started after is skipped
- * by hand: an answer never repeats the entry before it.
- */
-export function partsSince(
-  entries: readonly ConversationEntry[],
-  boundary?: string,
-): MessagePart[] {
-  const parts: MessagePart[] = []
-  let inside = boundary === undefined
-  for (const entry of entries) {
-    if (!inside) {
-      inside = entry.id === boundary
-      continue
-    }
-    if (entry.part !== undefined) {
-      const part = MessagePartSchema.safeParse(entry.part)
-      if (part.success) parts.push(part.data)
-      continue
-    }
-    if (entry.kind === "tool-result" || entry.kind === "user") continue
-    if (entry.content === "") continue
-    parts.push({ type: "text", text: entry.content })
-  }
-  return parts
 }
 
 /** A promise that resolves after `ms`, for the turn loop's look at the parked calls (§5). */

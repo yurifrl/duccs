@@ -3,7 +3,7 @@ import { z } from "zod"
 import { WIRE_VERSION } from "./limits"
 import { MessageRefSchema, MessagePartSchema, type MessageRef } from "./message"
 import { DocumentEnvelopeSchema } from "./documents"
-import { DuckSpecSchema } from "./duck"
+import { DuckSpecSchema, MemoryEntrySchema } from "./duck"
 import { MarketEntryKindSchema, type InstallReport } from "./market"
 import type { FileMatch, Room, WatchList } from "./room"
 import {
@@ -11,6 +11,7 @@ import {
   SurfaceCommentSchema,
   type SurfaceActionOutcome,
 } from "./surface"
+import { PluginViewRefSchema, type PluginViewRef } from "./view"
 
 /**
  * Where the socket listens, relative to the port the OS handed out (§11). The
@@ -27,13 +28,27 @@ export const WIRE_SOCKET_PATH = "/ws"
 export const WIRE_TOKEN_PARAM = "token"
 
 /**
+ * Where a plugin's own files are served: `${PLUGIN_FILE_PATH}/<pluginId>/<path>`
+ * (§2, §6). A view module's path is the manifest's `view`, resolved against the
+ * plugin's folder.
+ */
+export const PLUGIN_FILE_PATH = "/plugin"
+
+/**
+ * Where one published page version is served, and framed:
+ * `${SURFACE_PAGE_PATH}/<roomId>/<surfaceId>/<version>` (§6).
+ */
+export const SURFACE_PAGE_PATH = "/page"
+
+/**
  * A command's name; the client sends one of these, the core answers (§11).
  *
  * There is no `room.list` or `duck.list`: the snapshot ships every document
  * envelope, rooms and `duck-spec`s included, and a later write to either
  * arrives as a patch, so a list command would be a second source of truth.
  * `duck.save` covers create as well as update — the first save of a spec id is
- * its creation — and `duck.save` is therefore the only duck write.
+ * its creation — and with `duck.memory.set` it is the whole of the duck sheet's
+ * writes: the spec and the memories, each one document.
  */
 export const COMMAND_NAMES = [
   "auth",
@@ -51,6 +66,7 @@ export const COMMAND_NAMES = [
   "duck.save",
   "duck.versions",
   "duck.rollback",
+  "duck.memory.set",
   "install",
 ] as const
 export const CommandNameSchema = z.enum(COMMAND_NAMES)
@@ -82,6 +98,8 @@ export interface CommandPayloads {
   "duck.save": { duckId: string; spec: z.infer<typeof DuckSpecSchema> }
   "duck.versions": { duckId: string }
   "duck.rollback": { duckId: string; version: number }
+  /** Writes a duck's memories; the `duck-memory` document arrives as a patch (§3, §8). */
+  "duck.memory.set": { duckId: string; entries: z.infer<typeof MemoryEntrySchema>[] }
   install: { source: string; kind: z.infer<typeof MarketEntryKindSchema> }
 }
 
@@ -109,6 +127,7 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   "duck.save": z.object({ duckId: z.string().min(1), spec: DuckSpecSchema }),
   "duck.versions": z.object({ duckId: z.string().min(1) }),
   "duck.rollback": z.object({ duckId: z.string().min(1), version: z.number().int().positive() }),
+  "duck.memory.set": z.object({ duckId: z.string().min(1), entries: z.array(MemoryEntrySchema) }),
   install: z.object({ source: z.string().min(1), kind: MarketEntryKindSchema }),
 }
 
@@ -136,6 +155,7 @@ export interface CommandReplies {
   "duck.save": null
   "duck.versions": { versions: number[] }
   "duck.rollback": z.infer<typeof DuckSpecSchema>
+  "duck.memory.set": null
   install: InstallReport
 }
 
@@ -162,15 +182,42 @@ export type Project = z.infer<typeof ProjectSchema>
 
 /** What each event carries: a full snapshot, a document patch, or a live part (§11). */
 export interface EventPayloads {
-  snapshot: { project: Project; documents: z.infer<typeof DocumentEnvelopeSchema>[] }
+  snapshot: {
+    project: Project
+    documents: z.infer<typeof DocumentEnvelopeSchema>[]
+    /** The plugins whose views the client may import, and the tab types each draws (§2, §6). */
+    views: PluginViewRef[]
+  }
   patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[] }
-  progress: { conversationId: string; part: z.infer<typeof MessagePartSchema> }
+  /**
+   * One part of a turn still running (§5, §6). `turnId` groups the parts of one
+   * turn, and `slot` is the placeholder's key: the index the part takes in the
+   * message the turn posts, so the client replaces the placeholder in place
+   * instead of appending beside it.
+   */
+  progress: {
+    roomId: string
+    duckId: string
+    turnId: string
+    slot: number
+    part: z.infer<typeof MessagePartSchema>
+  }
 }
 
 export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[K]> } = {
-  snapshot: z.object({ project: ProjectSchema, documents: z.array(DocumentEnvelopeSchema) }),
+  snapshot: z.object({
+    project: ProjectSchema,
+    documents: z.array(DocumentEnvelopeSchema),
+    views: z.array(PluginViewRefSchema),
+  }),
   patch: z.object({ changes: z.array(DocumentEnvelopeSchema) }),
-  progress: z.object({ conversationId: z.string().min(1), part: MessagePartSchema }),
+  progress: z.object({
+    roomId: z.string().min(1),
+    duckId: z.string().min(1),
+    turnId: z.string().min(1),
+    slot: z.number().int().nonnegative(),
+    part: MessagePartSchema,
+  }),
 }
 
 /** A frame from the core. */

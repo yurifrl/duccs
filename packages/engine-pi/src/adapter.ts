@@ -129,6 +129,10 @@ class PiEngine implements EngineHandle {
           const view = entryView(record)
           if (view !== undefined) views.push(view)
         }
+        // The engine's `minEntryId` is a floor, so the cursor entry comes back with the
+        // new ones; `after` is a boundary in the contract, so it is dropped here once
+        // instead of by every caller (§5).
+        if (options?.after !== undefined && views[0]?.id === options.after) views.shift()
         return views
       },
       live: async (conversationId) => {

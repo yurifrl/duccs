@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  DOCUMENT_BODY_SCHEMAS,
   DOCUMENT_KINDS,
   DocumentEnvelopeSchema,
   DocumentWriteSchema,
   SchemaVersionRowSchema,
+  documentBodySchema,
 } from "../src/documents"
 
 describe("DocumentEnvelopeSchema", () => {
@@ -57,5 +59,37 @@ describe("DOCUMENT_KINDS", () => {
 describe("SchemaVersionRowSchema", () => {
   test("a negative stored version is refused (§12)", () => {
     expect(() => SchemaVersionRowSchema.parse({ version: -1 })).toThrow()
+  })
+})
+
+describe("DOCUMENT_BODY_SCHEMAS", () => {
+  test("every kind has a body schema, so no kind travels unshaped (§12)", () => {
+    for (const kind of DOCUMENT_KINDS) expect(documentBodySchema(kind)).toBeDefined()
+    expect(Object.keys(DOCUMENT_BODY_SCHEMAS).sort()).toEqual([...DOCUMENT_KINDS].sort())
+  })
+
+  test("a log segment and its index match what the core writes (§6, §12)", () => {
+    const messages = [
+      { id: "m1", roomId: "r1", author: "you", at: 1, parts: [{ type: "text", text: "hi" }] },
+    ]
+    const segment = documentBodySchema("room-log-segment").parse({
+      roomId: "r1",
+      index: 0,
+      messages,
+    })
+    expect(segment.messages).toHaveLength(1)
+
+    const index = documentBodySchema("room-log-index").parse({
+      roomId: "r1",
+      segments: [{ index: 0, count: 1, bytes: 42 }],
+    })
+    expect(index.segments[0].count).toBe(1)
+  })
+
+  test("a body of the wrong shape is refused by its kind's schema (§12)", () => {
+    expect(() =>
+      documentBodySchema("room-log-index").parse({ roomId: "r1", segments: [{ index: "0" }] }),
+    ).toThrow()
+    expect(() => documentBodySchema("room-watch").parse({ roomId: "r1" })).toThrow()
   })
 })

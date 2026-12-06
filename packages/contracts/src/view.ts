@@ -1,3 +1,5 @@
+import { z } from "zod"
+
 import type { DuckSpec } from "./duck"
 import type { Room } from "./room"
 import type { CommandName, CommandPayloads, CommandReplies, EventName, EventPayloads } from "./wire"
@@ -31,3 +33,26 @@ export interface PluginView {
     handler: (payload: EventPayloads[K]) => void,
   ): () => void
 }
+
+/**
+ * A plugin's prebuilt view module, as the client `import()`s it (§2, §6): the
+ * default export draws one tab from what `PluginView` hands it. The module is
+ * built, not shipped as source, and the manifest's `view` is the path
+ * `PageServer.file` serves it at.
+ */
+export interface PluginViewModule {
+  default: (view: PluginView) => unknown
+}
+
+/**
+ * One plugin whose view the client may import (§2, §6): the host resolves the
+ * manifest's `view` against the plugin folder and names the tab types that
+ * module draws, so the client can map a tab's `type` to the module it loads.
+ */
+export const PluginViewRefSchema = z.object({
+  pluginId: z.string().min(1),
+  /** The path `PageServer.file` serves the module at (§6). */
+  path: z.string().min(1),
+  tabTypes: z.array(z.string().min(1)),
+})
+export type PluginViewRef = z.infer<typeof PluginViewRefSchema>

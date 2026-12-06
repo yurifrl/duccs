@@ -4,8 +4,10 @@ import {
   COMMAND_NAMES,
   COMMAND_PAYLOAD_SCHEMAS,
   EVENT_PAYLOAD_SCHEMAS,
+  PLUGIN_FILE_PATH,
   REPLY_TYPE,
   ReplyFrameSchema,
+  SURFACE_PAGE_PATH,
   WIRE_SOCKET_PATH,
   WIRE_TOKEN_PARAM,
   WireFrameSchema,
@@ -110,25 +112,31 @@ describe("ReplyFrameSchema", () => {
 })
 
 describe("EVENT_PAYLOAD_SCHEMAS", () => {
-  test("a snapshot names the project and ships document envelopes (§11, §12)", () => {
+  test("a snapshot names the project, ships document envelopes and the views to import (§11, §12)", () => {
     const payload = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
       project: { name: "rubber-duck", root: "/tmp/rubber-duck" },
       documents: [{ kind: "room", id: "room-1", version: 3, body: { name: "Room" } }],
+      views: [{ pluginId: "watcher", path: "dist/files-tab.js", tabTypes: ["files"] }],
     })
     expect(payload.project.name).toBe("rubber-duck")
     expect(payload.documents[0]?.version).toBe(3)
+    expect(payload.views[0]?.tabTypes).toEqual(["files"])
   })
 
   test("a snapshot without a project is refused (§11)", () => {
-    expect(() => EVENT_PAYLOAD_SCHEMAS.snapshot.parse({ documents: [] })).toThrow()
+    expect(() => EVENT_PAYLOAD_SCHEMAS.snapshot.parse({ documents: [], views: [] })).toThrow()
   })
 
-  test("progress streams a message part mid-turn (§5)", () => {
+  test("progress streams one part of a turn, keyed by the slot it replaces (§5, §11)", () => {
     const payload = EVENT_PAYLOAD_SCHEMAS.progress.parse({
-      conversationId: "conv-1",
+      roomId: "room-1",
+      duckId: "duck-1",
+      turnId: "sub-1",
+      slot: 2,
       part: { type: "text", text: "coming along" },
     })
     expect(payload.part.type).toBe("text")
+    expect(payload.slot).toBe(2)
   })
 })
 
@@ -136,5 +144,18 @@ describe("transport constants", () => {
   test("the socket path and token parameter are the ones both ends agree on (§11)", () => {
     expect(WIRE_SOCKET_PATH).toBe("/ws")
     expect(WIRE_TOKEN_PARAM).toBe("token")
+  })
+
+  test("the plugin view and published page routes are the ones the server serves (§6, §11)", () => {
+    expect(PLUGIN_FILE_PATH).toBe("/plugin")
+    expect(SURFACE_PAGE_PATH).toBe("/page")
+  })
+
+  test("a duck's memories are their own write, because they are not part of its spec (§3, §11)", () => {
+    const payload = COMMAND_PAYLOAD_SCHEMAS["duck.memory.set"].parse({
+      duckId: "duck-1",
+      entries: [{ id: "m1", text: "keeps a turn under 10 ms", at: 10 }],
+    })
+    expect(payload.entries).toHaveLength(1)
   })
 })

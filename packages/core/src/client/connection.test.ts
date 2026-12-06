@@ -21,8 +21,11 @@ function hubWith(snapshot: DocumentEnvelope[] = []): ClientHub {
     token: TOKEN,
     log: quietLogger(),
     project: PROJECT,
-    snapshot: async (roomId) =>
-      roomId === undefined ? snapshot : snapshot.filter((document) => document.id === roomId),
+    snapshot: async (roomId) => ({
+      documents:
+        roomId === undefined ? snapshot : snapshot.filter((document) => document.id === roomId),
+      views: [],
+    }),
     commands: createCommandTable(),
   })
   hubs.push(hub)
@@ -58,7 +61,7 @@ describe("client connection", () => {
 
     await waitFor(() => socket.frames.length === 1, "the snapshot")
     expect(socket.frames[0]?.type).toBe("snapshot")
-    expect(socket.frames[0]?.payload).toEqual({ project: PROJECT, documents: [document] })
+    expect(socket.frames[0]?.payload).toEqual({ project: PROJECT, documents: [document], views: [] })
 
     hub.publish([{ ...document, version: 2 }])
 
@@ -74,7 +77,7 @@ describe("client connection", () => {
       token: TOKEN,
       log: quietLogger(),
       project: PROJECT,
-      snapshot: async () => [],
+      snapshot: async () => ({ documents: [], views: [] }),
       commands,
     })
     hubs.push(hub)

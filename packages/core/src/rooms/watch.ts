@@ -3,11 +3,13 @@ import {
   type CardSettle,
   type ChangeCursor,
   ChangeCursorSchema,
+  type ChangeRecord,
   type Digest,
   type HostDatabase,
   type MessagePart,
   type RoomState,
   type RecordedFile,
+  RoomWatchBodySchema,
   type RoomWatch,
   type WakeEvent,
   type WakeRequest,
@@ -36,7 +38,7 @@ import type { RoomLog } from "./log"
  * saves stays one card (§4 step 5).
  */
 
-/** The author the core's own cards carry: not you, and not a duck (§4). */
+/** The author the core's own digest carries: not you, and not a duck (§3, §4). */
 const CARD_AUTHOR = "system"
 
 /** What a running card says before its file has been read and diffed (§4 step 2). */
@@ -52,11 +54,6 @@ export interface WatchStoreOptions {
   documents: DocumentStore
   /** The project folder a watch-list path resolves against (§7). */
   projectRoot: string
-  /**
-   * The room's card duck: the member whose spec draws edit cards and runs no
-   * model, so the card is that duck's message and not the app's (§4).
-   */
-  cardAuthor: (roomId: string) => Promise<string | undefined>
   roomLog: RoomLog
   hooks: HookBus
   log: Logger
@@ -80,6 +77,13 @@ export interface WatchStore {
   saveState(roomId: string, state: RoomState): Promise<void>
   openCard(card: CardOpen): Promise<string>
   settleCard(card: CardSettle): Promise<void>
+  /**
+   * The changes one room settled at or after `at`, oldest first: the batch a
+   * window that was closed hands its ducks when it reopens (§4).
+   */
+  changesSince(roomId: string, at: number): Promise<ChangeRecord[]>
+  /** Drops change records older than `before`, so the buffer stays the reuse window's (§4). */
+  pruneChanges(before: number): Promise<number>
   noteDigest(digest: Digest): Promise<void>
   /** A watcher failure, logged with the context it happened in (§4). */
   report(context: string, error: unknown): void
@@ -93,19 +97,30 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
   async function readList(roomId: string): Promise<WatchList> {
     const document = await documents.read("room-watch", roomId)
     if (document === undefined) return WatchListSchema.parse({ roomId, paths: [] })
-    return WatchListSchema.parse(document.body)
+    return RoomWatchBodySchema.parse(document.body).watch
   }
 
-  /** Who authors a card: the room's card duck, or the app when the room has none (§4). */
-  async function cardAuthorOf(roomId: string): Promise<string> {
-    return (await options.cardAuthor(roomId)) ?? CARD_AUTHOR
+  /** Records one settled change, so a window that was closed can be told the batch (§4). */
+  async function recordChange(change: ChangeRecord): Promise<void> {
+    await host.run(
+      "INSERT INTO watch_change (id, room_id, at, path, hash, diff, deleted, too_large) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+      change.id,
+      change.roomId,
+      change.at,
+      change.path,
+      change.hash,
+      change.diff ?? null,
+      change.deleted === true ? 1 : 0,
+      change.tooLarge === true ? 1 : 0,
+    )
   }
 
   async function lists(): Promise<RoomWatch[]> {
     const written = await documents.list("room-watch")
     return written.map((document) => ({
       roomId: document.id,
-      watch: WatchListSchema.parse(document.body),
+      watch: RoomWatchBodySchema.parse(document.body).watch,
     }))
   }
 
@@ -122,7 +137,9 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async setList(list) {
-      await documents.write([{ kind: "room-watch", id: list.roomId, body: list }])
+      await documents.write([
+        { kind: "room-watch", id: list.roomId, body: { roomId: list.roomId, watch: list } },
+      ])
       for (const listener of listeners) listener()
     },
 
@@ -157,7 +174,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     async openCard(card) {
       const message = await roomLog.append({
         roomId: card.roomId,
-        author: await cardAuthorOf(card.roomId),
+        author: card.duckId,
         at: card.at,
         parts: [runningCard(card.path)],
         unreadTabs: await options.tabIds(card.roomId),
@@ -182,12 +199,20 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         await host.run("DELETE FROM watch_card WHERE message_id = ?", card.runningCard)
       }
 
-      if (card.kind === "unchanged") return
+      if (card.kind === "unchanged") {
+        // Nothing moved, so the mark and the running card both go: the card was a
+        // placeholder for a save that turned out empty, so it leaves the log rather
+        // than lingering with no parts (§4 step 6).
+        if (card.runningCard !== undefined) {
+          await roomLog.remove({ roomId: card.roomId, messageId: card.runningCard })
+        }
+        return
+      }
 
       if (card.runningCard === undefined) {
         await roomLog.append({
           roomId: card.roomId,
-          author: await cardAuthorOf(card.roomId),
+          author: card.duckId,
           at: card.at,
           parts: [card.part],
           unreadTabs,
@@ -206,7 +231,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           })
           await roomLog.append({
             roomId: card.roomId,
-            author: await cardAuthorOf(card.roomId),
+            author: card.duckId,
             at: card.at,
             parts: [card.part],
             unreadTabs,
@@ -214,6 +239,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         }
       }
 
+      await recordChange(card.change)
       const roomWatch = await readList(card.roomId)
       const rooms: RoomWatch[] = [{ roomId: card.roomId, watch: roomWatch }]
       const draft = await hooks.emit("files.changed", { change: card.change, rooms })
@@ -239,6 +265,40 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         parts: [{ type: "text", text }],
         unreadTabs: await options.tabIds(digest.roomId),
       })
+    },
+    async changesSince(roomId, at) {
+      const rows = await host.all<{
+        id: string
+        path: string
+        at: number
+        hash: string
+        diff: string | null
+        deleted: number
+        too_large: number
+      }>(
+        "SELECT id, path, at, hash, diff, deleted, too_large FROM watch_change " +
+          "WHERE room_id = ? AND at >= ? ORDER BY at, id",
+        roomId,
+        at,
+      )
+      return rows.map((row) => ({
+        id: row.id,
+        roomId,
+        path: row.path,
+        at: row.at,
+        hash: row.hash,
+        ...(row.diff === null ? {} : { diff: row.diff }),
+        ...(row.deleted === 1 ? { deleted: true } : {}),
+        ...(row.too_large === 1 ? { tooLarge: true } : {}),
+      }))
+    },
+
+    async pruneChanges(before) {
+      const rows = await host.all<{ id: string }>(
+        "DELETE FROM watch_change WHERE at < ? RETURNING id",
+        before,
+      )
+      return rows.length
     },
 
     report(context, error) {

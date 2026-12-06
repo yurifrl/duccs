@@ -140,6 +140,31 @@ describe("resolving a duck", () => {
     })
   })
 
+  test("two resolutions of one duck assemble the same prompt, so the provider can cache it", async () => {
+    const capability: Capability = {
+      id: "blocks",
+      tools: [],
+      promptSection: "You can post blocks.",
+      replay: "real",
+    }
+    const options = {
+      roomId: "room_1",
+      catalog: { capabilities: { blocks: capability }, drivers: {} },
+      defaultModel: { provider: "openai", model: "gpt-5" },
+      paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+    }
+    const duck = spec({ capabilities: [{ id: "blocks", config: {} }] })
+
+    const first = await resolveDuck(duck, options)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const second = await resolveDuck(duck, options)
+
+    // Nothing in the prompt is a clock, an id or a counter: the same duck is the same
+    // bytes, which is what lets a provider cache it across a room's turns (§3).
+    expect(second.system).toBe(first.system)
+    expect(first.system.length).toBeGreaterThan(capability.promptSection.length)
+  })
+
   test("a duck with no model of its own and no app default is refused", async () => {
     await expect(
       resolveDuck(spec({ model: undefined }), {

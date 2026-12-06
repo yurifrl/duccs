@@ -9,6 +9,8 @@ import {
   type Engine,
   type EngineStorage,
   type PageServer,
+  type PluginViewRef,
+  REACTION_RECORD_TTL_DAYS,
   type Project,
   type ProjectPaths,
   type Room,
@@ -22,7 +24,7 @@ import {
   createCommandTable,
   type CommandTable,
 } from "./client/commands"
-import { type ClientHub, createClientHub } from "./client/connection"
+import { type ClientHub, type SnapshotPayload, createClientHub } from "./client/connection"
 import { type TurnClock, createTurnClock } from "./ducks/clock"
 import { type ChangeContext, turnInput } from "./ducks/input"
 import { messageText } from "./ducks/parts"
@@ -30,7 +32,7 @@ import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
 import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
 import { type DuckCatalog, conversationFor, mountsFor, parseConversation } from "./ducks/resolve"
-import { type RoutedWake, drawsFileCards, routeEvent, routeWakes } from "./ducks/router"
+import { type RoutedWake, routeEvent, routeWakes } from "./ducks/router"
 import { type DuckSession, createDuckSession } from "./ducks/session"
 import { createToolPipeline } from "./ducks/tool-pipeline"
 import { createWaitTable } from "./engine/waits"
@@ -85,6 +87,16 @@ export interface CoreOptions {
   now?: () => number
 }
 
+/**
+ * What the host hands a plugin, plus the surface store (§6). `surfaces` is the
+ * one member `CoreServices` does not carry yet: a canvas capability drafts and
+ * promotes through it, so it rides the same object the contract names and
+ * arrives the moment the contract admits the field.
+ */
+export interface CoreServiceSet extends Omit<CoreServices, "ids" | "unload"> {
+  readonly surfaces: SurfaceStore
+}
+
 export interface Core {
   readonly paths: ProjectPaths
   readonly project: Project
@@ -104,7 +116,7 @@ export interface Core {
   readonly clients: ClientHub
   readonly commands: CommandTable
   /** What the host hands a plugin, before it adds `ids` and `unload` (§2). */
-  readonly services: Omit<CoreServices, "ids" | "unload">
+  readonly services: CoreServiceSet
   /** Fires one event: routes it, runs the ducks it wakes, and follows their wakes (§4). */
   wake(event: WakeEvent, requested?: readonly WakeRequest[]): Promise<void>
   /** Answers a parked call by its conversation and call id (§5). */
@@ -183,9 +195,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const spec = await registry.get(duckId)
         return spec === undefined ? undefined : { spec, mounts: mountsFor(spec, { roomId, paths }) }
       },
-      progress: (conversationId, part) => {
-        clock.mark(conversationId, "partCommitted")
-        clients.progress(conversationId, part)
+      // A call that drafted a surface publishes it with the call's own result, so a
+      // version never lands without the part that names it (§6 step 4).
+      promotes: (conversationId) => surfaces.promote(conversationId),
+      progress: (live) => {
+        clock.mark(conversationFor(live.roomId, live.duckId), "partCommitted")
+        clients.progress(live)
       },
     })
 
@@ -214,7 +229,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       host,
       documents,
       projectRoot: paths.root,
-      cardAuthor: async (roomId) => (await roster(roomId)).find(drawsFileCards)?.id,
       roomLog,
       hooks,
       log,
@@ -223,12 +237,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
     })
 
-    const services: Omit<CoreServices, "ids" | "unload"> = {
+    const services: CoreServiceSet = {
       engine,
       pages: options.pages,
       watch,
       ducks: ports.ducks,
       turns: ports.turns,
+      surfaces,
     }
 
     const plugins = createPluginHost({
@@ -406,14 +421,31 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         .join("\n")
     }
 
-    /** Every document, or one room's share of them, so a client paints what exists (§11). */
-    async function snapshotOf(roomId?: string): Promise<DocumentEnvelope[]> {
-      const all: DocumentEnvelope[] = []
+    /**
+     * Every document, or one room's share of them, and the view modules the
+     * plugins ship, so a client paints what exists and loads what it draws (§11).
+     */
+    async function snapshotOf(roomId?: string): Promise<SnapshotPayload> {
+      const documents_: DocumentEnvelope[] = []
       for (const kind of DOCUMENT_KINDS) {
         const listed = await documents.list(kind)
-        all.push(...listed.filter((document) => inRoom(document, roomId)))
+        documents_.push(...listed.filter((document) => inRoom(document, roomId)))
       }
-      return all
+      return { documents: documents_, views: viewsOf() }
+    }
+
+    /** The prebuilt browser module each plugin ships, and the tab types it draws (§6). */
+    function viewsOf(): PluginViewRef[] {
+      const views: PluginViewRef[] = []
+      for (const plugin of plugins.plugins()) {
+        const path = plugin.manifest.view
+        // A view is loaded for the tabs it draws; one that draws none would never be
+        // imported, so it is not offered (§6).
+        if (path === undefined || plugin.registers === undefined) continue
+        if (plugin.registers.tabTypes.length === 0) continue
+        views.push({ pluginId: plugin.id, path, tabTypes: [...plugin.registers.tabTypes] })
+      }
+      return views
     }
 
     /**
@@ -490,13 +522,23 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       commands.on("surface.action", async (action) => {
         const stored = await surfaces.read(action.surfaceId)
         if (stored === undefined) throw new Error(`no surface "${action.surfaceId}"`)
-        const outcome = await hooks.emit("surface.action", {
+        const raised = await hooks.emit("surface.action", {
           surfaceId: action.surfaceId,
           version: action.version,
           elementId: action.elementId,
           name: action.name,
           params: action.params,
         })
+        // Three routes, in this order: a handler owns it, an `ask_user` is waiting
+        // on it, or the duck that built the surface is woken with the press (§6).
+        const outcome =
+          raised.kind === "unhandled"
+            ? {
+                kind: "wake" as const,
+                duckId: stored.surface.ownerDuckId,
+                input: actionInput(action, stored.surface.version),
+              }
+            : raised
         if (outcome.kind === "wake") {
           await wake({
             kind: "call",
@@ -512,12 +554,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       commands.on("surface.comment", async (comment) => {
         const draft = await hooks.emit("surface.comment", { comment })
         const stored = await surfaces.read(comment.surfaceId)
-        if (stored !== undefined && draft.wake !== undefined && draft.wake.length > 0) {
-          await wake(
-            { kind: "comment", id: `comment_${comment.surfaceId}`, roomId: stored.surface.roomId, comment },
-            draft.wake,
-          )
-        }
+        if (stored === undefined) return null
+        // A comment is a room message that points at the surface it is written on,
+        // and the wake that follows is the `comment` trigger's, not a call (§6).
+        await roomLog.append({
+          roomId: stored.surface.roomId,
+          author: "you",
+          parts: [{ type: "text", text: comment.text }],
+          refs: [{ kind: "surface", id: comment.surfaceId }],
+        })
+        await wake(
+          { kind: "comment", id: `comment_${comment.surfaceId}`, roomId: stored.surface.roomId, comment },
+          draft.wake ?? [],
+        )
         return null
       })
 
@@ -552,6 +601,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const rolled = await registry.rollback(payload.duckId, payload.version)
         return rolled.spec
       })
+      commands.on("duck.memory.set", async (payload) => {
+        await documents.write([
+          {
+            kind: "duck-memory",
+            id: payload.duckId,
+            body: { duckId: payload.duckId, entries: payload.entries },
+          },
+        ])
+        return null
+      })
+
 
       commands.on("install", async (payload) => {
         const sources = Object.keys(plugins.registrations().marketSources)
@@ -620,43 +680,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
             callId: expired.callId,
           })
         }
-        // The reaction record is the only table that grows without a delete; the
-        // design keeps it 30 days (§8), and a start is when staleness is free (now).
-        await reactions.prune()
-        await engine.resume()
+        await watch.pruneChanges(now() - REACTION_RECORD_TTL_DAYS * 24 * 60 * 60 * 1000)
       },
 
       /**
-       * The window opened (§4): the hook decides whether any duck should catch up.
-       * Its wake requests run in the room the cursor names, through the router's
-       * room and roster rules — no `duck.wake` hook, because the contract's
-       * `WakeEvent` has no `app` kind to hand it (see the report).
+       * The window opened (§4): the hook decides whether any duck should catch up,
+       * and the changes recorded while the window was closed come with the event,
+       * so a duck woken for catch-up gets the whole batch in one turn.
        */
       async opened(cursor, awayMs) {
         const draft = await hooks.emit("app.opened", { cursor, awayMs })
         const requested = draft.wake ?? []
-        if (requested.length === 0) return
-        const room = await rooms.get(cursor.roomId)
-        if (room === undefined) {
-          log.warn("core", "an app.opened wake names a room that is gone", {
-            roomId: cursor.roomId,
-          })
-          return
-        }
-        const specs = await roster(room.id)
-        for (const request of requested) {
-          for (const target of routeWakes([request], { room, specs, chain: [] })) {
-            const spec = specs.find((candidate) => candidate.id === target.duckId)
-            if (spec === undefined) continue
-            await session.run({
-              roomId: room.id,
-              duckId: spec.id,
-              instruction: request.input ?? "",
-              digest: await digestFor(room.id, specs),
-              ref: `opened:${awayMs}:${spec.id}`,
-            })
-          }
-        }
+        const changes = await watch.changesSince(cursor.roomId, cursor.at)
+        if (requested.length === 0 && changes.length === 0) return
+        await wake({ kind: "app", id: `opened:${awayMs}`, roomId: cursor.roomId, changes }, requested)
       },
 
       close() {
@@ -683,4 +720,21 @@ function hookAnswer(draft: {
   wake?: readonly WakeRequest[]
 }): { drop: boolean; wake: string[] } {
   return { drop: draft.drop === true, wake: (draft.wake ?? []).map((request) => request.duckId) }
+}
+
+/**
+ * What the duck that owns a surface is told when nobody handled a press (§6):
+ * the element, the component's action, its parameters, and the version pressed.
+ */
+function actionInput(
+  action: { surfaceId: string; version: number; elementId: string; name: string; params: Record<string, unknown> },
+  current: number,
+): string {
+  const params = JSON.stringify(action.params)
+  const version =
+    action.version === current ? `v${current}` : `v${action.version} (the surface is now v${current})`
+  return [
+    `\`${action.name}\` was pressed on element "${action.elementId}" of surface ${action.surfaceId} ${version}.`,
+    `Parameters: ${params}`,
+  ].join("\n")
 }

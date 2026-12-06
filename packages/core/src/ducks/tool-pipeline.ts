@@ -1,18 +1,20 @@
-import type {
-  CommitUnit,
-  CoreServices,
-  DocumentWrite,
-  DuckSpec,
-  Engine,
-  MessagePart,
-  ParkedCall,
-  Tool,
-  ToolResult,
+import {
+  type CommitUnit,
+  type CoreServices,
+  type DocumentWrite,
+  type DuckSpec,
+  type Engine,
+  type MessagePart,
+  type ParkedCall,
+  partsOf,
+  type Tool,
+  type ToolResult,
 } from "@duck/contracts"
 
 import type { WaitTable } from "../engine/waits"
 import type { HookBus } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
+import type { LivePart, TurnRef } from "./parts"
 import { parseConversation } from "./resolve"
 
 /**
@@ -54,13 +56,18 @@ export interface ToolPipelineOptions {
   tools: () => ReadonlyMap<string, Tool>
   waits: WaitTable
   owner(conversationId: string): Promise<ToolOwner | undefined>
-  /** Streams a part into the room while the turn still runs (§5). */
-  progress(conversationId: string, part: MessagePart): void
+  /**
+   * The writes that publish the drafts this conversation made, committed with
+   * the call's result (§6 step 4). Empty when the call drafted nothing.
+   */
+  promotes(conversationId: string): Promise<DocumentWrite[]>
+  /** Streams a part into the room while the turn still runs (§5, §11). */
+  progress(live: LivePart): void
 }
 
 export interface ToolPipeline {
-  /** Runs every call the engine has parked for one conversation, in order (§5). */
-  drain(conversationId: string): Promise<number>
+  /** Runs every call the engine has parked for one turn, in order (§5). */
+  drain(conversationId: string, turn: TurnRef): Promise<number>
   /** Answers a parked call; `false` when nothing was waiting on it (§5). */
   answer(conversationId: string, callId: string, value: unknown): Promise<boolean>
 }
@@ -68,7 +75,14 @@ export interface ToolPipeline {
 export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   const { engine, hooks, log, waits } = options
 
-  async function runOne(call: ParkedCall): Promise<void> {
+  /** How many parts the turn has written, which is the slot the next one keeps (§11). */
+  async function slotOf(conversationId: string, turn: TurnRef): Promise<number> {
+    const options = turn.cursor === undefined ? {} : { after: turn.cursor }
+    const entries = await engine.reader.entries(conversationId, options)
+    return partsOf(entries, options).length
+  }
+
+  async function runOne(call: ParkedCall, turn: TurnRef): Promise<void> {
     const owner = await options.owner(call.conversationId)
     if (owner === undefined) {
       await settle(call, `No duck runs in conversation ${call.conversationId}.`)
@@ -104,6 +118,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     }
 
     const { roomId, duckId } = parseConversation(call.conversationId)
+    let slot = await slotOf(call.conversationId, turn)
+    const stream = (part: MessagePart): void =>
+      options.progress({ roomId, duckId, turnId: turn.id, slot: slot++, part })
     let result: ToolResultWithWrites
     try {
       result = await tool.execute(validated.data, {
@@ -112,7 +129,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         conversationId: call.conversationId,
         callId: call.callId,
         mounts: owner.mounts,
-        progress: (part) => options.progress(call.conversationId, part),
+        progress: stream,
         services: options.services(call.name),
       })
     } catch (error) {
@@ -148,14 +165,23 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       return
     }
 
-    await commitResult(call, settled)
+    await commitResult(call, settled, stream)
   }
 
   async function settle(call: ParkedCall, output: string): Promise<void> {
     await commitResult(call, { output })
   }
 
-  async function commitResult(call: ParkedCall, result: ToolResultWithWrites): Promise<void> {
+  async function commitResult(
+    call: ParkedCall,
+    result: ToolResultWithWrites,
+    stream?: (part: MessagePart) => void,
+  ): Promise<void> {
+    // The drafts this call wrote are promoted here, in the same commit as the
+    // result and the part that names the version, so a version never lands
+    // without the call that made it (§5 step 4, §6 step 4).
+    const promoted = await options.promotes(call.conversationId)
+    const documents = [...(result.documents ?? []), ...promoted]
     const unit: CommitUnit = {
       conversation: call.conversationId,
       entry: {
@@ -164,12 +190,12 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         content: result.output,
         ...(result.part === undefined ? {} : { part: result.part }),
       },
-      ...(result.documents === undefined ? {} : { documents: result.documents }),
+      ...(documents.length === 0 ? {} : { documents }),
     }
     await engine.commit(unit)
     // A part a tool committed is answer text already written, so the client is
     // handed it now rather than when the turn ends (§6, §11).
-    if (result.part !== undefined) options.progress(call.conversationId, result.part)
+    if (result.part !== undefined) stream?.(result.part)
   }
 
   async function answer(conversationId: string, callId: string, value: unknown): Promise<boolean> {
@@ -187,9 +213,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   }
 
   return {
-    async drain(conversationId) {
+    async drain(conversationId, turn) {
       const calls = await engine.reader.pending(conversationId)
-      for (const call of calls) await runOne(call)
+      for (const call of calls) await runOne(call, turn)
       return calls.length
     },
 

@@ -1,7 +1,12 @@
-import { statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { join, sep } from "node:path"
 
-import { type PageServer, WIRE_SOCKET_PATH, WIRE_TOKEN_PARAM } from "@duck/contracts"
+import {
+  PageManifestSchema,
+  type PageServer,
+  WIRE_SOCKET_PATH,
+  WIRE_TOKEN_PARAM,
+} from "@duck/contracts"
 
 /**
  * The one HTTP server the product has (§11): it serves the built React app, the
@@ -47,6 +52,8 @@ export interface PluginFolder {
 export interface WebHostOptions {
   /** `apps/web/dist`, the one build both clients load (§11). */
   appDist: string
+  /** Where a published page's folder is copied: `<pubDir>/<surface>/v<version>` (§6). */
+  pubDir: string
   /** The loaded plugin folders, read lazily: a plugin loads after the server starts (§2). */
   pluginFolders: () => ReadonlyArray<PluginFolder>
   log: HostLog
@@ -71,7 +78,12 @@ export interface WebHost {
 const APP_ENTRY = "index.html"
 const PLUGIN_PREFIX = "/plugin/"
 const PAGE_PREFIX = "/page/"
-
+/** The manifest a published folder may carry; absent, its page reaches nothing (§6). */
+const PAGE_MANIFEST = "page.json"
+/** A page's own bytes are inline, so scripts and styles are allowed in place (§6). */
+const PAGE_CSP =
+  "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'"
 /** A path under `root`, or `undefined` when it climbs out of it. */
 function under(root: string, pathname: string): string | undefined {
   const target = join(root, pathname)
@@ -117,6 +129,24 @@ export function createWebHost(options: WebHostOptions): WebHost {
     return fileAt(under(appDist, pathname))
   }
 
+  /**
+   * One published page version, resolved from its address: the folder the
+   * publisher copied, its `page.json`, and the file this request names inside it
+   * (§6). The policy is minted here from that manifest, so a folder that reaches
+   * the network only does so because its own manifest said which origins.
+   */
+  function pageFile(rest: string): Response | undefined {
+    const [roomId, surfaceId, version, ...path] = rest.split("/")
+    if (roomId === undefined || surfaceId === undefined) return undefined
+    if (version === undefined || !/^v?\d+$/.test(version)) return undefined
+    const folder = join(options.pubDir, surfaceId, `v${version.replace(/^v/, "")}`)
+    const served = fileAt(under(folder, path.filter((part) => part !== "").join("/") || APP_ENTRY))
+    if (served === undefined) return undefined
+    const headers = new Headers(served.headers)
+    headers.set("content-security-policy", `${PAGE_CSP}; ${connectSrc(folder)}`)
+    return new Response(served.body, { headers })
+  }
+
   function respond(request: Request): Response {
     const pathname = decodeURIComponent(new URL(request.url).pathname)
     if (pathname.startsWith(PLUGIN_PREFIX)) {
@@ -125,10 +155,9 @@ export function createWebHost(options: WebHostOptions): WebHost {
       const served = pluginFile(pathname.slice(PLUGIN_PREFIX.length, slash), pathname.slice(slash + 1))
       return served ?? new Response("no plugin file", { status: 404 })
     }
-    // A published page version is read from the surface store, which this stage has
-    // no reader for; the address is stable so a tab can be pointed at it (§6).
     if (pathname.startsWith(PAGE_PREFIX)) {
-      return new Response("published pages are not served yet", { status: 501 })
+      const served = pageFile(pathname.slice(PAGE_PREFIX.length))
+      return served ?? new Response("no published page", { status: 404 })
     }
     const served = appFile(pathname)
     if (served !== undefined) return served
@@ -208,4 +237,20 @@ function statSafe(path: string): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * The `connect-src` a published page's manifest names, or `'none'`: the one
+ * thing a folder can ask for beyond its own bytes (§6).
+ */
+function connectSrc(folder: string): string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(join(folder, PAGE_MANIFEST), "utf8"))
+  } catch {
+    return "connect-src 'none'"
+  }
+  const manifest = PageManifestSchema.safeParse(parsed)
+  const origins = manifest.success ? (manifest.data.connectSrc ?? []) : []
+  return `connect-src ${origins.length === 0 ? "'none'" : origins.join(" ")}`
 }

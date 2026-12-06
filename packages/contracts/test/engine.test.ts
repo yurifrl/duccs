@@ -94,6 +94,19 @@ describe("partsOf", () => {
     ])
     expect(parts).toEqual([{ type: "text", text: "the loop is quadratic" }, block])
   })
+
+  test("`after` is exclusive, so a second turn never re-reads the first one's last entry (§5)", () => {
+    const entries = [
+      { id: "t1-a", kind: "assistant" as const, content: "first turn" },
+      { id: "t1-b", kind: "message" as const, content: "", part: { type: "text", text: "tail" } },
+      { id: "t2-a", kind: "assistant" as const, content: "second turn" },
+    ]
+    expect(partsOf(entries, { after: "t1-b" })).toEqual([{ type: "text", text: "second turn" }])
+    expect(partsOf(entries, { after: "t1-a" })).toHaveLength(2)
+    // A cursor the reader no longer holds matches nothing, so every entry given is new.
+    expect(partsOf(entries, { after: "t0-z" })).toHaveLength(3)
+    expect(partsOf(entries)).toHaveLength(3)
+  })
 })
 
 describe("EngineEntrySchema", () => {

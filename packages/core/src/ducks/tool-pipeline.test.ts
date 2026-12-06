@@ -8,6 +8,7 @@ import { duckSpec, fakeServices, quietLogger, scriptedEngine } from "../testing"
 import { createToolPipeline } from "./tool-pipeline"
 
 const CONVERSATION = "room_1#duck_1"
+const TURN = { id: "turn_1" }
 const DUCK = duckSpec({ id: "duck_1", capabilities: [{ id: "blocks", config: {} }] })
 
 const echo: Tool = {
@@ -62,6 +63,7 @@ function pipelineFor(tools: readonly Tool[], options: { owner?: boolean } = {}) 
     owner: async () =>
       options.owner === false ? undefined : { spec: DUCK, mounts: { "/work": "/tmp/work" } },
     progress: () => {},
+    promotes: async () => [],
   })
   return { engine, hooks, waits, pipeline }
 }
@@ -71,7 +73,7 @@ describe("the tool pipeline", () => {
     const { engine, pipeline } = pipelineFor([echo])
     engine.park(parked("echo", { text: "hi" }))
 
-    expect(await pipeline.drain(CONVERSATION)).toBe(1)
+    expect(await pipeline.drain(CONVERSATION, TURN)).toBe(1)
 
     const entries = await engine.reader.entries(CONVERSATION)
     expect(entries).toHaveLength(1)
@@ -85,7 +87,7 @@ describe("the tool pipeline", () => {
     const { engine, pipeline } = pipelineFor([echo])
     engine.park(parked("echo", { text: 42 }))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     const entries = await engine.reader.entries(CONVERSATION)
     expect(entries[0]?.content).toContain("text")
@@ -97,7 +99,7 @@ describe("the tool pipeline", () => {
     const { engine, pipeline } = pipelineFor([])
     engine.park(parked("ghost", {}))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     expect((await engine.reader.entries(CONVERSATION))[0]?.content).toContain('"ghost"')
   })
@@ -106,7 +108,7 @@ describe("the tool pipeline", () => {
     const { engine, pipeline } = pipelineFor([echo], { owner: false })
     engine.park(parked("echo", { text: "hi" }))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     expect((await engine.reader.entries(CONVERSATION))[0]?.content).toContain("No duck runs")
   })
@@ -115,7 +117,7 @@ describe("the tool pipeline", () => {
     const { engine, pipeline } = pipelineFor([block])
     engine.park(parked("post_blocks", { text: "a card" }))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     const entries = await engine.reader.entries(CONVERSATION)
     expect(entries[0]?.part).toEqual({ type: "text", text: "a card" })
@@ -130,7 +132,7 @@ describe("the tool pipeline", () => {
     )
     engine.park(parked("echo", { text: "original" }))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     expect((await engine.reader.entries(CONVERSATION))[0]?.content).toBe("echo: rewritten")
   })
@@ -146,7 +148,7 @@ describe("the tool pipeline", () => {
     )
     engine.park(parked("echo", { text: "hi" }))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     expect((await engine.reader.entries(CONVERSATION))[0]?.part).toEqual({
       type: "text",
@@ -158,13 +160,13 @@ describe("the tool pipeline", () => {
     const { engine, waits, pipeline } = pipelineFor([park])
     engine.park(parked("ask_user", { question: "which?" }))
 
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
 
     expect(waits.held(CONVERSATION)).toHaveLength(1)
     expect(waits.takeByKey("tool_key")?.callId).toBe("call_1")
 
     engine.park(parked("ask_user", { question: "which?" }, "call_2"))
-    await pipeline.drain(CONVERSATION)
+    await pipeline.drain(CONVERSATION, TURN)
     expect(await pipeline.answer(CONVERSATION, "call_2", "the second one")).toBe(true)
   })
 

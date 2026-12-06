@@ -8,9 +8,15 @@ import type { ChangeCursor, ChangeRecord, RoomWatch, WatchList } from "./room"
  * the file-system half: seeing saves, grouping them, reading and diffing bytes.
  */
 
-/** The running card the core writes when a group's first save is seen (§4 step 2). */
+/**
+ * The running card the core writes when a group's first save is seen (§4 step
+ * 2). `duckId` is the duck the card's message is authored by: the room decides
+ * who a file card speaks for, and the plugin names that duck so the core never
+ * invents an author of its own.
+ */
 export interface CardOpen {
   roomId: string
+  duckId: string
   path: string
   /** Epoch ms of the group's first save. */
   at: number
@@ -19,13 +25,16 @@ export interface CardOpen {
 /**
  * What a group's settle asks the core to do (§4 steps 5–7). A change supersedes
  * the running card (or, when the group had none — catch-up after a reopen —
- * commits a card of its own) and emits `files.changed`; an unchanged file drops
- * the running card and wakes nothing, because nothing about the file moved.
+ * commits a card of its own, authored by `duckId`) and emits `files.changed`; an
+ * unchanged file drops the running card and wakes nothing, because nothing about
+ * the file moved.
  */
 export type CardSettle =
   | {
       kind: "change"
       roomId: string
+      /** The duck the settled card is authored by, when the group opened none (§4 step 5). */
+      duckId: string
       at: number
       change: ChangeRecord
       /** The settled `data-edit` card, built from the record (§4 step 5). */

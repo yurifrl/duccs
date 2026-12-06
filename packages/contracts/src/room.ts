@@ -82,7 +82,12 @@ export interface TurnOutcome {
   error?: string
 }
 
-/** What started a wake. Every wake carries its causality's id (§4). */
+/**
+ * What started a wake. Every wake carries its causality's id (§4). An `app`
+ * wake is the catch-up when the window reopens: the room the cursor names, and
+ * the changes recorded while it was closed, oldest first, so a duck reads them
+ * as one turn instead of one wake per file (§4).
+ */
 export type WakeEvent =
   | { kind: "file"; id: string; roomId: string; change: ChangeRecord }
   | { kind: "message"; id: string; roomId: string; message: Message }
@@ -91,6 +96,7 @@ export type WakeEvent =
   | { kind: "comment"; id: string; roomId: string; comment: SurfaceComment }
   | { kind: "call"; id: string; roomId: string; duckId: string; input: string }
   | { kind: "schedule"; id: string; roomId: string; routineId: string }
+  | { kind: "app"; id: string; roomId: string; changes: ChangeRecord[] }
 
 /** A duck a hook asks the router to wake, with the input it should receive (§2). */
 export const WakeRequestSchema = z.object({

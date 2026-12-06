@@ -63,10 +63,21 @@ export interface ConversationEntry {
  * contracts accept, and the text an assistant entry wrote when it carries none.
  * A part the contracts refuse is dropped rather than failing the turn, so a
  * driver and a test read a turn the same way.
+ *
+ * `after` is a turn's cursor and it is exclusive, the same rule
+ * `EngineReader.entries` keeps (§5): the entry it names belongs to the turn
+ * before, so it is skipped here rather than by every caller. A cursor that is
+ * not in `entries` means the reader already applied it, and every entry given
+ * is new.
  */
-export function partsOf(entries: readonly ConversationEntry[]): MessagePart[] {
+export function partsOf(
+  entries: readonly ConversationEntry[],
+  options: { after?: string } = {},
+): MessagePart[] {
+  const boundary =
+    options.after === undefined ? -1 : entries.findIndex((entry) => entry.id === options.after)
   const parts: MessagePart[] = []
-  for (const entry of entries) {
+  for (const entry of entries.slice(boundary + 1)) {
     if (entry.part !== undefined) {
       const parsed = MessagePartSchema.safeParse(entry.part)
       if (parsed.success) parts.push(parsed.data)
@@ -119,7 +130,12 @@ export interface StoredDocument {
 
 /** What a caller reads from the engine besides writing to it (§5, §12). */
 export interface EngineReader {
-  /** Transcript records of one conversation, oldest first, after `after` when given (§5). */
+  /**
+   * Transcript records of one conversation, oldest first. `after` is exclusive:
+   * the entry it names is not returned, so a turn reads from the last entry of
+   * the turn before it without repeating that entry (§5). An unknown id returns
+   * from the first record.
+   */
   entries(
     conversationId: ConversationId,
     options?: { after?: string; limit?: number },

@@ -38,9 +38,9 @@ export const DOCUMENT_KIND_VERSIONS: Readonly<Record<string, number>> = Object.f
 /**
  * The core's tables (§12). `surface_body` holds a surface version's bytes once,
  * by hash (§6); the rest are the watcher's memory of §4 that has no document
- * kind: the mark a watch started at, the files a watch remembers, and the
- * running card. A room's watch list is a `room-watch` document, so no table
- * holds it.
+ * kind: the mark a watch started at, the files a watch remembers, the running
+ * card, and the change records a reopened window replays. A room's watch list
+ * is a `room-watch` document, so no table holds it.
  */
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -108,6 +108,24 @@ export const MIGRATIONS: readonly Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS reaction_room_at ON reaction (room_id, at);
       CREATE INDEX IF NOT EXISTS reaction_at ON reaction (at);
+    `,
+  },
+  {
+    version: 4,
+    up: `
+      -- The catch-up buffer: one row per settled change, so a window that reopens
+      -- can hand a duck the changes it missed as one turn (§4).
+      CREATE TABLE IF NOT EXISTS watch_change (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        diff TEXT,
+        deleted INTEGER,
+        too_large INTEGER,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS watch_change_room_at ON watch_change (room_id, at);
     `,
   },
 ]

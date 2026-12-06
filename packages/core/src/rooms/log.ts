@@ -89,11 +89,21 @@ export interface UpdateMessageInput {
   unreadTabs?: readonly string[]
 }
 
+/** One message taken back out of the log: how a running card is dropped (§4 step 6). */
+export interface RemoveMessageInput {
+  roomId: string
+  messageId: string
+}
+
 export interface RoomLog {
   append(input: AppendMessageInput): Promise<Message>
   /** Rewrites one message's parts in its own segment; `undefined` when it is not there. */
   update(input: UpdateMessageInput): Promise<Message | undefined>
+  /** Takes one message out of its segment; `false` when it is not there. */
+  remove(input: RemoveMessageInput): Promise<boolean>
+  /** Every message of a room, in post order, from `after` (exclusive) when given. */
   messages(roomId: string, options?: ReadOptions): Promise<Message[]>
+  /** The room's segment headers and their message counts. */
   index(roomId: string): Promise<RoomLogIndex>
 }
 
@@ -200,6 +210,27 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         return after
       }
       return undefined
+    },
+
+    async remove(input) {
+      const index = await readIndex(input.roomId)
+      for (const header of index.segments) {
+        const segment = await readSegment(header, input.roomId)
+        const at = segment.messages.findIndex((message) => message.id === input.messageId)
+        if (at < 0) continue
+        const [gone] = segment.messages.splice(at, 1)
+        if (gone === undefined) return false
+        header.count -= 1
+        header.bytes -= byteLength(gone)
+        await documents.commit({
+          documents: [
+            { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
+            { kind: INDEX_KIND, id: input.roomId, body: index },
+          ],
+        })
+        return true
+      }
+      return false
     },
 
     async messages(roomId, readOptions = {}) {

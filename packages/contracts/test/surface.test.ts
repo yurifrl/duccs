@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  CANVAS_TAB_PREFIX,
+  CanvasCapabilityConfigSchema,
+  PageManifestSchema,
+  SURFACE_BRIDGE_CHANNEL,
   SurfaceActionOutcomeSchema,
   SurfaceActionSchema,
+  SurfaceBridgeMessageSchema,
   SurfaceCommentSchema,
   SurfaceSchema,
+  canvasTabType,
   type Surface,
   type SurfaceAction,
+  type SurfaceFrame,
 } from "../src/surface"
 
 describe("Surface", () => {
@@ -81,5 +88,71 @@ describe("SurfaceActionOutcome", () => {
 
   test("rejects an unknown route", () => {
     expect(() => SurfaceActionOutcomeSchema.parse({ kind: "ignore" })).toThrow()
+  })
+})
+
+describe("surface drafts", () => {
+  test("a draft travels beside the version, and promoting it is a new version (§6 step 2)", () => {
+    const surface: Surface = {
+      id: "s1",
+      roomId: "r1",
+      ownerDuckId: "duck-1",
+      renderer: "json-render",
+      placement: "tab",
+      title: "Architecture",
+      version: 3,
+      contentHash: "abc",
+      bodyHash: "def",
+      draft: { contentHash: "abc2", bodyHash: "def2", at: 10 },
+    }
+    expect(SurfaceSchema.parse(surface).draft?.contentHash).toBe("abc2")
+    expect(() =>
+      SurfaceSchema.parse({ ...surface, draft: { contentHash: "abc2", bodyHash: "def2" } }),
+    ).toThrow()
+  })
+})
+
+describe("bridge, frames and canvases", () => {
+  test("a bridge message carries the channel and the nonce its mount minted (§6)", () => {
+    const message = SurfaceBridgeMessageSchema.parse({
+      channel: SURFACE_BRIDGE_CHANNEL,
+      kind: "comment",
+      nonce: "nonce-1",
+      comment: { surfaceId: "s1", version: 1, elementId: "b1", text: "tighten this" },
+    })
+    expect(message.kind).toBe("comment")
+    expect(() =>
+      SurfaceBridgeMessageSchema.parse({
+        channel: "duck-other",
+        kind: "comment",
+        nonce: "nonce-1",
+        comment: { surfaceId: "s1", version: 1, elementId: "b1", text: "x" },
+      }),
+    ).toThrow()
+  })
+
+  test("a frame is a published page with a nonce, or an outside site without one (§6)", () => {
+    const frames: SurfaceFrame[] = [
+      { kind: "page", url: "/page/r1/s1/2", nonce: "nonce-1" },
+      { kind: "site", url: "https://example.com" },
+    ]
+    expect(frames.map((frame) => frame.kind)).toEqual(["page", "site"])
+  })
+
+  test("a canvas's tab type is spelled once, from its renderer (§6)", () => {
+    expect(canvasTabType("html")).toBe(`${CANVAS_TAB_PREFIX}html`)
+    expect(canvasTabType("openui")).toBe("canvas.openui")
+  })
+
+  test("a canvas capability's config names the renderer its canvases draw with (§3, §6)", () => {
+    expect(CanvasCapabilityConfigSchema.parse({ renderer: "openui" }).renderer).toBe("openui")
+    expect(() => CanvasCapabilityConfigSchema.parse({ renderer: "svg" })).toThrow()
+  })
+
+  test("a page manifest lists the origins its scripts may reach, and requires nothing (§6)", () => {
+    expect(PageManifestSchema.parse({})).toEqual({})
+    expect(PageManifestSchema.parse({ connectSrc: ["https://api.example.com"] }).connectSrc).toEqual(
+      ["https://api.example.com"],
+    )
   })
 })

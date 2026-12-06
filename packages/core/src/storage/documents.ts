@@ -9,6 +9,7 @@ import {
   type Engine,
   type DocumentCursor,
   type StoredDocument,
+  documentBodySchema,
 } from "@duck/contracts"
 
 import type { Logger } from "../log"
@@ -105,7 +106,13 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
   }
 
   async function commit(unit: DocumentCommit): Promise<DocumentEnvelope[]> {
-    const writes = (unit.documents ?? []).map((write) => DocumentWriteSchema.parse(write))
+    // A body is exactly what its kind's schema says, checked before the commit so a
+    // bad write fails here instead of reaching a reader that trusts the shape (§12).
+    const writes = (unit.documents ?? []).map((write) => {
+      const parsed = DocumentWriteSchema.parse(write)
+      documentBodySchema(parsed.kind).parse(parsed.body)
+      return parsed
+    })
     try {
       await engine.commit({ ...unit, conversation: unit.conversation ?? CORE_CONVERSATION })
     } catch (error) {

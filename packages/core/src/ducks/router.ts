@@ -108,6 +108,14 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
       return specs.filter((spec) => caresAboutSurface(spec, event.comment.surfaceId))
     case "action":
       return specs.filter((spec) => caresAboutSurface(spec, event.action.surfaceId))
+    // The catch-up wakes the reactors of any file in the batch, once per duck: the
+    // room is catching up, not replaying one wake per path (§4).
+    case "app":
+      return specs.filter(
+        (spec) =>
+          !drawsFileCards(spec) &&
+          caresAbout(spec, event.changes.map((change) => change.path)),
+      )
     case "turn":
       return specs.filter((spec) => spec.id === event.message.author)
   }
@@ -137,6 +145,8 @@ function whyCause(event: WakeEvent, spec: DuckSpec): string {
       return "it owns the surface acted on"
     case "turn":
       return "it wrote the message"
+    case "app":
+      return `caresAbout covers ${event.changes.length} catch-up change${event.changes.length === 1 ? "" : "s"}`
   }
 }
 

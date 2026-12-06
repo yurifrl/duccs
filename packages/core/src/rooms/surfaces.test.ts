@@ -5,6 +5,9 @@ import { migrate } from "../storage/migrations"
 import { quietLogger, scriptedEngine, testHost } from "../testing"
 import { openSurfaceStore, surfaceTabId, type SurfaceStore } from "./surfaces"
 
+/** The conversation one duck runs in one room: the scope a draft belongs to (§6). */
+const CONVERSATION = "room_1#duck_1"
+
 const ROOM = "room_1"
 const DUCK = "duck_1"
 
@@ -113,5 +116,54 @@ describe("surfaces", () => {
     })
 
     expect(await documents.list("tab")).toEqual([])
+  })
+
+  test("a draft is what a reader sees until the call promotes it, and promotion lands one version", async () => {
+    const { surfaces, documents } = await surfaceStore()
+    const canvas = await surfaces.create({
+      roomId: ROOM,
+      duckId: DUCK,
+      renderer: "json-render",
+      placement: "tab",
+      structure: { root: "a" },
+      body: { value: 1 },
+    })
+
+    await surfaces.draft(CONVERSATION, canvas.surface.id, {
+      structure: { root: "b" },
+      body: { value: 2 },
+    })
+    const drafting = await surfaces.read(canvas.surface.id)
+    expect(drafting?.surface.version).toBe(1)
+    expect(drafting?.surface.draft).toBeDefined()
+    expect(drafting?.structure).toEqual({ root: "b" })
+    expect(drafting?.body).toEqual({ value: 2 })
+
+    await documents.commit({ documents: await surfaces.promote(CONVERSATION) })
+
+    const promoted = await surfaces.read(canvas.surface.id)
+    expect(promoted?.surface.version).toBe(2)
+    expect(promoted?.surface.draft).toBeUndefined()
+    expect(promoted?.structure).toEqual({ root: "b" })
+    expect((await surfaces.versions(canvas.surface.id)).map((held) => held.version)).toEqual([1, 2])
+
+    // The call promoted once, and a second settle of the same call writes nothing (§6 step 4).
+    expect(await surfaces.promote(CONVERSATION)).toEqual([])
+  })
+
+  test("a new version marks the tab that shows it unseen", async () => {
+    const { surfaces, documents } = await surfaceStore()
+    const canvas = await surfaces.create({
+      roomId: ROOM,
+      duckId: DUCK,
+      renderer: "html",
+      placement: "tab",
+      structure: { html: "<p>hi</p>" },
+      body: {},
+    })
+
+    const unread = await documents.list("unread")
+    expect(unread).toHaveLength(1)
+    expect(unread[0]?.id).toBe(`${ROOM}:${surfaceTabId(canvas.surface.id)}`)
   })
 })

@@ -71,7 +71,7 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
   const finalSections =
     options.addSections === undefined ? sections : await options.addSections(sections)
 
-  const model = spec.model ?? options.defaultModel
+  const model = modelFor(spec.model, options.defaultModel)
   if (model === undefined) {
     throw new Error(`duck "${spec.id}" names no model and the app default model is unset`)
   }
@@ -94,6 +94,19 @@ function toolsOf(capabilities: readonly Capability[]): Tool[] {
     for (const tool of capability.tools) if (!byName.has(tool.name)) byName.set(tool.name, tool)
   }
   return [...byName.values()]
+}
+
+/**
+ * The model one duck runs: its own when it names one, else the app's default.
+ * A duck that names a model but no thinking level inherits the default's, so
+ * the level is a setting the app makes once and a duck may override (§3).
+ */
+function modelFor(own: ModelRef | undefined, fallback: ModelRef | undefined): ModelRef | undefined {
+  const base = own ?? fallback
+  if (base === undefined) return undefined
+  if (base.thinking !== undefined) return base
+  const thinking = fallback?.thinking
+  return thinking === undefined ? base : { ...base, thinking }
 }
 
 function driverFor(spec: DuckSpec, catalog: DuckCatalog): "model" | DuckDriver {

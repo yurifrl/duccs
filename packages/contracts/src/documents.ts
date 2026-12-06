@@ -1,5 +1,11 @@
 import { z } from "zod"
 
+import { DuckBudgetSchema, DuckMemorySchema, DuckSpecSchema } from "./duck"
+import { MessageSchema } from "./message"
+import { RoomSchema, TabSchema, UnreadSchema, WatchListSchema } from "./room"
+import { SettingsSchema } from "./settings"
+import { SurfaceSchema } from "./surface"
+
 /**
  * Every document kind the engine commits and the wire ships (§12): a room log
  * segment and its index, the surface structure, a duck's spec, memories and
@@ -22,6 +28,65 @@ export const DOCUMENT_KINDS = [
 
 export const DocumentKindSchema = z.enum(DOCUMENT_KINDS)
 export type DocumentKind = z.infer<typeof DocumentKindSchema>
+
+/** One log segment's body: the messages it holds, under the header the index lists (§6, §12). */
+export const RoomLogSegmentBodySchema = z.object({
+  roomId: z.string().min(1),
+  index: z.number().int().nonnegative(),
+  messages: z.array(MessageSchema),
+})
+export type RoomLogSegmentBody = z.infer<typeof RoomLogSegmentBodySchema>
+
+/** One segment's header, as the index counts it (§12). */
+export const RoomLogSegmentHeaderSchema = z.object({
+  index: z.number().int().nonnegative(),
+  count: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative(),
+})
+export type RoomLogSegmentHeader = z.infer<typeof RoomLogSegmentHeaderSchema>
+
+/**
+ * The log index's body: every segment a room has and what each holds, so a
+ * reader opens only the segments it needs (§12).
+ */
+export const RoomLogIndexBodySchema = z.object({
+  roomId: z.string().min(1),
+  segments: z.array(RoomLogSegmentHeaderSchema),
+})
+export type RoomLogIndexBody = z.infer<typeof RoomLogIndexBodySchema>
+
+/** A room's watch-list document, keyed by the room it belongs to (§4, §12). */
+export const RoomWatchBodySchema = z.object({
+  roomId: z.string().min(1),
+  watch: WatchListSchema,
+})
+export type RoomWatchBody = z.infer<typeof RoomWatchBodySchema>
+
+/**
+ * The body of every document kind (§12). A writer validates what it commits
+ * with it and a reader shapes what a patch delivered, so no kind travels with a
+ * body nobody defined.
+ */
+export const DOCUMENT_BODY_SCHEMAS = {
+  room: RoomSchema,
+  tab: TabSchema,
+  unread: UnreadSchema,
+  "room-log-segment": RoomLogSegmentBodySchema,
+  "room-log-index": RoomLogIndexBodySchema,
+  "room-watch": RoomWatchBodySchema,
+  surface: SurfaceSchema,
+  "duck-spec": DuckSpecSchema,
+  "duck-memory": DuckMemorySchema,
+  "duck-budget": DuckBudgetSchema,
+  settings: SettingsSchema,
+} satisfies { [K in DocumentKind]: z.ZodTypeAny }
+
+/** The schema one kind's body must match, typed to the body that kind carries (§12). */
+export function documentBodySchema<K extends DocumentKind>(
+  kind: K,
+): (typeof DOCUMENT_BODY_SCHEMAS)[K] {
+  return DOCUMENT_BODY_SCHEMAS[kind]
+}
 
 /**
  * One stored document as a client receives it: its kind, its id, the version

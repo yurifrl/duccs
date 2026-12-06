@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
-import { scriptedEngine } from "../testing"
+import { duckSpec, scriptedEngine } from "../testing"
 import { DocumentStoreError, openDocumentStore } from "./documents"
+
+/** A room body its schema accepts: the store validates a write before it commits (§12). */
+const ROOM = { id: "r1", name: "one", duckIds: [], fanOutPerSave: 1 }
 
 /**
  * The store trusts the engine's live view (§12): a document it just committed
@@ -14,16 +17,26 @@ describe("document store", () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })
 
-    const [written] = await store.write([{ kind: "room", id: "r1", body: { id: "r1" } }])
+    const [written] = await store.write([{ kind: "room", id: "r1", body: ROOM }])
 
     expect(written).toMatchObject({ kind: "room", id: "r1", version: 1 })
-    expect(await store.read("room", "r1")).toMatchObject({ body: { id: "r1" } })
+    expect(await store.read("room", "r1")).toMatchObject({ body: ROOM })
+  })
+
+  test("a write refuses a body its kind's schema rejects", async () => {
+    const engine = scriptedEngine()
+    const store = openDocumentStore({ engine })
+
+    await expect(
+      store.write([{ kind: "room", id: "r1", body: { id: "r1" } }]),
+    ).rejects.toThrow()
+    expect(await store.read("room", "r1")).toBeUndefined()
   })
 
   test("a failed commit leaves its documents untrustworthy until they commit again", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })
-    const write = { kind: "room" as const, id: "r1", body: { id: "r1" } }
+    const write = { kind: "room" as const, id: "r1", body: ROOM }
     await store.write([write])
 
     engine.failNextCommit("the transaction was rolled back")
@@ -36,13 +49,13 @@ describe("document store", () => {
     expect(await store.read("room", "other")).toBeUndefined()
 
     await store.write([write])
-    expect(await store.read("room", "r1")).toMatchObject({ body: { id: "r1" } })
+    expect(await store.read("room", "r1")).toMatchObject({ body: ROOM })
   })
 
   test("a listing refuses a kind that holds an untrustworthy document", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })
-    const spec = { kind: "duck-spec" as const, id: "quack", body: { id: "quack" } }
+    const spec = { kind: "duck-spec" as const, id: "quack", body: duckSpec({ id: "quack" }) }
     await store.write([spec])
 
     engine.failNextCommit()
@@ -58,8 +71,12 @@ describe("document store", () => {
     store.subscribe((changes) => seen.push(...changes.map((change) => change.id)))
 
     await store.write([
-      { kind: "room", id: "r1", body: {} },
-      { kind: "tab", id: "r1-files", body: {} },
+      { kind: "room", id: "r1", body: ROOM },
+      {
+        kind: "tab",
+        id: "r1-files",
+        body: { id: "r1-files", roomId: "r1", type: "files", title: "Files" },
+      },
     ])
 
     expect(seen).toEqual(["r1", "r1-files"])

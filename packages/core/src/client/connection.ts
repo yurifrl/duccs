@@ -4,7 +4,6 @@ import {
   type CommandPayloads,
   CommandNameSchema,
   type DocumentEnvelope,
-  type MessagePart,
   type Project,
   type ReplyError,
   type ReplyFrame,
@@ -15,6 +14,7 @@ import {
 
 import { describeError, type Logger } from "../log"
 import { CommandUnavailableError, type CommandClient, type CommandTable } from "./commands"
+import type { LivePart } from "../ducks/parts"
 
 /**
  * One connection's protocol (§11), transport-agnostic: commands in, a snapshot
@@ -33,6 +33,12 @@ export interface ClientSocket {
   close(code?: number, reason?: string): void
 }
 
+/** The snapshot's body, minus the header the hub adds (§11). */
+export type SnapshotPayload = Omit<
+  Extract<WireEvent, { type: "snapshot" }>["payload"],
+  "project"
+>
+
 /** The project the snapshot header names (§11): its folder and the root. */
 export interface SnapshotProject extends Project {}
 
@@ -41,10 +47,11 @@ export interface ClientHubOptions {
   log: Logger
   project: SnapshotProject
   /**
-   * The documents a client reads on auth, and the room-scoped set it reads on
-   * `room.open`. One call per snapshot, so the core decides what a client sees.
+   * What a client reads on auth, and the room-scoped set it reads on
+   * `room.open`: the documents and the view modules the plugins ship (§11).
+   * One call per snapshot, so the core decides what a client sees.
    */
-  snapshot(roomId?: string): Promise<DocumentEnvelope[]>
+  snapshot(roomId?: string): Promise<SnapshotPayload>
   commands: CommandTable
 }
 
@@ -60,7 +67,7 @@ export interface ClientHub {
   attach(socket: ClientSocket): ClientConnection
   /** One patch carrying every document one commit changed (§11). */
   publish(changes: DocumentEnvelope[]): void
-  progress(conversationId: string, part: MessagePart): void
+  progress(live: LivePart): void
   /** How many sockets are past the token check. */
   connections(): number
   closeAll(code?: number, reason?: string): void
@@ -106,11 +113,11 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
       }
 
       async function sendSnapshot(roomId?: string): Promise<void> {
-        const documents = await options.snapshot(roomId)
+        const snapshot = await options.snapshot(roomId)
         emit({
           v: WIRE_VERSION,
           type: "snapshot",
-          payload: { project: options.project, documents },
+          payload: { project: options.project, ...snapshot },
         })
       }
 
@@ -212,11 +219,11 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
 
     publish,
 
-    progress(conversationId, part) {
+    progress(part) {
       const frame = JSON.stringify({
         v: WIRE_VERSION,
         type: "progress",
-        payload: { conversationId, part },
+        payload: part,
       } satisfies WireEvent)
       for (const socket of live) socket.send(frame)
     },
