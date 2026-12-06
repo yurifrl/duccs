@@ -1,0 +1,19 @@
+{
+  "name": "@duck/engine-pi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@duck/contracts": "0.0.0",
+    "@earendil-works/chord": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-durable": "1.8.0",
+    "@earendil-works/pi-schema": "1.8.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,92 @@
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { afterEach, describe, expect, test } from "bun:test"
+
+import { createHookBus } from "../hooks/bus"
+import { fakeServices, quietLogger, tempProject, type TempProject } from "../testing"
+import { createPluginHost, type PluginHost } from "./host"
+
+const folders: TempProject[] = []
+
+afterEach(() => {
+  while (folders.length > 0) folders.pop()?.done()
+})
+
+/** A project with one installed plugin folder, written from the strings a test names. */
+function projectWithPlugin(
+  folder: string,
+  manifest: Record<string, unknown>,
+  moduleSource: string,
+): TempProject {
+  const project = tempProject()
+  folders.push(project)
+  const dir = join(project.root, "installed", folder)
+  mkdirSync(join(dir, "src"), { recursive: true })
+  writeFileSync(join(dir, "plugin.json"), JSON.stringify(manifest))
+  writeFileSync(join(dir, "src", "index.ts"), moduleSource)
+  return project
+}
+
+function hostFor(project: TempProject, appVersion = "1.0.0"): PluginHost {
+  const log = quietLogger()
+  return createPluginHost({
+    log,
+    bus: createHookBus({ log }),
+    appVersion,
+    services: fakeServices(),
+    installedDir: join(project.root, "installed"),
+  })
+}
+
+const MANIFEST = { id: "echo", name: "Echo", version: "1.0.0", appVersion: ">=1.0.0" }
+
+describe("plugin host", () => {
+  test("loads a plugin and holds what it registered", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      MANIFEST,
+      `export default () => ({ drivers: [{ id: "echo", run: async () => [] }] })`,
+    )
+
+    const report = await hostFor(project).load()
+
+    expect(report.failures).toEqual([])
+    expect(report.plugins.map((plugin) => plugin.id)).toEqual(["echo"])
+    expect(report.plugins[0]?.origin).toBe("installed")
+  })
+
+  test("a manifest without the field the host needs is a load-report line", async () => {
+    const { appVersion: _dropped, ...broken } = MANIFEST
+    const project = projectWithPlugin("echo", broken, "export default () => ({})")
+
+    const report = await hostFor(project).load()
+
+    expect(report.plugins).toEqual([])
+    expect(report.failures[0]?.stage).toBe("manifest")
+    expect(report.failures[0]?.pluginId).toBeUndefined()
+  })
+
+  test("a hook name nobody emits is refused at load", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      MANIFEST,
+      `export default () => ({ hooks: [{ hook: "files.sorched", handler: () => {} }] })`,
+    )
+
+    const report = await hostFor(project).load()
+
+    expect(report.plugins).toEqual([])
+    expect(report.failures[0]?.stage).toBe("registrations")
+    expect(report.failures[0]?.reason).toContain("files.sorched")
+  })
+
+  test("a plugin that needs a newer app is refused with the versions named", async () => {
+    const project = projectWithPlugin("echo", MANIFEST, "export default () => ({})")
+
+    const report = await hostFor(project, "0.9.0").load()
+
+    expect(report.failures[0]?.stage).toBe("manifest")
+    expect(report.failures[0]?.reason).toContain("0.9.0")
+  })
+})

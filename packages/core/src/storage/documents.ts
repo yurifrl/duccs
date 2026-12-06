@@ -1,0 +1,132 @@
+import {
+  type CommitUnit,
+  type DocumentEnvelope,
+  DocumentEnvelopeSchema,
+  type DocumentKind,
+  DocumentKindSchema,
+  type DocumentWrite,
+  DocumentWriteSchema,
+  type Engine,
+  type DocumentCursor,
+  type StoredDocument,
+} from "@duck/contracts"
+
+import type { Logger } from "../log"
+
+/**
+ * The versioned documents the core writes (§12), as the engine port sees them:
+ * every read is the engine's current body, and every write is one commit, so a
+ * document, its room-log segment and a transcript entry land together.
+ *
+ * The store assigns nothing itself: the engine's revision counter is the
+ * version a client compares, which is what makes two writes of one body
+ * distinguishable.
+ */
+
+/** How many documents one page of a listing asks for. */
+const PAGE = 200
+
+/**
+ * The conversation room-level documents commit under. A room has no
+ * conversation of its own — one exists per duck per room — so the core admits
+ * its own documents under this fixed id.
+ */
+const CORE_CONVERSATION = "duck-core"
+
+export type DocumentCommit = Omit<CommitUnit, "conversation"> & { conversation?: string }
+
+export interface DocumentStoreOptions {
+  engine: Engine
+  log?: Logger
+}
+
+export interface DocumentStore {
+  /** One document, or `undefined` when the core never wrote it. */
+  read(kind: DocumentKind, id: string): Promise<DocumentEnvelope | undefined>
+  /** Every live document of one kind, oldest revision first. */
+  list(kind: DocumentKind): Promise<DocumentEnvelope[]>
+  /** One commit: the documents it writes come back with their new versions. */
+  commit(unit: DocumentCommit): Promise<DocumentEnvelope[]>
+  /** Writes documents alone, under the core's own conversation. */
+  write(writes: readonly DocumentWrite[], conversation?: string): Promise<DocumentEnvelope[]>
+  /** Called with every document a commit changed; returns the unsubscribe. */
+  subscribe(listener: (changes: DocumentEnvelope[]) => void): () => void
+}
+
+export function openDocumentStore(options: DocumentStoreOptions): DocumentStore {
+  const { engine } = options
+  const listeners = new Set<(changes: DocumentEnvelope[]) => void>()
+
+  function envelope(stored: StoredDocument): DocumentEnvelope {
+    return DocumentEnvelopeSchema.parse({
+      kind: stored.kind,
+      id: stored.id,
+      version: stored.version,
+      body: stored.body,
+    })
+  }
+
+  function notify(changes: DocumentEnvelope[]): void {
+    if (changes.length === 0) return
+    for (const listener of listeners) {
+      try {
+        listener(changes)
+      } catch (error) {
+        options.log?.error("documents", "a change listener threw", {
+          error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+        })
+      }
+    }
+  }
+
+  async function commit(unit: DocumentCommit): Promise<DocumentEnvelope[]> {
+    const writes = (unit.documents ?? []).map((write) => DocumentWriteSchema.parse(write))
+    await engine.commit({ ...unit, conversation: unit.conversation ?? CORE_CONVERSATION })
+    const changes: DocumentEnvelope[] = []
+    for (const write of writes) {
+      const stored = await engine.reader.document(write.kind, write.id)
+      if (stored !== undefined) changes.push(envelope(stored))
+    }
+    notify(changes)
+    return changes
+  }
+
+  return {
+    async read(kind, id) {
+      const stored = await engine.reader.document(DocumentKindSchema.parse(kind), id)
+      return stored === undefined ? undefined : envelope(stored)
+    },
+
+    async list(kind) {
+      const wanted = DocumentKindSchema.parse(kind)
+      const documents: DocumentEnvelope[] = []
+      let cursor: DocumentCursor | undefined
+      for (;;) {
+        const page = await engine.reader.documents(
+          wanted,
+          cursor === undefined ? { limit: PAGE } : { limit: PAGE, cursor },
+        )
+        for (const stored of page.items) documents.push(envelope(stored))
+        if (page.cursor === undefined) break
+        cursor = page.cursor
+      }
+      return documents
+    },
+
+    commit,
+
+    write(writes, conversation) {
+      return commit({
+        documents: writes.map((write) => DocumentWriteSchema.parse(write)),
+        ...(conversation === undefined ? {} : { conversation }),
+      })
+    },
+
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}

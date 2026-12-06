@@ -1,13 +1,15 @@
 import { z } from "zod"
 
 import type { CatalogComponentName } from "./catalog"
-import type { Capability, DuckDriver, PromptSection } from "./duck"
+import type { Capability, DuckDriver, DuckSpec, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
 import type { SaveTarget } from "./save"
+import type { DuckPort, TurnPort } from "./services"
 import type { SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
+import type { WatchPort } from "./watch"
 
 /**
  * A plugin is a folder with a `plugin.json` manifest and one module that returns
@@ -29,6 +31,7 @@ export const PLUGIN_REGISTRATION_KINDS = [
   "drivers",
   "tools",
   "capabilities",
+  "ducks",
   "renderers",
   "tabTypes",
   "triggers",
@@ -46,6 +49,12 @@ export interface PluginRegistrations {
   drivers?: DuckDriver[]
   tools?: Tool[]
   capabilities?: Capability[]
+  /**
+   * Duck specs the plugin ships. The host seeds each as a `duck-spec` document
+   * with `origin: "system"`, keyed by the spec id, and does not duplicate it when
+   * the plugin is loaded again (§2, §3).
+   */
+  ducks?: DuckSpec[]
   renderers?: Renderer[]
   tabTypes?: TabType[]
   triggers?: TriggerKind[]
@@ -117,6 +126,8 @@ export interface CoreServices {
     drivers: string[]
     tools: string[]
     capabilities: string[]
+    /** The `duck-spec` ids the plugin ships and the host seeded (§2, §3). */
+    ducks: string[]
     renderers: string[]
     tabTypes: string[]
     triggers: string[]
@@ -127,6 +138,12 @@ export interface CoreServices {
     tasks: string[]
   }
   engine: Engine
+  /** The watch tables behind the watcher (§4, §12). */
+  watch: WatchPort
+  /** The roster and the chain rules behind `ask_duck` (§3, §5). */
+  ducks: DuckPort
+  /** Admits a duck's turn for a driver, and reads back what it wrote (§3, §5). */
+  turns: TurnPort
   pages: PageServer
   /**
    * Unregisters what this plugin registered, idempotently: the plugin calls it

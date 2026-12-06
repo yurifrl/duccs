@@ -17,6 +17,7 @@
         "@duck/ui": "0.0.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
+        "zod": "4.6.7",
       },
       "devDependencies": {
         "@types/react": "19.3.3",
@@ -37,6 +38,9 @@
       "version": "0.0.0",
       "dependencies": {
         "@duck/contracts": "0.0.0",
+      },
+      "devDependencies": {
+        "zod": "4.6.7",
       },
     },
     "packages/engine-pi": {
@@ -63,6 +67,38 @@
         "@types/react-dom": "19.3.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
+      },
+      "peerDependencies": {
+        "react": "19.3.1",
+      },
+    },
+    "plugins/capabilities": {
+      "name": "@duck/plugin-capabilities",
+      "version": "0.0.0",
+      "dependencies": {
+        "@duck/contracts": "0.0.0",
+        "zod": "4.6.7",
+      },
+    },
+    "plugins/driver-model": {
+      "name": "@duck/plugin-driver-model",
+      "version": "0.0.0",
+      "dependencies": {
+        "@duck/contracts": "0.0.0",
+      },
+    },
+    "plugins/watcher": {
+      "name": "@duck/plugin-watcher",
+      "version": "0.0.0",
+      "dependencies": {
+        "@duck/contracts": "0.0.0",
+        "@duck/ui": "0.0.0",
+        "diff": "9.0.0",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@types/react": "19.3.3",
+        "react": "19.3.1",
       },
       "peerDependencies": {
         "react": "19.3.1",
@@ -149,6 +185,12 @@
     "@duck/core": ["@duck/core@workspace:packages/core"],
 
     "@duck/engine-pi": ["@duck/engine-pi@workspace:packages/engine-pi"],
+
+    "@duck/plugin-capabilities": ["@duck/plugin-capabilities@workspace:plugins/capabilities"],
+
+    "@duck/plugin-driver-model": ["@duck/plugin-driver-model@workspace:plugins/driver-model"],
+
+    "@duck/plugin-watcher": ["@duck/plugin-watcher@workspace:plugins/watcher"],
 
     "@duck/ui": ["@duck/ui@workspace:packages/ui"],
 
@@ -634,7 +676,7 @@
 
     "detect-libc": ["detect-libc@2.1.2", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/detect-libc/-/detect-libc-2.1.2.tgz", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
-    "diff": ["diff@8.0.4", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/diff/-/diff-8.0.4.tgz", {}, "sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw=="],
+    "diff": ["diff@9.0.0", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/diff/-/diff-9.0.0.tgz", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
 
     "ecdsa-sig-formatter": ["ecdsa-sig-formatter@1.0.11", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/ecdsa-sig-formatter/-/ecdsa-sig-formatter-1.0.11.tgz", { "dependencies": { "safe-buffer": "^5.0.1" } }, "sha512-nagl3RYrbNv6kQkeJIpt6NJZy8twLB/2vtz6yN9Z4vRKHN4/QZJIEbqohALSgwKdnksuY3k5Addp5lg8sVoVcQ=="],
 
@@ -1013,6 +1055,8 @@
     "@aws-sdk/credential-provider-sso/@aws-sdk/token-providers": ["@aws-sdk/token-providers@3.1177.0", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@aws-sdk/token-providers/-/token-providers-3.1177.0.tgz", { "dependencies": { "@aws-sdk/core": "^3.981.2", "@aws-sdk/nested-clients": "^3.998.5", "@aws-sdk/types": "^3.975.1", "@smithy/core": "^3.41.1", "@smithy/types": "^4.20.0", "tslib": "^2.6.2" } }, "sha512-KFQ/2YqE7OIGNu05hys6y9ZUyoNxxLJVHM7NCvjfyjV0Mki0u0Euwjduj5M/HMurdbZJfBV0NjMNQQkGlJEQqg=="],
 
     "@aws-sdk/nested-clients/@smithy/node-http-handler": ["@smithy/node-http-handler@4.14.2", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@smithy/node-http-handler/-/node-http-handler-4.14.2.tgz", { "dependencies": { "@smithy/core": "^3.39.0", "@smithy/types": "^4.20.0", "tslib": "^2.6.2" } }, "sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w=="],
+
+    "@earendil-works/pi-durable/diff": ["diff@8.0.4", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/diff/-/diff-8.0.4.tgz", {}, "sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw=="],
 
     "@react-native/community-cli-plugin/commander": ["commander@12.1.0", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/commander/-/commander-12.1.0.tgz", {}, "sha512-Vw8qHK3bZM9y/P10u3Vib8o/DdkvA2OtPtZvD871QKjy74Wj1WSKFILMPRPSdUSx5RFK1arlJzEtA4PkFgnbuA=="],
 

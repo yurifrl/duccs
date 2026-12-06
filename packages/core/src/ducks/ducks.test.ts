@@ -1,0 +1,178 @@
+import { type Capability, type DuckSpec, type Tool } from "@duck/contracts"
+import { describe, expect, test } from "bun:test"
+
+import { openDocumentStore } from "../storage/documents"
+import { duckSpec, scriptedEngine } from "../testing"
+import { buildSections, joinSections } from "./prompt"
+import { openDuckRegistry, type DuckRegistry } from "./registry"
+import { conversationFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
+import { z } from "zod"
+
+function registry(): DuckRegistry {
+  return openDuckRegistry({ documents: openDocumentStore({ engine: scriptedEngine() }) })
+}
+
+function spec(overrides: Partial<DuckSpec> = {}): DuckSpec {
+  return duckSpec({ ...overrides })
+}
+
+describe("duck registry", () => {
+  test("every save writes a new version, and an older one stays readable", async () => {
+    const ducks = registry()
+
+    const first = await ducks.save(spec({ id: "quack", instructions: "v1 rules" }))
+    const second = await ducks.save(spec({ id: "quack", instructions: "v2 rules" }))
+
+    expect(first.version).toBe(1)
+    expect(second.version).toBe(2)
+    expect((await ducks.get("quack"))?.instructions).toBe("v2 rules")
+    expect((await ducks.version("quack", 1))?.instructions).toBe("v1 rules")
+    expect(await ducks.versions("quack")).toEqual([1, 2])
+    expect((await ducks.list()).map((duck) => duck.id)).toEqual(["quack"])
+  })
+
+  test("a rollback writes the old spec forward as a new version", async () => {
+    const ducks = registry()
+
+    await ducks.save(spec({ id: "quack", instructions: "v1 rules" }))
+    await ducks.save(spec({ id: "quack", instructions: "v2 rules" }))
+    const rolled = await ducks.rollback("quack", 1)
+
+    expect(rolled.version).toBe(3)
+    expect((await ducks.get("quack"))?.instructions).toBe("v1 rules")
+    expect(await ducks.versions("quack")).toEqual([1, 2, 3])
+  })
+
+  test("a rollback to a version that was never written is refused", async () => {
+    const ducks = registry()
+    await ducks.save(spec({ id: "quack" }))
+
+    await expect(ducks.rollback("quack", 9)).rejects.toThrow("no version 9")
+  })
+})
+
+describe("prompt assembly", () => {
+  const tool: Tool = {
+    name: "echo",
+    description: "says it back",
+    parameters: z.object({ text: z.string() }),
+    afterCrash: "rerun",
+    execute: async () => ({ output: "ok" }),
+  }
+  const capability: Capability = {
+    id: "blocks",
+    tools: [tool],
+    promptSection: "You can post blocks.",
+    replay: "real",
+  }
+
+  test("sections come in the design's order, capabilities last", () => {
+    const sections = buildSections({
+      spec: spec({ instructions: "Explain with diagrams.", replyStyle: "Short." }),
+      memories: ["the build is Bun"],
+      capabilities: [capability],
+    })
+
+    expect(sections.map((section) => section.id)).toEqual([
+      "base",
+      "instructions",
+      "reply-style",
+      "memories",
+      "capability:blocks",
+    ])
+    expect(sections.map((section) => section.order)).toEqual([10, 20, 30, 40, 60])
+  })
+
+  test("a section with nothing in it is left out", () => {
+    const sections = buildSections({
+      spec: spec({ instructions: "", replyStyle: undefined }),
+      memories: [],
+      capabilities: [],
+    })
+
+    expect(sections.map((section) => section.id)).toEqual(["base"])
+  })
+
+  test("the joined system text is the sections in order", () => {
+    const sections = buildSections({
+      spec: spec({ instructions: "Second.", replyStyle: "Third." }),
+      memories: [],
+      capabilities: [],
+    })
+
+    const text = joinSections([...sections].reverse())
+    expect(text.indexOf("Second.")).toBeLessThan(text.indexOf("Third."))
+    expect(text.indexOf("Third.")).toBeGreaterThan(0)
+  })
+})
+
+describe("resolving a duck", () => {
+  test("a duck's tools are the union of its granted capabilities, and its model falls back to the app's", async () => {
+    const tool: Tool = {
+      name: "echo",
+      description: "says it back",
+      parameters: z.object({}),
+      afterCrash: "rerun",
+      execute: async () => ({ output: "ok" }),
+    }
+    const capability: Capability = {
+      id: "blocks",
+      tools: [tool],
+      promptSection: "You can post blocks.",
+      replay: "real",
+    }
+
+    const resolved = await resolveDuck(spec({ capabilities: [{ id: "blocks", config: {} }] }), {
+      roomId: "room_1",
+      catalog: { capabilities: { blocks: capability }, drivers: {} },
+      defaultModel: { provider: "openai", model: "gpt-5" },
+      paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+    })
+
+    expect(resolved.tools.map((entry) => entry.name)).toEqual(["echo"])
+    expect(resolved.model).toEqual({ provider: "openai", model: "gpt-5" })
+    expect(resolved.driver).toBe("model")
+    expect(resolved.system).toContain("You can post blocks.")
+    expect(resolved.conversationId).toBe(conversationFor("room_1", resolved.spec.id))
+    expect(parseConversation(resolved.conversationId)).toEqual({
+      roomId: "room_1",
+      duckId: resolved.spec.id,
+    })
+  })
+
+  test("a duck with no model of its own and no app default is refused", async () => {
+    await expect(
+      resolveDuck(spec({ model: undefined }), {
+        roomId: "room_1",
+        catalog: { capabilities: {}, drivers: {} },
+        paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+      }),
+    ).rejects.toThrow("no model")
+  })
+
+  test("a duck that names a driver no plugin registered is refused by name", async () => {
+    await expect(
+      resolveDuck(spec({ driver: "ghost" }), {
+        roomId: "room_1",
+        catalog: { capabilities: {}, drivers: {} },
+        defaultModel: { provider: "openai", model: "gpt-5" },
+        paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+      }),
+    ).rejects.toThrow("ghost")
+  })
+
+  test("the mounts a duck reaches are the ones it earned", () => {
+    const mounts = mountsFor(
+      spec({
+        id: "ghost",
+        skills: ["debugging"],
+        capabilities: [{ id: "workspace", config: {} }],
+      }),
+      { roomId: "room_1", paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" } },
+    )
+
+    expect(Object.keys(mounts).sort()).toEqual(["/home", "/skills/debugging", "/work"])
+    expect(mounts["/work"]).toBe("/p/rooms/room_1/work")
+    expect(mounts["/home"]).toBe("/p/ducks/ghost/home")
+  })
+})

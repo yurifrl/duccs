@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { CatalogBlockSchema } from "./catalog"
+import { CatalogBlockSchema, TextBlockSchema } from "./catalog"
 import type { DuckId } from "./duck"
 
 /** What a save, a reaction or a link follows (§6). */
@@ -10,7 +10,8 @@ export const MessageRefSchema = z.object({
 })
 export type MessageRef = z.infer<typeof MessageRefSchema>
 
-export const TextPartSchema = z.object({ type: z.literal("text"), text: z.string() })
+/** The text part: the same definition as the catalog's `text` component (§6). */
+export const TextPartSchema = TextBlockSchema
 
 /** A tool call as the room shows it: its name, its state, and a line of output when it has one. */
 export const ToolPartSchema = z.object({

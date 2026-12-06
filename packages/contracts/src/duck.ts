@@ -116,7 +116,10 @@ export interface DuckDriver {
 /** A package of tools, a prompt section and optionally a tab type (§3). */
 export interface Capability {
   id: string
-  /** Its tools; §5 lists every one the app ships. */
+  /**
+   * Its tools; §5 lists every one the app ships. They register through the
+   * capability alone — a plugin does not also list them flat as `tools` (§2).
+   */
   tools: Tool[]
   /** What the duck is told it can do. */
   promptSection: string

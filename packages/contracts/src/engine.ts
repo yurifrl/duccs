@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import type { DocumentKind, DocumentWrite } from "./documents"
 import type { ModelRef } from "./duck"
+import { MessagePartSchema, type MessagePart } from "./message"
 import type { CrashPolicy, ToolSpec, WaitKey } from "./tools"
 
 /** An id of one duck's whole history in one room, kept by the engine (§5). */
@@ -55,6 +56,27 @@ export interface ConversationEntry {
   readonly content: string
   readonly callId?: string
   readonly part?: unknown
+}
+
+/**
+ * The parts one turn produced (§5, §6): every part the engine recorded that the
+ * contracts accept, and the text an assistant entry wrote when it carries none.
+ * A part the contracts refuse is dropped rather than failing the turn, so a
+ * driver and a test read a turn the same way.
+ */
+export function partsOf(entries: readonly ConversationEntry[]): MessagePart[] {
+  const parts: MessagePart[] = []
+  for (const entry of entries) {
+    if (entry.part !== undefined) {
+      const parsed = MessagePartSchema.safeParse(entry.part)
+      if (parsed.success) parts.push(parsed.data)
+      continue
+    }
+    if (entry.kind === "assistant" && entry.content.trim().length > 0) {
+      parts.push({ type: "text", text: entry.content })
+    }
+  }
+  return parts
 }
 
 /** One call of the round in flight, as it stands right now (§5). */

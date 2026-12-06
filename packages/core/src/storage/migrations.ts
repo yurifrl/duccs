@@ -1,0 +1,236 @@
+import { existsSync, readdirSync, unlinkSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
+
+import {
+  DOCUMENT_KINDS,
+  type HostDatabase,
+  type HostExecutor,
+  SCHEMA_VERSION,
+  SchemaVersionRowSchema,
+} from "@duck/contracts"
+
+import type { Logger } from "../log"
+
+/**
+ * The core's own tables, their version row and the copy taken before they move
+ * (§12). The engine owns the file; this module only runs SQL on the handle the
+ * composition root handed over, so the core opens nothing.
+ *
+ * A migration runs in one transaction together with the version write, so a
+ * step that throws rolls back and the live file is unchanged. Before a step
+ * runs, the file is copied with `VACUUM INTO` beside itself, three copies kept.
+ */
+
+/** One step: the schema change and the version it brings the file to. */
+export interface Migration {
+  version: number
+  up: string
+}
+
+const VERSION_TABLE = "schema_version"
+const DEFAULT_KEEP_BACKUPS = 3
+
+/** The version each document kind's body carries; a newer one than this is refused. */
+export const DOCUMENT_KIND_VERSIONS: Readonly<Record<string, number>> = Object.fromEntries(
+  DOCUMENT_KINDS.map((kind) => [kind, 1]),
+)
+
+/**
+ * The core's tables (§12). `surface_body` holds a surface version's bytes once,
+ * by hash (§6); the rest are the watcher's half of §4 that has no document kind:
+ * the room's watch list, the files a watch remembers, and the running card.
+ */
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    up: `
+      CREATE TABLE IF NOT EXISTS document_kinds (
+        kind TEXT PRIMARY KEY,
+        version INTEGER NOT NULL CHECK (version >= 1)
+      );
+      CREATE TABLE IF NOT EXISTS surface_body (
+        hash TEXT PRIMARY KEY,
+        body TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS room_watch (
+        room_id TEXT PRIMARY KEY,
+        paths TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS watch_file (
+        room_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        content TEXT,
+        PRIMARY KEY (room_id, path)
+      );
+      CREATE TABLE IF NOT EXISTS watch_card (
+        room_id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+    `,
+  },
+]
+
+/** The file was written by a build that knows more than this one (§12). */
+export class SchemaVersionError extends Error {
+  readonly found: number
+  readonly supported: number
+
+  constructor(found: number, supported: number) {
+    super(
+      `this database is at schema ${found}; this build reads ${supported}. Start the newer build.`,
+    )
+    this.name = "SchemaVersionError"
+    this.found = found
+    this.supported = supported
+  }
+}
+
+/** A document body was written by a build that knows a newer shape (§12). */
+export class DocumentKindError extends Error {
+  constructor(kind: string, found: number, supported: number) {
+    super(`documents of kind "${kind}" are version ${found}; this build reads ${supported}`)
+    this.name = "DocumentKindError"
+  }
+}
+
+export interface MigrationOptions {
+  host: HostDatabase
+  /** The database file, when there is one; without it no copy is taken. */
+  file?: string
+  log: Logger
+  migrations?: readonly Migration[]
+  /** How many copies beside the file survive a migration; three by default. */
+  keepBackups?: number
+}
+
+export interface MigrationResult {
+  from: number
+  to: number
+  /** The copy taken before the steps ran, when one was. */
+  backup?: string
+}
+
+export async function migrate(options: MigrationOptions): Promise<MigrationResult> {
+  const steps = [...(options.migrations ?? MIGRATIONS)].sort((a, b) => a.version - b.version)
+  const target = SCHEMA_VERSION
+  const from = await readVersion(options.host)
+
+  if (from > target) throw new SchemaVersionError(from, target)
+
+  const pending = steps.filter((step) => step.version > from)
+  if (from < target && pending.every((step) => step.version !== target)) {
+    throw new Error(`no migration brings this database from ${from} to ${target}`)
+  }
+
+  const file = options.file
+  const backup =
+    pending.length === 0 || file === undefined || !(await tablesExist(options.host))
+      ? undefined
+      : await writeBackup(options.host, file, options.keepBackups ?? DEFAULT_KEEP_BACKUPS)
+
+  if (backup !== undefined) {
+    options.log.info("migrations", "copied the database before migrating", { file: backup })
+  }
+
+  await options.host.transaction(async (tx) => {
+    await tx.exec(
+      `CREATE TABLE IF NOT EXISTS ${VERSION_TABLE} (version INTEGER NOT NULL CHECK (version >= 0))`,
+    )
+    for (const step of pending) await tx.exec(step.up)
+    await tx.run(`DELETE FROM ${VERSION_TABLE}`)
+    await tx.run(`INSERT INTO ${VERSION_TABLE} (version) VALUES (?)`, target)
+    await assertDocumentKinds(tx, DOCUMENT_KIND_VERSIONS)
+  })
+
+  if (pending.length > 0) {
+    options.log.info("migrations", "schema moved", { from, to: target, steps: pending.length })
+  }
+  return { from, to: target, ...(backup === undefined ? {} : { backup }) }
+}
+
+/**
+ * Refuses a file whose document kinds are newer than this build, and records
+ * the versions this build writes (§12).
+ */
+export async function assertDocumentKinds(
+  tx: HostExecutor,
+  versions: Readonly<Record<string, number>>,
+): Promise<void> {
+  for (const [kind, version] of Object.entries(versions)) {
+    const stored = await tx.get<{ version: number }>(
+      "SELECT version FROM document_kinds WHERE kind = ?",
+      kind,
+    )
+    if (stored !== undefined && stored.version > version) {
+      throw new DocumentKindError(kind, stored.version, version)
+    }
+    await tx.run(
+      "INSERT INTO document_kinds (kind, version) VALUES (?, ?) ON CONFLICT(kind) DO UPDATE SET version = excluded.version",
+      kind,
+      version,
+    )
+  }
+}
+
+async function readVersion(host: HostExecutor): Promise<number> {
+  if (!(await tableExists(host, VERSION_TABLE))) return 0
+  const rows = await host.all<{ version: number }>(`SELECT version FROM ${VERSION_TABLE}`)
+  const row = rows.at(-1)
+  if (row === undefined) return 0
+  return SchemaVersionRowSchema.parse(row).version
+}
+
+async function tablesExist(host: HostExecutor): Promise<boolean> {
+  const row = await host.get<{ tables: number }>(
+    "SELECT count(*) AS tables FROM sqlite_master WHERE type = 'table'",
+  )
+  return (row?.tables ?? 0) > 0
+}
+
+async function tableExists(host: HostExecutor, name: string): Promise<boolean> {
+  const row = await host.get<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    name,
+  )
+  return row !== undefined
+}
+
+/** `VACUUM INTO` copies the live file; it runs outside the transaction it protects. */
+async function writeBackup(host: HostDatabase, file: string, keep: number): Promise<string> {
+  const target = nextBackupFile(file)
+  await host.exec(`VACUUM INTO '${target.replaceAll("'", "''")}'`)
+  pruneBackups(file, keep)
+  return target
+}
+
+/** The next free copy name beside the database. */
+function nextBackupFile(file: string): string {
+  const prefix = `${basename(file)}.bak-`
+  const dir = dirname(file)
+  const taken = new Set(readdirSync(dir).filter((name) => name.startsWith(prefix)))
+  let counter = 1
+  while (taken.has(`${prefix}${counter}`)) counter += 1
+  return join(dir, `${prefix}${counter}`)
+}
+
+/** Drops all but the newest `keep` copies beside the database. */
+export function pruneBackups(file: string, keep: number = DEFAULT_KEEP_BACKUPS): string[] {
+  const prefix = `${basename(file)}.bak-`
+  const dir = dirname(file)
+  const copies = readdirSync(dir)
+    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
+  const dropped = copies.slice(Math.max(0, keep))
+  for (const name of dropped) unlinkSync(join(dir, name))
+  return dropped
+}
+
+/** True when the file exists on disk; a memory host has none. */
+export function hasFile(file: string | undefined): file is string {
+  return file !== undefined && existsSync(file)
+}

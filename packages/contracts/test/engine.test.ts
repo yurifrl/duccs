@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   EngineEntrySchema,
+  partsOf,
   type CommitUnit,
   type EngineReader,
   type EngineStorage,
@@ -77,6 +78,21 @@ describe("EngineStorage", () => {
     const storage: EngineStorage = { host }
     await storage.host.exec("PRAGMA foreign_keys = ON")
     expect(statements).toEqual(["PRAGMA foreign_keys = ON"])
+  })
+})
+
+describe("partsOf", () => {
+  test("a turn's parts are its recorded parts, and its text when it wrote none (§5, §6)", () => {
+    const block = {
+      type: "data-summary" as const,
+      data: { title: "hot path", items: ["the loop is quadratic"] },
+    }
+    const parts = partsOf([
+      { id: "e1", kind: "assistant", content: "the loop is quadratic" },
+      { id: "e2", kind: "message", content: "", part: block },
+      { id: "e3", kind: "message", content: "", part: { type: "nonsense" } },
+    ])
+    expect(parts).toEqual([{ type: "text", text: "the loop is quadratic" }, block])
   })
 })
 

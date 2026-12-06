@@ -1,0 +1,373 @@
+import { DatabaseSync } from "node:sqlite"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import type {
+  ConversationEntry,
+  CoreServices,
+  CrashPolicy,
+  DocumentKind,
+  DuckSpec,
+  Engine,
+  EngineConfig,
+  HostDatabase,
+  HostExecutor,
+  PageServer,
+  SqlValue,
+  StoredDocument,
+  WaitRef,
+} from "@duck/contracts"
+
+import { DuckSpecSchema } from "@duck/contracts"
+
+import { createLogger, type Logger } from "./log"
+
+/**
+ * What the tests share: a throwaway project folder, a logger that writes nothing
+ * to the console, a wait for work that lands after the call that started it, a
+ * database handle, and two engines — one that does nothing and one that scripts
+ * its turns. Nothing here is part of the core.
+ */
+
+export interface TempProject {
+  root: string
+  done(): void
+}
+
+export function tempProject(): TempProject {
+  const root = mkdtempSync(join(tmpdir(), "duck-core-"))
+  return { root, done: () => rmSync(root, { recursive: true, force: true }) }
+}
+
+/** The core's logger with the console sink off, so a test's output stays readable. */
+export function quietLogger(): Logger {
+  return createLogger({ sink: () => {} })
+}
+
+/** Waits until `ready` holds; throws with `label` once `timeoutMs` passes. */
+export async function waitFor(ready: () => boolean, label: string, timeoutMs = 1000): Promise<void> {
+  const started = Date.now()
+  while (!ready()) {
+    if (Date.now() - started > timeoutMs) throw new Error(`timed out waiting for ${label}`)
+    const { promise, resolve } = Promise.withResolvers<void>()
+    setTimeout(resolve, 1)
+    await promise
+  }
+}
+
+/**
+ * The host side of the engine's one database, in memory or in a file the test
+ * owns; a file is what the copy-before-migrating path needs.
+ */
+export function testHost(file?: string): HostDatabase {
+  const db = new DatabaseSync(file ?? ":memory:")
+  const executor: HostExecutor = {
+    async exec(sql) {
+      db.exec(sql)
+    },
+    async run(sql, ...params: SqlValue[]) {
+      db.prepare(sql).run(...params)
+    },
+    async get<T extends object>(sql: string, ...params: SqlValue[]) {
+      return db.prepare(sql).get(...params) as T | undefined
+    },
+    async all<T extends object>(sql: string, ...params: SqlValue[]) {
+      return db.prepare(sql).all(...params) as T[]
+    },
+  }
+  return {
+    ...executor,
+    async transaction<T>(callback: (transaction: HostExecutor) => Promise<T>): Promise<T> {
+      db.exec("BEGIN IMMEDIATE")
+      try {
+        const value = await callback(executor)
+        db.exec("COMMIT")
+        return value
+      } catch (error) {
+        db.exec("ROLLBACK")
+        throw error
+      }
+    },
+    async close() {
+      db.close()
+    },
+  }
+}
+
+/** An engine that accepts every call and does nothing: the port, not a run. */
+export function fakeEngine(): Engine {
+  return {
+    configure: async () => {},
+    submit: async () => {},
+    commit: async () => {},
+    signal: async () => {},
+    watch: () => () => {},
+    resume: async () => {},
+    reader: {
+      entries: async () => [],
+      live: async () => ({ text: "", calls: [], running: false }),
+      pending: async () => [],
+      idle: async () => {},
+      document: async () => undefined,
+      documents: async () => ({ items: [] }),
+    },
+  }
+}
+
+/** One call the scripted engine parks so the core's pipeline runs it (§5). */
+export interface ScriptedCall {
+  conversationId: string
+  callId: string
+  name: string
+  args: unknown
+  afterCrash?: CrashPolicy
+}
+
+/** What the scripted engine remembers, so a test can assert on it. */
+export interface ScriptedEngine extends Engine {
+  /** Every turn it was asked to run, in order. */
+  readonly turns: { conversation: string; input: string; ref: string }[]
+  /** Every configuration it was given, in order. */
+  readonly configs: { conversation: string; config: EngineConfig }[]
+  /** Every answer the core signalled, in order. */
+  readonly signals: { ref: WaitRef; value: unknown }[]
+  /** The documents it has, as the engine port sees them. */
+  readonly stored: Map<string, StoredDocument>
+  /** What the next turn of one conversation says. */
+  say(conversationId: string, text: string): void
+  /** Parks one call for the next drain of its conversation. */
+  park(call: ScriptedCall): void
+}
+
+/**
+ * An engine that behaves like the port's contract without a model: a submitted
+ * turn writes the text it was scripted with, a commit lands its documents, and
+ * parked calls wait for the core to answer them.
+ */
+export function scriptedEngine(): ScriptedEngine {
+  const turns: ScriptedEngine["turns"] = []
+  const configs: ScriptedEngine["configs"] = []
+  const signals: ScriptedEngine["signals"] = []
+  const stored = new Map<string, StoredDocument>()
+  const versions = new Map<string, number>()
+  const entries = new Map<string, ConversationEntry[]>()
+  const parked = new Map<string, { call: Required<ScriptedCall>; wait: WaitRef }[]>()
+  const scripts = new Map<string, string>()
+  let counter = 0
+
+  function append(conversationId: string, entry: Omit<ConversationEntry, "id">): void {
+    counter += 1
+    const list = entries.get(conversationId) ?? []
+    list.push({ id: `entry_${counter}`, ...entry })
+    entries.set(conversationId, list)
+  }
+
+  function conversationEntries(conversationId: string): ConversationEntry[] {
+    return entries.get(conversationId) ?? []
+  }
+
+  return {
+    turns,
+    configs,
+    signals,
+    stored,
+
+    say(conversationId, text) {
+      scripts.set(conversationId, text)
+    },
+
+    park(call) {
+      counter += 1
+      const list = parked.get(call.conversationId) ?? []
+      list.push({
+        call: { afterCrash: "rerun", ...call },
+        wait: { taskId: `task_${counter}`, key: `wait_${counter}` },
+      })
+      parked.set(call.conversationId, list)
+    },
+
+    async configure(conversationId, config) {
+      configs.push({ conversation: conversationId, config })
+    },
+
+    async submit(conversationId, input, ref) {
+      turns.push({ conversation: conversationId, input, ref })
+      const text = scripts.get(conversationId) ?? "ok"
+      scripts.delete(conversationId)
+      append(conversationId, { kind: "message", content: text })
+    },
+
+    async commit(unit) {
+      if (unit.entry?.kind === "tool-result" && unit.entry.callId !== undefined) {
+        // A delivered result is the parked call's answer, as the adapter treats it (§5).
+        const list = parked.get(unit.conversation) ?? []
+        parked.set(
+          unit.conversation,
+          list.filter((held) => held.call.callId !== unit.entry?.callId),
+        )
+      }
+      for (const write of unit.documents ?? []) {
+        const key = `${write.kind}\u0000${write.id}`
+        const version = (versions.get(key) ?? 0) + 1
+        versions.set(key, version)
+        stored.set(key, { kind: write.kind, id: write.id, version, body: write.body })
+      }
+      if (unit.entry !== undefined) {
+        append(unit.conversation, {
+          kind: unit.entry.kind,
+          content: unit.entry.content,
+          ...(unit.entry.callId === undefined ? {} : { callId: unit.entry.callId }),
+          ...(unit.entry.part === undefined ? {} : { part: unit.entry.part }),
+        })
+      }
+    },
+
+    async signal(ref, value) {
+      signals.push({ ref, value })
+      for (const [conversationId, list] of parked) {
+        const index = list.findIndex(
+          (held) => held.wait.taskId === ref.taskId && held.wait.key === ref.key,
+        )
+        if (index < 0) continue
+        list.splice(index, 1)
+        parked.set(conversationId, list)
+        return
+      }
+    },
+
+    watch: () => () => {},
+    resume: async () => {},
+
+    reader: {
+      async entries(conversationId, options = {}) {
+        const list = conversationEntries(conversationId)
+        const start = options.after === undefined ? 0 : list.findIndex((e) => e.id === options.after) + 1
+        const slice = list.slice(start < 0 ? list.length : start)
+        return options.limit === undefined ? slice : slice.slice(0, options.limit)
+      },
+      async live() {
+        return { text: "", calls: [], running: false }
+      },
+      async pending(conversationId) {
+        return (parked.get(conversationId) ?? []).map((held) => ({
+          conversationId,
+          wait: held.wait,
+          callId: held.call.callId,
+          name: held.call.name,
+          args: held.call.args,
+          afterCrash: held.call.afterCrash,
+        }))
+      },
+      async idle() {},
+      async document(kind: DocumentKind, id: string) {
+        return stored.get(`${kind}\u0000${id}`)
+      },
+      async documents(kind) {
+        const items = [...stored.values()].filter((document) => document.kind === kind)
+        return { items }
+      },
+    },
+  }
+}
+
+/** Page URLs for a plugin's files and a published page. */
+export function fakePages(): PageServer {
+  return {
+    file: (pluginId, path) => `core://${pluginId}/${path}`,
+    page: (roomId, surfaceId, version) => `core://${roomId}/${surfaceId}/${version}`,
+  }
+}
+
+/** A socket, as the connection sees one: text out, close recorded. */
+export interface TestSocket {
+  send(text: string): void
+  close(code?: number, reason?: string): void
+  /** The frames the core sent, parsed. */
+  frames: { v: number; type: string; id?: string; ok?: boolean; payload: unknown }[]
+  /** Every close, in order. */
+  closes: { code?: number; reason?: string }[]
+}
+
+export function testSocket(): TestSocket {
+  const frames: TestSocket["frames"] = []
+  const closes: TestSocket["closes"] = []
+  return {
+    frames,
+    closes,
+    send(text) {
+      frames.push(JSON.parse(text) as TestSocket["frames"][number])
+    },
+    close(code, reason) {
+      closes.push({ code, reason })
+    },
+  }
+}
+
+/** The services a plugin is handed, with ports that answer nothing (§2). */
+export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
+  return {
+    ids: {
+      drivers: [],
+      tools: [],
+      capabilities: [],
+      ducks: [],
+      renderers: [],
+      tabTypes: [],
+      triggers: [],
+      promptSections: [],
+      saveTargets: [],
+      marketSources: [],
+      hooks: [],
+      tasks: [],
+    },
+    unload: () => {},
+    engine,
+    pages: fakePages(),
+    watch: {
+      projectRoot: "/tmp/project",
+      lists: () => [],
+      onListsChanged: () => () => {},
+      setList: async () => {},
+      state: async () => ({ files: [] }),
+      saveState: async () => {},
+      openCard: async () => "message_1",
+      settleCard: async () => {},
+      noteDigest: async () => {},
+      report: () => {},
+    },
+    ducks: {
+      roster: async () => [],
+      call: async () => ({ kind: "refused", reason: "no ducks in this test" }),
+    },
+    turns: { run: async () => [] },
+  }
+}
+
+/** One valid duck spec, so a test that is not about the schema keeps its shape (§3). */
+export function duckSpec(overrides: Partial<DuckSpec> = {}): DuckSpec {
+  return DuckSpecSchema.parse({
+    id: "duck_1",
+    name: "quack",
+    title: "Quack",
+    description: "Explains things.",
+    color: "#f5c518",
+    origin: "custom",
+    driver: "model",
+    instructions: "Explain with a diagram.",
+    blind: false,
+    skills: [],
+    capabilities: [],
+    caresAbout: [],
+    routines: [],
+    tabs: { types: [], max: 1 },
+    limits: {
+      maxTurns: 4,
+      duckCallDepth: 1,
+      turnTimeoutMs: 120_000,
+      budgetUsd: 1,
+      compaction: { reserveTokens: 1000, keepRecentTokens: 2000 },
+    },
+    ...overrides,
+  })
+}

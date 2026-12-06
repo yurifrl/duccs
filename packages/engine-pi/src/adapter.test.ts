@@ -1,0 +1,289 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { join } from "node:path"
+
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux"
+
+import type { ConversationEntry } from "@duck/contracts"
+
+import { createEngine, openEngineStorage, type EngineHandle } from "./adapter"
+import {
+  changes,
+  config,
+  dropFolders,
+  echo,
+  open,
+  parkedCalls,
+  scratch,
+  scripted,
+} from "./test-support"
+
+/** Wait until the conversation's transcript ends in an answer, without waiting on a clock (§5). */
+async function untilAnswered(engine: EngineHandle, conversationId: string): Promise<string[]> {
+  const revisions = changes(engine, conversationId)
+  for (;;) {
+    const since = revisions.at()
+    const entries = await engine.reader.entries(conversationId)
+    if (entries.at(-1)?.kind === "assistant") return texts(entries)
+    await revisions.next(since)
+  }
+}
+
+afterEach(dropFolders)
+
+function texts(entries: readonly ConversationEntry[]): string[] {
+  return entries.map((entry) => entry.content)
+}
+
+describe("a model turn", () => {
+  test("a tool call parks, the core answers it, and the answer lands in order", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("echo", { text: "hello" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("HELLO it is"),
+    ])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+
+    await engine.configure(room, config(model))
+    await engine.submit(room, "say hello", "ref-1")
+    // A parked call leaves the conversation idle, so the park the turn waits on is the call, not idleness (§5).
+    const parked = await parkedCalls(engine, room)
+
+    expect(parked).toHaveLength(1)
+    expect(parked[0]?.name).toBe("echo")
+    expect(parked[0]?.args).toEqual({ text: "hello" })
+
+    await engine.commit({
+      conversation: room,
+      entry: { kind: "tool-result", callId: parked[0]?.callId, content: "HELLO" },
+      documents: [{ kind: "room", id: "room-1", body: { title: "hello" } }],
+    })
+    await engine.reader.idle(room)
+
+    const entries = await engine.reader.entries(room)
+    expect(entries.map((entry) => entry.kind)).toEqual([
+      "user",
+      "assistant",
+      "tool-result",
+      "assistant",
+    ])
+    expect(entries.at(-1)?.content).toBe("HELLO it is")
+    expect(entries.find((entry) => entry.kind === "tool-result")?.content).toBe("HELLO")
+    expect(await engine.reader.pending(room)).toEqual([])
+
+    const stored = await engine.reader.document("room", "room-1")
+    expect(stored?.body).toEqual({ title: "hello" })
+    await engine.close()
+  }, 20_000)
+
+  test("one request ref is one turn, however often it is submitted", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([fauxAssistantMessage("once")])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+
+    await engine.configure(room, config(model))
+    await engine.submit(room, "hi", "ref-1")
+    await engine.submit(room, "hi", "ref-1")
+    await engine.reader.idle(room)
+
+    const entries = await engine.reader.entries(room)
+    expect(texts(entries.filter((entry) => entry.kind === "user"))).toEqual(["hi"])
+    expect(entries.map((entry) => entry.kind)).toEqual(["user", "assistant"])
+    expect(faux.state.callCount).toBe(1)
+    await engine.close()
+  }, 20_000)
+})
+
+describe("a commit", () => {
+  test("writes its entry and its documents together, or writes nothing", async () => {
+    const { models } = scripted()
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config({ provider: "faux", model: "faux" }))
+
+    await engine.commit({
+      conversation: room,
+      entry: { kind: "message", content: "kept" },
+      documents: [{ kind: "room", id: "room-1", body: { title: "kept" } }],
+    })
+    expect(await engine.reader.document("room", "room-1")).toMatchObject({
+      version: 1,
+      body: { title: "kept" },
+    })
+
+    // A body that cannot be stored fails inside the transaction, so the entry beside it must not land either.
+    await expect(
+      engine.commit({
+        conversation: room,
+        entry: { kind: "message", content: "lost" },
+        documents: [
+          { kind: "room", id: "room-2", body: { title: "lost" } },
+          { kind: "room", id: "room-3", body: { bad: 1n } },
+        ],
+      }),
+    ).rejects.toBeDefined()
+
+    expect(await engine.reader.document("room", "room-2")).toBeUndefined()
+    const entries = await engine.reader.entries(room)
+    expect(texts(entries)).toEqual(["kept"])
+    await engine.close()
+  }, 20_000)
+
+  test("admits its submission in that transaction, so the turn exists only if the commit landed", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([fauxAssistantMessage("first"), fauxAssistantMessage("second")])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config(model))
+
+    await engine.commit({
+      conversation: room,
+      admitted: { conversation: room, input: "one", ref: "ref-1" },
+    })
+    expect(await untilAnswered(engine, room)).toEqual(["one", "first"])
+
+    // A commit that fails leaves nothing behind, not even its admission: admitting the same ref afterwards starts the
+    // turn for the first time, which a surviving submission would have made a duplicate (§5).
+    await expect(
+      engine.commit({
+        conversation: room,
+        admitted: { conversation: room, input: "two", ref: "ref-2" },
+        documents: [{ kind: "room", id: "room-9", body: { bad: 1n } }],
+      }),
+    ).rejects.toBeDefined()
+    await engine.commit({
+      conversation: room,
+      admitted: { conversation: room, input: "two", ref: "ref-2" },
+    })
+    expect(await untilAnswered(engine, room)).toEqual(["one", "first", "two", "second"])
+    await engine.close()
+  }, 20_000)
+})
+
+describe("the one database", () => {
+  test("rolls back a host write and an engine write made in one host transaction", async () => {
+    const { models } = scripted()
+    const folder = scratch()
+    const storage = await openEngineStorage(join(folder, "duck.db"))
+    const engine = await createEngine({ storage, models })
+    const room = "room-1:duck-1"
+    await engine.configure(room, config({ provider: "faux", model: "faux" }))
+    await storage.host.exec("CREATE TABLE core_note (id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+
+    await storage.host.transaction(async (tx) => {
+      await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n1", "kept")
+      await engine.commit({
+        conversation: room,
+        documents: [{ kind: "room", id: "room-1", body: { title: "kept" } }],
+      })
+    })
+    expect(await storage.host.get("SELECT body FROM core_note WHERE id = ?", "n1")).toMatchObject({
+      body: "kept",
+    })
+    expect(await engine.reader.document("room", "room-1")).toMatchObject({ body: { title: "kept" } })
+
+    // The engine's commit joins the host's transaction, so its rollback takes the engine's write with it (§12). What
+    // the engine already read into its session is its own copy, so durability is what is checked: reopening the file
+    // is what proves the document is gone rather than merely unread.
+    await expect(
+      storage.host.transaction(async (tx) => {
+        await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n2", "lost")
+        await engine.commit({
+          conversation: room,
+          documents: [{ kind: "room", id: "room-2", body: { title: "lost" } }],
+        })
+        throw new Error("boom")
+      }),
+    ).rejects.toThrow("boom")
+    expect(await storage.host.get("SELECT body FROM core_note WHERE id = ?", "n2")).toBeUndefined()
+    await engine.close()
+
+    const reopened = await createEngine({
+      storage: await openEngineStorage(join(folder, "duck.db")),
+      models,
+    })
+    expect(await reopened.reader.document("room", "room-1")).toMatchObject({
+      body: { title: "kept" },
+    })
+    expect(await reopened.reader.document("room", "room-2")).toBeUndefined()
+    await reopened.close()
+  }, 20_000)
+})
+
+describe("watching a turn", () => {
+  test("delivers the answer as it grows, before the turn ends", async () => {
+    const { faux, models, model } = scripted({ tokensPerSecond: 30 })
+    const answer = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen"
+    faux.setResponses([fauxAssistantMessage(answer)])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+
+    const seen: string[] = []
+    const stop = engine.watch(room, () => {
+      void engine.reader.live(room).then((live) => {
+        if (live.text !== "" && seen.at(-1) !== live.text) seen.push(live.text)
+      })
+    })
+    await engine.configure(room, config(model))
+    await engine.submit(room, "count", "ref-1")
+    await engine.reader.idle(room)
+    stop()
+
+    // Every revision is longer than the one before and a prefix of the answer, so text arrives while the turn runs (§5).
+    expect(seen.length).toBeGreaterThan(1)
+    for (let index = 0; index < seen.length; index += 1) {
+      expect(answer.startsWith(seen[index] ?? "!")).toBe(true)
+      if (index > 0) {
+        expect(seen[index - 1]?.length ?? 0).toBeLessThan(seen[index]?.length ?? 0)
+      }
+    }
+    const entries = await engine.reader.entries(room)
+    expect(entries.at(-1)?.content).toBe(answer)
+    await engine.close()
+  }, 30_000)
+})
+
+describe("two conversations", () => {
+  test("keep their own tools: a call to another's tool never runs here", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("only_b", { text: "hi" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("a carried on without it"),
+    ])
+    const engine = await open(scratch(), models)
+    const a = "room-1:duck-a"
+    const b = "room-1:duck-b"
+
+    await engine.configure(a, config(model))
+    await engine.configure(b, config(model, [{ ...echo, name: "only_b" }]))
+    await engine.submit(a, "call only_b", "ref-a")
+    await engine.reader.idle(a)
+
+    // a has no such tool, so the engine settles the call itself and nothing ever waits for the core (§5).
+    expect(await engine.reader.pending(a)).toEqual([])
+
+    faux.appendResponses([
+      fauxAssistantMessage(fauxToolCall("only_b", { text: "hi" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("b carried on alone"),
+    ])
+    await engine.submit(b, "call only_b", "ref-b")
+    const parked = await parkedCalls(engine, b)
+    expect(parked).toHaveLength(1)
+    expect(parked[0]?.name).toBe("only_b")
+    expect(parked[0]?.args).toEqual({ text: "hi" })
+
+    await engine.commit({
+      conversation: b,
+      entry: { kind: "tool-result", callId: parked[0]?.callId, content: "B ONLY" },
+    })
+    await engine.reader.idle(b)
+
+    // b's tool ran for b alone: its answer is in b's transcript and in no other conversation's (§5).
+    expect((await engine.reader.entries(b)).some((entry) => entry.content === "B ONLY")).toBe(true)
+    expect((await engine.reader.entries(a)).some((entry) => entry.content.includes("B ONLY"))).toBe(
+      false,
+    )
+    await engine.close()
+  }, 20_000)
+})

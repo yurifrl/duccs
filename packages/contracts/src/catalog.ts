@@ -153,6 +153,12 @@ export const HiddenPropsSchema: z.ZodType<HiddenProps> = z.object({
   wraps: z.array(z.lazy(() => MessagePartSchema)),
 })
 
+/**
+ * The `text` component as a block: its part is the text part itself, so a tool
+ * that posts the component posts the part the room shows (§6).
+ */
+export const TextBlockSchema = z.object({ type: z.literal("text"), text: z.string() })
+
 export const SummaryBlockSchema = z.object({
   type: z.literal("data-summary"),
   data: SummaryPropsSchema,
@@ -210,6 +216,37 @@ export const CATALOG_COMPONENT_NAMES = [
 
 export type CatalogComponentName = (typeof CATALOG_COMPONENT_NAMES)[number]
 
+/**
+ * The `type` one catalog component leaves as in a room (§6): `text` is the text
+ * part, `diff` the edit card, `file` the file strip, and the rest `data-<name>`.
+ * A tool that posts a block reads the part type here instead of switching on names.
+ */
+export const CATALOG_PART_TYPES: Record<CatalogComponentName, string> = {
+  text: "text",
+  summary: "data-summary",
+  table: "data-table",
+  stats: "data-stats",
+  grid: "data-grid",
+  code: "data-code",
+  diff: "data-edit",
+  warning: "data-warning",
+  image: "data-image",
+  diagram: "data-diagram",
+  mermaid: "data-mermaid",
+  slides: "data-slides",
+  deck: "data-deck",
+  video: "data-video",
+  source: "data-source",
+  surface: "data-surface",
+  file: "file",
+  hidden: "data-hidden",
+}
+
+/** The part type one catalog component leaves as (§6). */
+export function catalogPartType(name: CatalogComponentName): string {
+  return CATALOG_PART_TYPES[name]
+}
+
 /** The props schema per component; a renderer is handed these to build its catalog. */
 export const CATALOG_PROPS_SCHEMAS: Record<CatalogComponentName, z.ZodTypeAny> = {
   text: TextPropsSchema,
@@ -232,8 +269,9 @@ export const CATALOG_PROPS_SCHEMAS: Record<CatalogComponentName, z.ZodTypeAny> =
   hidden: HiddenPropsSchema,
 }
 
-/** Every block a duck may send as one message part (§6). Text is a part of its own. */
+/** Every block a duck may send as one message part (§6), the text component included. */
 export const CatalogBlockSchema = z.discriminatedUnion("type", [
+  TextBlockSchema,
   SummaryBlockSchema,
   TableBlockSchema,
   StatsBlockSchema,

@@ -1,0 +1,481 @@
+import { join } from "node:path"
+
+import {
+  type CoreServices,
+  DOCUMENT_KINDS,
+  type DocumentEnvelope,
+  type DuckSpec,
+  type Engine,
+  type EngineStorage,
+  type PageServer,
+  type Project,
+  type ProjectPaths,
+  type Room,
+  type Settings,
+  type WakeEvent,
+  type WakeRequest,
+} from "@duck/contracts"
+
+import { createCommandTable, type CommandTable } from "./client/commands"
+import { type ClientHub, createClientHub } from "./client/connection"
+import { messageText } from "./ducks/parts"
+import { createDuckPorts } from "./ducks/ports"
+import { createTurnQueue } from "./ducks/queue"
+import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
+import { type DuckCatalog, mountsFor, parseConversation } from "./ducks/resolve"
+import { type RoutedWake, routeEvent, routeWakes } from "./ducks/router"
+import { type DuckSession, createDuckSession } from "./ducks/session"
+import { createToolPipeline } from "./ducks/tool-pipeline"
+import { createWaitTable } from "./engine/waits"
+import { createHookBus, type HookBus } from "./hooks/bus"
+import { createLogger, type Logger } from "./log"
+import { createPluginHost, type LoadReport, type PluginHost } from "./plugins/host"
+import { type RegistrationTables, createTableSet } from "./plugins/registrations"
+import { type RoomLog, openRoomLog } from "./rooms/log"
+import { ensurePaths } from "./storage/paths"
+import { type RoomStore, openRoomStore } from "./rooms/rooms"
+import { type SurfaceStore, openSurfaceStore } from "./rooms/surfaces"
+import { type WatchStore, openWatchStore } from "./rooms/watch"
+import { type DocumentStore, openDocumentStore } from "./storage/documents"
+import { type StorageLock, StorageLockError, acquireLock } from "./storage/lock"
+import { migrate } from "./storage/migrations"
+
+/**
+ * The core (§1, §2): the seven parts the app is made of, assembled from what the
+ * composition root hands it. It opens no file, builds no engine and reads no
+ * environment — the database arrives as the engine's `HostDatabase`, so the one
+ * writer keeps every table in one file and one transaction (§5, §12).
+ */
+
+/** How many recent messages a room digest quotes (§3, §4). */
+const DIGEST_MESSAGES = 20
+
+export interface CoreOptions {
+  /** The one database, as the composition root opened it (§5, §12). */
+  storage: EngineStorage
+  engine: Engine
+  paths: ProjectPaths
+  /** The project the header names before any document arrives (§11). */
+  project: Project
+  /** The token the client sends back in its `auth` frame (§11). */
+  token: string
+  pages: PageServer
+  /** The build's version; the plugin host refuses a plugin that needs another (§2). */
+  appVersion: string
+  settings?: Settings
+  /** Where installed plugins live; `<data>/plugins` by default (§2). */
+  installedPluginsDir?: string
+  /** The repo's own `plugins/` folder; `<root>/plugins` by default (§2). */
+  bundledPluginsDir?: string
+  /** A plugin's module, relative to its folder, in the order tried (§2). */
+  pluginModuleFiles?: readonly string[]
+  /** How long one hook handler may run, in ms; `HOOK_DEADLINE_MS` by default (§2). */
+  hookDeadlineMs?: number
+  /** How many database copies to keep; the schema module's default when unset (§12). */
+  keepBackups?: number
+  log?: Logger
+  now?: () => number
+}
+
+export interface Core {
+  readonly paths: ProjectPaths
+  readonly project: Project
+  readonly engine: Engine
+  readonly log: Logger
+  readonly documents: DocumentStore
+  readonly rooms: RoomStore
+  readonly roomLog: RoomLog
+  readonly surfaces: SurfaceStore
+  readonly watch: WatchStore
+  readonly registry: DuckRegistry
+  readonly session: DuckSession
+  readonly hooks: HookBus
+  readonly plugins: PluginHost
+  readonly clients: ClientHub
+  readonly commands: CommandTable
+  /** What the host hands a plugin, before it adds `ids` and `unload` (§2). */
+  readonly services: Omit<CoreServices, "ids" | "unload">
+  /** Fires one event: routes it, runs the ducks it wakes, and follows their wakes (§4). */
+  wake(event: WakeEvent, requested?: readonly WakeRequest[]): Promise<void>
+  /** Answers a parked call by its conversation and call id (§5). */
+  answer(conversationId: string, callId: string, value: unknown): Promise<boolean>
+  /** Reads both plugin folders and seeds the ducks they register (§2, §3). */
+  load(): Promise<LoadReport>
+  /** Startup recovery on the engine, and the waits whose deadline passed (§5). */
+  resume(): Promise<void>
+  close(): void
+}
+
+export async function createCore(options: CoreOptions): Promise<Core> {
+  const { engine, paths } = options
+  const host = options.storage.host
+  const now = options.now ?? Date.now
+  const log = options.log ?? createLogger()
+  // The lock file lives in the data folder, so the layout must exist first.
+  ensurePaths(paths)
+  let lock: StorageLock
+  try {
+    lock = acquireLock(paths.lock, paths.root)
+  } catch (error) {
+    if (error instanceof StorageLockError) {
+      log.error("core", "another core holds this project folder", { file: error.file })
+    }
+    throw error
+  }
+
+  try {
+    return await assemble(lock)
+  } catch (error) {
+    lock.release()
+    throw error
+  }
+
+  async function assemble(held: StorageLock): Promise<Core> {
+    await migrate({
+      host,
+      file: paths.database,
+      log,
+      ...(options.keepBackups === undefined ? {} : { keepBackups: options.keepBackups }),
+    })
+
+    const documents = openDocumentStore({ engine, log })
+    const rooms = openRoomStore({ documents, now })
+    const roomLog = openRoomLog({
+      documents,
+      now,
+      tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+    })
+    const surfaces = openSurfaceStore({ documents, host })
+    const registry = openDuckRegistry({ documents })
+
+    const hooks = createHookBus({
+      log,
+      ...(options.hookDeadlineMs === undefined ? {} : { deadlineMs: options.hookDeadlineMs }),
+    })
+    const waits = createWaitTable()
+    const queue = createTurnQueue()
+    const tables: RegistrationTables = createTableSet()
+    const catalog: DuckCatalog = { capabilities: tables.capabilities, drivers: tables.drivers }
+
+    const pipeline = createToolPipeline({
+      engine,
+      hooks,
+      log,
+      waits,
+      services: (toolName) => requireToolServices(toolName),
+      tools: () => new Map(Object.entries(tables.tools)),
+      owner: async (conversationId) => {
+        const { roomId, duckId } = parseConversation(conversationId)
+        const spec = await registry.get(duckId)
+        return spec === undefined ? undefined : { spec, mounts: mountsFor(spec, { roomId, paths }) }
+      },
+      progress: (conversationId, part) => clients.progress(conversationId, part),
+    })
+
+    const session = createDuckSession({
+      engine,
+      hooks,
+      log,
+      queue,
+      pipeline,
+      registry,
+      documents,
+      roomLog,
+      catalog,
+      waits,
+      paths,
+      ...(options.settings?.defaultModel === undefined
+        ? {}
+        : { defaultModel: options.settings.defaultModel }),
+    })
+
+    const ports = createDuckPorts({ engine, session, waits, log, roster })
+
+    const watch = openWatchStore({
+      host,
+      projectRoot: paths.root,
+      roomLog,
+      hooks,
+      log,
+      now,
+      fanOut: (event, requests) => wake(event, requests),
+      tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+    })
+
+    const services: Omit<CoreServices, "ids" | "unload"> = {
+      engine,
+      pages: options.pages,
+      watch,
+      ducks: ports.ducks,
+      turns: ports.turns,
+    }
+
+    const plugins = createPluginHost({
+      log,
+      bus: hooks,
+      appVersion: options.appVersion,
+      services,
+      installedDir: options.installedPluginsDir ?? paths.plugins,
+      bundledDir: options.bundledPluginsDir ?? join(paths.root, "plugins"),
+      tables,
+      ...(options.pluginModuleFiles === undefined
+        ? {}
+        : { moduleFiles: [...options.pluginModuleFiles] }),
+    })
+
+    const commands = createCommandTable()
+    const clients = createClientHub({
+      token: options.token,
+      log,
+      project: options.project,
+      commands,
+      snapshot: snapshotOf,
+    })
+    documents.subscribe((changes) => clients.publish(changes))
+
+    registerCommands()
+
+    /** The services of the plugin that owns a tool; every registered tool has one (§5). */
+    function requireToolServices(toolName: string): CoreServices {
+      const owned = plugins.servicesFor(toolName)
+      if (owned === undefined) throw new Error(`no plugin owns the tool "${toolName}"`)
+      return owned
+    }
+
+    /** The roster of one room, each spec parsed from its live document (§3). */
+    async function roster(roomId: string): Promise<DuckSpec[]> {
+      const room = await rooms.get(roomId)
+      if (room === undefined) return []
+      const specs: DuckSpec[] = []
+      for (const duckId of room.duckIds) {
+        const spec = await registry.get(duckId)
+        if (spec !== undefined) specs.push(spec)
+      }
+      return specs
+    }
+
+    /**
+     * One causality (§4): route the event, then run each duck it wakes, following
+     * the wakes its `duck.wake` hooks and its settled turn ask for, inside the
+     * depth and fan-out bounds the router enforces.
+     */
+    async function wake(event: WakeEvent, requested: readonly WakeRequest[] = []): Promise<void> {
+      const room = await rooms.get(event.roomId)
+      if (room === undefined) {
+        log.warn("core", "an event names a room that is gone", { roomId: event.roomId })
+        return
+      }
+      const specs = await roster(event.roomId)
+      const watchList = event.kind === "file" ? await watch.get(event.roomId) : undefined
+      const routed = routeEvent({
+        event,
+        room,
+        specs,
+        fanOutPerSave: room.fanOutPerSave,
+        ...(watchList === undefined ? {} : { watch: watchList }),
+      })
+
+      for (const target of routed) await fire(event, room, specs, [], target)
+      for (const request of requested) await fire(event, room, specs, [], request)
+    }
+
+    async function fire(
+      event: WakeEvent,
+      room: Room,
+      specs: readonly DuckSpec[],
+      chain: readonly string[],
+      target: RoutedWake | WakeRequest,
+    ): Promise<void> {
+      const targets =
+        "raw" in target
+          ? [target]
+          : routeWakes([target], { room, specs, chain })
+      for (const wakeTarget of targets) {
+        const spec = specs.find((candidate) => candidate.id === wakeTarget.duckId)
+        if (spec === undefined) continue
+        const opted = await hooks.emit("duck.wake", { spec, event, input: wakeTarget.input })
+        if (opted.drop === true) continue
+        const next = [...chain, spec.id]
+        for (const extra of opted.wake ?? []) await fire(event, room, specs, next, extra)
+
+        const report = await session.run({
+          roomId: room.id,
+          duckId: spec.id,
+          instruction: wakeTarget.input,
+          digest: await digestFor(room.id, specs),
+          ref: `${event.id}:${spec.id}`,
+        })
+        for (const extra of report.wakes) await fire(event, room, specs, next, extra)
+      }
+    }
+
+    /** The room digest a blind duck is not shown: who said what, most recent last (§3). */
+    async function digestFor(roomId: string, specs: readonly DuckSpec[]): Promise<string> {
+      const messages = await roomLog.messages(roomId)
+      if (messages.length === 0) return ""
+      const names = new Map(specs.map((spec) => [spec.id, spec.name]))
+      return messages
+        .slice(-DIGEST_MESSAGES)
+        .map((message) => {
+          const author =
+            message.author === "you" ? "you" : (names.get(message.author) ?? message.author)
+          return `${author}: ${messageText(message)}`
+        })
+        .join("\n")
+    }
+
+    /** Every document, or one room's share of them, so a client paints what exists (§11). */
+    async function snapshotOf(roomId?: string): Promise<DocumentEnvelope[]> {
+      const all: DocumentEnvelope[] = []
+      for (const kind of DOCUMENT_KINDS) {
+        const listed = await documents.list(kind)
+        all.push(...listed.filter((document) => inRoom(document, roomId)))
+      }
+      return all
+    }
+
+    function registerCommands(): void {
+      commands.on("room.open", async (payload, client) => {
+        await rooms.markRead(payload.roomId)
+        await client.snapshot(payload.roomId)
+        return rooms.get(payload.roomId)
+      })
+
+      commands.on("message.post", async (payload) => {
+        const room = await rooms.get(payload.roomId)
+        if (room === undefined) throw new Error(`no room "${payload.roomId}"`)
+        const message = await roomLog.append({
+          roomId: room.id,
+          author: "you",
+          parts: [{ type: "text", text: payload.text }],
+          ...(payload.threadRoot === undefined ? {} : { threadRoot: payload.threadRoot }),
+          ...(payload.refs === undefined ? {} : { refs: payload.refs }),
+        })
+        const posted = await hooks.emit("room.message.posted", { message, room })
+        await wake({ kind: "message", id: message.id, roomId: room.id, message }, posted.wake ?? [])
+        return message
+      })
+
+      commands.on("surface.action", async (action) => {
+        const stored = await surfaces.read(action.surfaceId)
+        if (stored === undefined) throw new Error(`no surface "${action.surfaceId}"`)
+        const outcome = await hooks.emit("surface.action", {
+          surfaceId: action.surfaceId,
+          version: action.version,
+          elementId: action.elementId,
+          name: action.name,
+          params: action.params,
+        })
+        if (outcome.kind === "wake") {
+          await wake({
+            kind: "call",
+            id: `action_${action.surfaceId}`,
+            roomId: stored.surface.roomId,
+            duckId: outcome.duckId,
+            input: outcome.input,
+          })
+        }
+        return outcome
+      })
+
+      commands.on("surface.comment", async (comment) => {
+        const draft = await hooks.emit("surface.comment", { comment })
+        const stored = await surfaces.read(comment.surfaceId)
+        if (stored !== undefined && draft.wake !== undefined && draft.wake.length > 0) {
+          await wake(
+            { kind: "comment", id: `comment_${comment.surfaceId}`, roomId: stored.surface.roomId, comment },
+            draft.wake,
+          )
+        }
+        return comment
+      })
+
+      commands.on("files.search", async (payload) => {
+        const watchList = await watch.get(payload.roomId)
+        const found = await hooks.emit("files.search", { query: payload.query, watch: watchList })
+        return { matches: found.matches ?? [] }
+      })
+
+      commands.on("watch.set", async (payload) => {
+        await watch.setList({ roomId: payload.roomId, paths: [...payload.paths] })
+        return { roomId: payload.roomId, paths: payload.paths }
+      })
+
+      commands.on("duck.save", async (payload) => {
+        if (payload.spec.id !== payload.duckId) {
+          throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
+        }
+        return registry.save(payload.spec)
+      })
+    }
+
+    /** One document belongs to a room's snapshot when it is the room's or global (§11). */
+    function inRoom(document: DocumentEnvelope, roomId: string | undefined): boolean {
+      if (roomId === undefined) return true
+      switch (document.kind) {
+        case "duck-spec":
+        case "duck-memory":
+        case "duck-budget":
+        case "settings":
+          return true
+        case "room":
+          return document.id === roomId
+        default: {
+          const body: unknown = document.body
+          if (typeof body !== "object" || body === null || !("roomId" in body)) return false
+          return body.roomId === roomId
+        }
+      }
+    }
+    let closed = false
+    return {
+      paths,
+      project: options.project,
+      engine,
+      log,
+      documents,
+      rooms,
+      roomLog,
+      surfaces,
+      watch,
+      registry,
+      session,
+      hooks,
+      plugins,
+      clients,
+      commands,
+      services,
+
+      wake,
+
+      answer: (conversationId, callId, value) => pipeline.answer(conversationId, callId, value),
+
+      async load() {
+        const report = await plugins.load()
+        for (const spec of Object.values(tables.ducks)) {
+          if ((await registry.get(spec.id)) === undefined) await registry.save(spec)
+        }
+        return report
+      },
+
+      async resume() {
+        for (const expired of waits.expire(now())) {
+          log.warn("tools", "a parked call outlived its deadline and is forgotten", {
+            callId: expired.callId,
+          })
+        }
+        await engine.resume()
+      },
+
+      close() {
+        if (closed) return
+        closed = true
+        clients.closeAll()
+        plugins.unloadAll()
+        held.release()
+      },
+    }
+  }
+
+}
+
