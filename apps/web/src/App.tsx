@@ -734,6 +734,30 @@ export function App() {
     ...(hit.line === undefined ? {} : { note: `line ${hit.line}` }),
   }))
 
+  /** The duck editor: a page of its own in the library, a sheet over a channel anywhere else. */
+  const duckEditor = (layout: "sheet" | "page") =>
+    sheet === undefined ? null : (
+      <DuckSheet
+          layout={layout}
+          draft={sheet.draft}
+          capabilities={capabilities}
+          skills={skills}
+          tabTypes={registeredTabs}
+          models={models}
+          versions={versions}
+          busy={busy}
+          onChange={(patch) =>
+            setSheet((current) =>
+              current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
+            )
+          }
+          onSave={() => void saveDuck()}
+          onCancel={() => setSheet(undefined)}
+          onExport={() => void exportDuck()}
+          onRollback={(version) => void rollbackDuck(version)}
+        />
+    )
+
   return (
     <View
       display="grid"
@@ -764,7 +788,9 @@ export function App() {
         paddingBottom={0}
         paddingHorizontal={30}
       >
-        {section === "library" ? (
+        {section === "library" && sheet !== undefined ? (
+          duckEditor("page")
+        ) : section === "library" ? (
           <LibraryPane
             skills={skillsOf(store)}
             plugins={pluginsOf(store)}
@@ -1067,26 +1093,7 @@ export function App() {
         onClose={() => setThread(undefined)}
       />
 
-      {sheet === undefined ? null : (
-        <DuckSheet
-          draft={sheet.draft}
-          capabilities={capabilities}
-          skills={skills}
-          tabTypes={registeredTabs}
-          models={models}
-          versions={versions}
-          busy={busy}
-          onChange={(patch) =>
-            setSheet((current) =>
-              current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
-            )
-          }
-          onSave={() => void saveDuck()}
-          onCancel={() => setSheet(undefined)}
-          onExport={() => void exportDuck()}
-          onRollback={(version) => void rollbackDuck(version)}
-        />
-      )}
+      {sheet === undefined || section === "library" ? null : duckEditor("sheet")}
 
       {workshop === undefined ? null : (
         <Workshop

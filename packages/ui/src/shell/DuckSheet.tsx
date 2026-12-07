@@ -12,6 +12,7 @@ import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { initials, TINT_COLORS, type Tint } from "./Avatar"
+import { PromptEditor } from "./PromptEditor"
 import { pressable, switchable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
 
@@ -57,6 +58,11 @@ export type DuckSheetProps = {
   onChange: (patch: Partial<DuckDraft>) => void
   onSave: () => void
   onCancel: () => void
+  /**
+   * `sheet` slides over the channel it was opened from; `page` takes the whole main column, for
+   * editing a duck from the library, where the prompt gets the room of a page.
+   */
+  layout?: "sheet" | "page"
   onExport: () => void
   onRollback: (version: number) => void
 }
@@ -554,6 +560,7 @@ export function DuckSheet({
   onChange,
   onSave,
   onCancel,
+  layout = "sheet",
   onExport,
   onRollback,
 }: DuckSheetProps) {
@@ -593,30 +600,40 @@ export function DuckSheet({
     })
   }
 
+  const page = layout === "page"
+  /** On a page the two columns sit side by side, as the mock's duck page does; in a sheet they stack. */
+  const column = page
+    ? ({ flexDirection: "column", gap: 13, minWidth: 0 } as const)
+    : ({ display: "contents" } as const)
+
   const toggleInList = (list: string[], id: string, on: boolean): string[] =>
     on ? [...list.filter((entry) => entry !== id), id] : list.filter((entry) => entry !== id)
 
   return (
     <View
-      position="fixed"
-      top={0}
-      right={0}
-      bottom={0}
-      width={460}
-      maxWidth="100vw"
-      zIndex={42}
+      {...(page
+        ? { flex: 1, minHeight: 0, marginHorizontal: -30, marginTop: -22 }
+        : {
+            position: "fixed",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            width: 460,
+            maxWidth: "100vw",
+            zIndex: 42,
+            borderLeftWidth: 1,
+            borderLeftColor: palette.line2,
+            boxShadow: "-42px 0 72px -52px rgba(33,29,22,0.6)",
+          })}
       flexDirection="column"
       backgroundColor={palette.paper}
-      borderLeftWidth={1}
-      borderLeftColor={palette.line2}
-      boxShadow="-42px 0 72px -52px rgba(33,29,22,0.6)"
       role="region"
       aria-label={`duck sheet for ${draft.name || "a new duck"}`}
     >
       <View
-        paddingTop={13}
-        paddingHorizontal={15}
-        paddingBottom={13}
+        paddingTop={page ? 20 : 13}
+        paddingHorizontal={page ? 30 : 15}
+        paddingBottom={page ? 16 : 13}
         backgroundColor={palette.paper2}
         borderBottomWidth={1}
         borderBottomColor={palette.line}
@@ -628,7 +645,7 @@ export function DuckSheet({
           <View
             {...pressable(() => {
               if (!busy) onCancel()
-            }, "close the duck sheet")}
+            }, page ? "close the duck and go back to the library" : "close the duck sheet")}
             aria-disabled={busy}
             width={22}
             height={22}
@@ -690,7 +707,22 @@ export function DuckSheet({
         </View>
       </View>
 
-      <View flex={1} overflow="auto" paddingTop={15} paddingHorizontal={15} paddingBottom={26} gap={13}>
+      <View
+        flex={1}
+        overflow="auto"
+        {...(page
+          ? {
+              display: "grid",
+              gridTemplateColumns: "minmax(0,1.3fr) minmax(300px,.8fr)",
+              alignItems: "start",
+              gap: 30,
+              paddingTop: 22,
+              paddingHorizontal: 30,
+              paddingBottom: 40,
+            }
+          : { paddingTop: 15, paddingHorizontal: 15, paddingBottom: 26, gap: 13 })}
+      >
+        <View {...column}>
         <Section kicker="identity">
           <Field label="name">
             <TextArea
@@ -752,15 +784,14 @@ export function DuckSheet({
         </Section>
 
         <Section kicker="instruction">
-          <Field label="what it does" hint="the body of its system prompt">
-            <TextArea
-              aria-label="duck instructions"
+          <Field label="what it does" hint="the duck's prompt, in markdown: who it is, what it does when it wakes, what it never does">
+            <PromptEditor
+              label="duck instructions"
               value={draft.instructions}
-              onChangeText={(next: string) => onChange({ instructions: next })}
+              onChange={(next) => onChange({ instructions: next })}
               disabled={busy}
-              placeholder="You read the code and answer with the smallest change that works."
-              rows={7}
-              {...AREA}
+              placeholder={"You help the person see what their loop does.\n\n- Show it with a block, then ask one question.\n- Never write the corrected code."}
+              roomy={page}
             />
           </Field>
           <Field label="reply style" hint="how it talks when it answers">
@@ -782,7 +813,9 @@ export function DuckSheet({
             onToggle={() => onChange({ blind: !draft.blind })}
           />
         </Section>
+        </View>
 
+        <View {...column}>
         <Section kicker="what runs it">
           <View>
             <Text {...LABEL}>driver</Text>
@@ -1215,6 +1248,7 @@ export function DuckSheet({
             <Button label="export duck" disabled={busy} onPress={onExport} />
           </View>
         </Section>
+        </View>
       </View>
 
       <View
@@ -1222,7 +1256,7 @@ export function DuckSheet({
         alignItems="center"
         gap={8}
         paddingVertical={11}
-        paddingHorizontal={15}
+        paddingHorizontal={page ? 30 : 15}
         backgroundColor={palette.card}
         borderTopWidth={1}
         borderTopColor={palette.line}
