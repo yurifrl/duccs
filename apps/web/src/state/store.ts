@@ -9,8 +9,15 @@ import {
   type DuckSpec,
   type MemoryEntry,
   type Message,
+  type PluginViewRef,
   type Project,
+  type RegisteredCapability,
+  type RegisteredTabType,
+  type InstalledPlugin,
+  type InstalledSkill,
+  type MarketCatalog,
   type Room,
+  type Settings,
   type Surface,
   type Tab,
   type WatchList,
@@ -40,16 +47,38 @@ export function watchOf(store: Store, roomId: string | undefined): WatchList | u
  */
 export type DocumentKey = `${DocumentKind}/${string}`
 
+/**
+ * What a snapshot says about the host rather than the documents (§11, §6): the
+ * plugin views a tab may load, the capabilities a duck's sheet may offer, the
+ * tab types and renderers the host registered. Only a snapshot carries it — the
+ * host's registrations do not change while the page is open — so a patch never
+ * touches it.
+ */
+export type SnapshotHeader = {
+  readonly views: readonly PluginViewRef[]
+  readonly capabilities: readonly RegisteredCapability[]
+  readonly tabTypes: readonly RegisteredTabType[]
+  readonly renderers: readonly string[]
+}
+
+export const EMPTY_HEADER: SnapshotHeader = {
+  views: [],
+  capabilities: [],
+  tabTypes: [],
+  renderers: [],
+}
+
 export type Store = {
   readonly project: Project | undefined
   readonly documents: ReadonlyMap<DocumentKey, DocumentEnvelope>
+  readonly header: SnapshotHeader
 }
 
 export function keyOf(kind: DocumentKind, id: string): DocumentKey {
   return `${kind}/${id}`
 }
 
-export const EMPTY_STORE: Store = { project: undefined, documents: new Map() }
+export const EMPTY_STORE: Store = { project: undefined, documents: new Map(), header: EMPTY_HEADER }
 
 /**
  * A snapshot replaces the store: the core just told us everything it holds. A
@@ -59,7 +88,14 @@ export const EMPTY_STORE: Store = { project: undefined, documents: new Map() }
 export type SnapshotScope = "all" | "room"
 
 export function applySnapshot(
-  snapshot: { project: Project; documents: readonly DocumentEnvelope[] },
+  snapshot: {
+    project: Project
+    documents: readonly DocumentEnvelope[]
+    views?: readonly PluginViewRef[]
+    capabilities?: readonly RegisteredCapability[]
+    tabTypes?: readonly RegisteredTabType[]
+    renderers?: readonly string[]
+  },
   previous: Store = EMPTY_STORE,
   scope: SnapshotScope = "all",
 ): Store {
@@ -74,7 +110,18 @@ export function applySnapshot(
   // The project name is the client's own reading of the snapshot's `project`;
   // a body that does not parse leaves the last known name alone.
   const project = ProjectSchema.safeParse(snapshot.project)
-  return { project: project.success ? project.data : previous.project, documents }
+  // The registrations belong to the project, not the room, so a room snapshot
+  // keeps the header it already has.
+  const header =
+    scope === "all"
+      ? {
+          views: snapshot.views ?? [],
+          capabilities: snapshot.capabilities ?? [],
+          tabTypes: snapshot.tabTypes ?? [],
+          renderers: snapshot.renderers ?? [],
+        }
+      : previous.header
+  return { project: project.success ? project.data : previous.project, documents, header }
 }
 
 /** A patch merges, and a change older than what we hold is dropped (§11). */
@@ -86,7 +133,7 @@ export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): 
     if (held && held.version >= change.version) continue
     documents.set(key, change)
   }
-  return { project: store.project, documents }
+  return { project: store.project, documents, header: store.header }
 }
 
 /**
@@ -229,4 +276,41 @@ export function messagesOfRoom(store: Store, roomId: string | undefined): Messag
 /** A room's last message, for the sidebar's preview line (§6). */
 export function lastMessageOfRoom(store: Store, roomId: string): Message | undefined {
   return messagesOfRoom(store, roomId).at(-1)
+}
+
+/** The project's settings document; the sheet writes it whole (§11). */
+export function settingsOf(store: Store): Settings | undefined {
+  return bodiesOf(store, "settings")[0]
+}
+
+/** The cached market catalog, as the last `market.list` left it (§9). */
+export function marketCatalogOf(store: Store): MarketCatalog | undefined {
+  return bodiesOf(store, "market-catalog")[0]
+}
+
+/** Every installed skill, by name (§9). */
+export function skillsOf(store: Store): InstalledSkill[] {
+  return bodiesOf(store, "skill")
+}
+
+/** Every installed plugin, by id, enabled or not (§2, §9). */
+export function pluginsOf(store: Store): InstalledPlugin[] {
+  return bodiesOf(store, "plugin")
+}
+
+/**
+ * A duck's saved spec versions, newest last. A save commits the spec twice: the
+ * current `duck-spec/<id>` and a timestamped copy `duck-spec/<id>@<version>`,
+ * which is what `duck.rollback` reads (§3, §8).
+ */
+export function duckVersions(store: Store, duckId: string): DuckSpec[] {
+  const versions: DuckSpec[] = []
+  for (const document of store.documents.values()) {
+    if (document.kind !== "duck-spec") continue
+    const prefix = `${duckId}@`
+    if (!document.id.startsWith(prefix)) continue
+    const parsed = DOCUMENT_BODY_SCHEMAS["duck-spec"].safeParse(document.body)
+    if (parsed.success) versions.push(parsed.data)
+  }
+  return versions
 }

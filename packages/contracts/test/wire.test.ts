@@ -4,6 +4,7 @@ import {
   COMMAND_NAMES,
   COMMAND_PAYLOAD_SCHEMAS,
   type CommandReply,
+  CORE_COMMAND_NAMES,
   EVENT_NAMES,
   EVENT_PAYLOAD_SCHEMAS,
   PLUGIN_FILE_PATH,
@@ -45,6 +46,16 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
 
   test("a watch read names a room and answers its list (§4, §11)", () => {
     expect(COMMAND_PAYLOAD_SCHEMAS["watch.get"].parse({ roomId: "room-1" }).roomId).toBe("room-1")
+  })
+
+  test("a canvas reads one version or lists a surface's versions (§6, §11)", () => {
+    expect(
+      COMMAND_PAYLOAD_SCHEMAS["surface.read"].parse({ surfaceId: "s1" }).version,
+    ).toBeUndefined()
+    expect(
+      COMMAND_PAYLOAD_SCHEMAS["surface.read"].parse({ surfaceId: "s1", version: 2 }).version,
+    ).toBe(2)
+    expect(() => COMMAND_PAYLOAD_SCHEMAS["surface.versions"].parse({ surfaceId: "" })).toThrow()
   })
 
   test("a command frame carries the id its reply answers (§11)", () => {
@@ -126,15 +137,41 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
           tabTypes: [],
         },
       ],
-      tabTypes: [{ id: "files", title: "Files" }],
+      tabTypes: [{ id: "html", title: "Page", renderer: "html" }],
       renderers: ["json-render"],
     })
     expect(payload.project.name).toBe("rubber-duck")
     expect(payload.documents[0]?.version).toBe(3)
     expect(payload.views[0]?.tabTypes).toEqual(["files"])
     expect(payload.capabilities[0]?.description).toBe("Posts a rendered answer.")
-    expect(payload.tabTypes[0]?.title).toBe("Files")
+    expect(payload.tabTypes[0]?.renderer).toBe("html")
     expect(payload.renderers).toEqual(["json-render"])
+  })
+
+  test("a tab type names its renderer by id, so a client never parses one out of a tab (§6, §11)", () => {
+    const parsed = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
+      project: { name: "p", root: "/r" },
+      documents: [],
+      views: [],
+      capabilities: [],
+      tabTypes: [
+        { id: "html", title: "Page", renderer: "html" },
+        { id: "files", title: "Files" },
+      ],
+      renderers: ["html"],
+    })
+    expect(parsed.tabTypes[0]?.renderer).toBe("html")
+    expect(parsed.tabTypes[1]?.renderer).toBeUndefined()
+    expect(() =>
+      EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
+        project: { name: "p", root: "/r" },
+        documents: [],
+        views: [],
+        capabilities: [],
+        tabTypes: [{ id: "t", title: "T", renderer: "svg" }],
+        renderers: [],
+      }),
+    ).toThrow()
   })
 
   test("a capability without its config schema is refused, so no sheet invents fields (§3, §11)", () => {
@@ -172,6 +209,26 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
     })
     expect(payload.part.type).toBe("text")
     expect(payload.slot).toBe(2)
+  })
+
+  test("a replay's parts are marked, so a workshop turn never reads as the room speaking (§8, §11)", () => {
+    const live = EVENT_PAYLOAD_SCHEMAS.progress.parse({
+      roomId: "room-1",
+      duckId: "duck-1",
+      turnId: "sub-1",
+      slot: 0,
+      part: { type: "text", text: "live" },
+    })
+    expect(live.replay).toBeUndefined()
+    const replayed = EVENT_PAYLOAD_SCHEMAS.progress.parse({
+      roomId: "room-1",
+      duckId: "duck-1",
+      turnId: "replay-1",
+      slot: 0,
+      part: { type: "text", text: "would say" },
+      replay: true,
+    })
+    expect(replayed.replay).toBe(true)
   })
 
   test("every event has a payload schema (§11)", () => {
@@ -225,5 +282,73 @@ describe("transport constants", () => {
       entries: [{ id: "m1", text: "keeps a turn under 10 ms", at: 10 }],
     })
     expect(payload.entries).toHaveLength(1)
+  })
+})
+
+describe("the workshop and catalog commands", () => {
+  test("prompt.resolve names a duck, and a room only when one is in view (§8, §11)", () => {
+    expect(
+      COMMAND_PAYLOAD_SCHEMAS["prompt.resolve"].parse({ duckId: "ada" }).roomId,
+    ).toBeUndefined()
+    expect(
+      COMMAND_PAYLOAD_SCHEMAS["prompt.resolve"].parse({ duckId: "ada", roomId: "room-1" }).roomId,
+    ).toBe("room-1")
+    expect(() => COMMAND_PAYLOAD_SCHEMAS["prompt.resolve"].parse({ duckId: "" })).toThrow()
+  })
+
+  test("a replay names the recorded change, and may carry the spec being tried (§8, §11)", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["replay.run"]
+    expect(schema.parse({ duckId: "ada", changeId: "change-1" }).spec).toBeUndefined()
+    expect(() => schema.parse({ duckId: "ada" })).toThrow()
+    expect(COMMAND_PAYLOAD_SCHEMAS["replay.list"].parse({ roomId: "room-1" }).roomId).toBe("room-1")
+  })
+
+  test("reactions name a room, and one event when a single wake is in question (§8, §11)", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["reactions.list"]
+    expect(schema.parse({ roomId: "room-1" }).eventId).toBeUndefined()
+    expect(schema.parse({ roomId: "room-1", eventId: "change-1" }).eventId).toBe("change-1")
+  })
+
+  test("an install names either a catalog row or a pasted link, never both (§9, §11)", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["market.install"]
+    expect(schema.parse({ entryId: "starter-duck" })).toEqual({ entryId: "starter-duck" })
+    expect(schema.parse({ source: "https://github.com/x/y" })).toEqual({
+      source: "https://github.com/x/y",
+    })
+    expect(() =>
+      schema.parse({ entryId: "starter-duck", source: "https://github.com/x/y" }),
+    ).toThrow()
+    expect(COMMAND_PAYLOAD_SCHEMAS["market.list"].parse({ kind: "skill" }).kind).toBe("skill")
+  })
+
+  test("the sheet commands carry no payload, and a settings write carries its key beside it (§11)", () => {
+    expect(COMMAND_PAYLOAD_SCHEMAS["settings.get"].parse({})).toEqual({})
+    expect(COMMAND_PAYLOAD_SCHEMAS["models.list"].parse({})).toEqual({})
+    const write = COMMAND_PAYLOAD_SCHEMAS["settings.set"].parse({
+      settings: {
+        providers: [{ id: "anthropic", hasKey: true }],
+        capabilityDefaults: {},
+        mcp: { servers: {} },
+        saveFolders: {},
+      },
+      key: { provider: "anthropic", value: "sk-test" },
+    })
+    expect(write.key?.value).toBe("sk-test")
+  })
+
+  test("a save names one message or one surface version through a target (§10, §11)", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["save.run"]
+    expect(schema.parse({ target: "markdown", kind: "message", id: "msg-1" }).kind).toBe("message")
+    expect(() => schema.parse({ target: "markdown", kind: "surface" })).toThrow()
+  })
+})
+
+describe("who answers a command", () => {
+  test("a command belongs to the core or to a plugin, never both (§11)", () => {
+    const core: readonly string[] = CORE_COMMAND_NAMES
+    const plugin = COMMAND_NAMES.filter((name) => !core.includes(name))
+    expect([...core, ...plugin].sort()).toEqual([...COMMAND_NAMES].sort())
+    expect(new Set([...core, ...plugin]).size).toBe(COMMAND_NAMES.length)
+    expect(plugin.length).toBeGreaterThan(0)
   })
 })

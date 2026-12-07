@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window exposes no Tauri command to web content (§11). The app navigates to the core's origin, which is not the local origin, and the loading page itself never calls into Rust: the shell sets its one line of text over eval, not over the command bridge.",
+  "windows": ["main"],
+  "permissions": []
+}

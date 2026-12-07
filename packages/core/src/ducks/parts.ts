@@ -30,4 +30,6 @@ export type LivePart = Extract<WireEvent, { type: "progress" }>["payload"]
 export interface TurnRef {
   id: string
   cursor?: string
+  /** Set on a workshop replay, so its streamed parts never land in the room (§8). */
+  replay?: boolean
 }

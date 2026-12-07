@@ -1,0 +1,213 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// The one line the core prints when it is ready (§1): its address, with the
+/// token the socket handshake wants carried in the query (§11).
+pub const LAUNCH_PREFIX: &str = "duck legion: ";
+
+/// The query parameter that carries the launch token (§11).
+pub const TOKEN_PARAM: &str = "token";
+
+/// Where a compiled core is told its build root starts: three folders below it
+/// sit the `plugins` folder and `apps/web/dist` it reads (§11). A binary has no
+/// path of its own to cut that prefix from, so `scripts/build-core.ts` builds
+/// the folder and this value names it.
+pub const BUILD_ROOT: &str = "share/duck/root";
+
+/// The address the core printed, and the token that travels with it. The token
+/// lives in this value and nowhere else: it is never written to a file, never
+/// put in the core's command line, and never logged (§11, Stage 10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub url: String,
+    pub token: String,
+}
+
+impl Launch {
+    /// The address with the token taken out: the most a log line may show.
+    pub fn shown(&self) -> String {
+        self.url.replace(&self.token, "…")
+    }
+}
+
+/// The launch line in one line of the core's output, or nothing when the line
+/// is not it — a log line, a plugin report, or a refusal.
+pub fn launch_of(line: &str) -> Option<Launch> {
+    let rest = line.trim_end().strip_prefix(LAUNCH_PREFIX)?;
+    let url = rest.trim();
+    let local = url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
+    if !local {
+        return None;
+    }
+    let (_, query) = url.split_once('?')?;
+    let token = query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == TOKEN_PARAM && !value.is_empty()).then(|| value.to_string())
+    })?;
+    Some(Launch { url: url.to_string(), token })
+}
+
+/// The launch line in a block of output, for the tests that read a core's
+/// whole output at once rather than line by line.
+#[cfg(test)]
+pub fn launch_in(text: &str) -> Option<Launch> {
+    text.lines().find_map(launch_of)
+}
+
+/// Where the core comes from: the source tree while developing, the compiled
+/// binary that ships beside the shell's resources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CoreSource {
+    /// `bun run <repo>/packages/app/src/index.ts`, on the checkout's plugins and web build.
+    Source { bun: PathBuf, entry: PathBuf, root: PathBuf },
+    /// The compiled core, on the plugins and web build copied beside it.
+    Binary { program: PathBuf, root: PathBuf },
+}
+
+impl CoreSource {
+    /// The value the core reads as the folder to resolve its build root from.
+    /// The source tree resolves that itself; a compiled core is handed it.
+    pub fn env_root(&self) -> PathBuf {
+        match self {
+            CoreSource::Source { root, .. } => root.clone(),
+            CoreSource::Binary { root, .. } => root.join(BUILD_ROOT),
+        }
+    }
+}
+
+/// The command that starts the core on `project` (§1). The project is the only
+/// argument; the token is the core's to mint and print, so it never shows in
+/// `ps`.
+pub fn core_command(source: &CoreSource, project: &Path) -> Command {
+    let mut command = match source {
+        CoreSource::Source { bun, entry, .. } => {
+            let mut command = Command::new(bun);
+            command.arg(entry);
+            command
+        }
+        CoreSource::Binary { program, .. } => Command::new(program),
+    };
+    command.arg(project);
+    command.env("DUCK_CORE_ROOT", source.env_root());
+    command.current_dir(project);
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped());
+    command.stderr(Stdio::piped());
+    command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    const LINE: &str = "duck legion: http://127.0.0.1:51234/?token=a1b2c3\n";
+
+    fn args(command: &Command) -> Vec<String> {
+        command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn env_of<'a>(command: &'a Command, name: &str) -> Option<String> {
+        command.get_envs().find_map(|(key, value)| {
+            (key == OsStr::new(name)).then(|| value.map(|value| value.to_string_lossy().into_owned()))?
+        })
+    }
+
+    #[test]
+    fn reads_the_address_and_the_token() {
+        let launch = launch_of(LINE).expect("the line the core prints");
+        assert_eq!(launch.url, "http://127.0.0.1:51234/?token=a1b2c3");
+        assert_eq!(launch.token, "a1b2c3");
+    }
+
+    #[test]
+    fn reads_the_token_from_a_query_with_other_parameters() {
+        let line = "duck legion: http://127.0.0.1:9/?room=app&token=t0k&x=1";
+        assert_eq!(launch_of(line).map(|launch| launch.token), Some("t0k".to_string()));
+    }
+
+    #[test]
+    fn ignores_what_is_not_the_launch_line() {
+        assert_eq!(launch_of("plugins: web-host, watcher\n"), None);
+        assert_eq!(launch_of("plugin refused: watcher (load): boom\n"), None);
+        assert_eq!(launch_of("the web app is not built: run `bun run build:web`\n"), None);
+        assert_eq!(launch_of("duck legion: http://127.0.0.1:51234/\n"), None);
+        assert_eq!(launch_of("duck legion: http://127.0.0.1:51234/?token=\n"), None);
+        assert_eq!(launch_of("duck legion: http://10.0.0.2:51234/?token=a1b2c3\n"), None);
+    }
+
+    #[test]
+    fn finds_the_line_among_the_rest() {
+        let output = "plugins: web-host\nplugin refused: x (load): boom\nduck legion: http://127.0.0.1:7/?token=zz\nplugins: web-host\n";
+        assert_eq!(launch_in(output).map(|launch| launch.token), Some("zz".to_string()));
+        assert_eq!(launch_in("plugins: web-host\n"), None);
+    }
+
+    #[test]
+    fn shows_the_address_without_the_token() {
+        let launch = launch_of(LINE).expect("the line the core prints");
+        assert_eq!(launch.shown(), "http://127.0.0.1:51234/?token=…");
+        assert!(!launch.shown().contains("a1b2c3"));
+    }
+
+    #[test]
+    fn the_source_command_runs_the_entry_on_the_project() {
+        let source = CoreSource::Source {
+            bun: PathBuf::from("/opt/bun"),
+            entry: PathBuf::from("/repo/packages/app/src/index.ts"),
+            root: PathBuf::from("/repo"),
+        };
+        let command = core_command(&source, Path::new("/projects/blog"));
+        assert_eq!(command.get_program(), OsStr::new("/opt/bun"));
+        assert_eq!(
+            args(&command),
+            vec!["/repo/packages/app/src/index.ts".to_string(), "/projects/blog".to_string()],
+        );
+        assert_eq!(env_of(&command, "DUCK_CORE_ROOT").as_deref(), Some("/repo"));
+        assert_eq!(command.get_current_dir(), Some(Path::new("/projects/blog")));
+    }
+
+    #[test]
+    fn the_binary_command_names_only_the_project() {
+        let source = CoreSource::Binary {
+            program: PathBuf::from("/Applications/Duck.app/Contents/Resources/core/duck-core"),
+            root: PathBuf::from("/Applications/Duck.app/Contents/Resources/core"),
+        };
+        let command = core_command(&source, Path::new("/projects/with space"));
+        assert_eq!(
+            args(&command),
+            vec!["/projects/with space".to_string()],
+            "the project is the only argument: no token, no address",
+        );
+        assert_eq!(
+            env_of(&command, "DUCK_CORE_ROOT").as_deref(),
+            Some("/Applications/Duck.app/Contents/Resources/core/share/duck/root"),
+            "the compiled core is handed the folder it resolves its build root from",
+        );
+    }
+
+    #[test]
+    fn the_program_never_carries_the_token() {
+        let launch = launch_of(LINE).expect("the line the core prints");
+        let source = CoreSource::Binary {
+            program: PathBuf::from("/core/duck-core"),
+            root: PathBuf::from("/core"),
+        };
+        let command = core_command(&source, Path::new("/projects/blog"));
+        let program = command.get_program().to_string_lossy().into_owned();
+        assert!(!program.contains(&launch.token));
+        for arg in args(&command) {
+            assert!(!arg.contains(&launch.token));
+        }
+        let env: Vec<String> = command
+            .get_envs()
+            .filter_map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+            .collect();
+        for value in env {
+            assert!(!value.contains(&launch.token));
+        }
+    }
+}

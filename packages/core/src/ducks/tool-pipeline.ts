@@ -36,8 +36,12 @@ import { parseConversation } from "./resolve"
 export interface ToolOwner {
   spec: DuckSpec
   mounts: Record<string, string>
+  /**
+   * The config of the capability that granted a tool: the duck's own grant, not
+   * the app's defaults, so a tool reads what this duck configured (§3, §5).
+   */
+  config: (toolName: string) => unknown
 }
-
 /**
  * A tool that writes documents (a surface version, say) returns them beside its
  * result, so the pipeline commits the part and the write together (§5, §12).
@@ -91,6 +95,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       return
     }
 
+    const { roomId, duckId } = parseConversation(call.conversationId)
+
     const tool = options.tools().get(call.name)
     if (tool === undefined) {
       await settle(call, `There is no tool named "${call.name}" in this build.`)
@@ -118,11 +124,16 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       await settle(call, `The call's arguments are not valid for "${call.name}": ${validated.error.message}`)
       return
     }
-
-    const { roomId, duckId } = parseConversation(call.conversationId)
     let slot = await slotOf(call.conversationId, turn)
     const stream = (part: MessagePart): void =>
-      options.progress({ roomId, duckId, turnId: turn.id, slot: slot++, part })
+      options.progress({
+        roomId,
+        duckId,
+        turnId: turn.id,
+        slot: slot++,
+        part,
+        ...(turn.replay === true ? { replay: true } : {}),
+      })
     let result: ToolResultWithWrites
     try {
       result = await tool.execute(validated.data, {
@@ -131,6 +142,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         conversationId: call.conversationId,
         callId: call.callId,
         mounts: owner.mounts,
+        config: owner.config(call.name),
         progress: stream,
         services: options.services(call.name),
       })

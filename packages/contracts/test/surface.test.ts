@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test"
-
+import { MAX_PAGE_BYTES, MAX_PAGE_FILE_BYTES, MAX_PAGE_FILES } from "../src/limits"
 import {
   CANVAS_TAB_PREFIX,
   CanvasCapabilityConfigSchema,
-  canvasTabType,
+  CanvasCreateArgsSchema,
+  CanvasPatchArgsSchema,
+  CanvasWriteResultSchema,
+  PAGE_ENTRY,
+  PAGE_MANIFEST,
   PageManifestSchema,
   SURFACE_BRIDGE_CHANNEL,
   type Surface,
@@ -13,7 +17,9 @@ import {
   SurfaceBridgeMessageSchema,
   SurfaceCommentSchema,
   SurfaceFrameSchema,
+  SurfaceReadReplySchema,
   SurfaceSchema,
+  tabTypeOf,
 } from "../src/surface"
 
 describe("Surface", () => {
@@ -26,8 +32,7 @@ describe("Surface", () => {
       placement: "tab",
       title: "Architecture",
       version: 3,
-      contentHash: "abc",
-      bodyHash: "def",
+      sourceHash: "abc",
     }
     expect(SurfaceSchema.parse(surface)).toEqual(surface)
   })
@@ -41,9 +46,7 @@ describe("Surface", () => {
         renderer: "svg",
         placement: "tab",
         title: "x",
-        version: 0,
-        contentHash: "a",
-        bodyHash: "b",
+        sourceHash: "a",
       }),
     ).toThrow()
   })
@@ -101,14 +104,11 @@ describe("surface drafts", () => {
       placement: "tab",
       title: "Architecture",
       version: 3,
-      contentHash: "abc",
-      bodyHash: "def",
-      draft: { contentHash: "abc2", bodyHash: "def2", at: 10 },
+      sourceHash: "abc",
+      draft: { sourceHash: "abc2", at: 10 },
     }
-    expect(SurfaceSchema.parse(surface).draft?.contentHash).toBe("abc2")
-    expect(() =>
-      SurfaceSchema.parse({ ...surface, draft: { contentHash: "abc2", bodyHash: "def2" } }),
-    ).toThrow()
+    expect(SurfaceSchema.parse(surface).draft?.sourceHash).toBe("abc2")
+    expect(() => SurfaceSchema.parse({ ...surface, draft: { sourceHash: "abc2" } })).toThrow()
   })
 })
 
@@ -141,9 +141,10 @@ describe("bridge, frames and canvases", () => {
     ).toThrow()
   })
 
-  test("a canvas's tab type is spelled once, from its renderer (§6)", () => {
-    expect(canvasTabType("html")).toBe(`${CANVAS_TAB_PREFIX}html`)
-    expect(canvasTabType("openui")).toBe("canvas.openui")
+  test("a surface's tab type comes from its renderer, never parsed back out of it (§6)", () => {
+    expect(tabTypeOf("html")).toBe("html")
+    expect(tabTypeOf("openui")).toBe(`${CANVAS_TAB_PREFIX}openui`)
+    expect(tabTypeOf("markdown")).toBe("markdown")
   })
 
   test("a canvas capability's config names the renderer its canvases draw with (§3, §6)", () => {
@@ -160,5 +161,105 @@ describe("bridge, frames and canvases", () => {
     expect(manifest.connectSrc).toEqual(["https://api.example.com"])
     expect(manifest.frameSrc).toEqual(["https://example.com"])
     expect(() => PageManifestSchema.parse({ frameSrc: [""] })).toThrow()
+  })
+})
+
+describe("canvas tools", () => {
+  test("a create carries the source the renderer stores, and its result names the elements it wrote (§5, §6)", () => {
+    const args = CanvasCreateArgsSchema.parse({ title: "Latency", source: { root: "a" } })
+    expect(args.source).toEqual({ root: "a" })
+
+    const wrote = CanvasWriteResultSchema.parse({
+      ok: true,
+      surfaceId: "s1",
+      version: 1,
+      elementIds: ["a", "b"],
+    })
+    expect(wrote.ok && wrote.elementIds).toEqual(["a", "b"])
+  })
+
+  test("a write answers why it could not apply rather than throwing (§5, §6)", () => {
+    const refused = CanvasWriteResultSchema.parse({
+      ok: false,
+      errors: ["the patch names an element the source does not declare"],
+    })
+    expect(!refused.ok && refused.errors).toHaveLength(1)
+  })
+
+  test("a patch carries the renderer's own edit form (§5, §6)", () => {
+    const args = CanvasPatchArgsSchema.parse({
+      surfaceId: "s1",
+      patch: [{ op: "add", path: "/elements/b", value: {} }],
+    })
+    expect(args.surfaceId).toBe("s1")
+  })
+})
+
+describe("surface.read", () => {
+  test("one version, the source its hash resolves to and every element id (§6, §11)", () => {
+    const reply = SurfaceReadReplySchema.parse({
+      surface: {
+        id: "s1",
+        roomId: "r1",
+        ownerDuckId: "duck-1",
+        renderer: "openui",
+        placement: "tab",
+        title: "Latency",
+        version: 2,
+        sourceHash: "abc",
+      },
+      source: { root: "a" },
+      elementIds: ["a"],
+    })
+    expect(reply.source).toEqual({ root: "a" })
+    expect(reply.elementIds).toEqual(["a"])
+  })
+})
+
+describe("site surfaces", () => {
+  test("a site surface stores no bytes: it is a frame and a title (§6)", () => {
+    const surface = SurfaceSchema.parse({
+      id: "s2",
+      roomId: "r1",
+      ownerDuckId: "duck-1",
+      renderer: "html",
+      placement: "tab",
+      title: "docs.example.com",
+      version: 2,
+      sourceHash: "empty",
+      frame: { url: "https://docs.example.com", allow: "https://docs.example.com" },
+    })
+    expect(surface.frame?.url).toBe("https://docs.example.com")
+    expect(() => SurfaceSchema.parse({ ...surface, frame: { url: "https://x.dev" } })).toThrow()
+  })
+
+  test("surface.read carries the frame with the version, so a client needs no second read (§6, §11)", () => {
+    const reply = SurfaceReadReplySchema.parse({
+      surface: {
+        id: "s2",
+        roomId: "r1",
+        ownerDuckId: "duck-1",
+        renderer: "html",
+        placement: "tab",
+        title: "docs.example.com",
+        version: 2,
+        sourceHash: "empty",
+        frame: { url: "https://docs.example.com", allow: "https://docs.example.com" },
+      },
+      source: null,
+      elementIds: [],
+    })
+    expect(reply.surface.frame).toEqual({
+      url: "https://docs.example.com",
+      allow: "https://docs.example.com",
+    })
+  })
+})
+describe("published pages", () => {
+  test("the entry file, the manifest and the three limits are named once (§6)", () => {
+    expect(PAGE_ENTRY).toBe("index.html")
+    expect(PAGE_MANIFEST).toBe("page.json")
+    expect(MAX_PAGE_FILE_BYTES).toBeLessThanOrEqual(MAX_PAGE_BYTES)
+    expect(MAX_PAGE_FILES).toBeGreaterThan(0)
   })
 })

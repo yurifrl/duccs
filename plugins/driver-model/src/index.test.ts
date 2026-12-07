@@ -63,9 +63,18 @@ function fakeCore(entries: ConversationEntry[] = []) {
         return entries
       },
     },
-    pages: { file: () => "", page: () => "", publish: () => {} },
-    // The driver never touches a surface; the stubs beside it are cast the same way (§6).
+    pages: { file: () => "", page: () => "", publish: () => {}, preview: () => ({ kind: "site", url: "" }) },
+    // The driver reads the turn port and nothing else; every other port is a stub it never calls (§2).
     surfaces: {} as CoreServices["surfaces"],
+    paths: {} as CoreServices["paths"],
+    state: {} as CoreServices["state"],
+    commands: {} as CoreServices["commands"],
+    save: {} as CoreServices["save"],
+    skills: {} as CoreServices["skills"],
+    market: {} as CoreServices["market"],
+    plugins: {} as CoreServices["plugins"],
+    renderers: {} as CoreServices["renderers"],
+    tabTypes: {} as CoreServices["tabTypes"],
     unload: () => {},
   }
   return { services, turns }

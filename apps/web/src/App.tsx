@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import type { DuckSpec, FileMatch, Message, MessagePart, MemoryEntry } from "@duck/contracts"
+import type { CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, Message, MessagePart } from "@duck/contracts"
 import {
   Composer,
   DuckSheet,
   EmptyState,
   FileDock,
   FilesPane,
+  InlineSurface,
   Message as MessageRow,
   PageHero,
+  PluginTab,
   Rail,
   RoomHeader,
   Sidebar,
+  SurfaceFrame,
   TabStrip,
   Text,
   ThreadPanel,
   View,
+  ViewBoundary,
   palette,
   pressable,
   type ComposerRef,
@@ -28,6 +32,9 @@ import {
   type SidebarRoom,
   type ThreadReply,
   type Tint,
+  useSurface,
+  type FindSurfaceFn,
+  type RequestFn,
 } from "@duck/ui"
 
 import { readLaunch } from "./connection/launch"
@@ -36,8 +43,9 @@ import { liveTurnsIn, partsOf, type LiveTurn } from "./state/live"
 import {
   ducks,
   findDuck,
+  findSurface,
   isUnread,
-  memoriesOf,
+  skillsOf,
   messagesOfRoom,
   rooms,
   surfacesOfRoom,
@@ -50,31 +58,30 @@ import {
 const TINTS: Tint[] = ["duck", "syn", "dat", "wat", "can", "htm", "tra", "edg", "arc"]
 
 const BLANK: DuckDraft = {
+  id: "",
   name: "",
   title: "",
   description: "",
   color: "#2e6a4e",
+  origin: "custom",
   driver: "model",
   instructions: "",
   replyStyle: "",
-  memories: "",
-  capabilities: [],
-  configs: {},
-  modelProvider: "",
-  modelName: "",
-  thinking: "",
   blind: false,
-  skills: "",
-  caresAbout: "",
-  routines: "",
-  tabTypes: "",
+  model: undefined,
+  skills: [],
+  capabilities: [],
+  tabTypes: [],
   tabMax: 1,
-  maxTurns: 8,
-  duckCallDepth: 1,
-  turnTimeoutMs: 60_000,
-  budgetUsd: 1,
-  reserveTokens: 20_000,
-  keepRecentTokens: 40_000,
+  caresAbout: [],
+  routines: [],
+  limits: {
+    maxTurns: 8,
+    duckCallDepth: 1,
+    turnTimeoutMs: 60_000,
+    budgetUsd: 1,
+    compaction: { reserveTokens: 20_000, keepRecentTokens: 40_000 },
+  },
 }
 
 /** Who a duck id names, as the room shows it: the spec's name, colour and role. */
@@ -99,22 +106,6 @@ function liveMessageOf(turn: LiveTurn): Message {
   }
 }
 
-/**
- * The memories a draft's lines ask for: an unchanged line keeps the entry it
- * already had (same id, same time), a new line gets one of its own.
- */
-function memoryEntries(lines: string, held: readonly MemoryEntry[]): MemoryEntry[] {
-  const spare = new Map<string, MemoryEntry[]>()
-  for (const entry of held) spare.set(entry.text, [...(spare.get(entry.text) ?? []), entry])
-  const entries: MemoryEntry[] = []
-  for (const line of lines.split("\n")) {
-    const text = line.trim()
-    if (text.length === 0) continue
-    const kept = spare.get(text)?.shift()
-    entries.push(kept ?? { id: `mem_${crypto.randomUUID()}`, text, at: Date.now() })
-  }
-  return entries
-}
 
 function tintOf(color: string): Tint {
   const named = TINTS.find((tint) => TINT_HEX[tint] === color.toLowerCase())
@@ -146,125 +137,31 @@ function clock(at: number): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
+/** Renders a surface inside a message using the store and wire (§6). */
+function SurfaceInline({
+  surfaceId,
+  version,
+  findSurface,
+  request,
+}: {
+  surfaceId: string
+  version?: number
+  findSurface: FindSurfaceFn
+  request: RequestFn
+}) {
+  const { surface, versions, loading } = useSurface(findSurface, request, surfaceId)
+  if (loading || surface === undefined) return null
+  return (
+    <InlineSurface
+      surface={surface}
+      versions={versions}
+    />
+  )
+}
+
 function dirOf(path: string): string {
   const cut = path.lastIndexOf("/")
   return cut === -1 ? "./" : path.slice(0, cut)
-}
-
-function lines(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-}
-
-function configOf(text: string | undefined): unknown {
-  if (text === undefined || text.trim().length === 0) return {}
-  try {
-    return JSON.parse(text)
-  } catch {
-    return {}
-  }
-}
-
-/** A routine's trigger as the one line the sheet shows: `file <pattern>`, or its kind. */
-function triggerLine(on: DuckSpec["routines"][number]["on"]): string {
-  return "pattern" in on && typeof on.pattern === "string" ? `file ${on.pattern}` : on.kind
-}
-
-function draftOf(spec: DuckSpec | undefined, memories: readonly MemoryEntry[]): DuckDraft {
-  if (!spec) return { ...BLANK }
-  return {
-    name: spec.name,
-    title: spec.title,
-    description: spec.description,
-    color: spec.color,
-    driver: spec.driver,
-    instructions: spec.instructions,
-    replyStyle: spec.replyStyle ?? "",
-    memories: memories.map((entry) => entry.text).join("\n"),
-    capabilities: spec.capabilities.map((capability) => capability.id),
-    configs: Object.fromEntries(
-      spec.capabilities.map((capability) => [capability.id, JSON.stringify(capability.config)]),
-    ),
-    modelProvider: spec.model?.provider ?? "",
-    modelName: spec.model?.model ?? "",
-    thinking: spec.model?.thinking ?? "",
-    blind: spec.blind,
-    skills: spec.skills.join("\n"),
-    caresAbout: spec.caresAbout.join("\n"),
-    routines: spec.routines
-      .map((routine) => `${routine.name} | ${routine.instruction} | ${triggerLine(routine.on)}`)
-      .join("\n"),
-    tabTypes: spec.tabs.types.join(", "),
-    tabMax: spec.tabs.max,
-    maxTurns: spec.limits.maxTurns,
-    duckCallDepth: spec.limits.duckCallDepth,
-    turnTimeoutMs: spec.limits.turnTimeoutMs,
-    budgetUsd: spec.limits.budgetUsd,
-    reserveTokens: spec.limits.compaction.reserveTokens,
-    keepRecentTokens: spec.limits.compaction.keepRecentTokens,
-  }
-}
-
-function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): DuckSpec {
-  const model =
-    draft.modelProvider.trim() && draft.modelName.trim()
-      ? {
-          provider: draft.modelProvider.trim(),
-          model: draft.modelName.trim(),
-          ...(draft.thinking ? { thinking: draft.thinking } : {}),
-        }
-      : undefined
-  return {
-    id,
-    name: draft.name.trim(),
-    title: draft.title.trim(),
-    description: draft.description.trim(),
-    color: draft.color,
-    origin: previous?.origin ?? "custom",
-    driver: draft.driver.trim() || previous?.driver || "model",
-    instructions: draft.instructions,
-    ...(draft.replyStyle.trim() ? { replyStyle: draft.replyStyle.trim() } : {}),
-    ...(model === undefined ? {} : { model }),
-    blind: draft.blind,
-    skills: lines(draft.skills),
-    capabilities: draft.capabilities.map((capability) => ({
-      id: capability,
-      config: configOf(draft.configs[capability]),
-    })),
-    caresAbout: lines(draft.caresAbout),
-    routines: lines(draft.routines).map((line, index) => {
-      const [name, instruction, on] = line.split("|").map((piece) => piece.trim())
-      const trigger =
-        on?.startsWith("file ") === true
-          ? { kind: "file" as const, pattern: on.slice(5).trim() }
-          : { kind: "message" as const }
-      return {
-        id: `routine-${index + 1}`,
-        name: name || `routine ${index + 1}`,
-        instruction: instruction ?? "",
-        on: trigger,
-      }
-    }),
-    tabs: {
-      types: draft.tabTypes
-        .split(",")
-        .map((type) => type.trim())
-        .filter(Boolean),
-      max: draft.tabMax > 0 ? draft.tabMax : 1,
-    },
-    limits: {
-      maxTurns: draft.maxTurns > 0 ? Math.round(draft.maxTurns) : 8,
-      duckCallDepth: Math.max(0, Math.round(draft.duckCallDepth)),
-      turnTimeoutMs: draft.turnTimeoutMs > 0 ? Math.round(draft.turnTimeoutMs) : 60_000,
-      budgetUsd: Math.max(0, draft.budgetUsd),
-      compaction: {
-        reserveTokens: Math.max(0, Math.round(draft.reserveTokens)),
-        keepRecentTokens: Math.max(0, Math.round(draft.keepRecentTokens)),
-      },
-    },
-  }
 }
 
 function slugOf(name: string): string {
@@ -274,12 +171,79 @@ function slugOf(name: string): string {
     .replace(/^-|-$/g, "")
 }
 
+/** A saved spec as the sheet edits it: the same document, copied so it can be changed. */
+function draftOf(spec: DuckSpec | undefined): DuckDraft {
+  if (spec === undefined) return { ...BLANK }
+  return {
+    id: spec.id,
+    name: spec.name,
+    title: spec.title,
+    description: spec.description,
+    color: spec.color,
+    origin: spec.origin,
+    driver: spec.driver,
+    instructions: spec.instructions,
+    replyStyle: spec.replyStyle ?? "",
+    blind: spec.blind,
+    model: spec.model,
+    skills: [...spec.skills],
+    capabilities: spec.capabilities.map((capability) => ({
+      id: capability.id,
+      config: capability.config,
+    })),
+    tabTypes: [...spec.tabs.types],
+    tabMax: spec.tabs.max,
+    caresAbout: [...spec.caresAbout],
+    routines: spec.routines.map((routine) => ({ ...routine })),
+    limits: { ...spec.limits, compaction: { ...spec.limits.compaction } },
+  }
+}
+
+/** The draft as the spec `duck.save` writes, keeping the origin it was installed with (§3). */
+function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): DuckSpec {
+  const replyStyle = draft.replyStyle.trim()
+  const driver = draft.driver.trim()
+  return {
+    id,
+    name: draft.name.trim(),
+    title: draft.title.trim(),
+    description: draft.description.trim(),
+    color: draft.color,
+    origin: previous?.origin ?? draft.origin,
+    driver: driver.length > 0 ? driver : "model",
+    instructions: draft.instructions,
+    ...(replyStyle.length > 0 ? { replyStyle } : {}),
+    ...(draft.model === undefined ? {} : { model: draft.model }),
+    blind: draft.blind,
+    skills: [...draft.skills],
+    capabilities: draft.capabilities.map((capability) => ({
+      id: capability.id,
+      config: capability.config,
+    })),
+    caresAbout: [...draft.caresAbout],
+    routines: draft.routines.map((routine) => ({ ...routine })),
+    tabs: { types: [...draft.tabTypes], max: draft.tabMax > 0 ? Math.round(draft.tabMax) : 1 },
+    limits: {
+      maxTurns: draft.limits.maxTurns > 0 ? Math.round(draft.limits.maxTurns) : 8,
+      duckCallDepth: Math.max(0, Math.round(draft.limits.duckCallDepth)),
+      turnTimeoutMs:
+        draft.limits.turnTimeoutMs > 0 ? Math.round(draft.limits.turnTimeoutMs) : 60_000,
+      budgetUsd: Math.max(0, draft.limits.budgetUsd),
+      compaction: {
+        reserveTokens: Math.max(0, Math.round(draft.limits.compaction.reserveTokens)),
+        keepRecentTokens: Math.max(0, Math.round(draft.limits.compaction.keepRecentTokens)),
+      },
+    },
+  }
+}
+
+
 /** The web client: one room, its log, its tabs, and the ducks that write them. */
 export function App() {
   const launch = useMemo(() => readLaunch(window.location.href), [])
   // Destructured so a dependency list can name one stable callback: the hook's
   // return object is rebuilt every render.
-  const { store, live, views, state, request, simulateSave } = useCore(launch)
+  const { store, live, state, views, request, subscribe, simulateSave } = useCore(launch)
 
   const [section, setSection] = useState<RailSection>("chats")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
@@ -294,6 +258,22 @@ export function App() {
     { editing: boolean; duckId: string; draft: DuckDraft } | undefined
   >(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
+  const [models, setModels] = useState<readonly { provider: string; models: string[] }[]>([])
+  const [versions, setVersions] = useState<readonly number[]>([])
+  const [busy, setBusy] = useState(false)
+  // Tabs opened this session stop claiming new output at the mark they carried (§4).
+  const [readAt, setReadAt] = useState<Record<string, number>>({})
+
+  // Plugin views send commands through the same wire, unwrapping the reply (§6).
+  const pluginSend = useCallback(
+    <K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]> => {
+      return request(type, payload).then((result) => {
+        if (!result.ok) throw new Error(result.error.message)
+        return result.payload
+      })
+    },
+    [request],
+  )
 
   const allRooms = rooms(store)
   const allDucks = ducks(store)
@@ -323,6 +303,14 @@ export function App() {
       if (opened.ok) await request("room.read", { roomId })
     })()
   }, [request, roomId])
+
+  // The model picker offers only what a driver reports; nothing here invents one (§3).
+  useEffect(() => {
+    void (async () => {
+      const listed = await request("models.list", {})
+      if (listed.ok) setModels(listed.payload.providers.map((entry) => ({ provider: entry.id, models: entry.models })))
+    })()
+  }, [request])
 
   const watched = watchOf(store, roomId)?.paths ?? []
 
@@ -390,34 +378,63 @@ export function App() {
   }
 
   const openDuck = (duckId: string) => {
-    const spec = findDuck(store, duckId)
-    setSheet({ editing: true, duckId, draft: draftOf(spec, memoriesOf(store, duckId)) })
+    setSheet({ editing: true, duckId, draft: draftOf(findDuck(store, duckId)) })
+    void (async () => {
+      const listed = await request("duck.versions", { duckId })
+      if (listed.ok) setVersions(listed.payload.versions)
+    })()
   }
 
   const createDuck = () => setSheet({ editing: false, duckId: "", draft: { ...BLANK } })
 
   const saveDuck = useCallback(async () => {
-    if (sheet === undefined) return
+    if (sheet === undefined || busy) return
     const id = sheet.duckId || slugOf(sheet.draft.name)
     if (id.length === 0 || sheet.draft.name.trim().length === 0) return
-    const previous = findDuck(store, id)
+    setBusy(true)
     const saved = await request("duck.save", {
       duckId: id,
-      spec: specOf(sheet.draft, id, previous),
+      spec: specOf(sheet.draft, id, findDuck(store, id)),
     })
+    setBusy(false)
     if (!saved.ok) {
       setNotice(saved.error.message)
       return
     }
-    // A duck's memories are their own document, written by their own command.
-    const held = memoriesOf(store, id)
-    const wanted = memoryEntries(sheet.draft.memories, held)
-    if (wanted.length !== held.length || wanted.some((entry, at) => entry.id !== held[at]?.id)) {
-      const written = await request("duck.memory.set", { duckId: id, entries: wanted })
-      if (!written.ok) setNotice(written.error.message)
-    }
     setSheet(undefined)
-  }, [request, sheet, store])
+  }, [busy, request, sheet, store])
+
+  /** A duck leaves as one JSON file the project can import again (§9). */
+  const exportDuck = async () => {
+    if (sheet === undefined || sheet.duckId.length === 0) return
+    const exported = await request("duck.export", { duckId: sheet.duckId })
+    if (!exported.ok) {
+      setNotice(exported.error.message)
+      return
+    }
+    const blob = new Blob([JSON.stringify(exported.payload, null, 2)], {
+      type: "application/json",
+    })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement("a")
+    anchor.href = url
+    anchor.download = `${sheet.duckId}.duck.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  /** Rolling back makes that version current; the sheet then edits what the core saved (§8). */
+  const rollbackDuck = async (version: number) => {
+    if (sheet === undefined) return
+    const rolled = await request("duck.rollback", { duckId: sheet.duckId, version })
+    if (!rolled.ok) {
+      setNotice(rolled.error.message)
+      return
+    }
+    setSheet({ ...sheet, draft: draftOf(rolled.payload) })
+    const listed = await request("duck.versions", { duckId: sheet.duckId })
+    if (listed.ok) setVersions(listed.payload.versions)
+  }
 
   const authorOf = (message: Message): MessageAuthorView | undefined =>
     message.author === "you" || message.author === "system"
@@ -454,18 +471,10 @@ export function App() {
     inRoom: room?.duckIds.includes(spec.id) === true,
   }))
 
-  // The sheet offers only what the core already reports: the capability ids the
-  // project's own specs grant, and the tab types its plugins and tabs name.
-  const capabilityIds = [
-    ...new Set(allDucks.flatMap((spec) => spec.capabilities.map((capability) => capability.id))),
-  ].sort()
-  const tabTypes = [
-    ...new Set([
-      ...views.flatMap((view) => view.tabTypes),
-      ...allDucks.flatMap((spec) => spec.tabs.types),
-      ...roomTabs.map((item) => item.type),
-    ]),
-  ].sort()
+  // The sheet offers what the host registered and what the project installed (§3, §7).
+  const capabilities = store.header.capabilities
+  const registeredTabs = store.header.tabTypes
+  const skills = skillsOf(store).map((skill) => skill.name)
 
   // Every tab the room's own documents name, chat first (§6). A type the plugins
   // draw and the ones this build draws are read the same way: from the document.
@@ -479,7 +488,8 @@ export function App() {
     const status: Record<string, TabStatus> = { chat: { count: messages.length } }
     for (const item of roomTabs) {
       const mark = unread.get(item.id)
-      const dot = mark !== undefined && isUnread(mark, messages.at(-1))
+      const stamp = readAt[item.id]
+      const dot = mark !== undefined && (stamp === undefined || stamp < mark) && isUnread(mark, messages.at(-1))
       const spec = findDuck(store, item.duckId)
       const owner =
         spec === undefined
@@ -495,7 +505,7 @@ export function App() {
       status[item.id] = { ...(surface === undefined ? {} : { version: surface.version }), dot, ...owner }
     }
     return status
-  }, [store, messages.length, roomTabs, surfaces, unread, watched.length])
+  }, [store, messages.length, roomTabs, surfaces, unread, watched.length, readAt])
 
   const threadRoot = thread === undefined ? undefined : messages.find((item) => item.id === thread)
   const threadReplies: ThreadReply[] = messages
@@ -582,7 +592,13 @@ export function App() {
               )}
             </View>
 
-            <TabStrip tabs={stripTabs} tab={tab} onTab={setTab} status={tabStatus} />
+            <TabStrip
+              tabs={stripTabs}
+              tab={tab}
+              onTab={setTab}
+              status={tabStatus}
+              onClearDot={(tabId) => setReadAt((current) => ({ ...current, [tabId]: Date.now() }))}
+            />
 
             {notice === undefined ? null : (
               <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color="#8d3f33">
@@ -607,6 +623,14 @@ export function App() {
                           names={names}
                           replies={messages.filter((item) => item.threadRoot === message.id).length}
                           onReply={() => setThread(message.id)}
+                          renderSurface={(surfaceId, version) => (
+                            <SurfaceInline
+                              surfaceId={surfaceId}
+                              version={version}
+                              findSurface={findSurface}
+                              request={request}
+                            />
+                          )}
                         />
                       ))}
                       {turns.map((turn) => (
@@ -618,6 +642,14 @@ export function App() {
                           replies={0}
                           onReply={() => undefined}
                           live
+                          renderSurface={(surfaceId, version) => (
+                            <SurfaceInline
+                              surfaceId={surfaceId}
+                              version={version}
+                              findSurface={findSurface}
+                              request={request}
+                            />
+                          )}
                         />
                       ))}
                     </>
@@ -692,26 +724,63 @@ export function App() {
                   note="the room's tab documents no longer name it; pick another tab"
                 />
               </View>
-            ) : (
-              <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
-                <PageHero
-                  tab={activeTab.type}
-                  roomName={room.name}
-                  title={
-                    surfaces.find(
-                      (surface) =>
-                        surface.placement === "tab" && surface.ownerDuckId === activeTab.duckId,
-                    )?.title ?? `no ${activeTab.type} surface yet`
-                  }
-                  deck="The surface is committed by the duck that owns this tab. Its renderer arrives with stage 4; the document is already the source of truth."
-                  owner={{
-                    name: findDuck(store, activeTab.duckId)?.name ?? "duck",
-                    tint: "duck",
-                  }}
-                  meta={[{ k: "room", v: `#${room.name}` }]}
-                />
-              </View>
-            )}
+            ) : (() => {
+              const pluginView = views.find((v) => v.tabTypes.includes(activeTab.type))
+              if (pluginView !== undefined) {
+                return (
+                  <ViewBoundary>
+                    <PluginTab
+                      view={pluginView}
+                      room={room}
+                      tab={activeTab}
+                      ducks={allDucks}
+                      send={pluginSend}
+                      subscribe={subscribe}
+                    />
+                  </ViewBoundary>
+                )
+              }
+
+              // Duck-owned surface tab: show the surface in a frame.
+              const surface = surfaces.find(
+                (s) => s.placement === "tab" && s.ownerDuckId === activeTab.duckId,
+              )
+              if (surface !== undefined) {
+                return (
+                  <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
+                    <SurfaceFrame
+                      surface={surface}
+                      elementIds={[]}
+                      versions={[]}
+                      comments={[]}
+                      onPickVersion={() => {}}
+                      onComment={() => {}}
+                    />
+                  </View>
+                )
+              }
+
+              return (
+                <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
+                  <PageHero
+                    tab={activeTab.type}
+                    roomName={room.name}
+                    title={
+                      surfaces.find(
+                        (surface) =>
+                          surface.placement === "tab" && surface.ownerDuckId === activeTab.duckId,
+                      )?.title ?? `no ${activeTab.type} surface yet`
+                    }
+                    deck="The surface is committed by the duck that owns this tab. Its renderer arrives with stage 4; the document is already the source of truth."
+                    owner={{
+                      name: findDuck(store, activeTab.duckId)?.name ?? "duck",
+                      tint: "duck",
+                    }}
+                    meta={[{ k: "room", v: `#${room.name}` }]}
+                  />
+                </View>
+              )
+            })()}
           </>
         )}
       </View>
@@ -737,20 +806,26 @@ export function App() {
         onClose={() => setThread(undefined)}
       />
 
-      <DuckSheet
-        open={sheet !== undefined}
-        editing={sheet?.editing === true}
-        draft={sheet?.draft ?? BLANK}
-        capabilityIds={capabilityIds}
-        tabTypes={tabTypes}
-        onChange={(patch) =>
-          setSheet((current) =>
-            current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
-          )
-        }
-        onSave={() => void saveDuck()}
-        onCancel={() => setSheet(undefined)}
-      />
+      {sheet === undefined ? null : (
+        <DuckSheet
+          draft={sheet.draft}
+          capabilities={capabilities}
+          skills={skills}
+          tabTypes={registeredTabs}
+          models={models}
+          versions={versions}
+          busy={busy}
+          onChange={(patch) =>
+            setSheet((current) =>
+              current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
+            )
+          }
+          onSave={() => void saveDuck()}
+          onCancel={() => setSheet(undefined)}
+          onExport={() => void exportDuck()}
+          onRollback={(version) => void rollbackDuck(version)}
+        />
+      )}
     </View>
   )
 }

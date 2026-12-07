@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { createHookBus } from "../hooks/bus"
 import { fakeServices, quietLogger, tempProject, type TempProject } from "../testing"
-import { createPluginHost, type PluginHost } from "./host"
+import { createPluginHost, type PluginCommandHandler, type PluginHost } from "./host"
 
 const folders: TempProject[] = []
 
@@ -30,12 +30,23 @@ function projectWithPlugin(
 
 function hostFor(project: TempProject, appVersion = "1.0.0"): PluginHost {
   const log = quietLogger()
+  const route = new Map<string, PluginCommandHandler>()
   return createPluginHost({
     log,
     bus: createHookBus({ log }),
     appVersion,
     services: fakeServices(),
     installedDir: join(project.root, "installed"),
+    claimCommand: (name, handler) => {
+      route.set(name, handler)
+      return () => route.delete(name)
+    },
+    stateFor: () => ({
+      get: async () => undefined,
+      set: async () => {},
+      delete: async () => {},
+      list: async () => [],
+    }),
   })
 }
 

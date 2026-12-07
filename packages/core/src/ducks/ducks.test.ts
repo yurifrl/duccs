@@ -68,11 +68,24 @@ describe("prompt assembly", () => {
     replay: "real",
   }
 
+  test("no skills does not crash, even when the field is missing", () => {
+    const input: Record<string, unknown> = {
+      spec: spec({ instructions: "Be helpful." }),
+      memories: [],
+      capabilities: [],
+    }
+    // Deliberately drop skills to test the runtime guard
+    const raw = buildSections(input as unknown as Parameters<typeof buildSections>[0])
+    expect(raw.length).toBeGreaterThan(0)
+    expect(raw.find((s) => s.id === "skills")).toBeUndefined()
+  })
+
   test("sections come in the design's order, capabilities last", () => {
     const sections = buildSections({
       spec: spec({ instructions: "Explain with diagrams.", replyStyle: "Short." }),
       memories: ["the build is Bun"],
-      capabilities: [capability],
+      capabilities: [{ capability, config: {} }],
+      skills: [],
     })
 
     expect(sections.map((section) => section.id)).toEqual([
@@ -90,6 +103,7 @@ describe("prompt assembly", () => {
       spec: spec({ instructions: "", replyStyle: undefined }),
       memories: [],
       capabilities: [],
+      skills: [],
     })
 
     expect(sections.map((section) => section.id)).toEqual(["base"])
@@ -100,6 +114,7 @@ describe("prompt assembly", () => {
       spec: spec({ instructions: "Second.", replyStyle: "Third." }),
       memories: [],
       capabilities: [],
+      skills: [],
     })
 
     const text = joinSections([...sections].reverse())

@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { CommandName, CommandPayloads, PluginViewRef, WireEvent } from "@duck/contracts"
+import type {
+  CommandName,
+  CommandPayloads,
+  CommandReplies,
+  EventName,
+  EventPayloads,
+  PluginViewRef,
+  WireEvent,
+} from "@duck/contracts"
 
 import { EMPTY_LIVE, addPart, settle, turnEdge, type Live } from "../state/live"
 import {
   EMPTY_STORE,
   applyPatch,
   applySnapshot,
+  type SnapshotHeader,
   type SnapshotScope,
   type Store,
 } from "../state/store"
@@ -21,15 +30,27 @@ import { openLink, type Link, type LinkState, type Reply } from "./socket"
  *
  * `live` is the one exception: a turn's parts arrive before its message is
  * logged, so they are held beside the documents and dropped the moment that
- * message lands (§6, §11). `views` is the snapshot's other header: the plugin
- * modules this build can import and the tab types each draws (§2, §6).
+ * message lands (§6, §11). `header` is the snapshot's other half: the plugin
+ * modules this build can import and the tab types each draws, the capabilities a
+ * duck's sheet offers and the renderers the host registered (§2, §6).
  */
 export interface Core {
   store: Store
   live: Live
   views: readonly PluginViewRef[]
+  header: SnapshotHeader
   state: LinkState
   request<K extends CommandName>(command: K, payload: CommandPayloads[K]): Promise<Reply<K>>
+  /**
+   * Registers a handler for wire events. The cleanup function removes it.
+   * A view plugin's subscribe is this function passed through (§2, §6).
+   */
+  subscribe<K extends EventName>(event: K, handler: (payload: EventPayloads[K]) => void): () => void
+  /**
+   * Sends a command and resolves with the reply payload directly, throwing
+   * on error. This is the shape a plugin view's `send` expects (§2, §6).
+   */
+  send<K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]>
   /** Only the mock answers this: a real core's watcher fires on its own (§4). */
   simulateSave?: (roomId: string) => void
 }
@@ -37,13 +58,13 @@ export interface Core {
 export function useCore(launch: Launch): Core {
   const [store, setStore] = useState<Store>(EMPTY_STORE)
   const [live, setLive] = useState<Live>(EMPTY_LIVE)
-  const [views, setViews] = useState<readonly PluginViewRef[]>([])
   const [state, setState] = useState<LinkState>("connecting")
   // `room.open` answers with that room's own documents, which merge rather than
   // replace the store; every other snapshot is the whole project.
   const scope = useRef<SnapshotScope>("all")
-  const link = useRef<Link | undefined>(undefined)
+  const link = useRef<Link | MockLink | undefined>(undefined)
   const mock = useRef<MockLink | undefined>(undefined)
+  const subs = useRef<Map<string, Set<(payload: unknown) => void>>>(new Map())
 
   useEffect(() => {
     const onEvent = (event: WireEvent) => {
@@ -51,7 +72,6 @@ export function useCore(launch: Launch): Core {
         const next = scope.current
         scope.current = "all"
         setStore((held) => applySnapshot(event.payload, held, next))
-        setViews(event.payload.views)
         setLive(EMPTY_LIVE)
       } else if (event.type === "patch") {
         setStore((held) => applyPatch(held, event.payload.changes))
@@ -60,6 +80,11 @@ export function useCore(launch: Launch): Core {
         setLive((held) => turnEdge(held, event.payload, Date.now()))
       } else {
         setLive((held) => addPart(held, event.payload, Date.now()))
+      }
+      // Notify event subscribers after state is updated.
+      const handlers = subs.current.get(event.type)
+      if (handlers !== undefined) {
+        for (const handler of handlers) handler(event.payload)
       }
     }
     const onState = (next: LinkState) => setState(next)
@@ -92,6 +117,34 @@ export function useCore(launch: Launch): Core {
     [],
   )
 
+  const subscribe = useCallback(
+    <K extends EventName>(event: K, handler: (payload: EventPayloads[K]) => void): (() => void) => {
+      const current = subs.current.get(event)
+      if (current === undefined) {
+        const set = new Set<(payload: unknown) => void>()
+        set.add(handler as (payload: unknown) => void)
+        subs.current.set(event, set)
+      } else {
+        current.add(handler as (payload: unknown) => void)
+      }
+      return () => {
+        const entry = subs.current.get(event)
+        if (entry) entry.delete(handler as (payload: unknown) => void)
+      }
+    },
+    [],
+  )
+
+  const send = useCallback(
+    <K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]> => {
+      return request(type, payload).then((reply) => {
+        if (!reply.ok) throw new Error(reply.error.message)
+        return reply.payload
+      })
+    },
+    [request],
+  )
+
   const simulateSave = useCallback((roomId: string) => {
     mock.current?.simulateSave(roomId)
   }, [])
@@ -99,9 +152,12 @@ export function useCore(launch: Launch): Core {
   return {
     store,
     live,
-    views,
+    views: store.header.views,
+    header: store.header,
     state,
     request,
+    subscribe,
+    send,
     simulateSave: launch.mock ? simulateSave : undefined,
   }
 }

@@ -1,9 +1,18 @@
+import { randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, sep } from "node:path"
 
 import {
+  MAX_PAGE_BYTES,
+  MAX_PAGE_FILE_BYTES,
+  MAX_PAGE_FILES,
+  PAGE_ENTRY,
+  PAGE_MANIFEST,
   PageManifestSchema,
   type PageServer,
+  PLUGIN_FILE_PATH,
+  SURFACE_PAGE_PATH,
+  type SurfaceFrame,
   WIRE_SOCKET_PATH,
   WIRE_TOKEN_PARAM,
 } from "@duck/contracts"
@@ -75,19 +84,49 @@ export interface WebHost {
   close(): void
 }
 
-const APP_ENTRY = "index.html"
-const PLUGIN_PREFIX = "/plugin/"
-const PAGE_PREFIX = "/page/"
-/** The manifest a published folder may carry; absent, its page reaches nothing (§6). */
-const PAGE_MANIFEST = "page.json"
+const PLUGIN_PREFIX = `${PLUGIN_FILE_PATH}/`
+const PAGE_PREFIX = `${SURFACE_PAGE_PATH}/`
+/** Where a market entry's preview folder is framed, before anything is installed (§9). */
+const PREVIEW_PREFIX = "/preview/"
 /** A page's own bytes are inline, so scripts and styles are allowed in place (§6). */
 const PAGE_CSP =
   "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'"
+
 /** A path under `root`, or `undefined` when it climbs out of it. */
 function under(root: string, pathname: string): string | undefined {
   const target = join(root, pathname)
   return target === root || target.startsWith(root + sep) ? target : undefined
+}
+
+/** Why a page folder cannot land, or `undefined` when it may (§6). */
+function pageRefusal(files: Readonly<Record<string, string>>): string | undefined {
+  const names = Object.keys(files)
+  if (!names.includes(PAGE_ENTRY)) return `a page folder needs ${PAGE_ENTRY} at its root`
+  if (names.length > MAX_PAGE_FILES) return `a page folder holds at most ${MAX_PAGE_FILES} files`
+  let total = 0
+  for (const [name, body] of Object.entries(files)) {
+    const size = Buffer.byteLength(body)
+    if (size > MAX_PAGE_FILE_BYTES) return `${name} is over ${MAX_PAGE_FILE_BYTES} bytes`
+    total += size
+  }
+  return total > MAX_PAGE_BYTES ? `the page is over ${MAX_PAGE_BYTES} bytes` : undefined
+}
+
+/** One page folder written whole: staged, then renamed, so a request never sees half of it (§6). */
+function writePageFolder(folder: string, files: Readonly<Record<string, string>>): void {
+  const refusal = pageRefusal(files)
+  if (refusal !== undefined) throw new Error(refusal)
+  const staging = `${folder}.staging`
+  rmSync(staging, { recursive: true, force: true })
+  for (const [name, body] of Object.entries(files)) {
+    const target = under(staging, name)
+    if (target === undefined) throw new Error(`a page file climbs out of its folder: ${name}`)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, body)
+  }
+  rmSync(folder, { recursive: true, force: true })
+  renameSync(staging, folder)
 }
 
 /** One readable file, or nothing: a directory or a missing path is not served (§11). */
@@ -113,7 +152,7 @@ const NOT_BUILT = `<!doctype html>
 export function createWebHost(options: WebHostOptions): WebHost {
   const { appDist, log } = options
   const hostname = options.hostname ?? "127.0.0.1"
-  const built = statSafe(join(appDist, APP_ENTRY))
+  const built = statSafe(join(appDist, PAGE_ENTRY))
   let mount: HostMount | undefined
 
   /** One plugin's prebuilt view module, by id, resolved at request time (§2, §6). */
@@ -125,7 +164,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
   /** One path of the app's own build, with `/` answering the entry document (§11). */
   function appFile(pathname: string): Response | undefined {
     if (!built) return undefined
-    if (pathname === "/") return fileAt(join(appDist, APP_ENTRY))
+    if (pathname === "/") return fileAt(join(appDist, PAGE_ENTRY))
     return fileAt(under(appDist, pathname))
   }
 
@@ -139,8 +178,22 @@ export function createWebHost(options: WebHostOptions): WebHost {
     const [roomId, surfaceId, version, ...path] = rest.split("/")
     if (roomId === undefined || surfaceId === undefined) return undefined
     if (version === undefined || !/^v?\d+$/.test(version)) return undefined
-    const folder = join(options.pubDir, surfaceId, `v${version.replace(/^v/, "")}`)
-    const served = fileAt(under(folder, path.filter((part) => part !== "").join("/") || APP_ENTRY))
+    const base = under(options.pubDir, surfaceId)
+    if (base === undefined) return undefined
+    return pageResponse(join(base, `v${version.replace(/^v/, "")}`), path)
+  }
+
+  /** One market entry's preview folder, framed the same way a page is (§9). */
+  function previewFile(rest: string): Response | undefined {
+    const [entryId, ...path] = rest.split("/")
+    if (entryId === undefined || entryId === "") return undefined
+    const folder = under(join(options.pubDir, "preview"), entryId)
+    return folder === undefined ? undefined : pageResponse(folder, path)
+  }
+
+  /** One file of a page folder, with the policy its manifest mints (§6). */
+  function pageResponse(folder: string, path: readonly string[]): Response | undefined {
+    const served = fileAt(under(folder, path.filter((part) => part !== "").join("/") || PAGE_ENTRY))
     if (served === undefined) return undefined
     const headers = new Headers(served.headers)
     headers.set("content-security-policy", `${PAGE_CSP}; ${pagePolicy(folder)}`)
@@ -159,9 +212,13 @@ export function createWebHost(options: WebHostOptions): WebHost {
       const served = pageFile(pathname.slice(PAGE_PREFIX.length))
       return served ?? new Response("no published page", { status: 404 })
     }
+    if (pathname.startsWith(PREVIEW_PREFIX)) {
+      const served = previewFile(pathname.slice(PREVIEW_PREFIX.length))
+      return served ?? new Response("no market preview", { status: 404 })
+    }
     const served = appFile(pathname)
     if (served !== undefined) return served
-    if (!built && (pathname === "/" || pathname === `/${APP_ENTRY}`)) {
+    if (!built && (pathname === "/" || pathname === `/${PAGE_ENTRY}`)) {
       return new Response(NOT_BUILT, { headers: { "content-type": "text/html; charset=utf-8" } })
     }
     return new Response("not found", { status: 404 })
@@ -217,26 +274,14 @@ export function createWebHost(options: WebHostOptions): WebHost {
       publish(surfaceId, version, files) {
         const base = under(options.pubDir, surfaceId)
         if (base === undefined) return
-        const folder = join(base, `v${version}`)
-        const staging = `${folder}.staging`
-        // The folder lands by rename, so a request never sees a half-copied
-        // version: it reads the last one until this one is whole (§6 step 5).
-        rmSync(staging, { recursive: true, force: true })
-        let wrote = false
-        for (const [name, body] of Object.entries(files)) {
-          const target = under(staging, name)
-          if (target === undefined) continue
-          mkdirSync(dirname(target), { recursive: true })
-          writeFileSync(target, body)
-          wrote = true
-        }
-        if (!wrote) {
-          rmSync(staging, { recursive: true, force: true })
-          log.error("web-host", "a published page carried no files", { surfaceId, version })
-          return
-        }
-        rmSync(folder, { recursive: true, force: true })
-        renameSync(staging, folder)
+        writePageFolder(join(base, `v${version}`), files)
+      },
+      preview(entryId, files): SurfaceFrame {
+        const folder = under(join(options.pubDir, "preview"), entryId)
+        if (folder === undefined) throw new Error(`"${entryId}" is not a market entry id`)
+        writePageFolder(folder, files)
+        const nonce = randomBytes(16).toString("hex")
+        return { kind: "page", url: `${origin}${PREVIEW_PREFIX}${encodeURIComponent(entryId)}/`, nonce }
       },
     },
     appUrl(token) {

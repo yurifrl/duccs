@@ -8,6 +8,7 @@ import {
   MARK_LATENCY_TARGET_MS,
   type CardSettle,
   type CoreServices,
+  type StatePort,
 } from "@duck/contracts"
 
 import { createWatcherTask } from "./task"
@@ -33,7 +34,7 @@ afterEach(() => {
 })
 
 function start(port: FakePort): () => void {
-  return createWatcherTask().start({ watch: port } as unknown as CoreServices)
+  return createWatcherTask().start({ watch: port } as unknown as CoreServices, {} as unknown as StatePort)
 }
 
 type ChangeSettle = Extract<CardSettle, { kind: "change" }>

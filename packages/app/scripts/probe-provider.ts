@@ -10,27 +10,26 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { DEFAULT_PROVIDER, DEFAULT_THINKING, readSettings } from "../src/compose"
+import { AIHUB } from "@duck/engine-pi"
+
+import { DEFAULT_THINKING, readSettings } from "../src/compose"
 
 const project = process.argv[2] ?? process.cwd()
 const systemChars = Number(process.argv[3] ?? 2_827)
 
 const settings = readSettings(join(project, ".rubber-duck", "settings.json"))
-const key =
-  process.env[DEFAULT_PROVIDER.keyVar] ??
-  settings.modelKeys[DEFAULT_PROVIDER.id] ??
-  keyFile(project)
+const key = process.env[AIHUB.apiKeys?.[0] ?? ""] ?? keyFile(project)
 const model = settings.defaultModel ?? {
-  provider: DEFAULT_PROVIDER.id,
-  model: DEFAULT_PROVIDER.model,
+  provider: AIHUB.id,
+  model: AIHUB.models[0]!.id,
   thinking: DEFAULT_THINKING,
 }
 
 if (key === undefined || key.length === 0) {
-  throw new Error(`no key: set ${DEFAULT_PROVIDER.keyVar}, or name a project that stores one`)
+  throw new Error(`no key: set ${AIHUB.apiKeys?.[0]}, or name a project that stores one`)
 }
-if (model.provider !== DEFAULT_PROVIDER.id) {
-  throw new Error(`this probe speaks ${DEFAULT_PROVIDER.id}, not ${model.provider}`)
+if (model.provider !== AIHUB.id) {
+  throw new Error(`this probe speaks ${AIHUB.id}, not ${model.provider}`)
 }
 
 /** A stand-in duck prompt: the real one's length, no volatile content. */
@@ -152,7 +151,7 @@ async function ask(shape: Shape): Promise<{
   let firstCall = -1
   let chunks = 0
 
-  const response = await fetch(`${DEFAULT_PROVIDER.baseUrl}/chat/completions`, {
+  const response = await fetch(`${AIHUB.baseUrl}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify({

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
+import { z } from "zod"
+
 import {
+  type Capability,
+  capabilityPrompt,
   DuckBudgetSchema,
   DuckMemorySchema,
   type DuckSpec,
@@ -104,5 +108,37 @@ describe("duck documents", () => {
 
   test("rejects a negative token count in the budget", () => {
     expect(() => DuckBudgetSchema.parse({ duckId: "duck-1", tokens: -1, costUsd: 0 })).toThrow()
+  })
+})
+
+describe("capabilityPrompt", () => {
+  const base: Omit<Capability, "promptSection"> = {
+    id: "website",
+    description: "Read pages.",
+    configSchema: z.object({}),
+    tools: [],
+    replay: "real",
+  }
+
+  test("a capability's prompt section is one text, the same for every duck (§3)", () => {
+    expect(capabilityPrompt({ ...base, promptSection: "Read pages." }, undefined)).toBe(
+      "Read pages.",
+    )
+  })
+
+  test("or a function of the duck's own config, so a page list is never one text for all (§3)", () => {
+    const capability: Capability = {
+      ...base,
+      promptSection: (config) => {
+        if (typeof config !== "object" || config === null || !("sites" in config)) return "No site."
+        const sites = config.sites
+        if (!Array.isArray(sites)) return "No site."
+        return `You may show ${sites.join(", ")}.`
+      },
+    }
+    expect(capabilityPrompt(capability, { sites: ["docs.example.com"] })).toBe(
+      "You may show docs.example.com.",
+    )
+    expect(capabilityPrompt(capability, {})).toBe("No site.")
   })
 })

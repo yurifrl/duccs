@@ -23,7 +23,8 @@ function edgesOf(module: string): string[] {
             .map((name) => name.trim())
             .filter((name) => name.length > 0)
     const typeOnly =
-      /^type\s/.test(clause) || (names.length > 0 && names.every((name) => name.startsWith("type ")))
+      /^type\s/.test(clause) ||
+      (names.length > 0 && names.every((name) => name.startsWith("type ")))
     if (!typeOnly) edges.push(match[2] as string)
   }
   return edges

@@ -54,6 +54,15 @@ export interface TurnRequest {
   ref: string
   /** Set when the turn answers a message (§6). */
   threadRoot?: string
+  /**
+   * Set by a workshop replay (§8): the spec under test, resolved instead of the
+   * saved one, and the scratch conversation it runs in. A scratch turn posts
+   * nothing, wakes nobody, and streams its parts marked `replay`.
+   */
+  scratch?: {
+    conversationId: string
+    spec?: DuckSpec
+  }
 }
 
 export interface TurnReport {
@@ -82,7 +91,7 @@ export interface SessionOptions {
   roomLog: RoomLog
   catalog: DuckCatalog
   waits: WaitTable
-  paths: Pick<ProjectPaths, "rooms" | "ducks" | "skills">
+  paths: Pick<ProjectPaths, "root" | "rooms" | "ducks" | "skills">
   /** One room's tab ids, so a duck's message raises their unread marks (§1, §4). */
   tabIds: (roomId: string) => Promise<string[]>
   /** The app's default model, used by a duck that names none (§3, §11). */
@@ -103,9 +112,9 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   const { engine, hooks, log, queue, pipeline, waits } = options
 
   async function run(request: TurnRequest): Promise<TurnReport> {
-    const spec = await options.registry.get(request.duckId)
+    const spec = request.scratch?.spec ?? (await options.registry.get(request.duckId))
     if (spec === undefined) throw new Error(`no duck "${request.duckId}"`)
-    const resolved = await resolveDuck(spec, {
+    const saved = await resolveDuck(spec, {
       roomId: request.roomId,
       catalog: options.catalog,
       defaultModel: options.defaultModel,
@@ -113,6 +122,12 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       paths: options.paths,
       addSections: (sections) => addHookSections(spec, sections),
     })
+    // A scratch turn keeps the saved duck's conversation untouched: it runs in
+    // the id the workshop minted, so its transcript is its own (§8).
+    const resolved =
+      request.scratch === undefined
+        ? saved
+        : { ...saved, conversationId: request.scratch.conversationId }
 
     let settle: (report: TurnReport) => void = () => {}
     const report = new Promise<TurnReport>((resolve) => {
@@ -145,10 +160,12 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     spec: DuckSpec,
     resolved: ResolvedDuck,
   ): Promise<TurnReport> {
+    /** A replay runs in a scratch conversation: nothing it says reaches the room (§8). */
+    const scratch = request.scratch !== undefined
     /** The model turn this run opened: its edges bracket the whole turn (§11). */
     let open: string | undefined
     const edge = (state: "started" | "settled", outcome?: TurnOutcome): void => {
-      if (open === undefined) return
+      if (open === undefined || scratch) return
       options.onTurn?.({
         roomId: request.roomId,
         duckId: spec.id,
@@ -165,7 +182,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
               edge("started")
             })
           : await runDriver(request, spec, resolved)
-      await postParts(request, spec, parts)
+      if (!scratch) await postParts(request, spec, parts)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
@@ -173,7 +190,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       return {
         outcome,
         parts,
-        wakes: await settleHook(spec, outcome),
+        wakes: scratch ? [] : await settleHook(spec, outcome),
         timings: options.clock?.take(resolved.conversationId) ?? {},
         promptChars: resolved.system.length,
         inputChars: request.instruction.length,
@@ -194,7 +211,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       return {
         outcome,
         parts: [],
-        wakes: await settleHook(spec, outcome),
+        wakes: scratch ? [] : await settleHook(spec, outcome),
         timings: options.clock?.take(resolved.conversationId) ?? {},
         promptChars: resolved.system.length,
         inputChars: request.instruction.length,
@@ -221,7 +238,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
 
     const before = await engine.reader.entries(conversationId)
     const cursor = before.at(-1)?.id
-    const turn: TurnRef = { id: randomUUID(), ...(cursor === undefined ? {} : { cursor }) }
+    const turn: TurnRef = {
+      id: randomUUID(),
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(request.scratch === undefined ? {} : { replay: true }),
+    }
     started(turn.id)
     await engine.submit(conversationId, request.instruction, request.ref)
     options.clock?.mark(conversationId, "submitted")

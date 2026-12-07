@@ -17,6 +17,7 @@ import type { Logger } from "../log"
 import { partText } from "./parts"
 import { conversationFor } from "./resolve"
 import type { DuckSession } from "./session"
+import type { DuckRegistry } from "./registry"
 
 /**
  * The two services a plugin cannot build for itself (§2, §5): calling another
@@ -31,6 +32,8 @@ export interface DuckPortsOptions {
   log: Logger
   /** The room's roster, each spec parsed (§3). */
   roster(roomId: string): Promise<DuckSpec[]>
+  /** Duck spec registry for reading and saving (§3). */
+  registry: DuckRegistry
 }
 
 export interface DuckPorts {
@@ -39,12 +42,17 @@ export interface DuckPorts {
 }
 
 export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
-  const { engine, session, waits, log } = options
+  const { engine, session, waits, log, registry } = options
   /** Each causality's chain of duck ids, keyed by the conversation that started it (§4). */
   const chains = new Map<string, string[]>()
 
   const ducks: DuckPort = {
     roster: options.roster,
+    get: (id) => registry.get(id),
+
+    async save(spec: DuckSpec): Promise<void> {
+      await registry.save(spec)
+    },
 
     async call(request: DuckCallRequest): Promise<DuckCallOutcome> {
       const roster = await options.roster(request.roomId)

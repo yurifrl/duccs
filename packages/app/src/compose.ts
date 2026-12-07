@@ -10,12 +10,12 @@ import {
 } from "@duck/contracts"
 import { type Core, createCore, createLogger, type Logger, resolvePaths } from "@duck/core"
 import {
-  addOpenAICompatible,
   createEngine,
   createModelCatalog,
   type EngineHandle,
   type EngineModels,
   openEngineStorage,
+  reactionModel,
 } from "@duck/engine-pi"
 import { createWebHost, type WebHost } from "@duck/plugin-web-host"
 
@@ -33,17 +33,6 @@ export const APP_VERSION = "0.0.0"
 /** How hard the default model thinks when neither the settings nor the duck say (§3). */
 export const DEFAULT_THINKING = "medium" as const
 
-/** The model a duck with none set runs on, unless the settings name another (§11). */
-export const DEFAULT_PROVIDER = {
-  id: "aihub",
-  name: "AIHub",
-  baseUrl: "https://aihub-gateway.fbrai.dev/v1",
-  /** The environment variable the key is read from, first one set wins (§11). */
-  keyVar: "AIHUB_API_KEY",
-  model: "deepseek-v4.1-flash-1017",
-  thinking: DEFAULT_THINKING,
-} as const
-
 /** The repo this build was started from, where the bundled plugins and the web build live. */
 export function repoRoot(): string {
   return resolve(import.meta.dir, "../../..")
@@ -51,7 +40,7 @@ export function repoRoot(): string {
 
 /** The settings a file leaves out: a project that never wrote one still has a working app (§11). */
 function emptySettings(): Settings {
-  return { modelKeys: {}, mcp: { servers: {} }, saveFolders: {} }
+  return { providers: [], capabilityDefaults: {}, mcp: { servers: {} }, saveFolders: {} }
 }
 
 /** The settings document, merged over the defaults so a partial file is still a file (§11). */
@@ -68,41 +57,26 @@ export function readSettings(file: string): Settings {
 }
 
 /**
- * The default duck model: the settings' one when they name it, else `DEFAULT_PROVIDER`'s
- * (§11). Both carry a thinking level, so a duck that names a model without one still
+ * The default duck model (§11): the settings' one when they name it, else the
+ * first model of the engine's reaction chain whose provider has a key here.
+ * Both carry a thinking level, so a duck that names a model without one still
  * runs at a level the app chose instead of the provider's default (§3).
  */
-export function defaultModel(settings: Settings): Settings["defaultModel"] {
-  const named = settings.defaultModel ?? {
-    provider: DEFAULT_PROVIDER.id,
-    model: DEFAULT_PROVIDER.model,
+export async function defaultModel(
+  models: EngineModels,
+  settings: Settings,
+): Promise<Settings["defaultModel"]> {
+  const named = settings.defaultModel
+  if (named !== undefined) {
+    return named.thinking === undefined ? { ...named, thinking: DEFAULT_THINKING } : named
   }
-  return named.thinking === undefined ? { ...named, thinking: DEFAULT_THINKING } : named
-}
-
-/**
- * Puts a key the settings carry into the environment the catalog reads, without
- * ever writing it out (§11). The environment wins, so a shell export is never
- * overridden.
- */
-function applyModelKey(settings: Settings): void {
-  const stored = settings.modelKeys[DEFAULT_PROVIDER.id]
-  if (stored === undefined || stored.length === 0) return
-  if (process.env[DEFAULT_PROVIDER.keyVar] !== undefined) return
-  process.env[DEFAULT_PROVIDER.keyVar] = stored
-}
-
-/** The catalog the engine reads at each request: one OpenAI-compatible provider (§5, §11). */
-export function buildCatalog(): EngineModels {
-  const catalog = createModelCatalog()
-  addOpenAICompatible(catalog, {
-    id: DEFAULT_PROVIDER.id,
-    name: DEFAULT_PROVIDER.name,
-    baseUrl: DEFAULT_PROVIDER.baseUrl,
-    apiKeys: [DEFAULT_PROVIDER.keyVar],
-    models: [{ id: DEFAULT_PROVIDER.model, name: DEFAULT_PROVIDER.model }],
-  })
-  return catalog
+  try {
+    return await reactionModel(models)
+  } catch {
+    // No provider has a key: the duck sheet says so, and a turn that needs a
+    // model refuses with its own line instead of the app dying at start (§11).
+    return undefined
+  }
 }
 
 export interface StartOptions {
@@ -144,13 +118,13 @@ export async function start(options: StartOptions): Promise<Running> {
   const log = options.log ?? createLogger()
   const paths = resolvePaths(options.project)
   const settings = options.settings ?? readSettings(paths.settingsFile)
-  applyModelKey(settings)
+  const models = options.models ?? createModelCatalog()
 
   const token = randomBytes(24).toString("hex")
   const storage = await openEngineStorage(paths.database)
   const engine = await createEngine({
     storage,
-    models: options.models ?? buildCatalog(),
+    models,
     report: (report) => log.warn("engine", "engine report", { kind: report.kind, error: report.error }),
   })
 
@@ -171,7 +145,7 @@ export async function start(options: StartOptions): Promise<Running> {
       token,
       pages: host.pages,
       appVersion: APP_VERSION,
-      settings: { ...settings, defaultModel: defaultModel(settings) },
+      settings: { ...settings, defaultModel: await defaultModel(models, settings) },
       bundledPluginsDir: join(repoRoot(), "plugins"),
       log,
     })

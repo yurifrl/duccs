@@ -36,13 +36,45 @@ export interface ToolResult {
   park?: { wait: WaitKey; until?: number }
 }
 
+/**
+ * The folder a duck's own scratch space is at (§7): where `publish` reads a page
+ * from and `write_page` leaves one.
+ */
+export const WORK_MOUNT = "/work"
+
+/** The duck's home folder (§7). */
+export const HOME_MOUNT = "/home"
+
+/** The folder a duck's skills live under, one `/skills/<name>` each (§3, §7). */
+export const SKILLS_MOUNT = "/skills"
+
+/** The project folder the watcher mounts for a room (§4, §7). */
+export const WATCH_MOUNT = "/watch"
+
+/** The mount one skill's folder is at (§3, §7). */
+export function skillMount(name: string): string {
+  return `${SKILLS_MOUNT}/${name}`
+}
+
 /** What a tool is handed when it runs (§5, §7). */
 export interface ToolContext {
   roomId: string
   duckId: string
   conversationId: string
   callId: string
-  /** The mounts this duck earned, mount path to absolute folder. */
+  /**
+   * The config of the capability that granted this tool, for this duck (§3, §7):
+   * the `config` on the duck's grant, parsed by the capability's own schema. It is
+   * `undefined` when no capability granted the tool, so a tool reads its config
+   * here instead of looking itself up in the roster.
+   */
+  config?: unknown
+  /**
+   * The folders this duck earned (§7), mount path to absolute host folder. A tool
+   * joins the mount with a path inside it — `/work`, `/home`, one `/skills/<name>`
+   * per skill, `/watch` — and asks for the mount by its constant. A mount the duck
+   * did not earn is absent from the record, so presence is the permission.
+   */
   mounts: Record<string, string>
   /** Streams a part into the room while the turn still runs. */
   progress(part: MessagePart): void

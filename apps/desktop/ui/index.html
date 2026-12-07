@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Duck Legion</title>
+    <!--
+      The shell's own page (§11): the one thing the window shows before the core
+      has an address, and the one thing it shows when the core never gets that
+      far. The shell sets its two lines over `eval`, so this page talks to Rust
+      through nothing at all: no command bridge, no capability.
+    -->
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f6f3ed;
+        --ink: #26241f;
+        --quiet: #8a8478;
+        --warn: #9a3412;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          14px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        cursor: default;
+      }
+      main {
+        width: 30rem;
+        padding: 2rem;
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.0625rem;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      p {
+        margin: 0;
+        color: var(--quiet);
+        overflow-wrap: anywhere;
+      }
+      #error {
+        margin-top: 1rem;
+        padding-top: 1rem;
+        border-top: 1px solid #e2ddd2;
+        color: var(--warn);
+        font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.5;
+        text-align: left;
+        white-space: pre-wrap;
+        display: none;
+      }
+      #error[data-shown="1"] {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Duck Legion</h1>
+      <p id="status">starting the shell</p>
+      <p id="error" role="alert"></p>
+    </main>
+    <script>
+      const status = document.getElementById("status")
+      const error = document.getElementById("error")
+      window.__duckStatus = (text) => {
+        status.textContent = text
+      }
+      window.__duckError = (text) => {
+        error.textContent = text
+        error.dataset.shown = "1"
+      }
+    </script>
+  </body>
+</html>

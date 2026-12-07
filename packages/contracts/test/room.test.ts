@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { ChangeRecordSchema, RoomSchema, WakeRequestSchema } from "../src/room"
+import { ChangeRecordSchema, RoomSchema, TabSchema, WakeRequestSchema } from "../src/room"
 
 describe("RoomSchema", () => {
   test("accepts a room with a roster and a fan-out", () => {
@@ -30,6 +30,26 @@ describe("ChangeRecordSchema", () => {
     })
     expect(change.deleted).toBe(true)
     expect(change.diff).toBeUndefined()
+  })
+})
+
+describe("TabSchema", () => {
+  test("a canvas tab records the renderer that draws it, so nothing parses its type (§6)", () => {
+    const tab = TabSchema.parse({
+      id: "tab-1",
+      roomId: "room-1",
+      duckId: "duck-1",
+      type: "html",
+      renderer: "html",
+      title: "Page",
+    })
+    expect(tab.renderer).toBe("html")
+    expect(
+      TabSchema.parse({ id: "t", roomId: "r", type: "files", title: "F" }).renderer,
+    ).toBeUndefined()
+    expect(() =>
+      TabSchema.parse({ id: "t", roomId: "r", type: "svg", renderer: "svg", title: "S" }),
+    ).toThrow()
   })
 })
 

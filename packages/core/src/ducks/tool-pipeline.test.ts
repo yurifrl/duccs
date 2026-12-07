@@ -70,7 +70,7 @@ function pipelineFor(
     services: () => fakeServices(),
     tools: () => new Map(tools.map((tool) => [tool.name, tool])),
     owner: async () =>
-      options.owner === false ? undefined : { spec: DUCK, mounts: { "/work": "/tmp/work" } },
+      options.owner === false ? undefined : { spec: DUCK, mounts: { "/work": "/tmp/work" }, config: () => undefined },
     progress: () => {},
   })
   return { engine, hooks, waits, pipeline }

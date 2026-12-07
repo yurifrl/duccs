@@ -116,7 +116,7 @@ describe("client connection", () => {
     client.receive(authFrame())
     await waitFor(() => socket.frames.length === 1, "the snapshot")
 
-    client.receive(JSON.stringify({ v: 1, id: "req-2", type: "install", payload: { source: "x", kind: "duck" } }))
+    client.receive(JSON.stringify({ v: 1, id: "req-2", type: "market.install", payload: { source: "x" } }))
 
     await waitFor(() => socket.frames.length === 2, "the reply")
     expect(socket.frames[1]).toMatchObject({ type: "reply", id: "req-2", ok: false })

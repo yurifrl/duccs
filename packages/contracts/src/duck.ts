@@ -129,11 +129,27 @@ export interface Capability {
    * capability alone — a plugin does not also list them flat as `tools` (§2).
    */
   tools: Tool[]
-  /** What the duck is told it can do. */
-  promptSection: string
+  /**
+   * What the duck is told it can do: one text for every duck, or a function of
+   * the config this duck granted the capability (§3). The core resolves it once
+   * per duck with its own config, so a capability whose prompt depends on what
+   * the duck configured — the sites it may show, the renderer it draws with —
+   * reads that config here rather than shipping one text for everybody.
+   */
+  promptSection: CapabilityPrompt
   /** The tab types a duck holding it may own (§6). */
   tabTypes?: string[]
   replay: "real" | "recorded" | "refused"
+}
+
+/** A capability's prompt section: one text, or the text a duck's own config shapes (§3). */
+export type CapabilityPrompt = string | ((config: unknown) => string)
+
+/** The prompt text one grant of a capability gives a duck (§3). */
+export function capabilityPrompt(capability: Capability, config: unknown): string {
+  return typeof capability.promptSection === "function"
+    ? capability.promptSection(config)
+    : capability.promptSection
 }
 
 /** One short fact a duck keeps, in `duck-memory/<duckId>` (§3, §12). */

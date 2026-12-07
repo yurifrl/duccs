@@ -29,11 +29,14 @@ export function TabStrip({
   tab,
   onTab,
   status,
+  onClearDot,
 }: {
   tabs: readonly RoomTab[]
   tab: string
   onTab: (next: string) => void
   status?: Readonly<Record<string, TabStatus>>
+  /** Opening a tab clears its unread dot, even when it was already the tab shown. */
+  onClearDot: (tabId: string) => void
 }) {
   return (
     <View
@@ -54,7 +57,10 @@ export function TabStrip({
         return (
           <View
             key={item.id}
-            {...pressable(() => onTab(item.id), `${item.label} tab`, on)}
+            {...pressable(() => {
+              onTab(item.id)
+              if (state?.dot === true) onClearDot(item.id)
+            }, `${item.label} tab`, on)}
             position="relative"
             flexDirection="row"
             alignItems="center"

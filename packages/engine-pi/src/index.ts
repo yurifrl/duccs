@@ -10,4 +10,17 @@ export {
   type EngineReport,
 } from "./adapter"
 export { openEngineStorage, type EngineStorageOptions } from "./database"
-export { createModelCatalog, addOpenAICompatible, type EngineModels } from "./model"
+export {
+  addOpenAICompatible,
+  AIHUB,
+  availableModels,
+  createModelCatalog,
+  DEFAULT_REACTION_MODEL,
+  REACTION_CHAIN,
+  REACTION_FALLBACKS,
+  reactionModel,
+  type AvailableProvider,
+  type EngineModels,
+  type OpenAICompatibleModel,
+  type OpenAICompatibleProvider,
+} from "./model"

@@ -2,9 +2,10 @@ import { z } from "zod"
 import { TextPartSchema, ToolPartSchema } from "./part"
 
 /**
- * The catalog of §6: one Zod definition per component, producing the
- * json-render catalog and the OpenUI library. Leaves are defined before
- * containers because OpenUI props are positional in Zod key order.
+ * The catalog of §6: one Zod definition per drawable type, producing the
+ * json-render catalog and the OpenUI library. The leaves and their containers
+ * both live here, so a renderer and a duck's prompt read one list; the leaves
+ * are defined first because message parts come from them alone.
  */
 
 export const TextPropsSchema = z.object({ text: z.string() })
@@ -193,6 +194,48 @@ export const HiddenBlockSchema = z.object({
   data: HiddenPropsSchema,
 })
 
+/**
+ * The layout containers (§6): a canvas composes freely, so a container holds the
+ * ids of the elements it draws, in order, and says how it arranges them. An id
+ * names an element the body declares once, and the same element appears in one
+ * container only, so the drawn tree stays a tree.
+ */
+const ChildrenSchema = z.array(z.string().min(1))
+
+/** A titled section: the frame a canvas is composed inside, and the one that may nest. */
+export const SectionPropsSchema = z.object({ title: z.string(), children: ChildrenSchema })
+
+/** A band across the canvas, toned to say whether it is context, accent or a caution. */
+export const BandPropsSchema = z.object({
+  tone: z.enum(["quiet", "accent", "danger"]).optional(),
+  children: ChildrenSchema,
+})
+
+/** A vertical run of elements. */
+export const StackPropsSchema = z.object({
+  gap: z.enum(["tight", "normal", "loose"]).optional(),
+  children: ChildrenSchema,
+})
+
+/** A horizontal run of elements. */
+export const RowPropsSchema = z.object({
+  align: z.enum(["start", "center", "end"]).optional(),
+  children: ChildrenSchema,
+})
+
+/** Side-by-side columns, each child's share of the width, equal when `weights` is absent. */
+export const ColumnsPropsSchema = z.object({
+  weights: z.array(z.number().positive()).optional(),
+  children: ChildrenSchema,
+})
+
+/** One card: an optional heading and detail over the elements it holds. */
+export const CardPropsSchema = z.object({
+  title: z.string().optional(),
+  detail: z.string().optional(),
+  children: ChildrenSchema,
+})
+
 /** The component names the catalog declares, in the order §6 lists them. */
 export const CATALOG_COMPONENT_NAMES = [
   "text",
@@ -216,6 +259,23 @@ export const CATALOG_COMPONENT_NAMES = [
 ] as const
 
 export type CatalogComponentName = (typeof CATALOG_COMPONENT_NAMES)[number]
+
+/**
+ * The containers a canvas body may name beside the catalog's leaves (§6). A
+ * layout never leaves as a message part: it exists so a duck composes a canvas,
+ * and only a canvas draws it.
+ */
+export const CATALOG_LAYOUT_NAMES = ["section", "band", "stack", "row", "columns", "card"] as const
+export type CatalogLayoutName = (typeof CATALOG_LAYOUT_NAMES)[number]
+
+/** Every type an element of a canvas body may take: the leaves, then the containers (§6). */
+export const CATALOG_DRAWABLE_NAMES = [...CATALOG_COMPONENT_NAMES, ...CATALOG_LAYOUT_NAMES] as const
+export type CatalogDrawableName = (typeof CATALOG_DRAWABLE_NAMES)[number]
+
+/** Whether a canvas body names this type as a container rather than a leaf (§6). */
+export function isCatalogLayout(name: string): name is CatalogLayoutName {
+  return (CATALOG_LAYOUT_NAMES as readonly string[]).includes(name)
+}
 
 /**
  * The `type` one catalog component leaves as in a room (§6): `text` is the text
@@ -248,8 +308,40 @@ export function catalogPartType(name: CatalogComponentName): string {
   return CATALOG_PART_TYPES[name]
 }
 
-/** The props schema per component; a renderer is handed these to build its catalog. */
-export const CATALOG_PROPS_SCHEMAS: Record<CatalogComponentName, z.ZodTypeAny> = {
+/**
+ * What each drawable type means, in one line, so a duck's prompt describes the
+ * same catalog a renderer draws (§6). A renderer reads these instead of keeping
+ * a second copy that drifts.
+ */
+export const CATALOG_COMPONENT_DESCRIPTIONS: Record<CatalogDrawableName, string> = {
+  text: "a paragraph of prose",
+  summary: "a titled list of points",
+  table: "a table: named columns and rows of cells",
+  stats: "figures with labels and their change",
+  grid: "cards in a two- or four-up layout",
+  code: "source lines, with a language, a file and notes on a line",
+  diff: "an edit: a file, its hunks and what changed",
+  warning: "a caution the reader must see",
+  image: "an image by URL or data, with a caption and alt text",
+  diagram: "a diagram the client draws from nodes and edges",
+  mermaid: "a Mermaid source the client draws",
+  slides: "a deck of slides, each a title and its points",
+  deck: "a deck read straight from a file",
+  video: "a video by URL, with a poster",
+  source: "a citation: what was read and where",
+  surface: "a reference to a surface version",
+  file: "a file strip: a path, its state and an optional excerpt",
+  hidden: "a strip that hides parts behind a title until the reader opens it",
+  section: "a titled section: the frame a canvas is composed inside",
+  band: "a band across the canvas, toned as context, accent or caution",
+  stack: "a vertical run of elements",
+  row: "a horizontal run of elements",
+  columns: "elements side by side, each with a share of the width",
+  card: "one card: a heading, a detail and the elements it holds",
+}
+
+/** The props schema per drawable type; a renderer is handed these to build its catalog. */
+export const CATALOG_PROPS_SCHEMAS: Record<CatalogDrawableName, z.ZodTypeAny> = {
   text: TextPropsSchema,
   summary: SummaryPropsSchema,
   table: TablePropsSchema,
@@ -268,6 +360,12 @@ export const CATALOG_PROPS_SCHEMAS: Record<CatalogComponentName, z.ZodTypeAny> =
   surface: SurfaceRefPropsSchema,
   file: FilePropsSchema,
   hidden: HiddenPropsSchema,
+  section: SectionPropsSchema,
+  band: BandPropsSchema,
+  stack: StackPropsSchema,
+  row: RowPropsSchema,
+  columns: ColumnsPropsSchema,
+  card: CardPropsSchema,
 }
 
 /** Every block a duck may send as one message part (§6), the text component included. */

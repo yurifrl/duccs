@@ -2,8 +2,10 @@ import { z } from "zod"
 
 import {
   DuckSpecSchema,
+  InstalledSkillSchema,
   MessageSchema,
   RoomSchema,
+  SurfaceSchema,
   TabSchema,
   WatchListSchema,
   WIRE_VERSION,
@@ -81,6 +83,8 @@ export function openMock(
     const spec = DuckSpecSchema.safeParse(document.body)
     if (spec.success && !history.has(spec.data.id)) history.set(spec.data.id, [spec.data])
   }
+  /** The mock's one workspace: the files the watch lists name, with text to read (§7, §10). */
+  const files = new Map<string, string>(MOCK_PATHS.map((path) => [path, `// ${path}\n`]))
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let closed = false
   let counter = 0
@@ -322,6 +326,27 @@ export function openMock(
     timers.add(timer)
   }
 
+  /** The one answer the mock gives a command that needs a fetched source (§9). */
+  const unsourced = (command: string) => ({
+    ok: false as const,
+    error: {
+      code: "unsupported",
+      message: `${command} is not available yet: no market source is loaded`,
+    },
+  })
+
+  /**
+   * The answer for a command the mock cannot honestly serve: it holds documents,
+   * not an engine, a prompt assembler or a source of published bytes (§8, §9).
+   */
+  const unanswerable = (command: string) => ({
+    ok: false as const,
+    error: {
+      code: "unsupported",
+      message: `${command} needs a core behind the socket; the mock answers documents only`,
+    },
+  })
+
   /** One handler per command, each with its own payload type: no casts (§11). */
   const handlers: { [K in CommandName]: (payload: CommandPayloads[K]) => Reply<K> } = {
     auth: () => {
@@ -433,6 +458,38 @@ export function openMock(
       commit("duck-spec", `duck-spec/${duckId}`, spec)
       return { ok: true, payload: spec }
     },
+    "duck.export": ({ duckId }) => {
+      const spec = DuckSpecSchema.safeParse(held("duck-spec", `duck-spec/${duckId}`)?.body)
+      if (!spec.success) {
+        return {
+          ok: false,
+          error: { code: "unknown-duck", message: `no duck "${duckId}"` },
+        }
+      }
+      // The entry fields a catalog adds around the spec; the mock invents no author (§9).
+      return {
+        ok: true,
+        payload: {
+          spec: spec.data,
+          entry: {
+            name: spec.data.name,
+            tagline: spec.data.title,
+            description: spec.data.description,
+            author: "you",
+            license: "MIT",
+            tags: [],
+            tier: "community",
+          },
+        },
+      }
+    },
+    "duck.import": () => ({
+      ok: false,
+      error: {
+        code: "unsupported",
+        message: "import is not available yet: no market source is loaded",
+      },
+    }),
     "duck.memory.set": ({ duckId, entries }) => {
       commit("duck-memory", duckId, { duckId, entries: [...entries] })
       return { ok: true, payload: null }
@@ -457,6 +514,17 @@ export function openMock(
         .map((path) => ({ path }))
       return { ok: true, payload: { matches } }
     },
+    "file.read": ({ path }) => {
+      const text = files.get(path)
+      if (text === undefined) {
+        return { ok: false, error: { code: "not-found", message: `no file at ${path}` } }
+      }
+      return { ok: true, payload: { path, text, truncated: false } }
+    },
+    "file.write": ({ path, text }) => {
+      files.set(path, text)
+      return { ok: true, payload: { path, bytes: new TextEncoder().encode(text).byteLength } }
+    },
     "surface.action": () => ({ ok: true, payload: { kind: "handled", version: 1 } }),
     "surface.comment": (comment) => {
       // A comment is always accepted; one on a surface the mock never saw still
@@ -468,13 +536,47 @@ export function openMock(
       commitMessage(posted, false)
       return { ok: true, payload: null }
     },
-    install: () => ({
-      ok: false,
-      error: {
-        code: "unsupported",
-        message: "install is not available yet: no market source is loaded",
+    // A project with no source configured lists an empty catalog, and every
+    // command that needs a fetched source says so rather than inventing one (§9).
+    "market.list": () => ({ ok: true, payload: { entries: [] } }),
+    "market.inspect": () => unsourced("inspect"),
+    "market.install": () => unsourced("install"),
+    "market.uninstall": () => unsourced("uninstall"),
+    "market.update": () => unsourced("update"),
+    // A surface's bytes live with the core's store, so the mock names the gap
+    // rather than drawing an empty canvas (§6).
+    "surface.read": () => unanswerable("surface read"),
+    "surface.versions": ({ surfaceId }) => ({
+      ok: true,
+      payload: {
+        versions: [...documents.values()].flatMap((document) => {
+          if (document.kind !== "surface") return []
+          const parsed = SurfaceSchema.safeParse(document.body)
+          return parsed.success && parsed.data.id === surfaceId ? [parsed.data] : []
+        }),
       },
     }),
+    "skill.create": () => unanswerable("skill create"),
+    "skill.list": () => ({
+      ok: true,
+      payload: {
+        skills: [...documents.values()].flatMap((document) => {
+          if (document.kind !== "skill") return []
+          const parsed = InstalledSkillSchema.safeParse(document.body)
+          return parsed.success ? [parsed.data] : []
+        }),
+      },
+    }),
+    "prompt.resolve": () => unanswerable("prompt resolve"),
+    "replay.list": () => ({ ok: true, payload: { changes: [] } }),
+    "replay.run": () => unanswerable("replay"),
+    "reactions.list": () => ({ ok: true, payload: { records: [] } }),
+    "routine.run": () => unanswerable("routine run"),
+    "settings.get": () => unanswerable("settings get"),
+    "settings.set": () => unanswerable("settings set"),
+    "models.list": () => ({ ok: true, payload: { providers: [] } }),
+    "save.targets": () => ({ ok: true, payload: { targets: [] } }),
+    "save.run": () => unanswerable("save run"),
   }
 
   const answer = <K extends CommandName>(command: K, payload: CommandPayloads[K]): Reply<K> =>

@@ -1,0 +1,8 @@
+# What the shell carries: the compiled core and the folders beside it, written
+# by `scripts/build-core.ts` (`bun run build:desktop`), and never committed.
+src-tauri/core/
+# The Rust build output.
+src-tauri/target/
+# Screenshots taken while checking the window.
+.screens/
+src-tauri/gen/

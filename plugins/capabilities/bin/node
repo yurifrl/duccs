@@ -1,0 +1,67 @@
+#!/bin/sh
+# node -> bun shim (§7).
+#
+# The core is Bun and Node may not be installed, so a skill's `node …` call lands here: every
+# call is handed to Bun, except the three leading flags Bun would silently drop:
+#
+#   node --version|-v   Bun prints its own version; report the Node version Bun emulates.
+#   node --test [files] Bun drops --test and *runs* the file; map it to `bun test`.
+#   node --check FILE   Bun drops --check and *runs* the file; transpile instead, which parses
+#                       without executing, so a validator never becomes a runner.
+#
+# Any other leading flag is refused with a message and a non-zero exit: a dropped flag changes
+# what a script does, and this shim never drops one. `BUN_SHIM_TARGET` names the Bun to use.
+set -u
+
+BUN=${BUN_SHIM_TARGET:-}
+if [ -z "$BUN" ]; then
+  BUN=$(command -v bun 2>/dev/null || true)
+fi
+# A copy of this shim dropped beside a bun binary still works with no bun on the PATH.
+if [ -z "$BUN" ] && [ -x "$(dirname "$0")/bun" ]; then
+  BUN="$(dirname "$0")/bun"
+fi
+if [ -z "$BUN" ]; then
+  echo "node-shim: no bun found; set BUN_SHIM_TARGET to the bun binary" >&2
+  exit 127
+fi
+
+first=${1:-}
+case "$first" in
+  '')
+    # Bare `node` is a REPL. Bun prints its help instead of reading stdin forever, which is
+    # what the spike found; keep that, and say so on stderr.
+    echo "node-shim: no script given; Bun prints its help rather than a REPL" >&2
+    exec "$BUN"
+    ;;
+  --version|-v)
+    exec "$BUN" -e 'process.stdout.write(`v${process.versions.node}\n`)'
+    ;;
+  --test)
+    shift
+    exec "$BUN" test "$@"
+    ;;
+  --check)
+    shift
+    if [ $# -lt 1 ]; then
+      echo "node-shim: --check needs a file" >&2
+      exit 9
+    fi
+    # The transpiler parses ESM and TS syntax and prints nothing when the file is sound.
+    exec "$BUN" -e 'const fs = require("node:fs"); const file = process.argv[1]; new Bun.Transpiler({ loader: "tsx" }).transformSync(fs.readFileSync(file, "utf8"))' "$1"
+    ;;
+  -)
+    exec "$BUN" "$@"
+    ;;
+  --eval|-e|--print|-p|--watch|--watch-path|--input-type=*|--no-warnings|--enable-source-maps)
+    exec "$BUN" "$@"
+    ;;
+  -*)
+    echo "node-shim: node flag '$first' is not translated by this shim, and passing it to Bun" >&2
+    echo "node-shim: unchanged would change what the script does. Rewrite the call, or run bun." >&2
+    exit 9
+    ;;
+  *)
+    exec "$BUN" "$@"
+    ;;
+esac

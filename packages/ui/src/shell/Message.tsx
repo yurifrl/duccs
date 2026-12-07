@@ -1,4 +1,5 @@
-import type { Message, MessagePart, MessageRef } from "@duck/contracts"
+import type { ReactNode } from "react"
+import type { Message, MessagePart, MessageRef, SaveTargetInfo } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { DiffBlock } from "../blocks/Diff"
@@ -6,6 +7,7 @@ import { PartView } from "../catalog"
 import { palette } from "../theme"
 import { Markdown } from "../marks"
 import { Avatar, type Tint } from "./Avatar"
+import { SaveMenu } from "./SaveMenu"
 import { pressable } from "./pressable"
 
 /** Who wrote a message, as the room shows the head line (§3, §6). */
@@ -299,6 +301,9 @@ export function Message({
   names,
   replies,
   onReply,
+  saveTargets,
+  onSave,
+  renderSurface,
   live = false,
 }: {
   message: Message
@@ -306,6 +311,12 @@ export function Message({
   names: readonly string[]
   replies: number
   onReply: () => void
+  /** The registered save targets, when this message can be saved (§10). */
+  saveTargets?: readonly SaveTargetInfo[]
+  /** Reports the chosen target's id; the message itself writes nothing. */
+  onSave?: (targetId: string) => void
+  /** Draws a `data-surface` part in place; without it the part is its chip (§6). */
+  renderSurface?: (surfaceId: string, version?: number) => ReactNode
   live?: boolean
 }) {
   const mine = message.author === "you"
@@ -348,7 +359,7 @@ export function Message({
                 index === 0 && isText(part) ? (
                   <Lead key={index} text={part.text} />
                 ) : (
-                  <PartView key={index} part={part} />
+                  <PartView key={index} part={part} renderSurface={renderSurface} />
                 ),
               )}
               <Refs refs={message.refs ?? []} />
@@ -395,6 +406,11 @@ export function Message({
               {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "reply in thread"}
             </Text>
           </View>
+          {live || saveTargets === undefined || onSave === undefined ? null : (
+            <View marginLeft={8}>
+              <SaveMenu targets={saveTargets} onSave={onSave} />
+            </View>
+          )}
         </View>
       </View>
     </View>

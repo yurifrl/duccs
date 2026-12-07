@@ -82,23 +82,137 @@ export const MarketEntrySchema = z
   })
 export type MarketEntry = z.infer<typeof MarketEntrySchema>
 
-/** What installing an entry needs, found by inspecting the fetched source (§9). */
-export const InstallReportSchema = z.object({
-  entryId: z.string().min(1),
+/**
+ * What the catalog is filtered by (§9): one kind, a query, or both. `market.list`
+ * carries it as it stands, so the interface and a source read one shape.
+ */
+export const MarketQuerySchema = z.object({
+  kind: MarketEntryKindSchema.optional(),
+  query: z.string().optional(),
+})
+export type MarketQuery = z.infer<typeof MarketQuerySchema>
+
+/**
+ * What an install names (§9): a catalog row, or the link a person pasted, which
+ * resolves to a row by fetching it. One of the two, never both.
+ */
+export const MarketTargetSchema = z.union([
+  z.object({ entryId: z.string().min(1) }).strict(),
+  z.object({ source: z.string().min(1) }).strict(),
+])
+export type MarketTarget = z.infer<typeof MarketTargetSchema>
+
+/**
+ * What a target would install, read from the fetched source itself (§9): its
+ * kind, its name, the commit it resolves to, and what it needs. Install-time
+ * inspection is authoritative; nothing in the catalog repeats it.
+ */
+export const MarketInspectionSchema = z.object({
+  kind: MarketEntryKindSchema,
+  name: z.string().min(1),
+  /** The catalog row, when the target named one; absent for a link (§9). */
+  entryId: z.string().min(1).optional(),
+  /** The pinned commit the source resolved to. */
   commit: z.string().min(1),
-  /** The install-time inspection's finding; the catalog never repeats it. */
+  /** What installing it needs, found while inspecting it (§9). */
   needs: z.array(z.string()),
+})
+export type MarketInspection = z.infer<typeof MarketInspectionSchema>
+
+/**
+ * What `market.install` and `market.update` answer (§9): the inspection that
+ * preceded them, whether it landed, and the commit it replaced.
+ */
+export const InstallReportSchema = MarketInspectionSchema.extend({
   ok: z.boolean(),
+  /** The commit the update replaced; absent on a first install (§9). */
+  previousCommit: z.string().min(1).optional(),
 })
 export type InstallReport = z.infer<typeof InstallReportSchema>
 
-/** A marketplace source: a folder or repository of entries, registered by a plugin (§9). */
+/**
+ * One installed skill (§7, §9): the document behind `/skills/<name>`. Its
+ * `SKILL.md` is written from `name` and `description`, so a skill made in the app
+ * and one installed from a catalog are the same folder.
+ */
+export const InstalledSkillSchema = z.object({
+  name: z.string().min(1),
+  description: z.string(),
+  /** The folder the duck reaches at `/skills/<name>`. */
+  path: z.string().min(1),
+  /** Where it came from, when it was installed rather than written here (§9). */
+  source: MarketEntrySourceSchema.optional(),
+  /** The pinned commit it was installed at (§9). */
+  commit: z.string().min(1).optional(),
+  installedAt: z.number().int().nonnegative(),
+})
+export type InstalledSkill = z.infer<typeof InstalledSkillSchema>
+
+/** One installed plugin (§2, §9): the folder the host loads and whether it is on. */
+export const InstalledPluginSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  version: z.string().min(1),
+  /** The folder the host resolves the manifest against (§2). */
+  path: z.string().min(1),
+  source: MarketEntrySourceSchema.optional(),
+  commit: z.string().min(1).optional(),
+  installedAt: z.number().int().nonnegative(),
+  /** A disabled plugin stays installed and registers nothing (§9). */
+  enabled: z.boolean(),
+})
+export type InstalledPlugin = z.infer<typeof InstalledPluginSchema>
+
+/** The cached catalog (§9): the rows one source listed, at the commit it read them from. */
+export const MarketCatalogSchema = z.object({
+  commit: z.string().min(1),
+  entries: z.array(MarketEntrySchema),
+  at: z.number().int().nonnegative(),
+})
+export type MarketCatalog = z.infer<typeof MarketCatalogSchema>
+
+/**
+ * The marketplace fields a duck entry carries (§9), which a duck's own spec does
+ * not: the five a catalog row shows, plus its tier and its featured block.
+ */
+export const DuckEntryDraftSchema = z.object({
+  name: z.string().min(1),
+  tagline: z.string(),
+  description: z.string(),
+  author: z.string(),
+  license: z.string(),
+  tags: z.array(z.string()),
+  tier: MarketTierSchema.default("community"),
+  featured: FeaturedSchema.optional(),
+})
+export type DuckEntryDraft = z.infer<typeof DuckEntryDraftSchema>
+
+/**
+ * What `duck.export` answers (§9): the spec, which is the same shape a `duck`
+ * entry carries, and the entry fields a catalog adds around it.
+ */
+export const DuckExportSchema = z.object({
+  spec: DuckSpecSchema,
+  entry: DuckEntryDraftSchema,
+})
+export type DuckExport = z.infer<typeof DuckExportSchema>
+
 export interface MarketSource {
-  id: string
-  /** The rows this source lists. */
-  list(): Promise<MarketEntry[]>
-  /** One entry, fetched from the pinned commit. */
-  inspect(entryId: string): Promise<MarketEntry>
-  /** Installs at the pinned commit and reports what the source needed. */
-  install(entryId: string, commit: string): Promise<InstallReport>
+  /**
+   * A source answers the five `market.*` commands the host dispatches to it.
+   * The commands that act on a duck rather than a catalog — `duck.export`,
+   * `duck.import`, `skill.create`, `skill.list` — the registering plugin
+   * answers itself through `CoreServices.commands`, so a source holds no
+   * command table of its own.
+   */
+  /** The rows this source lists, filtered as the query asks (§9). */
+  list(query?: MarketQuery): Promise<MarketEntry[]>
+  /** What a row or a pasted link would install, read from the fetched source (§9). */
+  inspect(target: MarketTarget): Promise<MarketInspection>
+  /** Installs at the resolved commit and reports what the source needed (§9). */
+  install(target: MarketTarget): Promise<InstallReport>
+  /** Removes what an install put in place; the documents that named it go too (§9). */
+  uninstall(entryId: string): Promise<void>
+  /** Re-fetches a pinned source and installs what moved since (§9). */
+  update(entryId: string): Promise<InstallReport>
 }

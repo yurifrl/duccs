@@ -2,17 +2,22 @@ import { describe, expect, test } from "bun:test"
 import {
   CATALOG_COMPONENT_NAMES,
   type Capability,
-  type PromptSection,
   type Tool,
   PluginManifestSchema,
   PLUGIN_REGISTRATION_KINDS,
 } from "@duck/contracts"
 
-import register, { CAPABILITIES, PROMPT_SECTIONS } from "./index"
 import manifest from "../plugin.json"
+import register from "./index"
+import { fakeCore } from "./test-support"
 
-const registered = register()
+const registered = register(fakeCore().services)
+const CAPABILITIES: Capability[] = registered.capabilities ?? []
+const PROMPT_SECTIONS = registered.promptSections ?? []
 const TOOLS: Tool[] = CAPABILITIES.flatMap((capability) => capability.tools)
+
+/** The capabilities whose prompt section every duck reads the same way. */
+const STATIC = CAPABILITIES.filter((capability) => typeof capability.promptSection === "string")
 
 describe("the capabilities plugin", () => {
   test("carries a manifest the host accepts", () => {
@@ -27,21 +32,25 @@ describe("the capabilities plugin", () => {
     }
   })
 
-  test("registers the four capabilities built so far", () => {
-    expect(CAPABILITIES.map((capability) => capability.id)).toEqual([
-      "blocks",
-      "ask",
-      "ducks",
-      "memory",
-    ])
-    expect(registered.capabilities).toBe(CAPABILITIES)
+  test("registers every built-in capability the lifecycle needs", () => {
+    const ids = CAPABILITIES.map((capability) => capability.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const id of ["blocks", "ask", "ducks", "memory", "workspace", "files.read", "shell"]) {
+      expect(ids).toContain(id)
+    }
+    for (const id of ["docs", "save", "mcp", "html", "website", "markdown"]) {
+      expect(ids).toContain(id)
+    }
+    // `canvas` is built over the host's renderers, so it arrives with the static ones (§3, §6).
+    expect(ids).toContain("canvas")
   })
 
-  test("gives every capability a well-formed shape and a prompt section of its own", () => {
+  test("gives every capability a shape the sheet can render", () => {
     for (const capability of CAPABILITIES) {
       expect(capability.id.length).toBeGreaterThan(0)
+      expect(capability.description.length).toBeGreaterThan(0)
       expect(capability.tools.length).toBeGreaterThan(0)
-      expect(capability.promptSection.length).toBeGreaterThan(0)
+      expect(typeof capability.configSchema.safeParse).toBe("function")
       expect(["real", "recorded", "refused"]).toContain(capability.replay)
     }
   })
@@ -50,35 +59,41 @@ describe("the capabilities plugin", () => {
     expect(registered.tools).toBeUndefined()
 
     const names = TOOLS.map((tool) => tool.name)
+    expect(names.length).toBeGreaterThanOrEqual(requiredTools.length)
+    for (const name of requiredTools) expect(names).toContain(name)
     expect(new Set(names).size).toBe(names.length)
-    expect(names.sort()).toEqual([
-      "ask_duck",
-      "ask_user",
-      "forget",
-      "list_ducks",
-      "post_block",
-      "remember",
-    ])
   })
 
   test("gives every tool a schema the engine validates before the call runs", () => {
     for (const tool of TOOLS) {
-      expect(typeof tool.description).toBe("string")
+      expect(tool.name.length).toBeGreaterThan(0)
       expect(tool.description.length).toBeGreaterThan(0)
       expect(typeof tool.parameters.safeParse).toBe("function")
       expect(["rerun", "interrupt"]).toContain(tool.afterCrash)
     }
   })
 
-  test("registers one prompt section per capability, in the same order", () => {
-    expect(PROMPT_SECTIONS).toHaveLength(CAPABILITIES.length)
-    PROMPT_SECTIONS.forEach((section: PromptSection, index: number) => {
-      expect(section.id).toBe(`capability-${CAPABILITIES[index]?.id}`)
-      expect(section.text).toBe(CAPABILITIES[index]?.promptSection)
+  test("registers one prompt section per static capability, in the same order", () => {
+    expect(PROMPT_SECTIONS.map((section) => section.id)).toEqual(
+      STATIC.map((capability) => `capability-${capability.id}`),
+    )
+    PROMPT_SECTIONS.forEach((section, index) => {
+      expect(section.text).toBe(STATIC[index]?.promptSection as string)
     })
+
     const orders = PROMPT_SECTIONS.map((section) => section.order)
     expect([...orders].sort((a, b) => a - b)).toEqual(orders)
     expect(registered.promptSections).toBe(PROMPT_SECTIONS)
+
+    // A config-shaped section is the core's to resolve, so it is absent here rather than empty.
+    for (const capability of CAPABILITIES) {
+      if (typeof capability.promptSection === "function") {
+        expect(typeof capability.promptSection({})).toBe("string")
+        expect(PROMPT_SECTIONS.some((section) => section.id === `capability-${capability.id}`)).toBe(
+          false,
+        )
+      }
+    }
   })
 
   test("the blocks prompt is the blocks capability's section", () => {
@@ -93,3 +108,29 @@ describe("the capabilities plugin", () => {
     }
   })
 })
+
+/** The tool names §5 gives the app, so a rename or a dropped capability fails this suite. */
+const requiredTools = [
+  "post_block",
+  "ask_user",
+  "ask_duck",
+  "list_ducks",
+  "remember",
+  "forget",
+  "read",
+  "write",
+  "edit",
+  "list",
+  "search",
+  "read_file",
+  "list_files",
+  "search_files",
+  "bash",
+  "docs_fetch",
+  "docs_quote",
+  "save",
+  "mcp_call",
+  "canvas_create",
+  "canvas_patch",
+  "canvas_read",
+]

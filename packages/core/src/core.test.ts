@@ -47,8 +47,9 @@ interface CoreForOptions {
 
 /** The settings a test runs with: one default model, so a model duck resolves (§3, §11). */
 const SETTINGS: Settings = {
-  modelKeys: {},
+  providers: [{ id: "faux", hasKey: false }],
   defaultModel: { provider: "faux", model: "faux-1" },
+  capabilityDefaults: {},
   mcp: { servers: {} },
   saveFolders: {},
 }
@@ -195,11 +196,11 @@ describe("core", () => {
     await waitFor(() => socket.frames.length === 1, "the snapshot")
 
     client.receive(
-      JSON.stringify({
+JSON.stringify({
         v: 1,
         id: "req_i",
-        type: "install",
-        payload: { source: "nowhere", kind: "skill" },
+        type: "market.install",
+        payload: { source: "nowhere" },
       }),
     )
 

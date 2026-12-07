@@ -96,14 +96,18 @@ describe("PreviewSchema", () => {
 })
 
 describe("InstallReportSchema", () => {
-  test("a report carries the commit and what inspection found it needs (§9)", () => {
+  test("a report carries the inspection, whether it landed and the commit it replaced (§9)", () => {
     const report = InstallReportSchema.parse({
+      kind: "duck",
+      name: "starter-duck",
       entryId: "starter-duck",
       commit: "9f1c2d3",
       needs: ["bun"],
       ok: true,
+      previousCommit: "11aa22b",
     })
     expect(report.needs).toEqual(["bun"])
+    expect(report.previousCommit).toBe("11aa22b")
     expect(report.ok).toBe(true)
   })
 })

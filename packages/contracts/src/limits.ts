@@ -39,8 +39,20 @@ export const CATCH_UP_FILES_PER_ROOM = 20
 /** A file above this size is a change record that says it was too large to diff, in bytes (§4). */
 export const MAX_DIFF_FILE_BYTES = 1_048_576
 
+/** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
+export const MAX_EDIT_FILE_BYTES = 1_048_576
+
 /** A diff is computed in a pool of this many Workers (§11). */
 export const DIFF_WORKERS = 2
+
+/** One shell command runs for at most this long before the core stops it, in ms (§7). */
+export const MAX_TOOL_TIMEOUT_MS = 300_000
+
+/** A tool's output is cut at this many bytes and reported truncated (§7). */
+export const MAX_TOOL_OUTPUT_BYTES = 65_536
+
+/** A `list` or `search` answers at most this many entries (§7). */
+export const MAX_TOOL_LIST_ENTRIES = 500
 
 /** A room log segment closes at this many messages (§12). */
 export const SEGMENT_MAX_MESSAGES = 200
@@ -54,8 +66,47 @@ export const REACTION_RECORD_TTL_DAYS = 30
 /** The prompt workshop keeps this many change records per room (§8). */
 export const CHANGE_RECORDS_PER_ROOM = 50
 
+/** A routine's interval schedule never fires more often than this, in ms (§3). */
+export const MIN_SCHEDULE_MS = 60_000
+
 /** A tool that builds a surface commits progress at most once per this interval, in ms (§6). */
 export const SURFACE_PROGRESS_MIN_CALL_MS = 1000
+
+/** One file of a published page may be at most this large, in bytes (§6). */
+export const MAX_PAGE_FILE_BYTES = 1_048_576
+
+/** A published page may carry at most this many files (§6). */
+export const MAX_PAGE_FILES = 200
+
+/** A published page may be at most this large in total, in bytes (§6). */
+export const MAX_PAGE_BYTES = 8_388_608
+
+/** A shell command that sets no timeout of its own runs for at most this long, in ms (§7). */
+export const SHELL_TIMEOUT_MS = 120_000
+
+/** A read tool answers with at most this many bytes of one file, and says when it cut (§7). */
+export const MAX_TOOL_READ_BYTES = 1_048_576
+
+/** A search skips a file larger than this, in bytes (§4, §7). */
+export const MAX_SEARCH_FILE_BYTES = 1_048_576
+
+/** A search answers with at most this many files scanned (§4). */
+export const MAX_SEARCH_SCAN_FILES = 2000
+
+/** A search over the project's change records answers at most this many matches (§4). */
+export const MAX_SEARCH_MATCHES = 50
+
+/** A search tool scoped to one folder answers at most this many matches (§7). */
+export const MAX_TOOL_SEARCH_MATCHES = 200
+
+/** Fetching one doc page gives up after this long, in ms (§7). */
+export const DOC_FETCH_TIMEOUT_MS = 10_000
+
+/** A fetched doc page is cached this long, in ms (§7). */
+export const DOC_CACHE_TTL_MS = 600_000
+
+/** The docs tool caches at most this many pages (§7). */
+export const DOC_CACHE_MAX_PAGES = 32
 
 /** One connection waits this long on a busy database, in ms (§12). */
 export const SQLITE_BUSY_TIMEOUT_MS = 5000

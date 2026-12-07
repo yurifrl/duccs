@@ -39,6 +39,8 @@ describe("DuckPort", () => {
         seen.push(request)
         return { kind: "started", conversationId: "conv-1/dana", name: "Dana" }
       },
+      get: async () => undefined,
+      save: async () => {},
     }
 
     expect((await port.roster("room-1")).map((duck) => duck.id)).toEqual(["dana"])
@@ -58,6 +60,8 @@ describe("DuckPort", () => {
     const port: DuckPort = {
       roster: async () => [],
       call: async () => ({ kind: "refused", reason: "dana is already in this chain." }),
+      get: async () => undefined,
+      save: async () => {},
     }
     const outcome = await port.call({
       roomId: "room-1",
@@ -67,6 +71,22 @@ describe("DuckPort", () => {
       wait: "wait-2",
     })
     expect(outcome.kind).toBe("refused")
+  })
+
+  test("an installed duck entry lands as a real duck, read back by id (§3, §9)", async () => {
+    const saved = new Map<string, DuckSpec>()
+    const port: DuckPort = {
+      roster: async () => [...saved.values()],
+      call: async () => ({ kind: "refused", reason: "unused" }),
+      get: async (id) => saved.get(id),
+      save: async (spec) => {
+        saved.set(spec.id, spec)
+      },
+    }
+
+    expect(await port.get("dana")).toBeUndefined()
+    await port.save(SPEC)
+    expect((await port.get("dana"))?.name).toBe("Dana")
   })
 })
 
@@ -144,12 +164,9 @@ describe("SurfacePort", () => {
           placement: "tab",
           title: "Architecture",
           version: 1,
-          contentHash: "a",
-          bodyHash: "b",
-          at: 1,
+          sourceHash: "a",
         },
-        structure: {},
-        body: {},
+        source: {},
       }),
       write: async () => {
         throw new Error("not used")
@@ -166,6 +183,7 @@ describe("SurfacePort", () => {
           tabId: "t1",
           title: "Architecture",
           type: "canvas.json-render",
+          renderer: "json-render",
           surfaceId: "s1",
           ownerDuckId: "duck-1",
           version: 4,
@@ -179,10 +197,9 @@ describe("SurfacePort", () => {
       renderer: "json-render",
       placement: "tab",
       title: "Architecture",
-      structure: {},
-      body: {},
+      source: {},
     })
-    expect(created.surface.version).toBe(1)
+    expect(created.surface.sourceHash).toBe("a")
     expect((await port.promote("conv-1")).map((write) => write.id)).toEqual(["s1@4"])
     expect((await port.listTabs("room-1"))[0]?.type).toBe("canvas.json-render")
   })

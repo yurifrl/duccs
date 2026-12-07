@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  CATALOG_COMPONENT_DESCRIPTIONS,
   CATALOG_COMPONENT_NAMES,
+  CATALOG_DRAWABLE_NAMES,
+  CATALOG_LAYOUT_NAMES,
   CATALOG_PART_TYPES,
   CATALOG_PROPS_SCHEMAS,
   type CatalogBlock,
   CatalogBlockSchema,
   CodePropsSchema,
+  ColumnsPropsSchema,
   catalogPartType,
   DiffPropsSchema,
+  isCatalogLayout,
+  SectionPropsSchema,
 } from "../src/catalog"
 
 describe("catalog", () => {
@@ -69,5 +75,36 @@ describe("catalog", () => {
 
   test("requires a diff stat", () => {
     expect(() => DiffPropsSchema.parse({ file: "a", hunks: [] })).toThrow()
+  })
+})
+
+describe("layouts", () => {
+  test("every drawable type has a props schema and a one-line description (§6)", () => {
+    for (const name of CATALOG_DRAWABLE_NAMES) {
+      expect(CATALOG_PROPS_SCHEMAS[name]).toBeDefined()
+      expect(CATALOG_COMPONENT_DESCRIPTIONS[name].length).toBeGreaterThan(0)
+    }
+  })
+
+  test("a container names its children by id, never inline (§6)", () => {
+    const section = { title: "Latency", children: ["a", "b"] }
+    expect(SectionPropsSchema.parse(section)).toEqual(section)
+    expect(() => SectionPropsSchema.parse({ title: "Latency" })).toThrow()
+  })
+
+  test("a column's weight must be positive, since it is a share of the width (§6)", () => {
+    expect(ColumnsPropsSchema.parse({ weights: [1, 2], children: ["a", "b"] }).weights).toEqual([
+      1, 2,
+    ])
+    expect(() => ColumnsPropsSchema.parse({ weights: [0], children: ["a"] })).toThrow()
+  })
+
+  test("a container is drawn by a canvas and never leaves as a message part (§6)", () => {
+    expect(isCatalogLayout("section")).toBe(true)
+    expect(isCatalogLayout("code")).toBe(false)
+    expect(Object.keys(CATALOG_PART_TYPES)).not.toContain(CATALOG_LAYOUT_NAMES[0])
+    expect(() =>
+      CatalogBlockSchema.parse({ type: "data-section", data: { children: [] } }),
+    ).toThrow()
   })
 })

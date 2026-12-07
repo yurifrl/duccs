@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import { MAX_FANOUT_PER_SAVE } from "./limits"
 import type { Message, MessagePart } from "./message"
-import type { SurfaceAction, SurfaceComment } from "./surface"
+import { type SurfaceAction, type SurfaceComment, SurfaceRendererSchema } from "./surface"
 
 /** One room's identity and settings (§1, §4). */
 export const RoomSchema = z.object({
@@ -23,6 +23,11 @@ export const TabSchema = z.object({
   duckId: z.string().min(1).optional(),
   /** canvas.json-render, canvas.openui, html, markdown or files (§6). */
   type: z.string().min(1),
+  /**
+   * Set on a canvas tab: the renderer that draws its surface, recorded when the
+   * core writes the tab so no client reads it back out of `type` (§6).
+   */
+  renderer: SurfaceRendererSchema.optional(),
   title: z.string(),
 })
 export type Tab = z.infer<typeof TabSchema>

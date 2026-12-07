@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
-import type { SurfacePort } from "@duck/contracts"
-
 import { openDocumentStore } from "../storage/documents"
 import { migrate } from "../storage/migrations"
 import { quietLogger, scriptedEngine, testHost } from "../testing"
-import { openSurfaceStore, surfaceTabId } from "./surfaces"
+import { openSurfaceStore, type SurfaceStore, surfaceTabId } from "./surfaces"
 
 /** The conversation one duck runs in one room: the scope a draft belongs to (§6). */
 const CONVERSATION = "room_1#duck_1"
@@ -13,7 +11,7 @@ const CONVERSATION = "room_1#duck_1"
 const ROOM = "room_1"
 const DUCK = "duck_1"
 
-async function surfaceStore(): Promise<{ surfaces: SurfacePort; documents: ReturnType<typeof openDocumentStore> }> {
+async function surfaceStore(): Promise<{ surfaces: SurfaceStore; documents: ReturnType<typeof openDocumentStore> }> {
   const host = testHost()
   await migrate({ host, log: quietLogger() })
   const documents = openDocumentStore({ engine: scriptedEngine() })
@@ -29,13 +27,9 @@ describe("surfaces", () => {
       duckId: DUCK,
       renderer: "json-render",
       placement: "inline",
-      structure: { root: "a" },
-      body: { value: 1 },
+      source: { root: "a" },
     })
-    const second = await surfaces.write(first.surface.id, {
-      structure: { root: "b" },
-      body: { value: 2 },
-    })
+    const second = await surfaces.write(first.surface.id, { source: { root: "b" } })
 
     expect(first.surface.version).toBe(1)
     expect(second.surface.version).toBe(2)
@@ -44,17 +38,15 @@ describe("surfaces", () => {
     const v2 = await surfaces.read(first.surface.id, 2)
     const newest = await surfaces.read(first.surface.id)
 
-    expect(v1?.structure).toEqual({ root: "a" })
-    expect(v1?.body).toEqual({ value: 1 })
-    expect(v2?.structure).toEqual({ root: "b" })
-    expect(v2?.body).toEqual({ value: 2 })
+    expect(v1?.source).toEqual({ root: "a" })
+    expect(v2?.source).toEqual({ root: "b" })
     expect(newest?.surface.version).toBe(2)
     expect((await surfaces.versions(first.surface.id)).map((version) => version.version)).toEqual([
       1, 2,
     ])
   })
 
-  test("storing the same body twice writes one copy and reuses its hash", async () => {
+  test("writing the same source twice stores one copy and reuses its hash", async () => {
     const { surfaces } = await surfaceStore()
 
     const first = await surfaces.create({
@@ -62,19 +54,14 @@ describe("surfaces", () => {
       duckId: DUCK,
       renderer: "openui",
       placement: "inline",
-      structure: { root: "a" },
-      body: { rows: [1, 2, 3] },
+      source: { rows: [1, 2, 3] },
     })
-    const second = await surfaces.write(first.surface.id, {
-      structure: { root: "b" },
-      body: { rows: [1, 2, 3] },
-    })
+    const second = await surfaces.write(first.surface.id, { source: { rows: [1, 2, 3] } })
 
-    expect(second.surface.bodyHash).toBe(first.surface.bodyHash)
-    expect(second.surface.contentHash).not.toBe(first.surface.contentHash)
+    expect(second.surface.sourceHash).toBe(first.surface.sourceHash)
   })
 
-  test("a tab-placed surface owns one tab in the room, and only the newest version is listed", async () => {
+  test("a tab-placed surface owns one tab typed by its renderer, and only the newest version is listed", async () => {
     const { surfaces, documents } = await surfaceStore()
 
     const canvas = await surfaces.create({
@@ -83,10 +70,9 @@ describe("surfaces", () => {
       renderer: "html",
       placement: "tab",
       title: "Heap vs stack",
-      structure: { html: "<p>hi</p>" },
-      body: {},
+      source: { html: "<p>hi</p>" },
     })
-    await surfaces.write(canvas.surface.id, { structure: { html: "<p>v2</p>" }, body: {} })
+    await surfaces.write(canvas.surface.id, { source: { html: "<p>v2</p>" } })
 
     const tabs = await documents.list("tab")
     expect(tabs).toHaveLength(1)
@@ -95,14 +81,81 @@ describe("surfaces", () => {
       id: surfaceTabId(canvas.surface.id),
       roomId: ROOM,
       duckId: DUCK,
-      type: "canvas.html",
+      type: "html",
+      renderer: "html",
       title: "Heap vs stack",
     })
 
     const listed = await surfaces.list(ROOM)
     expect(listed).toHaveLength(1)
     expect(listed[0]?.surface.version).toBe(2)
-    expect(listed[0]?.structure).toEqual({ html: "<p>v2</p>" })
+    expect(listed[0]?.source).toEqual({ html: "<p>v2</p>" })
+  })
+
+  test("each renderer's tab carries its own type, and a canvas tab says which renderer draws it", async () => {
+    const { surfaces } = await surfaceStore()
+
+    const markdown = await surfaces.create({
+      roomId: ROOM,
+      duckId: DUCK,
+      renderer: "markdown",
+      placement: "tab",
+      title: "Notes",
+      source: "# hi",
+    })
+    const canvas = await surfaces.create({
+      roomId: ROOM,
+      duckId: DUCK,
+      renderer: "openui",
+      placement: "tab",
+      title: "Program",
+      source: { program: [] },
+    })
+
+    const tabs = await surfaces.listTabs(ROOM)
+    const bySurface = new Map(tabs.map((tab) => [tab.surfaceId, tab]))
+    expect(bySurface.get(canvas.surface.id)).toEqual({
+      tabId: surfaceTabId(canvas.surface.id),
+      title: "Program",
+      type: "canvas.openui",
+      renderer: "openui",
+      surfaceId: canvas.surface.id,
+      ownerDuckId: DUCK,
+      version: 1,
+    })
+    expect(bySurface.get(markdown.surface.id)).toEqual({
+      tabId: surfaceTabId(markdown.surface.id),
+      title: "Notes",
+      type: "markdown",
+      renderer: "markdown",
+      surfaceId: markdown.surface.id,
+      ownerDuckId: DUCK,
+      version: 1,
+    })
+  })
+
+  test("a site surface keeps the frame it was created with and stores no source", async () => {
+    const { surfaces } = await surfaceStore()
+
+    const site = await surfaces.create({
+      roomId: ROOM,
+      duckId: DUCK,
+      renderer: "html",
+      placement: "tab",
+      title: "Docs",
+      source: {},
+      frame: { url: "https://example.com/docs", allow: "https://example.com" },
+    })
+
+    expect(site.surface.frame).toEqual({
+      url: "https://example.com/docs",
+      allow: "https://example.com",
+    })
+    expect(site.source).toEqual({})
+
+    // A version written after it keeps framing the same address (§6).
+    const next = await surfaces.write(site.surface.id, { source: {} })
+    expect(next.surface.frame?.url).toBe("https://example.com/docs")
   })
 
   test("an inline surface creates no tab", async () => {
@@ -113,8 +166,7 @@ describe("surfaces", () => {
       duckId: DUCK,
       renderer: "json-render",
       placement: "inline",
-      structure: { root: "a" },
-      body: {},
+      source: { root: "a" },
     })
 
     expect(await documents.list("tab")).toEqual([])
@@ -127,30 +179,44 @@ describe("surfaces", () => {
       duckId: DUCK,
       renderer: "json-render",
       placement: "tab",
-      structure: { root: "a" },
-      body: { value: 1 },
+      source: { root: "a" },
     })
 
-    await surfaces.draft(CONVERSATION, canvas.surface.id, {
-      structure: { root: "b" },
-      body: { value: 2 },
-    })
+    await surfaces.draft(CONVERSATION, canvas.surface.id, { source: { root: "b" } })
     const drafting = await surfaces.read(canvas.surface.id)
     expect(drafting?.surface.version).toBe(1)
     expect(drafting?.surface.draft).toBeDefined()
-    expect(drafting?.structure).toEqual({ root: "b" })
-    expect(drafting?.body).toEqual({ value: 2 })
+    expect(drafting?.source).toEqual({ root: "b" })
 
     await documents.commit({ documents: await surfaces.promote(CONVERSATION) })
 
     const promoted = await surfaces.read(canvas.surface.id)
     expect(promoted?.surface.version).toBe(2)
     expect(promoted?.surface.draft).toBeUndefined()
-    expect(promoted?.structure).toEqual({ root: "b" })
+    expect(promoted?.source).toEqual({ root: "b" })
     expect((await surfaces.versions(canvas.surface.id)).map((held) => held.version)).toEqual([1, 2])
 
     // The call promoted once, and a second settle of the same call writes nothing (§6 step 4).
     expect(await surfaces.promote(CONVERSATION)).toEqual([])
+  })
+
+  test("a discarded draft leaves the published version in place", async () => {
+    const { surfaces } = await surfaceStore()
+    const canvas = await surfaces.create({
+      roomId: ROOM,
+      duckId: DUCK,
+      renderer: "json-render",
+      placement: "tab",
+      source: { root: "a" },
+    })
+
+    await surfaces.draft(CONVERSATION, canvas.surface.id, { source: { root: "dead" } })
+    await surfaces.discard(CONVERSATION)
+
+    const after = await surfaces.read(canvas.surface.id)
+    expect(after?.surface.version).toBe(1)
+    expect(after?.surface.draft).toBeUndefined()
+    expect(after?.source).toEqual({ root: "a" })
   })
 
   test("a new version marks the tab that shows it unseen", async () => {
@@ -160,8 +226,7 @@ describe("surfaces", () => {
       duckId: DUCK,
       renderer: "html",
       placement: "tab",
-      structure: { html: "<p>hi</p>" },
-      body: {},
+      source: { html: "<p>hi</p>" },
     })
 
     const unread = await documents.list("unread")

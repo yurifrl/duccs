@@ -26,7 +26,13 @@ const model = { provider: faux.provider.id, model: faux.getModel().id }
 const running = await start({
   project,
   models,
-  settings: { modelKeys: {}, mcp: { servers: {} }, saveFolders: {}, defaultModel: model },
+  settings: {
+    providers: [],
+    capabilityDefaults: {},
+    mcp: { servers: {} },
+    saveFolders: {},
+    defaultModel: model,
+  },
 })
 
 process.stdout.write(

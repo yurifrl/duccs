@@ -1,26 +1,54 @@
 import { z } from "zod"
 
-/** The three canvas renderers (§6); a markdown tab holds text, not a surface. */
-export const SURFACE_RENDERERS = ["json-render", "openui", "html"] as const
+/**
+ * The four surface renderers (§6). `json-render` and `openui` draw a canvas a
+ * duck composes; `html` publishes a page and `markdown` writes text beside the
+ * chat. A tab of any of them is a surface.
+ */
+export const SURFACE_RENDERERS = ["json-render", "openui", "html", "markdown"] as const
 export const SurfaceRendererSchema = z.enum(SURFACE_RENDERERS)
 export type SurfaceRenderer = z.infer<typeof SurfaceRendererSchema>
+
+/** The renderers a duck may compose freely in a canvas tab (§3, §6). */
+export const CANVAS_RENDERERS = ["json-render", "openui"] as const
+export const CanvasRendererSchema = z.enum(CANVAS_RENDERERS)
+export type CanvasRenderer = z.infer<typeof CanvasRendererSchema>
 
 /** A block is an inline surface; a canvas is a tab surface. Placement is the difference (§6). */
 export const SurfacePlacementSchema = z.enum(["inline", "tab"])
 export type SurfacePlacement = z.infer<typeof SurfacePlacementSchema>
 
-/** A draft body, written by a canvas's progress commits (§6 step 2). */
+/** A draft, written by a canvas's progress commits (§6 step 2). */
 export const SurfaceDraftSchema = z.object({
-  /** The structure those commits wrote. */
-  contentHash: z.string().min(1),
-  /** The body they wrote. */
-  bodyHash: z.string().min(1),
+  /** The source those commits wrote. */
+  sourceHash: z.string().min(1),
   /** Epoch ms of the last progress write. */
   at: z.number().int().nonnegative(),
 })
 export type SurfaceDraft = z.infer<typeof SurfaceDraftSchema>
 
-/** One surface version. A body is stored once and pointed at by hash (§6). */
+/**
+ * What a surface frames when it shows an outside site instead of publishing a
+ * page (§6): the address its frame points at and the origin the client's own
+ * policy must allow. A site surface publishes no files, so it is a frame and a
+ * title, and its `source` is empty.
+ */
+export const SurfaceSiteSchema = z
+  .object({
+    url: z.string().min(1),
+    /** The origin the frame may reach; the client checks its own policy against it. */
+    allow: z.string().min(1),
+  })
+  .strict()
+export type SurfaceSite = z.infer<typeof SurfaceSiteSchema>
+
+/**
+ * One surface version. What it stores is one thing, its `source`: the bytes a
+ * renderer validates, patches and draws, whether that is a json-render spec, an
+ * OpenUI program or a page (§6). The bytes live once and the version points at
+ * them by hash. A site surface stores no bytes at all: its `frame` is the
+ * address, and its source is empty.
+ */
 export const SurfaceSchema = z.object({
   id: z.string().min(1),
   roomId: z.string().min(1),
@@ -28,13 +56,17 @@ export const SurfaceSchema = z.object({
   renderer: SurfaceRendererSchema,
   placement: SurfacePlacementSchema,
   title: z.string(),
+  /** The version this body is; the frame URL's `page` and its `surface.read` name it (§6). */
   version: z.number().int().nonnegative(),
-  /** This version's structure. */
-  contentHash: z.string().min(1),
-  /** The bytes it points at. */
-  bodyHash: z.string().min(1),
+  /** The hash of this version's source, which `surface.read` resolves. */
+  sourceHash: z.string().min(1),
   /**
-   * The body the progress commits wrote for the version after this one (§6 step
+   * What the tab frames instead of a published page (§6): set on a site surface,
+   * whose frame points at the address and publishes no files.
+   */
+  frame: SurfaceSiteSchema.optional(),
+  /**
+   * The draft the progress commits wrote for the version after this one (§6 step
    * 2), kept off the version list until step 4 promotes it.
    */
   draft: SurfaceDraftSchema.optional(),
@@ -112,6 +144,12 @@ export const SurfaceFrameSchema = z.discriminatedUnion("kind", [
 ])
 export type SurfaceFrame = z.infer<typeof SurfaceFrameSchema>
 
+/** The file a published page opens with; every page folder has one at its root (§6). */
+export const PAGE_ENTRY = "index.html"
+
+/** The manifest a published folder may carry, at its root (§6). */
+export const PAGE_MANIFEST = "page.json"
+
 /**
  * A published page's `page.json`, written into its folder at publish time: the
  * origins its own bytes may reach, which the core turns into the page's CSP
@@ -127,30 +165,27 @@ export const PageManifestSchema = z.object({
 export type PageManifest = z.infer<typeof PageManifestSchema>
 
 /**
- * The arguments of `canvas_create` (§5, §6). The capability replaces
- * `structure` with the renderer's own schema, so a duck's call is validated
- * against the library it draws with.
+ * The arguments of `canvas_create` (§5, §6). The capability replaces `source`
+ * with the renderer's own schema, so a duck's call is validated against the
+ * library it draws with.
  */
 export const CanvasCreateArgsSchema = z.object({
   title: z.string(),
-  /** The renderer's structure. */
-  structure: z.unknown(),
-  /** The data the structure points at. */
-  body: z.unknown(),
+  /** What the renderer stores, patches and draws: its spec, its program or its page. */
+  source: z.unknown(),
 })
 export type CanvasCreateArgs = z.infer<typeof CanvasCreateArgsSchema>
 
 /**
  * The arguments of `canvas_patch` (§5, §6). The capability replaces `patch`
  * with the renderer's patch input, so each library's edit language stays its
- * own.
+ * own. Nothing but the patch crosses: the source it edits comes from the
+ * surface's newest version.
  */
 export const CanvasPatchArgsSchema = z.object({
   surfaceId: z.string().min(1),
   /** The renderer's patch. */
   patch: z.unknown(),
-  /** The data it points at, when the patch changes it too. */
-  body: z.unknown().optional(),
 })
 export type CanvasPatchArgs = z.infer<typeof CanvasPatchArgsSchema>
 
@@ -161,36 +196,65 @@ export const CanvasReadArgsSchema = z.object({
 })
 export type CanvasReadArgs = z.infer<typeof CanvasReadArgsSchema>
 
-/** What a canvas write answers: the version it wrote and where its elements are (§5, §6). */
-export const CanvasWriteResultSchema = z.object({
+/**
+ * What a canvas write answers (§5, §6): where it landed, or why it wrote
+ * nothing. A renderer that refuses a source says so in its own words, and the
+ * duck reads that as its tool's result — never as a failed call.
+ */
+export const CanvasWriteResultSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    surfaceId: z.string().min(1),
+    version: z.number().int().nonnegative(),
+    /** Every element id the written source declares, so an action may name one. */
+    elementIds: z.array(z.string().min(1)),
+  }),
+  z.object({
+    ok: z.literal(false),
+    /** Why it refused the source, one line each, for the duck to fix and resend. */
+    errors: z.array(z.string().min(1)),
+  }),
+])
+export type CanvasWriteResult = z.infer<typeof CanvasWriteResultSchema>
+
+/** What `canvas_read` answers: the version, the renderer and the source to reason over (§5, §6). */
+export const CanvasReadResultSchema = z.object({
   surfaceId: z.string().min(1),
   version: z.number().int().nonnegative(),
   elementIds: z.array(z.string().min(1)),
-})
-export type CanvasWriteResult = z.infer<typeof CanvasWriteResultSchema>
-
-/** What `canvas_read` answers: the version, the renderer and the body to reason over (§5, §6). */
-export const CanvasReadResultSchema = CanvasWriteResultSchema.extend({
   renderer: SurfaceRendererSchema,
   title: z.string(),
-  structure: z.unknown(),
-  body: z.unknown(),
+  source: z.unknown(),
 })
 export type CanvasReadResult = z.infer<typeof CanvasReadResultSchema>
 
 /** The `canvas` capability's config: the renderer this duck's canvases draw with (§3, §6). */
-export const CanvasCapabilityConfigSchema = z.object({ renderer: SurfaceRendererSchema })
+export const CanvasCapabilityConfigSchema = z.object({ renderer: CanvasRendererSchema })
 export type CanvasCapabilityConfig = z.infer<typeof CanvasCapabilityConfigSchema>
 
-/**
- * The tab type a canvas gets (§6): `canvas.<renderer>`. The core writes the tab
- * with it and the client reads the renderer back out of it, so the two spell it
- * once.
- */
-export const CANVAS_TAB_PREFIX = "canvas."
-export function canvasTabType(renderer: SurfaceRenderer): string {
-  return `${CANVAS_TAB_PREFIX}${renderer}`
+/** The tab type ids of the built-in surfaces (§6): the core writes them, the client matches them. */
+export const MARKDOWN_TAB_TYPE = "markdown"
+export const HTML_TAB_TYPE = "html"
+
+/** The tab type id each renderer's surface gets (§6). */
+export const TAB_TYPE_OF_RENDERER: Record<SurfaceRenderer, string> = {
+  "json-render": "canvas.json-render",
+  openui: "canvas.openui",
+  html: HTML_TAB_TYPE,
+  markdown: MARKDOWN_TAB_TYPE,
 }
+
+/**
+ * The tab type a surface's tab carries (§6). Written once here, so the core never
+ * builds an id by hand and the client never reads a renderer back out of one: a
+ * renderer is known from the surface, and the tab type from this map.
+ */
+export function tabTypeOf(renderer: SurfaceRenderer): string {
+  return TAB_TYPE_OF_RENDERER[renderer]
+}
+
+/** The prefix the two canvas tab ids share (§6); no other tab type uses it. */
+export const CANVAS_TAB_PREFIX = "canvas."
 
 /** The inputs a new surface is created with (§6). */
 export interface SurfaceInput {
@@ -199,32 +263,48 @@ export interface SurfaceInput {
   renderer: SurfaceRenderer
   placement: SurfacePlacement
   title?: string
-  /** The layout: what the renderer walks. */
-  structure: unknown
-  /** The data it points at. */
-  body: unknown
+  /**
+   * What the renderer stores, patches and draws; empty for a site surface, whose
+   * frame is the address it shows (§6).
+   */
+  source: unknown
+  /** Set when the surface shows an outside site rather than a published page (§6). */
+  frame?: SurfaceSite
 }
 
-/** What a write publishes: the next version's layout, data and title (§6). */
+/** What a write publishes: the next version's source and title (§6). */
 export interface SurfaceWriteInput {
-  structure: unknown
-  body: unknown
+  source: unknown
   title?: string
 }
 
-/** One surface version with the bytes it resolves to (§6). */
+/** One surface version with the source it resolves to (§6). */
 export interface StoredSurface {
   surface: Surface
-  structure: unknown
-  body: unknown
+  source: unknown
 }
+
+/**
+ * What `surface.read` answers (§6, §11): one version as a document, the source
+ * its hash resolves to, and the element ids an action or comment may name. The
+ * frame a site surface shows travels in `surface.frame`, so a client that draws
+ * a live site needs no second read.
+ */
+export const SurfaceReadReplySchema = z.object({
+  surface: SurfaceSchema,
+  source: z.unknown(),
+  elementIds: z.array(z.string().min(1)),
+})
+export type SurfaceReadReply = z.infer<typeof SurfaceReadReplySchema>
 
 /** One canvas tab, the duck that owns it and the version it shows (§6). */
 export interface CanvasTab {
   tabId: string
   title: string
-  /** `canvas.<renderer>`. */
+  /** The tab type the surface's renderer maps to, from `tabTypeOf` (§6). */
   type: string
+  /** The renderer that draws it, so a client never infers one from the id (§6). */
+  renderer: SurfaceRenderer
   surfaceId: string
   ownerDuckId: string
   version: number

@@ -1,13 +1,23 @@
 import { z } from "zod"
 
-import type { CatalogComponentName } from "./catalog"
+import type { CatalogDrawableName } from "./catalog"
 import type { Capability, DuckDriver, DuckSpec, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
 import type { SaveTarget } from "./save"
-import type { DuckPort, SurfacePort, TurnPort } from "./services"
-import type { SurfaceRenderer } from "./surface"
+import type {
+  Commands,
+  DuckPort,
+  MarketPort,
+  SavePort,
+  SkillPort,
+  StatePort,
+  SurfacePort,
+  TurnPort,
+} from "./services"
+import type { ProjectPaths } from "./settings"
+import type { SurfaceFrame, SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
 
@@ -70,19 +80,96 @@ export interface Plugin extends PluginManifest {
   registers?: PluginRegistrations
 }
 
-/** The core half of a catalog type: its prompt, its schema check and its patch path (§6). */
+/** The two folders a plugin is read from (§2). */
+export const PLUGIN_ORIGINS = ["bundled", "installed"] as const
+export const PluginOriginSchema = z.enum(PLUGIN_ORIGINS)
+export type PluginOrigin = z.infer<typeof PluginOriginSchema>
+
+/** Where a plugin stops when it cannot load (§2): its manifest, its module, its registrations. */
+export const PLUGIN_LOAD_STAGES = ["manifest", "module", "registrations"] as const
+export const PluginLoadStageSchema = z.enum(PLUGIN_LOAD_STAGES)
+export type PluginLoadStage = z.infer<typeof PluginLoadStageSchema>
+
+/** The ids a plugin was granted, by kind: what the host resolved for it (§2). */
+export const PluginRegistrationIdsSchema = z.record(
+  PluginRegistrationKindSchema,
+  z.array(z.string().min(1)),
+)
+export type PluginRegistrationIds = z.infer<typeof PluginRegistrationIdsSchema>
+
+/** A plugin that loaded: where it was read from and the ids it was granted (§2). */
+export const LoadedPluginSchema = z.object({
+  id: z.string().min(1),
+  /** The folder the module was read from. */
+  dir: z.string().min(1),
+  origin: PluginOriginSchema,
+  registers: PluginRegistrationIdsSchema,
+})
+export type LoadedPlugin = z.infer<typeof LoadedPluginSchema>
+
+/** A plugin that did not load: the folder, where it stopped and why, in one line (§2). */
+export const PluginFailureSchema = z.object({
+  dir: z.string().min(1),
+  /** Known once the manifest parsed. */
+  id: z.string().min(1).optional(),
+  origin: PluginOriginSchema,
+  stage: PluginLoadStageSchema,
+  reason: z.string().min(1),
+})
+export type PluginFailure = z.infer<typeof PluginFailureSchema>
+
+/**
+ * One plugin's line in the load report (§2): loaded with the ids it was
+ * granted, or stopped with the stage and reason. A plugin loads whole or not at
+ * all, so a refused one carries no ids.
+ */
+export const PluginLoadReportSchema = z.union([
+  z.object({ ok: z.literal(true), plugin: LoadedPluginSchema }).strict(),
+  z.object({ ok: z.literal(false), failure: PluginFailureSchema }).strict(),
+])
+export type PluginLoadReport = z.infer<typeof PluginLoadReportSchema>
+
+/**
+ * The loader, so a plugin installs or removes another one without a restart
+ * (§2, §9). Installing a plugin is loading its folder; the report says whether
+ * it loaded, and the load is refused before any registration is committed.
+ */
+export interface PluginPort {
+  /** Loads one folder and answers its line in the load report (§2). */
+  load(dir: string): Promise<PluginLoadReport>
+  /** Unloads one plugin by id, idempotently: a second call does nothing (§2). */
+  unload(id: string): Promise<void>
+  /** Every plugin the host holds, loaded or refused, one report each (§2). */
+  list(): Promise<PluginLoadReport[]>
+}
+
+/** What a plugin reaches by id from a table another plugin filled (§2, §6). */
+export interface Registry<T> {
+  /** The registration under one id, or `undefined` when no plugin registered it. */
+  get(id: string): T | undefined
+}
+
+/** What a renderer's patch answers (§5, §6): the source it produced, or why it refused. */
+export interface RendererPatch {
+  /** The source after the patch; absent when `errors` is not empty. */
+  source?: unknown
+  /** What stopped the patch, one line each; empty when it applied. */
+  errors: string[]
+}
+
+/** The core half of a canvas renderer: its prompt, its schema check and its patch path (§6). */
 export interface Renderer {
   /** The renderer id, such as `render-json-render`. */
   id: string
   /** The canvas renderer this core half serves. */
   renderer: SurfaceRenderer
-  /** The catalog components it can draw. */
-  components: CatalogComponentName[]
+  /** Every type it can draw, the layout containers included. */
+  components: CatalogDrawableName[]
   /**
-   * The structure a canvas holds, as a duck writes it: `canvas_create`'s
-   * `structure` is validated with this schema (§5, §6).
+   * The source a canvas holds, as a duck writes it: `canvas_create`'s `source`
+   * is validated with this schema (§5, §6).
    */
-  structure: z.ZodTypeAny
+  source: z.ZodTypeAny
   /**
    * One edit in this library's own language: `canvas_patch`'s `patch` is
    * validated with this schema (§5, §6).
@@ -90,12 +177,15 @@ export interface Renderer {
   patchInput: z.ZodTypeAny
   /** The prompt text that tells a duck what this renderer draws. */
   prompt(): string
-  /** Validation errors, empty when the body is valid. */
-  validate(body: unknown): string[]
-  /** Applies one patch to a body and returns the body (§6). */
-  patch(body: unknown, patch: unknown): unknown
-  /** Every element id in a body, so an action can name one. */
-  elementIds(body: unknown): string[]
+  /** Validation errors for a source, one line each, empty when it is valid (§6). */
+  validate(source: unknown): string[]
+  /**
+   * Applies one patch and answers the source it produced, or why it refused
+   * (§6). Never throws: a refusal is a result the duck reads and fixes.
+   */
+  patch(source: unknown, patch: unknown): RendererPatch
+  /** Every element id the source declares, so an action or comment can name one. */
+  elementIds(source: unknown): string[]
 }
 
 /** What a tab may show, and optionally which renderer draws it (§6). */
@@ -117,8 +207,12 @@ export interface TriggerKind {
 /** Durable work the engine runs, such as the watcher or one schedule timer (§5). */
 export interface TaskDefinition {
   id: string
-  /** Arms the task and returns the function that disarms it. */
-  start(services: CoreServices): () => void
+  /**
+   * Arms the task and returns the function that disarms it. `state` is this
+   * plugin's own durable store, so a schedule timer that must not fire twice
+   * after a cold restart keeps its last-fired time there, not in memory (§2, §5).
+   */
+  start(services: CoreServices, state: StatePort): () => void
 }
 
 /** Serves a plugin's own files, published pages and market previews (§6, §9). */
@@ -131,30 +225,31 @@ export interface PageServer {
    * Publishes one version's page folder: the files are written under
    * `<pubDir>/<surfaceId>/v<version>` and `page` then serves them (§6). A
    * renderer that draws a page rather than a mounted body calls this when its
-   * version is promoted, and a `page.json` among the files names the origins
-   * the page may reach or frame.
+   * version is promoted. The folder must carry `PAGE_ENTRY` at its root, may
+   * carry `PAGE_MANIFEST` beside it, and is refused beyond `MAX_PAGE_FILES`,
+   * `MAX_PAGE_FILE_BYTES` or `MAX_PAGE_BYTES` — the same limits the capability
+   * reads a duck's folder under, so a page never publishes what it could not read.
    */
   publish(surfaceId: string, version: number, files: Readonly<Record<string, string>>): void
+  /**
+   * Serves a market entry's preview folder, before anything is installed (§9):
+   * the files land under `<pubDir>/preview/<entryId>` and the answer is the
+   * frame the client mounts, with the nonce its bridge needs. Refused beyond
+   * the same page limits as `publish`, so a preview never frames what a page
+   * could not hold.
+   */
+  preview(entryId: string, files: Readonly<Record<string, string>>): SurfaceFrame
 }
 
 /** What the host hands a plugin, and nothing else (§2). */
 export interface CoreServices {
-  /** The registrations the host resolved, addressed by the plugin that owns them. */
-  ids: {
-    drivers: string[]
-    tools: string[]
-    capabilities: string[]
-    /** The `duck-spec` ids the plugin ships and the host seeded (§2, §3). */
-    ducks: string[]
-    renderers: string[]
-    tabTypes: string[]
-    triggers: string[]
-    promptSections: string[]
-    saveTargets: string[]
-    marketSources: string[]
-    hooks: string[]
-    tasks: string[]
-  }
+  /**
+   * The registrations the host resolved, by the kind they were registered as:
+   * the same shape a load report carries (§2).
+   */
+  ids: PluginRegistrationIds
+  /** The project's data layout, already resolved, so no plugin rebuilds it (§7, §9). */
+  paths: ProjectPaths
   engine: Engine
   /** The watch tables behind the watcher (§4, §12). */
   watch: WatchPort
@@ -165,6 +260,22 @@ export interface CoreServices {
   /** The version store behind a canvas, so a capability owns no table (§6). */
   surfaces: SurfacePort
   pages: PageServer
+  /** This plugin's durable key-value, scoped to it by the host (§2, §5). */
+  state: StatePort
+  /** Registers a wire command no core handler answers (§11). */
+  commands: Commands
+  /** The registered save targets behind `save.*` (§10). */
+  save: SavePort
+  /** The installed skills behind `/skills/<name>` (§7, §9). */
+  skills: SkillPort
+  /** The registered market sources, behind `market.*` and `duck.import` (§9). */
+  market: MarketPort
+  /** The loader, so a plugin installs or removes another without a restart (§2, §9). */
+  plugins: PluginPort
+  /** A registered renderer's core half, by the id a canvas names (§6). */
+  renderers: Registry<Renderer>
+  /** A registered tab type, by the id a canvas names (§6). */
+  tabTypes: Registry<TabType>
   /**
    * Unregisters what this plugin registered, idempotently: the plugin calls it
    * itself on teardown, and the host calls the same path when the plugin is

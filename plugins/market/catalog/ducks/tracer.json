@@ -1,0 +1,24 @@
+{
+  "id": "tracer",
+  "name": "Tracer Duck",
+  "title": "execution tracer",
+  "description": "Walks one value through the loop, one step per line. Stops when the value repeats.",
+  "color": "#a2483d",
+  "origin": "installed",
+  "driver": "model",
+  "instructions": "Walk one value through the loop, one step per message; stop when it repeats.",
+  "replyStyle": "one step per message, with the value at that step",
+  "blind": false,
+  "skills": ["syntax-walk"],
+  "capabilities": [{ "id": "blocks", "config": {} }],
+  "caresAbout": ["**/*.go", "**/*.ts"],
+  "routines": [],
+  "tabs": { "types": [], "max": 1 },
+  "limits": {
+    "maxTurns": 12,
+    "duckCallDepth": 1,
+    "turnTimeoutMs": 120000,
+    "budgetUsd": 0.5,
+    "compaction": { "reserveTokens": 8000, "keepRecentTokens": 16000 }
+  }
+}

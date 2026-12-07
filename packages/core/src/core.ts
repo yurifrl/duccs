@@ -4,6 +4,11 @@ import { z } from "zod"
 
 import {
   type ChangeCursor,
+  type CommandName,
+  type CommandPayloads,
+  type CommandReplies,
+  type PluginCommandName,
+  COMMAND_NAMES,
   type CoreServices,
   DOCUMENT_KINDS,
   type DocumentEnvelope,
@@ -12,9 +17,9 @@ import {
   type EngineStorage,
   type PageServer,
   type PluginViewRef,
-  REACTION_RECORD_TTL_DAYS,
   type Project,
   type ProjectPaths,
+  REACTION_RECORD_TTL_DAYS,
   type RegisteredCapability,
   type RegisteredTabType,
   type Room,
@@ -27,6 +32,7 @@ import {
 import {
   CommandUnavailableError,
   createCommandTable,
+  type CommandHandler,
   type CommandTable,
 } from "./client/commands"
 import { type ClientHub, type SnapshotPayload, createClientHub } from "./client/connection"
@@ -195,7 +201,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       owner: async (conversationId) => {
         const { roomId, duckId } = parseConversation(conversationId)
         const spec = await registry.get(duckId)
-        return spec === undefined ? undefined : { spec, mounts: mountsFor(spec, { roomId, paths }) }
+        if (spec === undefined) return undefined
+        return {
+          spec,
+          mounts: mountsFor(spec, { roomId, paths }),
+          config: (toolName) => {
+            for (const cap of Object.values(catalog.capabilities)) {
+              if (cap.tools.some((t) => t.name === toolName)) {
+                const grant = spec.capabilities?.find((g) => g.id === cap.id)
+                return grant?.config
+              }
+            }
+            return undefined
+          },
+        }
       },
       // A call that drafted a surface publishes it with the call's own result, so a
       // version never lands without the part that names it (§6 step 4).
@@ -227,7 +246,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         : { defaultModel: options.settings.defaultModel }),
     })
 
-    const ports = createDuckPorts({ engine, session, waits, log, roster })
+    const ports = createDuckPorts({ engine, session, waits, log, registry, roster })
 
     const watch = openWatchStore({
       host,
@@ -241,6 +260,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
     })
 
+    const commands = createCommandTable()
+
     const services: Omit<CoreServices, "ids" | "unload"> = {
       engine,
       pages: options.pages,
@@ -248,6 +269,44 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ducks: ports.ducks,
       turns: ports.turns,
       surfaces,
+      paths,
+      renderers: { get: (id: string) => tables.renderers[id] },
+      tabTypes: { get: (id: string) => tables.tabTypes[id] },
+      save: {
+        targets: () =>
+          Object.values(tables.saveTargets).map((t) => ({ id: t.id, name: t.name })),
+        run: async () => {
+          throw new CommandUnavailableError("save.run is not implemented")
+        },
+      },
+      skills: {
+        installed: async () => [],
+        pathOf: async () => undefined,
+        changed: () => {},
+      },
+      market: {
+        sources: () => Object.values(tables.marketSources),
+        resolve: async () => {
+          throw new CommandUnavailableError("market sources are not loaded")
+        },
+        plugins: async () => [],
+      },
+      state: {
+        get: async <T>(_key: string) => undefined as T | undefined,
+        set: async (_key: string, _value: unknown) => {},
+        delete: async (_key: string) => {},
+        list: async <T>(_prefix: string) => [] as { key: string; value: T }[],
+      },
+      commands: {
+        register: <K extends PluginCommandName>(name: K, handler: (payload: CommandPayloads[K]) => Promise<CommandReplies[K]> | CommandReplies[K]) => {
+          commands.on(name as unknown as CommandName, handler as unknown as CommandHandler<CommandName>)
+        },
+      },
+      plugins: {
+        load: async (dir: string) => ({ ok: false as const, failure: { dir, origin: "bundled" as const, stage: "manifest" as const, reason: "stub" } }),
+        unload: async () => {},
+        list: async () => [],
+      },
     }
 
     const plugins = createPluginHost({
@@ -258,12 +317,31 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       installedDir: options.installedPluginsDir ?? paths.plugins,
       bundledDir: options.bundledPluginsDir ?? join(paths.root, "plugins"),
       tables,
+      claimCommand: (name, handler) => commands.on(name as CommandName, handler as CommandHandler<CommandName>),
+      stateFor: (owner) => {
+        const store = new Map<string, unknown>()
+        const pfx = `${owner}:`
+        return {
+          get: async <T>(key: string) => store.get(`${pfx}${key}`) as T | undefined,
+          set: async (key, value) => {
+            store.set(`${pfx}${key}`, value)
+          },
+          delete: async (key) => {
+            store.delete(`${pfx}${key}`)
+          },
+          list: async <T>(prefix: string) => {
+            const items: { key: string; value: T }[] = []
+            for (const [k, v] of store) {
+              if (k.startsWith(`${pfx}${prefix}`)) items.push({ key: k.slice(pfx.length), value: v as T })
+            }
+            return items
+          },
+        }
+      },
       ...(options.pluginModuleFiles === undefined
         ? {}
         : { moduleFiles: [...options.pluginModuleFiles] }),
     })
-
-    const commands = createCommandTable()
     const clients = createClientHub({
       token: options.token,
       log,
@@ -638,15 +716,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       })
 
 
-      commands.on("install", async (payload) => {
+      commands.on("market.install", async (payload) => {
+        const target = "source" in payload ? payload.source : payload.entryId
         const sources = Object.keys(plugins.registrations().marketSources)
         if (sources.length === 0) {
-          throw new CommandUnavailableError("install is not available yet: no market source is loaded")
+          throw new CommandUnavailableError("market.install is not available yet: no market source is loaded")
         }
         throw new CommandUnavailableError(
-          `install is not available yet: no source resolves "${payload.source}"`,
+          `market.install is not available yet: no source resolves "${target}"`,
         )
       })
+
+      // Every command that has no handler yet is refused by name instead of
+      // reaching the connection with the wrong shape (§11).
+      for (const name of COMMAND_NAMES) {
+        if (name !== "auth" && !commands.has(name)) {
+          commands.on(name, async () => {
+            throw new CommandUnavailableError(`"${name}" is not ready`)
+          })
+        }
+      }
     }
 
     /** One document belongs to a room's snapshot when it is the room's or global (§11). */

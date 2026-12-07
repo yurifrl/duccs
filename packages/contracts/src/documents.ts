@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { DuckBudgetSchema, DuckMemorySchema, DuckSpecSchema } from "./duck"
+import { InstalledPluginSchema, InstalledSkillSchema, MarketCatalogSchema } from "./market"
 import { MessageSchema } from "./message"
 import { RoomSchema, TabSchema, UnreadSchema, WatchListSchema } from "./room"
 import { SettingsSchema } from "./settings"
@@ -9,8 +10,8 @@ import { SurfaceSchema } from "./surface"
 /**
  * Every document kind the engine commits and the wire ships (§12): a room log
  * segment and its index, the surface structure, a duck's spec, memories and
- * spend, the room and tab metadata, the room's watch list, an unread mark, and
- * the settings.
+ * spend, the room and tab metadata, the room's watch list, an unread mark, the
+ * settings, an installed skill and plugin, and the cached catalog.
  */
 export const DOCUMENT_KINDS = [
   "room",
@@ -24,6 +25,9 @@ export const DOCUMENT_KINDS = [
   "duck-memory",
   "duck-budget",
   "settings",
+  "skill",
+  "plugin",
+  "market-catalog",
 ] as const
 
 export const DocumentKindSchema = z.enum(DOCUMENT_KINDS)
@@ -79,6 +83,9 @@ export const DOCUMENT_BODY_SCHEMAS = {
   "duck-memory": DuckMemorySchema,
   "duck-budget": DuckBudgetSchema,
   settings: SettingsSchema,
+  skill: InstalledSkillSchema,
+  plugin: InstalledPluginSchema,
+  "market-catalog": MarketCatalogSchema,
 } satisfies { [K in DocumentKind]: z.ZodTypeAny }
 
 /** The schema one kind's body must match, typed to the body that kind carries (§12). */

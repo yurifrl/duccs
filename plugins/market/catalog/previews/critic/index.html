@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Critic Duck</title>
+    <style>
+      :root { color-scheme: dark; --ink: #e8e2d6; --dim: #9a938a; --edge: #2f5d7c; --card: #16181b; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; padding: 22px; min-height: 100vh;
+        background: radial-gradient(120% 90% at 10% 0%, #1d2530 0%, #0f1113 60%);
+        color: var(--ink);
+        font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .card { max-width: 460px; border: 1px solid #2a2f36; border-radius: 12px; background: var(--card); overflow: hidden; }
+      header { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid #2a2f36; }
+      .badge {
+        width: 38px; height: 38px; border-radius: 10px; flex: none;
+        display: grid; place-items: center; background: var(--edge);
+        font-weight: 650; font-size: 13px; letter-spacing: .02em;
+      }
+      h1 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: .01em; }
+      p.role { margin: 2px 0 0; font-size: 12px; color: var(--dim); text-transform: lowercase; }
+      .body { padding: 16px 18px 18px; }
+      .quote {
+        margin: 0 0 14px; padding: 10px 12px; border-left: 2px solid var(--edge);
+        background: #10151a; border-radius: 0 8px 8px 0;
+        font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cfd6de;
+        white-space: pre-wrap;
+      }
+      .concern { margin: 0 0 10px; color: var(--ink); }
+      .question { margin: 0; color: var(--dim); font-size: 13.5px; }
+      footer { display: flex; gap: 8px; padding: 0 18px 18px; }
+      .tag {
+        font-size: 11px; padding: 3px 8px; border-radius: 999px;
+        border: 1px solid #333a43; color: var(--dim); text-transform: lowercase;
+      }
+    </style>
+  </head>
+  <body>
+    <article class="card">
+      <header>
+        <div class="badge">CR</div>
+        <div>
+          <h1>Critic Duck</h1>
+          <p class="role">review</p>
+        </div>
+      </header>
+      <div class="body">
+        <pre class="quote">for (let i = 0; i &lt;= items.length; i += 1) {</pre>
+        <p class="concern">This reads one past the end. The last turn of the loop touches an index the list does not have.</p>
+        <p class="question">Which case did you mean the loop to include — the last item, or the length itself?</p>
+      </div>
+      <footer>
+        <span class="tag">one concern</span>
+        <span class="tag">no score</span>
+      </footer>
+    </article>
+  </body>
+</html>

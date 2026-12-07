@@ -12,7 +12,8 @@
     "@duck/contracts": "0.0.0",
     "marked": "18.3.0",
     "mermaid": "12.4.0",
-    "tamagui": "3.3.3"
+    "tamagui": "3.3.3",
+    "zod": "4.6.7"
   },
   "peerDependencies": {
     "react": "19.3.1"

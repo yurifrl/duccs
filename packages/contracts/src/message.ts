@@ -4,8 +4,15 @@ import { MessagePartSchema } from "./catalog"
 import type { DuckId } from "./duck"
 import { MessageRefSchema } from "./part"
 
-export { MessagePartSchema, type MessagePart } from "./catalog"
-export { MessageRefSchema, type MessageRef, TextPartSchema, type TextPart, ToolPartSchema, type ToolPart } from "./part"
+export { type MessagePart, MessagePartSchema } from "./catalog"
+export {
+  type MessageRef,
+  MessageRefSchema,
+  type TextPart,
+  TextPartSchema,
+  type ToolPart,
+  ToolPartSchema,
+} from "./part"
 
 /** One message in a room log (§6). A reply carries `threadRoot`. */
 export const MessageSchema = z.object({

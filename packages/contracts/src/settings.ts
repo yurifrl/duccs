@@ -17,16 +17,57 @@ export const McpServerConfigSchema = z.discriminatedUnion("transport", [
 ])
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>
 
-/** The settings document: model keys, default model, MCP servers and save folders (§11). */
+/**
+ * One model provider as the settings sheet shows it (§11). Whether a key exists
+ * is a fact a read answers; the key itself never travels out — the environment
+ * wins at read time, and a new key is written through `settings.set`'s own field.
+ */
+export const ProviderSettingsSchema = z.object({
+  id: z.string().min(1),
+  /** An OpenAI-compatible endpoint; the provider's own when absent. */
+  baseUrl: z.string().min(1).optional(),
+  /** The environment variable the key is read from. */
+  keyEnv: z.string().min(1).optional(),
+  /** Whether a key is present. The key is never part of a settings read (§11). */
+  hasKey: z.boolean(),
+})
+export type ProviderSettings = z.infer<typeof ProviderSettingsSchema>
+
+/** The settings document: providers, the default model, capability defaults, MCP servers and save folders (§11). */
 export const SettingsSchema = z.object({
-  /** Provider to key. The environment wins at read time; a key is written only when absent. */
-  modelKeys: z.record(z.string(), z.string()),
+  providers: z.array(ProviderSettingsSchema),
   defaultModel: ModelRefSchema.optional(),
+  /** Capability id to the config a new grant of it starts from (§3, §11). */
+  capabilityDefaults: z.record(z.string(), z.unknown()),
   mcp: z.object({ servers: z.record(z.string(), McpServerConfigSchema) }),
-  /** Save target id to the folder it writes into. */
+  /** Save target id to the folder it writes into (§10, §11). */
   saveFolders: z.record(z.string(), z.string()),
 })
 export type Settings = z.infer<typeof SettingsSchema>
+
+/** A key written beside the document, for one provider (§11). */
+export const SettingsKeyWriteSchema = z.object({
+  provider: z.string().min(1),
+  value: z.string().min(1),
+})
+export type SettingsKeyWrite = z.infer<typeof SettingsKeyWriteSchema>
+
+/**
+ * What `settings.set` carries (§11): the document as the sheet now shows it,
+ * written whole, and a key when the person typed one. The key is stored outside
+ * the document, so a settings read never echoes it back.
+ */
+export const SettingsWriteSchema = z.object({
+  settings: SettingsSchema,
+  key: SettingsKeyWriteSchema.optional(),
+})
+export type SettingsWrite = z.infer<typeof SettingsWriteSchema>
+
+/** What `models.list` answers (§11): each configured provider and the models it offers. */
+export const ModelCatalogSchema = z.object({
+  providers: z.array(z.object({ id: z.string().min(1), models: z.array(z.string().min(1)) })),
+})
+export type ModelCatalog = z.infer<typeof ModelCatalogSchema>
 
 /** The `.rubber-duck/` layout as plain data (§7). */
 export const ProjectPathsSchema = z.object({
@@ -41,6 +82,9 @@ export const ProjectPathsSchema = z.object({
   ducks: z.string().min(1),
   rooms: z.string().min(1),
   market: z.string().min(1),
+  /** `<dataDir>/pub/`, where a published page version lands (§6). */
+  pub: z.string().min(1),
+  /** The settings document; the layout names it so no plugin rebuilds it (§7, §9). */
   settingsFile: z.string().min(1),
 })
 export type ProjectPaths = z.infer<typeof ProjectPathsSchema>

@@ -3,10 +3,14 @@ import { describe, expect, test } from "bun:test"
 import { McpServerConfigSchema, ProjectPathsSchema, SettingsSchema } from "../src/settings"
 
 describe("SettingsSchema", () => {
-  test("holds keys per provider, mcp servers and save folders (§11)", () => {
+  test("holds provider configs, mcp servers and save folders (§11)", () => {
     const settings = SettingsSchema.parse({
-      modelKeys: { anthropic: "sk-test" },
+      providers: [
+        { id: "anthropic", keyEnv: "ANTHROPIC_API_KEY", hasKey: true },
+        { id: "ollama", baseUrl: "http://127.0.0.1:11434", hasKey: false },
+      ],
       defaultModel: { provider: "anthropic", model: "claude", thinking: "high" },
+      capabilityDefaults: { canvas: { renderer: "openui" } },
       mcp: {
         servers: {
           files: { transport: "stdio", command: "mcp-files", args: [], env: {} },
@@ -15,7 +19,8 @@ describe("SettingsSchema", () => {
       },
       saveFolders: { markdown: "notes" },
     })
-    expect(settings.modelKeys.anthropic).toBe("sk-test")
+    expect(settings.providers[0]?.hasKey).toBe(true)
+    expect(settings.providers[1]?.baseUrl).toBe("http://127.0.0.1:11434")
     expect(settings.mcp.servers.files?.transport).toBe("stdio")
   })
 
@@ -42,6 +47,7 @@ describe("ProjectPathsSchema", () => {
       ducks: "/work/.rubber-duck/ducks",
       rooms: "/work/.rubber-duck/rooms",
       market: "/work/.rubber-duck/market",
+      pub: "/work/.rubber-duck/pub",
       settingsFile: "/work/.rubber-duck/settings.json",
     })
     expect(paths.database.startsWith(paths.dataDir)).toBe(true)

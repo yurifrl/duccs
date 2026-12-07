@@ -41,6 +41,20 @@ import type { RoomLog } from "./log"
 /** The author the core's own digest carries: not you, and not a duck (§3, §4). */
 const CARD_AUTHOR = "system"
 
+/** How many changes `replay.list` offers a workshop, newest first (§8). */
+const CHANGES_LIST_LIMIT = 50
+
+/** One `watch_change` row, as the table keeps it (§4, §12). */
+interface ChangeRow {
+  id: string
+  path: string
+  at: number
+  hash: string
+  diff: string | null
+  deleted: number
+  too_large: number
+}
+
 /** What a running card says before its file has been read and diffed (§4 step 2). */
 function runningCard(path: string): MessagePart {
   return {
@@ -82,6 +96,8 @@ export interface WatchStore {
    * window that was closed hands its ducks when it reopens (§4).
    */
   changesSince(roomId: string, at: number): Promise<ChangeRecord[]>
+  /** The room's most recent changes, newest first, for the workshop's replay list (§8). */
+  changes(roomId: string, limit?: number): Promise<ChangeRecord[]>
   /** Drops change records older than `before`, so the buffer stays the reuse window's (§4). */
   pruneChanges(before: number): Promise<number>
   noteDigest(digest: Digest): Promise<void>
@@ -114,6 +130,33 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       change.deleted === true ? 1 : 0,
       change.tooLarge === true ? 1 : 0,
     )
+  }
+
+  /** The change rows one room has, matching a WHERE tail the caller names (§4). */
+  async function rowsFor(
+    roomId: string,
+    tail: string,
+    ...params: (string | number)[]
+  ): Promise<ChangeRow[]> {
+    return host.all<ChangeRow>(
+      "SELECT id, path, at, hash, diff, deleted, too_large FROM watch_change WHERE room_id = ? " +
+        `${tail.startsWith("ORDER BY") ? "" : "AND "}${tail}`,
+      roomId,
+      ...params,
+    )
+  }
+
+  function toChange(roomId: string, row: ChangeRow): ChangeRecord {
+    return {
+      id: row.id,
+      roomId,
+      path: row.path,
+      at: row.at,
+      hash: row.hash,
+      ...(row.diff === null ? {} : { diff: row.diff }),
+      ...(row.deleted === 1 ? { deleted: true } : {}),
+      ...(row.too_large === 1 ? { tooLarge: true } : {}),
+    }
   }
 
   async function lists(): Promise<RoomWatch[]> {
@@ -267,30 +310,13 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       })
     },
     async changesSince(roomId, at) {
-      const rows = await host.all<{
-        id: string
-        path: string
-        at: number
-        hash: string
-        diff: string | null
-        deleted: number
-        too_large: number
-      }>(
-        "SELECT id, path, at, hash, diff, deleted, too_large FROM watch_change " +
-          "WHERE room_id = ? AND at >= ? ORDER BY at, id",
-        roomId,
-        at,
-      )
-      return rows.map((row) => ({
-        id: row.id,
-        roomId,
-        path: row.path,
-        at: row.at,
-        hash: row.hash,
-        ...(row.diff === null ? {} : { diff: row.diff }),
-        ...(row.deleted === 1 ? { deleted: true } : {}),
-        ...(row.too_large === 1 ? { tooLarge: true } : {}),
-      }))
+      const rows = await rowsFor(roomId, "at >= ? ORDER BY at, id", at)
+      return rows.map((row) => toChange(roomId, row))
+    },
+
+    async changes(roomId, limit = CHANGES_LIST_LIMIT) {
+      const rows = await rowsFor(roomId, "ORDER BY at DESC, id DESC LIMIT ?", limit)
+      return rows.map((row) => toChange(roomId, row))
     },
 
     async pruneChanges(before) {

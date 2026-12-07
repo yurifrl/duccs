@@ -2,3 +2,8 @@
 # Workspace packages link automatically, and every declared version is exact so
 # a lockfile change is always intentional.
 exact = true
+
+[test]
+# The desktop build copies the plugins beside the compiled core; those copies
+# are build output, not source, so the test runner must not discover them.
+pathIgnorePatterns = ["apps/desktop/src-tauri/**", ".agents/**"]

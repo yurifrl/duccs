@@ -21,7 +21,7 @@ export const SaveEntrySchema = z.discriminatedUnion("kind", [
     title: z.string(),
     room: z.string().min(1),
     surface: SurfaceSchema,
-    /** Resolved from the surface's `bodyHash` before the target sees it. */
+    /** Resolved from the surface's `sourceHash` before the target sees it (§6, §10). */
     body: z.instanceof(Uint8Array),
   }),
 ])
@@ -33,3 +33,33 @@ export interface SaveTarget {
   name: string
   save(entry: SaveEntry): Promise<{ path: string }>
 }
+
+/** One save destination, as `save.targets` lists it (§10, §11). */
+export const SaveTargetInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+})
+export type SaveTargetInfo = z.infer<typeof SaveTargetInfoSchema>
+
+/** What `save.targets` answers (§10, §11): every target a plugin registered. */
+export const SaveTargetsReplySchema = z.object({ targets: z.array(SaveTargetInfoSchema) })
+export type SaveTargetsReply = z.infer<typeof SaveTargetsReplySchema>
+
+/**
+ * What `save.run` names (§10): a target, and the message or the one surface
+ * version it writes. The core resolves the entry and hands it over, so the
+ * interface never assembles one.
+ */
+export const SaveRunSchema = z.object({
+  target: z.string().min(1),
+  kind: SaveEntryKindSchema,
+  /** The message's id, or the surface's. */
+  id: z.string().min(1),
+  /** The surface version; the newest when absent (§6, §10). */
+  version: z.number().int().nonnegative().optional(),
+})
+export type SaveRun = z.infer<typeof SaveRunSchema>
+
+/** What `save.run` answers (§10): where the target wrote it. */
+export const SaveRunReplySchema = z.object({ path: z.string().min(1) })
+export type SaveRunReply = z.infer<typeof SaveRunReplySchema>

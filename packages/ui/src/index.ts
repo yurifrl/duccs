@@ -49,6 +49,22 @@ export { FileBlock } from "./blocks/File"
 export { HiddenBlock } from "./blocks/Hidden"
 export { PartView } from "./catalog"
 
+/**
+ * The layout containers a canvas body composes with (§6): a container names the
+ * ids it draws, in order, and the renderer hands the drawing of each back, so
+ * one element appears once and the drawn tree stays a tree.
+ */
+export {
+  SectionBlock,
+  BandBlock,
+  StackBlock,
+  RowBlock,
+  ColumnsBlock,
+  CardBlock,
+  LayoutView,
+  type LayoutSlot,
+} from "./blocks/Layout"
+
 export { Avatar, initials, TINT_COLORS, type Tint } from "./shell/Avatar"
 export { pressable } from "./shell/pressable"
 export { Rail, type RailSection, type Connection } from "./shell/Rail"
@@ -68,3 +84,14 @@ export { FilesPane, type FileRow, type FileSuggestion } from "./shell/FilesPane"
 export { ThreadPanel } from "./shell/ThreadPanel"
 export { PageHero } from "./shell/PageHero"
 export type { ThreadReply } from "./shell/ThreadPanel"
+export { PluginTab, ViewBoundary, viewModuleUrl, type PluginTabProps } from "./shell/PluginTab"
+export { FilesView, type FilesViewProps } from "./shell/FilesView"
+export { SaveMenu, type SaveMenuProps } from "./shell/SaveMenu"
+export { LibraryPane, type LibraryPaneProps } from "./shell/LibraryPane"
+export { MarketPane, type MarketPaneProps } from "./shell/MarketPane"
+export { SettingsPane, type SettingsPaneProps } from "./shell/SettingsPane"
+export { SurfaceFrame, type SurfaceFrameProps } from "./shell/SurfaceFrame"
+export { SchemaForm } from "./shell/SchemaForm"
+export { Workshop, type WorkshopProps } from "./shell/Workshop"
+export { useSurface, type FindSurfaceFn, type RequestFn } from "./shell/useSurface"
+export { InlineSurface } from "./blocks/InlineSurface"

@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test"
 
+import { z } from "zod"
+
 import { DuckSpecSchema } from "../src/duck"
 import {
   type CoreServices,
   type PageServer,
   PLUGIN_REGISTRATION_KINDS,
+  PluginLoadReportSchema,
   PluginManifestSchema,
+  PluginRegistrationIdsSchema,
   PluginRegistrationKindSchema,
   type PluginRegistrations,
+  type Renderer,
 } from "../src/plugin"
 
 describe("PluginManifestSchema", () => {
@@ -87,11 +92,32 @@ describe("PageServer", () => {
       publish: (surfaceId, version, files) => {
         published.set(`${surfaceId}@${version}`, files)
       },
+      preview: (entryId, files) => {
+        published.set(`preview:${entryId}`, files)
+        return { kind: "page", url: `/preview/${entryId}`, nonce: "n-1" }
+      },
     }
 
     server.publish("s1", 4, { "index.html": "<html></html>", "page.json": "{}" })
     expect(published.get("s1@4")?.["page.json"]).toBe("{}")
     expect(server.page("room-1", "s1", 4)).toBe("/page/room-1/s1/4")
+  })
+
+  test("a market preview is framed before anything is installed, with the nonce it needs (§6, §9)", () => {
+    const published = new Map<string, Readonly<Record<string, string>>>()
+    const server: PageServer = {
+      file: (pluginId, path) => `/plugin/${pluginId}/${path}`,
+      page: (roomId, surfaceId, version) => `/page/${roomId}/${surfaceId}/${version}`,
+      publish: () => {},
+      preview: (entryId, files) => {
+        published.set(entryId, files)
+        return { kind: "page", url: `/preview/${entryId}`, nonce: "n-1" }
+      },
+    }
+
+    const frame = server.preview("starter-duck", { "index.html": "<html></html>" })
+    expect(frame).toEqual({ kind: "page", url: "/preview/starter-duck", nonce: "n-1" })
+    expect(published.get("starter-duck")?.["index.html"]).toBe("<html></html>")
   })
 })
 
@@ -107,5 +133,96 @@ describe("CoreServices", () => {
       "unload",
     ]
     expect(keys).toContain("surfaces")
+  })
+
+  test("the host hands a plugin the data layout it resolved, and a store of its own (§2, §7, §9)", () => {
+    const keys: (keyof CoreServices)[] = [
+      "paths",
+      "state",
+      "commands",
+      "save",
+      "skills",
+      "market",
+      "plugins",
+    ]
+    expect(keys).toContain("paths")
+    expect(keys).toContain("state")
+  })
+})
+
+describe("Renderer", () => {
+  test("a patch answers the source it produced, or the lines that stopped it (§6)", () => {
+    const renderer: Renderer = {
+      id: "render-openui",
+      renderer: "openui",
+      components: ["text", "section"],
+      source: z.object({ root: z.string() }),
+      patchInput: z.object({ statement: z.string() }),
+      prompt: () => "one statement per line",
+      validate: (source) => (typeof source === "string" ? [] : ["a source is a program"]),
+      patch: (source, patch) =>
+        typeof patch === "string"
+          ? { source: `${String(source)} ${patch}`, errors: [] }
+          : {
+              errors: ["a patch is one statement"],
+            },
+      elementIds: (source) => (typeof source === "string" ? ["root"] : []),
+    }
+
+    expect(renderer.patch("root = Section()", "p50 = Stats([])")).toEqual({
+      source: "root = Section() p50 = Stats([])",
+      errors: [],
+    })
+    expect(renderer.patch("root = Section()", 4)).toEqual({ errors: ["a patch is one statement"] })
+    expect(renderer.elementIds("root = Section()")).toEqual(["root"])
+  })
+})
+
+describe("the load report", () => {
+  const granted = () =>
+    Object.fromEntries(PLUGIN_REGISTRATION_KINDS.map((kind) => [kind, [] as string[]])) as Record<
+      (typeof PLUGIN_REGISTRATION_KINDS)[number],
+      string[]
+    >
+  const loaded = () => ({
+    ok: true as const,
+    plugin: {
+      id: "watcher",
+      dir: "/app/plugins/watcher",
+      origin: "bundled" as const,
+      registers: { ...granted(), tools: ["search_files"], triggers: ["file"] },
+    },
+  })
+
+  test("a loaded plugin reports where it came from and what it was granted (§2)", () => {
+    const report = PluginLoadReportSchema.parse(loaded())
+    expect(report.ok).toBe(true)
+    expect(report.ok && report.plugin.registers.tools).toEqual(["search_files"])
+  })
+
+  test("a refused plugin says the stage it stopped at and why, and carries no ids (§2)", () => {
+    const failure = {
+      ok: false as const,
+      failure: {
+        dir: "/app/plugins/broken",
+        origin: "installed" as const,
+        stage: "module",
+        reason: "the module threw while loading.",
+      },
+    }
+    expect(PluginLoadReportSchema.parse(failure).ok).toBe(false)
+    expect(() => PluginLoadReportSchema.parse({ ...loaded(), ok: false })).toThrow()
+    expect(() =>
+      PluginLoadReportSchema.parse({
+        ...loaded(),
+        plugin: { ...loaded().plugin, registers: { nope: [] } },
+      }),
+    ).toThrow()
+  })
+
+  test("the ids a plugin was granted are keyed by a registration kind, never another (§2)", () => {
+    expect(PluginRegistrationIdsSchema.parse({ ...granted(), tools: ["a"] }).tools).toEqual(["a"])
+    expect(() => PluginRegistrationIdsSchema.parse({ tools: ["a"] })).toThrow()
+    expect(() => PluginRegistrationIdsSchema.parse({ ...granted(), nope: ["a"] })).toThrow()
   })
 })

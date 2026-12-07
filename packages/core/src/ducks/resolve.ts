@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
 import type {
@@ -8,10 +9,12 @@ import type {
   ModelRef,
   ProjectPaths,
   PromptSection,
+  ResolvedSection,
   Tool,
 } from "@duck/contracts"
 
-import { buildSections, joinSections } from "./prompt"
+import { type BuiltSection, buildSections, joinSections } from "./prompt"
+import { readSkillIndex } from "./skills"
 
 /**
  * A duck resolved into what a turn runs (§3): its prompt in the design's order,
@@ -28,10 +31,12 @@ export interface DuckCatalog {
 
 export interface ResolvedDuck {
   spec: DuckSpec
-  sections: PromptSection[]
+  sections: ResolvedSection[]
   /** The sections joined in order: what `Engine.configure` receives. */
   system: string
   tools: Tool[]
+  /** Which capability granted each tool, by tool name, for the workshop (§5, §8). */
+  toolSources: Record<string, string>
   model: ModelRef
   /** `"model"` runs in the engine; a code driver returns its parts here (§3). */
   driver: "model" | DuckDriver
@@ -49,7 +54,7 @@ export interface ResolveOptions {
   memories?: DuckMemory
   /** Adds the `prompt.build` hook's sections before the text is joined (§2). */
   addSections?: (sections: PromptSection[]) => Promise<PromptSection[]>
-  /** The project's data folders, so a duck's mounts resolve inside them (§7). */
+  /** The project's folders, so a duck's mounts resolve inside them (§7). */
   paths: Pick<ProjectPaths, "rooms" | "ducks" | "skills">
 }
 
@@ -59,14 +64,16 @@ export function conversationFor(roomId: string, duckId: string): string {
 }
 
 export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Promise<ResolvedDuck> {
-  const granted = spec.capabilities
-    .map((grant) => options.catalog.capabilities[grant.id])
-    .filter((capability): capability is Capability => capability !== undefined)
+  const grants = spec.capabilities.flatMap((grant) => {
+    const capability = options.catalog.capabilities[grant.id]
+    return capability === undefined ? [] : [{ capability, config: grant.config }]
+  })
 
   const sections = buildSections({
     spec,
     memories: options.memories?.entries.map((entry) => entry.text) ?? [],
-    capabilities: granted,
+    capabilities: grants,
+    skills: readSkillIndex(spec.skills, options.paths.skills),
   })
   const finalSections =
     options.addSections === undefined ? sections : await options.addSections(sections)
@@ -76,15 +83,33 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
     throw new Error(`duck "${spec.id}" names no model and the app default model is unset`)
   }
 
+  const mounts = mountsFor(spec, options)
+  ensureMountDirs(mounts)
+
   return {
     spec,
-    sections: finalSections,
+    sections: finalSections.map(resolvedSection),
     system: joinSections(finalSections),
-    tools: toolsOf(granted),
+    tools: toolsOf(grants.map((grant) => grant.capability)),
+    toolSources: sourcesOf(grants),
     model,
     driver: driverFor(spec, options.catalog),
     conversationId: conversationFor(options.roomId, spec.id),
-    mounts: mountsFor(spec, options),
+    mounts,
+  }
+}
+
+/** One section with where it came from: a hook's section names its own id (§8). */
+function resolvedSection(section: PromptSection): ResolvedSection {
+  const built = section as Partial<BuiltSection>
+  const source = built.source ?? "hook"
+  const sourceId = built.sourceId ?? (source === "hook" ? section.id : undefined)
+  return {
+    id: section.id,
+    order: section.order,
+    text: section.text,
+    source,
+    ...(sourceId === undefined ? {} : { sourceId }),
   }
 }
 
@@ -94,6 +119,17 @@ function toolsOf(capabilities: readonly Capability[]): Tool[] {
     for (const tool of capability.tools) if (!byName.has(tool.name)) byName.set(tool.name, tool)
   }
   return [...byName.values()]
+}
+
+/** The capability that granted each tool, first grant winning, as `toolsOf` does (§8). */
+function sourcesOf(grants: readonly { capability: Capability }[]): Record<string, string> {
+  const sources: Record<string, string> = {}
+  for (const { capability } of grants) {
+    for (const tool of capability.tools) {
+      if (sources[tool.name] === undefined) sources[tool.name] = capability.id
+    }
+  }
+  return sources
 }
 
 /**
@@ -119,9 +155,9 @@ function driverFor(spec: DuckSpec, catalog: DuckCatalog): "model" | DuckDriver {
 }
 
 /**
- * What a duck can reach (§7): `workspace` grants `/work` and `/home`, an attached
- * skill adds `/skills/<name>`, and the root's watch list is `/watch`. A mount a
- * duck did not earn is absent from its context.
+ * What a duck can reach (§7): `workspace` grants `/work` and `/home`, and an
+ * attached skill adds `/skills/<name>`. A mount a duck did not earn is absent
+ * from its context.
  */
 export function mountsFor(
   spec: DuckSpec,
@@ -135,6 +171,19 @@ export function mountsFor(
   }
   for (const skill of spec.skills) mounts[`/skills/${skill}`] = join(options.paths.skills, skill)
   return mounts
+}
+
+/**
+ * Makes the folders a duck writes into exist before a turn runs: `/work` and
+ * `/home` are the core's own and are created on demand. `/watch` and `/skills`
+ * belong to the project and the install, so a missing one stays missing — a
+ * duck is told there is no such folder rather than handed an empty one.
+ */
+function ensureMountDirs(mounts: Record<string, string>): void {
+  for (const mount of ["/work", "/home"]) {
+    const dir = mounts[mount]
+    if (dir !== undefined) mkdirSync(dir, { recursive: true })
+  }
 }
 
 /** The room and duck a conversation id names; the inverse of `conversationFor`. */

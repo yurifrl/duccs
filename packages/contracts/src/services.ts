@@ -1,8 +1,11 @@
 import type { DocumentWrite } from "./documents"
 import type { DuckInput, DuckSpec } from "./duck"
 import type { ConversationEntry } from "./engine"
+import type { InstalledPlugin, InstalledSkill, MarketEntry, MarketSource } from "./market"
+import type { SaveRun, SaveRunReply, SaveTargetInfo } from "./save"
 import type { CanvasTab, StoredSurface, Surface, SurfaceInput, SurfaceWriteInput } from "./surface"
 import type { WaitKey } from "./tools"
+import type { CommandPayloads, CommandReplies, PluginCommandName } from "./wire"
 
 /**
  * The core's services a plugin cannot build for itself (§2, §4, §5): the watch
@@ -50,6 +53,13 @@ export interface DuckPort {
    * in the room (§4, §5), so a tool never reads the chain off a conversation id.
    */
   call(request: DuckCallRequest): Promise<DuckCallOutcome>
+  /** One duck's spec by id; undefined when the project has none (§3). */
+  get(id: string): Promise<DuckSpec | undefined>
+  /**
+   * Commits one duck's spec, creating it when the id is new — what an installed
+   * `duck` entry lands as, so the market never writes a second table (§3, §9).
+   */
+  save(spec: DuckSpec): Promise<void>
 }
 
 /** The core's turn machinery: the one way a driver admits a turn (§3 step 5). */
@@ -75,8 +85,8 @@ export interface SurfacePort {
   write(surfaceId: string, input: SurfaceWriteInput): Promise<StoredSurface>
   /**
    * Writes the draft the next version would have, without publishing it (§6 step
-   * 2). Progress commits call this at most once a second; the body comes back so
-   * the next patch starts from it.
+   * 2). Progress commits call this at most once a second; the source comes back
+   * so the next patch starts from it.
    */
   draft(conversationId: string, surfaceId: string, input: SurfaceWriteInput): Promise<StoredSurface>
   /**
@@ -97,4 +107,86 @@ export interface SurfacePort {
   list(roomId: string): Promise<StoredSurface[]>
   /** The room's canvas tabs, with the version each one shows (§6). */
   listTabs(roomId: string): Promise<CanvasTab[]>
+}
+
+/**
+ * A durable key-value the host scopes to the plugin that asks (§2, §5): the
+ * last-fired time a schedule keeps across a cold restart, the pages the docs
+ * tool cached. The host prefixes every key with the plugin's id, so two plugins
+ * never meet in one namespace, and a value is JSON — parsed on the way out, so a
+ * plugin never reads the database.
+ */
+export interface StatePort {
+  /** The value under one key, or `undefined` when nothing was written yet. */
+  get<T = unknown>(key: string): Promise<T | undefined>
+  /** Writes one JSON value under one key, replacing what was there. */
+  set(key: string, value: unknown): Promise<void>
+  /** Removes one key; removing a key that is not there does nothing. */
+  delete(key: string): Promise<void>
+  /**
+   * Every entry whose key starts with `prefix`, in key order, so a plugin that
+   * keeps a family of keys lists them without a table of its own.
+   */
+  list<T = unknown>(prefix: string): Promise<{ key: string; value: T }[]>
+}
+
+/**
+ * The commands no core handler answers (§11). A plugin registers only those:
+ * the core keeps its own, and one command is answered by one plugin.
+ */
+export interface Commands {
+  /**
+   * Claims one command. A name in `CORE_COMMAND_NAMES` is refused, and so is a
+   * name another plugin already claimed — a second registration of the same
+   * command would be a second source of truth. The handler's payload and reply
+   * are the ones the wire contract already declares for that name.
+   */
+  register<K extends PluginCommandName>(
+    name: K,
+    handler: (payload: CommandPayloads[K]) => Promise<CommandReplies[K]> | CommandReplies[K],
+  ): void
+}
+
+/**
+ * The installed skills (§7, §9): the folders behind `/skills/<name>`. A duck
+ * reaches one through its mount; the host owns the list and writes the marks a
+ * skill carries, so a plugin never reads the skills folder itself.
+ */
+export interface SkillPort {
+  /** Every installed skill, in name order. */
+  installed(): Promise<InstalledSkill[]>
+  /** The folder one skill occupies, which its mount resolves to. */
+  pathOf(name: string): Promise<string | undefined>
+  /**
+   * Announces that a skill was installed, removed or updated, so the prompt a
+   * duck resolves next names the skills that exist now (§7, §9). The mark keeps
+   * what it answers to: skills are a document write, and the ducks the change
+   * touches wake through the same path a spec's change does.
+   */
+  changed(name: string): void
+}
+
+/**
+ * The registered market sources (§9). The plugin that answers `market.*` reads
+ * them here and fetches a pasted link through `resolve`, so a link and a catalog
+ * row reach one entry shape; nothing in a plugin keeps a source of its own.
+ */
+export interface MarketPort {
+  /** Every registered source, in the order the host loaded them. */
+  sources(): MarketSource[]
+  /** Fetches the link a person pasted and answers the entry it names (§9). */
+  resolve(source: string): Promise<MarketEntry>
+  /** Every installed plugin, so an install can say what it would replace (§2, §9). */
+  plugins(): Promise<InstalledPlugin[]>
+}
+
+/** Where a save target writes, behind `save.*` (§10). */
+export interface SavePort {
+  /** Every target a plugin registered, as `save.targets` answers it. */
+  targets(): SaveTargetInfo[]
+  /**
+   * Runs one target over one message or one surface version. A target that is
+   * not registered is refused in one line; the reply is the path it wrote.
+   */
+  run(request: SaveRun): Promise<SaveRunReply>
 }

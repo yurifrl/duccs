@@ -1,3 +1,5 @@
+import type { ReactNode } from "react"
+
 import type { MessagePart } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
@@ -75,7 +77,17 @@ function MissingView({ part }: { part: MessagePart }) {
  * Maps one message part to its component (§6). The props are the contracts'
  * own: a view half never restates a schema the core already validates.
  */
-export function PartView({ part }: { part: MessagePart }) {
+export function PartView({
+  part,
+  renderSurface,
+}: {
+  part: MessagePart
+  /**
+   * A `data-surface` part drawn in place (§6). The app supplies it from the
+   * room's own surfaces; without it the part is the chip that names the surface.
+   */
+  renderSurface?: (surfaceId: string, version?: number) => ReactNode
+}) {
   if ("state" in part) return <ToolLine part={part} />
 
   switch (part.type) {
@@ -119,11 +131,20 @@ export function PartView({ part }: { part: MessagePart }) {
     case "data-source":
       return <SourceBlock {...part.data} />
     case "data-surface":
-      return <SurfaceRefBlock surfaceId={part.data.surfaceId} version={part.data.version} />
+      return renderSurface === undefined ? (
+        <SurfaceRefBlock surfaceId={part.data.surfaceId} version={part.data.version} />
+      ) : (
+        renderSurface(part.data.surfaceId, part.data.version)
+      )
     case "file":
       return <FileBlock {...part.data} />
     case "data-hidden":
-      return <HiddenBlock {...part.data} renderPart={(inner) => <PartView part={inner} />} />
+      return (
+        <HiddenBlock
+          {...part.data}
+          renderPart={(inner) => <PartView part={inner} renderSurface={renderSurface} />}
+        />
+      )
     default:
       return <MissingView part={part} />
   }

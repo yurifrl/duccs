@@ -1,87 +1,87 @@
-import { cloneElement, isValidElement, useState, type ReactNode } from "react"
-import { Input, Text, TextArea, View } from "tamagui"
+import type {
+  DuckLimits,
+  GrantedCapability,
+  ModelRef,
+  RegisteredCapability,
+  RegisteredTabType,
+  Routine,
+  Trigger,
+} from "@duck/contracts"
+import { useEffect, useState, type ReactNode } from "react"
+import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { Avatar, initials, TINT_COLORS, type Tint } from "./Avatar"
+import { initials, TINT_COLORS, type Tint } from "./Avatar"
 import { pressable, switchable } from "./pressable"
+import { SchemaForm } from "./SchemaForm"
 
+/**
+ * A duck's whole definition, as the sheet edits it (§3): one versioned document,
+ * data rather than code. It is the frozen wire shape of a spec with its tabs
+ * flattened, so the parent's save is a straight write.
+ */
 export type DuckDraft = {
+  id: string
   name: string
   title: string
   description: string
   color: string
-  /** What runs the turn: `model`, or the id of a driver a plugin registered. */
+  origin: "system" | "installed" | "custom"
   driver: string
   instructions: string
   replyStyle: string
-  memories: string
-  capabilities: string[]
-  /** A capability's own config, as JSON text (§3). */
-  configs: Record<string, string>
-  modelProvider: string
-  modelName: string
-  thinking: "" | "low" | "medium" | "high"
   blind: boolean
-  /** One skill id or path per line. */
-  skills: string
-  /** The default routine's file patterns, one per line. */
-  caresAbout: string
-  /** One routine per line: `name | instruction | file <pattern>` (§3). */
-  routines: string
-  /** The tab types the duck may own, comma separated. */
-  tabTypes: string
+  model: ModelRef | undefined
+  skills: string[]
+  capabilities: GrantedCapability[]
+  tabTypes: string[]
   tabMax: number
-  maxTurns: number
-  duckCallDepth: number
-  turnTimeoutMs: number
-  budgetUsd: number
-  reserveTokens: number
-  keepRecentTokens: number
+  caresAbout: string[]
+  routines: Routine[]
+  limits: DuckLimits
 }
 
 export type DuckSheetProps = {
-  open: boolean
-  editing: boolean
   draft: DuckDraft
-  /** Every capability id the project's ducks grant, read from their specs (§3). */
-  capabilityIds: readonly string[]
-  /** Every tab type the project's plugins and tabs draw, read from the core (§2, §6). */
-  tabTypes: readonly string[]
+  /** The capabilities the host registered; the sheet hardcodes none of them (§3). */
+  capabilities: readonly RegisteredCapability[]
+  /** Every skill the project installed, offered beside the duck's own (§7). */
+  skills: readonly string[]
+  /** The tab types the host registered, by id (§6). */
+  tabTypes: readonly RegisteredTabType[]
+  /** The providers and models the app knows, for the model picker (§3). */
+  models: readonly { provider: string; models: string[] }[]
+  /** The saved versions of this duck, newest first, for a rollback (§8). */
+  versions: readonly number[]
+  busy: boolean
   onChange: (patch: Partial<DuckDraft>) => void
   onSave: () => void
   onCancel: () => void
+  onExport: () => void
+  onRollback: (version: number) => void
 }
 
+const TINTS: Tint[] = (Object.keys(TINT_COLORS) as Tint[]).filter((tint) => tint !== "you")
 
-const TINTS: Tint[] = ["duck", "syn", "dat", "wat", "can", "htm", "tra", "edg", "arc"]
-const THINKING: Array<"" | "low" | "medium" | "high"> = ["", "low", "medium", "high"]
+const THINKING: Array<{ value: ModelRef["thinking"]; label: string }> = [
+  { value: undefined, label: "default" },
+  { value: "low", label: "low" },
+  { value: "medium", label: "medium" },
+  { value: "high", label: "high" },
+]
 
-const FIELD = {
-  width: "100%",
-  fontFamily: "sans",
-  fontSize: 13,
-  lineHeight: "19.5px",
-  color: palette.ink,
-  backgroundColor: palette.card,
-  borderWidth: 1,
-  borderColor: palette.line2,
-  borderRadius: 9,
-  paddingHorizontal: 10,
-  paddingVertical: 8,
-  outline: "none",
-} as const
+const TRIGGER_KINDS = ["file", "schedule", "comment", "message"] as const
 
-const AREA = { ...FIELD, fontSize: 12.5, lineHeight: "18.75px" } as const
+/** The kinds above, for membership: a plugin's own kind is offered only when it is in use (§3). */
+const KNOWN_KINDS = new Set<string>(TRIGGER_KINDS)
 
-const LABEL = {
-  fontFamily: "mono",
-  fontSize: 8.5,
-  lineHeight: "8.5px",
-  fontWeight: "600",
-  letterSpacing: 0.94,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
+/** Where each trigger kind keeps its one setting (§3). */
+const TRIGGER_PARAM: Record<string, string> = {
+  file: "pattern",
+  schedule: "every",
+  comment: "surface",
+  message: "pattern",
+}
 
 const KICKER = {
   fontFamily: "mono",
@@ -93,94 +93,438 @@ const KICKER = {
   color: palette.faint,
 } as const
 
-const CARD_KICKER = {
+const LABEL = {
   fontFamily: "mono",
   fontSize: 8.5,
   lineHeight: "8.5px",
   fontWeight: "600",
-  letterSpacing: 1.02,
+  letterSpacing: 0.94,
   textTransform: "uppercase",
   color: palette.faint,
 } as const
 
-const CARD = {
-  backgroundColor: palette.card,
-  borderWidth: 1,
-  borderColor: palette.line,
-  borderRadius: 12,
-  paddingVertical: 12,
-  paddingHorizontal: 13,
+const NOTE = {
+  fontFamily: "mono",
+  fontSize: 9,
+  lineHeight: "13.5px",
+  fontWeight: "500",
+  letterSpacing: 0.18,
+  color: palette.faint,
 } as const
 
-/**
- * A labelled field: the label is also the control's name in the accessibility
- * tree, so a screen reader reads the field instead of announcing an input. A
- * control that already carries its own name keeps it.
- */
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  const named =
-    isValidElement<{ "aria-label"?: string }>(children) && children.props["aria-label"] === undefined
-      ? cloneElement(children, { "aria-label": label })
-      : children
+const FIELD = {
+  marginTop: 5,
+  minHeight: 30,
+  paddingVertical: 6,
+  paddingHorizontal: 9,
+  backgroundColor: palette.card,
+  borderWidth: 1,
+  borderColor: palette.line2,
+  borderRadius: 7,
+  color: palette.ink,
+  placeholderTextColor: palette.placeholder,
+  fontFamily: "mono",
+  fontSize: 11.5,
+  lineHeight: "17px",
+  outline: "none",
+} as const
+
+const AREA = { ...FIELD, fontSize: 12.5, lineHeight: "18.75px" } as const
+
+const CHIP = {
+  fontFamily: "mono",
+  fontSize: 9.5,
+  lineHeight: "9.5px",
+  fontWeight: "600",
+  letterSpacing: 0.57,
+  textTransform: "uppercase",
+} as const
+
+/** One line of text where a newline would break the field's shape. */
+function singleLine(text: string): string {
+  return text.replace(/[\r\n]+/g, " ")
+}
+
+/** A list edited as lines: one entry per non-empty line. */
+function lines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+}
+
+/** A trigger read as data, so an unknown plugin kind still round-trips untouched. */
+function triggerData(trigger: Trigger): Record<string, unknown> & { kind: string } {
+  return trigger as unknown as Record<string, unknown> & { kind: string }
+}
+
+/** A fresh trigger of one kind: the setting it keeps starts empty (§3). */
+function retrigger(kind: string): Trigger {
+  switch (kind) {
+    case "file":
+      return { kind: "file", pattern: "" }
+    case "schedule":
+      return { kind: "schedule", every: "" }
+    case "comment":
+      return { kind: "comment" }
+    case "message":
+      return { kind: "message", pattern: "" }
+    default:
+      return { kind, config: {} }
+  }
+}
+
+function newRoutineId(): string {
+  return `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+function Section({ kicker, children }: { kicker: string; children: ReactNode }) {
   return (
-    <View flexDirection="column" gap={6}>
+    <View
+      backgroundColor={palette.card}
+      borderWidth={1}
+      borderColor={palette.line}
+      borderRadius={10}
+      paddingVertical={13}
+      paddingHorizontal={13}
+    >
+      <Text {...KICKER}>{kicker}</Text>
+      <View marginTop={11} gap={11}>
+        {children}
+      </View>
+    </View>
+  )
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <View>
       <Text {...LABEL}>{label}</Text>
-      {named}
+      {hint === undefined ? null : <Text {...NOTE} marginTop={4}>{hint}</Text>}
+      {children}
+    </View>
+  )
+}
+
+function Chip({
+  label,
+  name,
+  selected,
+  disabled,
+  dot,
+  onPress,
+}: {
+  label: string
+  /** The accessible name, when the visible label alone is ambiguous in a list. */
+  name?: string
+  selected: boolean
+  disabled: boolean
+  dot?: string
+  onPress: () => void
+}) {
+  return (
+    <View
+      {...pressable(
+        () => {
+          if (!disabled) onPress()
+        },
+        name ?? label,
+        selected,
+      )}
+      aria-disabled={disabled}
+      opacity={disabled ? 0.55 : 1}
+      flexDirection="row"
+      alignItems="center"
+      gap={5}
+      paddingVertical={5}
+      paddingHorizontal={8}
+      borderWidth={1}
+      borderColor={selected ? palette.accentLine : palette.line2}
+      backgroundColor={selected ? palette.accentSoft : palette.card}
+      borderRadius={20}
+    >
+      {dot === undefined ? null : (
+        <View width={7} height={7} borderRadius={4} backgroundColor={dot} aria-hidden />
+      )}
+      <Text {...CHIP} color={selected ? palette.accentDark : palette.muted}>
+        {label}
+      </Text>
+    </View>
+  )
+}
+
+function Button({
+  label,
+  name,
+  primary,
+  disabled,
+  onPress,
+}: {
+  label: string
+  /** The accessible name, when the visible label alone is ambiguous in a list. */
+  name?: string
+  primary?: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  return (
+    <View
+      {...pressable(
+        () => {
+          if (!disabled) onPress()
+        },
+        name ?? label,
+      )}
+      aria-disabled={disabled}
+      opacity={disabled ? 0.5 : 1}
+      paddingVertical={7}
+      paddingHorizontal={11}
+      borderRadius={7}
+      borderWidth={1}
+      borderColor={primary ? palette.accent : palette.line2}
+      backgroundColor={primary ? palette.accent : palette.card}
+    >
+      <Text
+        fontFamily="mono"
+        fontSize={10}
+        lineHeight="10px"
+        fontWeight="600"
+        letterSpacing={0.6}
+        textTransform="uppercase"
+        color={primary ? palette.sendOn : palette.muted}
+      >
+        {label}
+      </Text>
     </View>
   )
 }
 
 /**
- * The duck sheet: a duck's whole definition — name, instruction, what runs it,
- * the capabilities it is granted and the tabs it may publish. It holds no state
- * but the capability id being typed.
+ * A number typed into a text field: the buffer is local so a half-typed value
+ * survives, and the draft only ever sees a number inside its bounds.
+ */
+function NumberField({
+  label,
+  hint,
+  value,
+  min,
+  whole,
+  disabled,
+  onChange,
+}: {
+  label: string
+  hint?: string
+  value: number
+  min: number
+  whole: boolean
+  disabled: boolean
+  onChange: (next: number) => void
+}) {
+  const [text, setText] = useState(String(value))
+
+  useEffect(() => {
+    setText((current) => (Number(current.trim()) === value ? current : String(value)))
+  }, [value])
+
+  return (
+    <Field label={label} hint={hint}>
+      <TextArea
+        aria-label={label}
+        value={text}
+        onChangeText={(next: string) => {
+          setText(next)
+          const parsed = Number(next.trim())
+          if (next.trim().length === 0 || !Number.isFinite(parsed) || parsed < min) return
+          onChange(whole ? Math.trunc(parsed) : parsed)
+        }}
+        onBlur={() => {
+          const parsed = Number(text.trim())
+          if (text.trim().length === 0 || !Number.isFinite(parsed) || parsed < min) setText(String(value))
+        }}
+        disabled={disabled}
+        rows={1}
+        {...FIELD}
+      />
+    </Field>
+  )
+}
+
+function TriggerParam({
+  trigger,
+  disabled,
+  onChange,
+}: {
+  trigger: Trigger
+  disabled: boolean
+  onChange: (next: Trigger) => void
+}) {
+  const data = triggerData(trigger)
+  const key = TRIGGER_PARAM[data.kind]
+  if (key === undefined) {
+    return (
+      <Text {...NOTE}>
+        {`the `}
+        {data.kind}
+        {` trigger takes its settings from the plugin that registered it`}
+      </Text>
+    )
+  }
+  const stored = data[key]
+  const value = typeof stored === "string" ? stored : ""
+  return (
+    <TextArea
+      aria-label={`${data.kind} trigger ${key}`}
+      value={value}
+      onChangeText={(next: string) => {
+        const typed = singleLine(next)
+        const written: Record<string, unknown> = { ...data, [key]: typed }
+        if (key === "surface" && typed.length === 0) delete written[key]
+        onChange(written as unknown as Trigger)
+      }}
+      disabled={disabled}
+      placeholder={
+        key === "pattern" ? "src/**/*.ts" : key === "every" ? "every 15m, or a cron line" : "a surface id, or any of them"
+      }
+      rows={1}
+      {...FIELD}
+    />
+  )
+}
+
+function RoutineCard({
+  routine,
+  disabled,
+  onChange,
+  onRemove,
+}: {
+  routine: Routine
+  disabled: boolean
+  onChange: (next: Routine) => void
+  onRemove: () => void
+}) {
+  const kind = triggerData(routine.on).kind
+  const kinds = KNOWN_KINDS.has(kind) ? [...TRIGGER_KINDS] : [...TRIGGER_KINDS, kind]
+
+  return (
+    <View
+      borderWidth={1}
+      borderColor={palette.line}
+      borderRadius={9}
+      backgroundColor={palette.paper}
+      paddingVertical={10}
+      paddingHorizontal={10}
+      gap={9}
+    >
+      <View flexDirection="row" alignItems="center" gap={8}>
+        <View flex={1} minWidth={0}>
+          <Text {...LABEL}>routine name</Text>
+          <TextArea
+            aria-label="routine name"
+            value={routine.name}
+            onChangeText={(next: string) => onChange({ ...routine, name: singleLine(next) })}
+            disabled={disabled}
+            rows={1}
+            {...FIELD}
+          />
+        </View>
+        <View marginTop={12}>
+          <Button label="remove" name={`remove routine ${routine.name || routine.id}`} disabled={disabled} onPress={onRemove} />
+        </View>
+      </View>
+
+      <Field label="instruction">
+        <TextArea
+          aria-label={`instruction for ${routine.name || routine.id}`}
+          value={routine.instruction}
+          onChangeText={(next: string) => onChange({ ...routine, instruction: next })}
+          disabled={disabled}
+          placeholder="what this duck does when the trigger fires"
+          rows={2}
+          {...AREA}
+        />
+      </Field>
+
+      <View>
+        <Text {...LABEL}>wakes on</Text>
+        <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+          {kinds.map((option) => (
+            <Chip
+              key={option}
+              label={option}
+              name={`wake on ${option}`}
+              selected={option === kind}
+              disabled={disabled}
+              onPress={() => onChange({ ...routine, on: retrigger(option) })}
+            />
+          ))}
+        </View>
+        <View marginTop={7}>
+          <TriggerParam
+            trigger={routine.on}
+            disabled={disabled}
+            onChange={(next) => onChange({ ...routine, on: next })}
+          />
+        </View>
+      </View>
+    </View>
+  )
+}
+
+/**
+ * The duck sheet: a duck's whole definition — who it is, what runs it, what it
+ * is allowed to do, when it wakes, and what it may spend. It holds no state but
+ * which capability config is open, and every edit leaves through `onChange`.
  */
 export function DuckSheet({
-  open,
-  editing,
   draft,
-  capabilityIds,
+  capabilities,
+  skills,
   tabTypes,
+  models,
+  versions,
+  busy,
   onChange,
   onSave,
   onCancel,
+  onExport,
+  onRollback,
 }: DuckSheetProps) {
-  const [adding, setAdding] = useState("")
-  if (!open) return null
+  const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
 
   const tint = TINTS.find((value) => value === draft.color) ?? "duck"
+  const colors = TINT_COLORS[tint]
   const wordCount = draft.instructions.split(/\s+/).filter(Boolean).length
-  const memoryCount = draft.memories.split("\n").filter((line) => line.trim() !== "").length
-  const canSave = draft.name.trim() !== ""
+  const canSave = !busy && draft.name.trim().length > 0
 
-  // The ids the sheet offers: what the project grants, plus anything this draft
-  // already names, so a capability never disappears from its own editor.
-  const offered = [...new Set([...capabilityIds, ...draft.capabilities])].sort()
-  const named = draft.tabTypes
-    .split(",")
-    .map((type) => type.trim())
-    .filter(Boolean)
+  const registered = new Map(capabilities.map((capability) => [capability.id, capability]))
+  const knownCapabilityIds = new Set(registered.keys())
+  const extraGrants = draft.capabilities.filter((grant) => !knownCapabilityIds.has(grant.id))
 
-  const toggleCapability = (id: string) => {
-    const next = draft.capabilities.includes(id)
-      ? draft.capabilities.filter((value) => value !== id)
-      : [...draft.capabilities, id]
-    onChange({ capabilities: next })
+  const knownTabIds = new Set(tabTypes.map((tab) => tab.id))
+  const extraTabs = draft.tabTypes.filter((id) => !knownTabIds.has(id))
+  const knownSkills = new Set<string>(skills)
+  const extraSkills = draft.skills.filter((skill) => !knownSkills.has(skill))
+
+  const providerModels = models.find((group) => group.provider === draft.model?.provider)?.models ?? []
+
+  const grant = (id: string, config: unknown): void => {
+    onChange({
+      capabilities: draft.capabilities.some((entry) => entry.id === id)
+        ? draft.capabilities.map((entry) => (entry.id === id ? { id, config } : entry))
+        : [...draft.capabilities, { id, config }],
+    })
   }
 
-  const grant = () => {
-    const id = adding.trim()
-    setAdding("")
-    if (id === "" || draft.capabilities.includes(id)) return
-    onChange({ capabilities: [...draft.capabilities, id] })
+  const toggleGrant = (id: string, on: boolean): void => {
+    onChange({
+      capabilities: on
+        ? [...draft.capabilities, { id, config: undefined }]
+        : draft.capabilities.filter((entry) => entry.id !== id),
+    })
   }
 
-  const toggleTabType = (type: string) => {
-    const next = named.includes(type)
-      ? named.filter((value) => value !== type)
-      : [...named, type]
-    onChange({ tabTypes: next.join(", ") })
-  }
+  const toggleInList = (list: string[], id: string, on: boolean): string[] =>
+    on ? [...list.filter((entry) => entry !== id), id] : list.filter((entry) => entry !== id)
 
   return (
     <View
@@ -188,119 +532,76 @@ export function DuckSheet({
       top={0}
       right={0}
       bottom={0}
-      width={432}
+      width={460}
       maxWidth="100vw"
       zIndex={42}
       flexDirection="column"
       backgroundColor={palette.paper}
       borderLeftWidth={1}
       borderLeftColor={palette.line2}
-      boxShadow="-42px 0 72px -52px rgba(33,29,22,.6)"
+      boxShadow="-42px 0 72px -52px rgba(33,29,22,0.6)"
+      role="region"
+      aria-label={`duck sheet for ${draft.name || "a new duck"}`}
     >
       <View
-        flexDirection="row"
-        alignItems="flex-start"
-        justifyContent="space-between"
-        gap={12}
         paddingTop={13}
         paddingHorizontal={15}
-        paddingBottom={12}
-        borderTopWidth={3}
-        borderTopColor={palette.accent}
+        paddingBottom={13}
+        backgroundColor={palette.paper2}
         borderBottomWidth={1}
-        borderBottomColor={palette.line2}
-        backgroundColor="#f2eee4"
+        borderBottomColor={palette.line}
       >
-        <View flex={1} minWidth={0}>
-          <View flexDirection="row" alignItems="center" gap={5}>
-            <Text {...KICKER}>{editing ? `edit duck · ${draft.name}` : "new duck"}</Text>
-            <View
-              borderWidth={1}
-              borderColor={palette.accentLine}
-              borderRadius={3}
-              paddingVertical={2}
-              paddingHorizontal={4}
-              backgroundColor={palette.accentSoft}
-            >
-              <Text
-                fontFamily="mono"
-                fontSize={7.5}
-                lineHeight="7.5px"
-                fontWeight="600"
-                letterSpacing={0.53}
-                textTransform="uppercase"
-                color={palette.accentDark}
-              >
-                {editing ? "saved duck" : "new duck"}
-              </Text>
-            </View>
-          </View>
-          <Text
-            marginTop={4}
-            fontFamily="mono"
-            fontSize={9.5}
-            lineHeight="13.3px"
-            letterSpacing={0.38}
-            fontWeight="500"
-            color={palette.faint}
-          >
-            {`${draft.title || "no title yet"} · ${wordCount} words of instruction`}
+        <View flexDirection="row" alignItems="center" gap={8}>
+          <Text flex={1} {...KICKER}>
+            {`${draft.origin} duck · ${draft.driver}`}
           </Text>
-        </View>
-
-        <View
-          {...pressable(onCancel, "close")}
-          borderWidth={1}
-          borderColor={palette.line2}
-          borderRadius={5}
-          paddingVertical={5}
-          paddingHorizontal={6}
-          backgroundColor="#fff"
-        >
-          <Text
-            fontFamily="mono"
-            fontSize={8.5}
-            lineHeight="8.5px"
-            fontWeight="600"
-            letterSpacing={0.68}
-            textTransform="uppercase"
-            color={palette.faint}
-          >
-            ×
-          </Text>
-        </View>
-      </View>
-
-      <View flex={1} overflow="auto" paddingTop={16} paddingHorizontal={15} paddingBottom={44}>
-        <View flexDirection="row" alignItems="flex-start" gap={12} marginTop={6} paddingBottom={14}>
-          {/* Avatar has no 42px size, so the hero chip is the sheet's own size of the same tint. */}
           <View
-            width={42}
-            height={42}
-            borderRadius={13}
-            borderWidth={1}
-            borderColor={TINT_COLORS[tint].borderColor}
-            backgroundColor={TINT_COLORS[tint].background}
+            {...pressable(() => {
+              if (!busy) onCancel()
+            }, "close the duck sheet")}
+            aria-disabled={busy}
+            width={22}
+            height={22}
             alignItems="center"
             justifyContent="center"
+            borderRadius={11}
+            borderWidth={1}
+            borderColor={palette.line2}
+            backgroundColor={palette.card}
+          >
+            <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.muted}>
+              ×
+            </Text>
+          </View>
+        </View>
+
+        <View flexDirection="row" alignItems="flex-start" gap={12} marginTop={9}>
+          <View
+            width={44}
+            height={44}
             flexShrink={0}
+            alignItems="center"
+            justifyContent="center"
+            borderRadius={22}
+            backgroundColor={colors.background}
+            borderWidth={1}
+            borderColor={colors.borderColor}
+            aria-hidden
           >
             <Text
               fontFamily="mono"
-              fontSize={15}
-              lineHeight="15px"
+              fontSize={14}
+              lineHeight="14px"
               fontWeight="600"
               letterSpacing={0.3}
-              color={TINT_COLORS[tint].color}
+              color={colors.color}
             >
               {initials(draft.name || "duck")}
             </Text>
           </View>
 
           <View flex={1} minWidth={0}>
-            <Text {...KICKER}>{editing ? `edit duck · ${draft.name}` : "new duck"}</Text>
             <Text
-              marginTop={5}
               fontFamily="serif"
               fontSize={22}
               lineHeight="25.3px"
@@ -308,566 +609,575 @@ export function DuckSheet({
               letterSpacing={-0.33}
               color={palette.ink}
             >
-              {editing ? draft.name : "Give a duck one job."}
+              {draft.name.trim().length === 0 ? "A duck with one job." : draft.name}
             </Text>
-            <Text marginTop={8} maxWidth="62ch" fontSize={11.5} lineHeight="18.4px" color={palette.muted}>
-              A blind duck: name, one instruction, a reply shape, and the tabs it may publish.
+            <Text marginTop={4} fontFamily="mono" fontSize={9} lineHeight="13.5px" color={palette.muted}>
+              {`${wordCount} ${wordCount === 1 ? "word" : "words"} of instruction · ${draft.capabilities.length} ${
+                draft.capabilities.length === 1 ? "capability" : "capabilities"
+              } · ${draft.tabTypes.length} ${draft.tabTypes.length === 1 ? "tab type" : "tab types"}`}
             </Text>
           </View>
         </View>
+      </View>
 
-        <View flexDirection="column" gap={16} marginTop={16}>
-          <View flexDirection="column" gap={15}>
-            <Field label="name">
-              <Input
-                {...FIELD}
-                aria-label="name"
-                value={draft.name}
-                onChangeText={(name) => onChange({ name })}
-                placeholder="reviewer"
-              />
-            </Field>
-
-            <Field label="title">
-              <Input
-                {...FIELD}
-                aria-label="title"
-                value={draft.title}
-                onChangeText={(title) => onChange({ title })}
-                placeholder="the one who reads the diff"
-              />
-            </Field>
-
-            <Field label="description">
-              <TextArea
-                {...AREA}
-                aria-label="description"
-                value={draft.description}
-                onChangeText={(description) => onChange({ description })}
-                placeholder="what this duck does, in one line the room can read"
-                rows={2}
-                minHeight={56}
-                style={{ resize: "vertical" }}
-              />
-            </Field>
-
-            <Field label="color">
-              <View flexDirection="row" alignItems="center" gap={9} paddingVertical={5}>
-                {TINTS.map((value) => (
-                  <View
-                    key={value}
-                    {...pressable(() => onChange({ color: value }), `color ${value}`, draft.color === value)}
-                    width={19}
-                    height={19}
-                    borderRadius={9.5}
-                    backgroundColor={TINT_COLORS[value].background}
-                    boxShadow={
-                      draft.color === value
-                        ? `0 0 0 2px ${palette.paper}, 0 0 0 3.5px #4a4438`
-                        : "0 0 0 1px rgba(0,0,0,.08)"
-                    }
-                  />
-                ))}
-              </View>
-            </Field>
-
-            <Field label="instructions">
-              <TextArea
-                {...AREA}
-                aria-label="instructions"
-                value={draft.instructions}
-                onChangeText={(instructions) => onChange({ instructions })}
-                placeholder="the single direct instruction this duck receives"
-                rows={3}
-                minHeight={56}
-                style={{ resize: "vertical" }}
-              />
-            </Field>
-
-            <Field label="replies">
-              <Input
-                {...FIELD}
-                aria-label="replies"
-                value={draft.replyStyle}
-                onChangeText={(replyStyle) => onChange({ replyStyle })}
-                placeholder="one line back, always"
-              />
-            </Field>
-
-            <Field label="memory">
-              <TextArea
-                {...AREA}
-                aria-label="memory"
-                value={draft.memories}
-                onChangeText={(memories) => onChange({ memories })}
-                placeholder={`${memoryCount} memories — one per line`}
-                rows={3}
-                minHeight={56}
-                style={{ resize: "vertical" }}
-              />
-            </Field>
-          </View>
-
-          <View {...CARD}>
-            <Text {...CARD_KICKER} marginBottom={9}>
-              runs on
-            </Text>
-
-            <View marginBottom={10}>
-              <Field label="driver">
-                <Input
-                  {...FIELD}
-                  aria-label="driver"
-                  value={draft.driver}
-                  onChangeText={(driver) => onChange({ driver })}
-                  placeholder="model"
-                />
-              </Field>
-            </View>
-
-            <View flexDirection="row" gap={10}>
-              <View flex={1}>
-                <Field label="provider">
-                  <Input
-                    {...FIELD}
-                    aria-label="provider"
-                    value={draft.modelProvider}
-                    onChangeText={(modelProvider) => onChange({ modelProvider })}
-                    placeholder="the app default"
-                  />
-                </Field>
-              </View>
-              <View flex={1}>
-                <Field label="model">
-                  <Input
-                    {...FIELD}
-                    aria-label="model"
-                    value={draft.modelName}
-                    onChangeText={(modelName) => onChange({ modelName })}
-                    placeholder="the app default"
-                  />
-                </Field>
-              </View>
-            </View>
-
-            <View marginTop={12}>
-              <Field label="thinking">
-                <View flexDirection="row" gap={5}>
-                  {THINKING.map((level) => {
-                    const on = draft.thinking === level
-                    return (
-                      <View
-                        key={level === "" ? "default" : level}
-                        {...pressable(() => onChange({ thinking: level }), `think ${level}`, on)}
-                        borderWidth={1}
-                        borderColor={on ? palette.accentLine : palette.line2}
-                        backgroundColor={on ? palette.accentSoft : palette.card}
-                        borderRadius={7}
-                        paddingVertical={6}
-                        paddingHorizontal={9}
-                      >
-                        <Text
-                          fontFamily="mono"
-                          fontSize={9}
-                          lineHeight="9px"
-                          fontWeight="600"
-                          letterSpacing={0.54}
-                          textTransform="uppercase"
-                          color={on ? palette.accentDark : palette.faint}
-                        >
-                          {level === "" ? "default" : level}
-                        </Text>
-                      </View>
-                    )
-                  })}
-                </View>
-              </Field>
-            </View>
-
-            <View
-              {...pressable(() => onChange({ blind: !draft.blind }), "blind duck", draft.blind)}
-              flexDirection="row"
-              alignItems="center"
-              gap={9}
-              marginTop={13}
-              paddingTop={10}
-              borderWidth={0}
-              borderTopWidth={1}
-              borderTopColor={palette.line}
-              borderStyle="dashed"
-            >
-              <View
-                width={15}
-                height={15}
-                alignItems="center"
-                justifyContent="center"
-                borderWidth={1}
-                borderColor={draft.blind ? palette.accent : palette.line2}
-                borderRadius={4}
-                backgroundColor={draft.blind ? palette.accent : "#fff"}
-              >
-                {draft.blind ? (
-                  <View width={7} height={3.5} marginTop={-1} borderLeftWidth={1.6} borderBottomWidth={1.6} borderColor="#fff" rotate="-45deg" />
-                ) : null}
-              </View>
-              <View flex={1} minWidth={0}>
-                <Text fontSize={11.5} lineHeight="15px" fontWeight="600" color={palette.ink}>
-                  blind
-                </Text>
-                <Text fontSize={10.5} lineHeight="15.75px" color={palette.faint}>
-                  never reads the code or the thread; answers one message
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <View {...CARD}>
-            <Text {...CARD_KICKER} marginBottom={9}>
-              files, skills and tabs
-            </Text>
-
-            <View flexDirection="column" gap={11}>
-              <Field label="skills, one per line">
-                <TextArea
-                  {...AREA}
-                  aria-label="skills"
-                  value={draft.skills}
-                  onChangeText={(skills) => onChange({ skills })}
-                  placeholder="go-loop"
-                  rows={2}
-                  minHeight={44}
-                  style={{ resize: "vertical" }}
-                />
-              </Field>
-
-              <Field label="cares about, one pattern per line">
-                <TextArea
-                  {...AREA}
-                  aria-label="cares about"
-                  value={draft.caresAbout}
-                  onChangeText={(caresAbout) => onChange({ caresAbout })}
-                  placeholder="**/*.go"
-                  rows={2}
-                  minHeight={44}
-                  style={{ resize: "vertical" }}
-                />
-              </Field>
-
-              <Field label="routines, one per line">
-                <TextArea
-                  {...AREA}
-                  aria-label="routines"
-                  value={draft.routines}
-                  onChangeText={(routines) => onChange({ routines })}
-                  placeholder="walk the loop | show both hands | file **/*.go"
-                  rows={2}
-                  minHeight={44}
-                  style={{ resize: "vertical" }}
-                />
-              </Field>
-
-              <View flexDirection="row" gap={10}>
-                <View flex={1}>
-                  <Field label="tab types">
-                    <Input
-                      {...FIELD}
-                      aria-label="tab types"
-                      value={draft.tabTypes}
-                      onChangeText={(tabTypes) => onChange({ tabTypes })}
-                      placeholder="canvas, markdown"
-                    />
-                  </Field>
-                  {tabTypes.length === 0 ? null : (
-                    <View flexDirection="row" gap={5} flexWrap="wrap">
-                      {tabTypes.map((type) => {
-                        const on = named.includes(type)
-                        return (
-                          <View
-                            key={type}
-                            {...switchable(() => toggleTabType(type), `tab type ${type}`, on)}
-                            borderWidth={1}
-                            borderColor={on ? palette.accentLine : palette.line2}
-                            backgroundColor={on ? palette.accentSoft : palette.card}
-                            borderRadius={7}
-                            paddingVertical={4}
-                            paddingHorizontal={7}
-                          >
-                            <Text
-                              fontFamily="mono"
-                              fontSize={8.5}
-                              lineHeight="8.5px"
-                              fontWeight="600"
-                              letterSpacing={0.51}
-                              textTransform="uppercase"
-                              color={on ? palette.accentDark : palette.faint}
-                            >
-                              {type}
-                            </Text>
-                          </View>
-                        )
-                      })}
-                    </View>
+      <View flex={1} overflow="auto" paddingTop={15} paddingHorizontal={15} paddingBottom={26} gap={13}>
+        <Section kicker="identity">
+          <Field label="name">
+            <TextArea
+              aria-label="duck name"
+              value={draft.name}
+              onChangeText={(next: string) => onChange({ name: singleLine(next) })}
+              disabled={busy}
+              placeholder="Backend Duck"
+              rows={1}
+              {...FIELD}
+            />
+          </Field>
+          <Field label="title" hint="the one line the roster and the message header show">
+            <TextArea
+              aria-label="duck title"
+              value={draft.title}
+              onChangeText={(next: string) => onChange({ title: singleLine(next) })}
+              disabled={busy}
+              placeholder="reads the migration you just wrote"
+              rows={1}
+              {...FIELD}
+            />
+          </Field>
+          <Field label="description">
+            <TextArea
+              aria-label="duck description"
+              value={draft.description}
+              onChangeText={(next: string) => onChange({ description: next })}
+              disabled={busy}
+              placeholder="what this duck is for, in plain speech"
+              rows={2}
+              {...AREA}
+            />
+          </Field>
+          <View>
+            <Text {...LABEL}>color</Text>
+            <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={6} role="group" aria-label="duck color">
+              {TINTS.map((option) => (
+                <View
+                  key={option}
+                  {...pressable(
+                    () => {
+                      if (!busy) onChange({ color: option })
+                    },
+                    `color ${option}`,
+                    option === tint,
                   )}
-                </View>
-                <View width={78}>
-                  <Field label="max tabs">
-                    <Input
-                      {...FIELD}
-                      aria-label="max tabs"
-                      value={String(draft.tabMax)}
-                      onChangeText={(text) => onChange({ tabMax: Number(text) || 0 })}
-                    />
-                  </Field>
-                </View>
-              </View>
-            </View>
-          </View>
-
-          <View {...CARD}>
-            <Text {...CARD_KICKER} marginBottom={9}>
-              limits · loop bounds, not permissions
-            </Text>
-
-            <View display="grid" gridTemplateColumns="1fr 1fr" gap={10}>
-              {(
-                [
-                  ["max turns", "maxTurns", draft.maxTurns],
-                  ["duck call depth", "duckCallDepth", draft.duckCallDepth],
-                  ["turn timeout ms", "turnTimeoutMs", draft.turnTimeoutMs],
-                  ["budget usd", "budgetUsd", draft.budgetUsd],
-                  ["reserve tokens", "reserveTokens", draft.reserveTokens],
-                  ["keep recent tokens", "keepRecentTokens", draft.keepRecentTokens],
-                ] as const
-              ).map(([label, key, value]) => (
-                <Field key={key} label={label}>
-                  <Input
-                    {...FIELD}
-                    aria-label={label}
-                    value={String(value)}
-                    onChangeText={(text) => onChange({ [key]: Number(text) || 0 })}
-                  />
-                </Field>
+                  aria-disabled={busy}
+                  width={22}
+                  height={22}
+                  borderRadius={11}
+                  backgroundColor={TINT_COLORS[option].background}
+                  borderWidth={option === tint ? 2 : 1}
+                  borderColor={option === tint ? palette.ink : TINT_COLORS[option].borderColor}
+                />
               ))}
             </View>
           </View>
+        </Section>
 
-          <View {...CARD}>
-            <Text {...CARD_KICKER} marginBottom={9}>
-              knows
-            </Text>
-
+        <Section kicker="instruction">
+          <Field label="what it does" hint="the body of its system prompt">
+            <TextArea
+              aria-label="duck instructions"
+              value={draft.instructions}
+              onChangeText={(next: string) => onChange({ instructions: next })}
+              disabled={busy}
+              placeholder="You read the code and answer with the smallest change that works."
+              rows={7}
+              {...AREA}
+            />
+          </Field>
+          <Field label="reply style" hint="how it talks when it answers">
+            <TextArea
+              aria-label="duck reply style"
+              value={draft.replyStyle}
+              onChangeText={(next: string) => onChange({ replyStyle: next })}
+              disabled={busy}
+              placeholder="short paragraphs, no preamble"
+              rows={2}
+              {...AREA}
+            />
+          </Field>
+          <View
+            {...switchable(() => {
+              if (!busy) onChange({ blind: !draft.blind })
+            }, "blind", draft.blind)}
+            aria-disabled={busy}
+            flexDirection="row"
+            alignItems="center"
+            gap={9}
+          >
             <View
-              flexDirection="row"
+              width={13}
+              height={13}
               alignItems="center"
-              gap={9}
-              paddingTop={2}
-              paddingBottom={9}
-              borderBottomWidth={1}
-              borderBottomColor={palette.line}
+              justifyContent="center"
+              borderRadius={4}
+              borderWidth={1}
+              borderColor={draft.blind ? palette.accent : palette.line2}
+              backgroundColor={draft.blind ? palette.accent : palette.card}
             >
-              <Avatar size="sm" name={draft.name || "duck"} tint={tint} />
-              <View flex={1} minWidth={0}>
-                <Text fontSize={12} lineHeight="14.4px" fontWeight="600" color={palette.ink}>
-                  {draft.name || "new duck"}
-                </Text>
-                <Text marginTop={2} fontSize={10.5} color={palette.faint}>
-                  {draft.title || "one direct instruction"}
-                </Text>
-              </View>
-              <Text
-                marginLeft="auto"
-                fontFamily="mono"
-                fontSize={9}
-                lineHeight="9px"
-                fontWeight="500"
-                letterSpacing={0.54}
-                color={palette.faint}
-              >
-                {`${memoryCount} mem`}
-              </Text>
-            </View>
-
-            <View flexDirection="column" gap={7} marginTop={9}>
-              {[
-                ["◆", "instructions"],
-                ["◇", `${memoryCount} memories`],
-                ["✦", `${draft.capabilities.length} skills`],
-                ["✎", `${wordCount} words of instruction`],
-              ].map(([glyph, line]) => (
-                <View key={line} flexDirection="row" alignItems="center" gap={8}>
-                  <Text fontSize={10} color={palette.faint}>
-                    {glyph}
-                  </Text>
-                  <Text fontSize={11.5} color={palette.muted}>
-                    {line}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          <View {...CARD}>
-            <Text {...CARD_KICKER} marginBottom={9}>
-              capabilities · granted in this project
-            </Text>
-
-            <View flexDirection="column">
-              {offered.length === 0 ? (
-                <Text fontSize={10.5} lineHeight="16.8px" color={palette.faint}>
-                  no capability is registered in this project yet
+              {draft.blind ? (
+                <Text fontFamily="mono" fontSize={8.5} lineHeight="8.5px" fontWeight="600" color={palette.sendOn}>
+                  ✓
                 </Text>
               ) : null}
-              {offered.map((id) => {
-                const on = draft.capabilities.includes(id)
-                return (
-                  <View
-                    key={id}
-                    {...switchable(() => toggleCapability(id), `capability ${id}`, on)}
-                    flexDirection="row"
-                    alignItems="center"
-                    gap={9}
-                    paddingVertical={8}
-                    borderWidth={0}
-                    borderBottomWidth={1}
-                    borderBottomColor={palette.line}
-                    borderStyle="dashed"
-                  >
-                    <View
-                      width={14}
-                      height={14}
-                      alignItems="center"
-                      justifyContent="center"
-                      borderWidth={1}
-                      borderColor={on ? palette.accent : palette.line2}
-                      borderRadius={4}
-                      backgroundColor={on ? palette.accent : "#fff"}
-                    >
-                      {on ? (
-                        <View
-                          width={6}
-                          height={3}
-                          marginTop={-1}
-                          borderLeftWidth={1.6}
-                          borderBottomWidth={1.6}
-                          borderColor="#fff"
-                          rotate="-45deg"
-                        />
-                      ) : null}
+            </View>
+            <View flex={1} minWidth={0}>
+              <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="600" color={palette.slate}>
+                blind
+              </Text>
+              <Text {...NOTE}>
+                it sees the change and its own conversation, but not the rest of the room
+              </Text>
+            </View>
+          </View>
+        </Section>
+
+        <Section kicker="what runs it">
+          <View>
+            <Text {...LABEL}>driver</Text>
+            <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+              {[draft.driver, ...(draft.driver === "model" ? [] : ["model"])].map((option) => (
+                <Chip
+                  key={option}
+                  label={option}
+                  selected={option === draft.driver}
+                  disabled={busy}
+                  onPress={() => onChange({ driver: option })}
+                />
+              ))}
+            </View>
+            <Text {...NOTE} marginTop={5}>
+              a model turn goes through the bundled loop; any other id is code a plugin registered
+            </Text>
+          </View>
+
+          {draft.driver === "model" ? (
+            <>
+              <View>
+                <Text {...LABEL}>provider</Text>
+                <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                  <Chip
+                    label="app default"
+                    selected={draft.model === undefined}
+                    disabled={busy}
+                    onPress={() => onChange({ model: undefined })}
+                  />
+                  {models.map((group) => (
+                    <Chip
+                      key={group.provider}
+                      label={group.provider}
+                      name={`provider ${group.provider}`}
+                      selected={draft.model?.provider === group.provider}
+                      disabled={busy}
+                      onPress={() =>
+                        onChange({
+                          model: {
+                            provider: group.provider,
+                            model: draft.model?.provider === group.provider ? draft.model.model : (group.models[0] ?? ""),
+                            thinking: draft.model?.thinking,
+                          },
+                        })
+                      }
+                    />
+                  ))}
+                </View>
+                {models.length === 0 ? <Text {...NOTE} marginTop={5}>no provider is configured yet</Text> : null}
+              </View>
+
+              {draft.model === undefined ? null : (
+                <>
+                  <View>
+                    <Text {...LABEL}>model</Text>
+                    <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                      {providerModels.length === 0 ? (
+                        <Text {...NOTE}>this provider lists no models</Text>
+                      ) : (
+                        providerModels.map((id) => (
+                          <Chip
+                            key={id}
+                            label={id}
+                            name={`model ${id}`}
+                            selected={draft.model?.model === id}
+                            disabled={busy}
+                            onPress={() =>
+                              onChange({
+                                model: {
+                                  provider: draft.model?.provider ?? "",
+                                  model: id,
+                                  thinking: draft.model?.thinking,
+                                },
+                              })
+                            }
+                          />
+                        ))
+                      )}
                     </View>
-                    <Text
-                      fontFamily="mono"
-                      fontSize={9}
-                      lineHeight="13.5px"
-                      fontWeight="600"
-                      letterSpacing={0.72}
-                      textTransform="uppercase"
-                      color={palette.ink}
-                    >
-                      {id}
-                    </Text>
                   </View>
+
+                  <View>
+                    <Text {...LABEL}>thinking</Text>
+                    <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                      {THINKING.map((option) => (
+                        <Chip
+                          key={option.label}
+                          label={option.label}
+                          name={`thinking ${option.label}`}
+                          selected={draft.model?.thinking === option.value}
+                          disabled={busy}
+                          onPress={() =>
+                            onChange({
+                              model: {
+                                provider: draft.model?.provider ?? "",
+                                model: draft.model?.model ?? "",
+                                thinking: option.value,
+                              },
+                            })
+                          }
+                        />
+                      ))}
+                    </View>
+                  </View>
+                </>
+              )}
+            </>
+          ) : (
+            <Text {...NOTE}>
+              {`this duck returns parts from code; its model and thinking settings are unused`}
+            </Text>
+          )}
+        </Section>
+
+        <Section kicker="skills">
+          {skills.length === 0 && draft.skills.length === 0 ? (
+            <Text {...NOTE}>no skill is installed yet</Text>
+          ) : (
+            <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="duck skills">
+              {[...skills, ...extraSkills].map((skill) => {
+                const on = draft.skills.includes(skill)
+                return (
+                  <Chip
+                    key={skill}
+                    label={skill}
+                    name={`skill ${skill}`}
+                    selected={on}
+                    disabled={busy}
+                    onPress={() => onChange({ skills: toggleInList(draft.skills, skill, !on) })}
+                  />
                 )
               })}
             </View>
+          )}
+          <Text {...NOTE}>a skill adds its own instructions; it grants no tool by itself</Text>
+        </Section>
 
-            <View flexDirection="row" gap={8} marginTop={10} alignItems="flex-end">
-              <View flex={1}>
-                <Field label="add a capability id">
-                  <Input
-                    {...FIELD}
-                    aria-label="add a capability id"
-                    value={adding}
-                    onChangeText={setAdding}
-                    onSubmitEditing={grant}
-                    placeholder="blocks"
-                  />
-                </Field>
-              </View>
-              <View
-                {...pressable(grant, "add the capability")}
-                borderWidth={1}
-                borderColor={palette.line2}
-                borderRadius={8}
-                paddingVertical={8}
-                paddingHorizontal={10}
-              >
-                <Text fontFamily="mono" fontSize={9} fontWeight="600" textTransform="uppercase" color={palette.muted}>
-                  add
-                </Text>
-              </View>
+        <Section kicker="capabilities">
+          {capabilities.length === 0 && extraGrants.length === 0 ? (
+            <Text {...NOTE}>no capability is registered yet</Text>
+          ) : (
+            <View gap={7}>
+              {[...registered.values()].map((capability) => {
+                const granted = draft.capabilities.find((entry) => entry.id === capability.id)
+                const open = openConfig === capability.id
+                return (
+                  <View
+                    key={capability.id}
+                    borderWidth={1}
+                    borderColor={granted === undefined ? palette.line : palette.accentLine}
+                    borderRadius={9}
+                    backgroundColor={granted === undefined ? palette.paper : palette.accentSoft}
+                    paddingVertical={9}
+                    paddingHorizontal={9}
+                  >
+                    <View flexDirection="row" alignItems="center" gap={8}>
+                      <View
+                        {...switchable(
+                          () => {
+                            if (!busy) toggleGrant(capability.id, granted === undefined)
+                          },
+                          `capability ${capability.id}`,
+                          granted !== undefined,
+                        )}
+                        aria-disabled={busy}
+                        width={13}
+                        height={13}
+                        alignItems="center"
+                        justifyContent="center"
+                        borderRadius={4}
+                        borderWidth={1}
+                        borderColor={granted === undefined ? palette.line2 : palette.accent}
+                        backgroundColor={granted === undefined ? palette.card : palette.accent}
+                      >
+                        {granted === undefined ? null : (
+                          <Text
+                            fontFamily="mono"
+                            fontSize={8.5}
+                            lineHeight="8.5px"
+                            fontWeight="600"
+                            color={palette.sendOn}
+                          >
+                            ✓
+                          </Text>
+                        )}
+                      </View>
+                      <View flex={1} minWidth={0}>
+                        <Text fontFamily="mono" fontSize={10} lineHeight="13px" fontWeight="600" color={palette.ink}>
+                          {capability.id}
+                        </Text>
+                        <Text {...NOTE}>
+                          {capability.description.length === 0
+                            ? "no description was registered"
+                            : capability.description}
+                        </Text>
+                      </View>
+                      {granted === undefined ? null : (
+                        <Chip
+                          label={open ? "hide settings" : "settings"}
+                          name={`${open ? "hide" : "show"} the settings of ${capability.id}`}
+                          selected={open}
+                          disabled={busy}
+                          onPress={() => setOpenConfig(open ? undefined : capability.id)}
+                        />
+                      )}
+                    </View>
+
+                    {granted === undefined || !open ? null : (
+                      <View
+                        marginTop={9}
+                        paddingTop={9}
+                        borderTopWidth={1}
+                        borderTopColor={palette.accentLine}
+                      >
+                        <SchemaForm
+                          schema={capability.configSchema}
+                          value={granted.config}
+                          onChange={(next) => grant(capability.id, next)}
+                          disabled={busy}
+                        />
+                      </View>
+                    )}
+                  </View>
+                )
+              })}
+
+              {extraGrants.map((entry) => (
+                <View
+                  key={entry.id}
+                  borderWidth={1}
+                  borderColor={palette.line2}
+                  borderStyle="dashed"
+                  borderRadius={9}
+                  paddingVertical={9}
+                  paddingHorizontal={9}
+                  flexDirection="row"
+                  alignItems="center"
+                  gap={8}
+                >
+                  <View flex={1} minWidth={0}>
+                    <Text fontFamily="mono" fontSize={10} lineHeight="13px" fontWeight="600" color={palette.muted}>
+                      {entry.id}
+                    </Text>
+                    <Text {...NOTE}>granted, but no plugin registered it — its settings cannot be edited here</Text>
+                  </View>
+                  <Button label="revoke" name={`revoke ${entry.id}`} disabled={busy} onPress={() => toggleGrant(entry.id, false)} />
+                </View>
+              ))}
             </View>
+          )}
+        </Section>
 
-            {draft.capabilities.length === 0 ? null : (
-              <View flexDirection="column" gap={10} marginTop={11}>
-                {draft.capabilities.map((id) => (
-                  <Field key={id} label={`${id} config`}>
-                    <Input
-                      {...FIELD}
-                      aria-label={`${id} config`}
-                      value={draft.configs[id] ?? "{}"}
-                      onChangeText={(text) => onChange({ configs: { ...draft.configs, [id]: text } })}
-                      placeholder="{}"
-                    />
-                  </Field>
-                ))}
-              </View>
-            )}
-
-            <Text marginTop={10} fontSize={10.5} lineHeight="16.8px" color={palette.faint}>
-              A capability is a tab the duck may create and edit. The ids above are the ones this
-              project&apos;s ducks grant; a config is that capability&apos;s own JSON.
-            </Text>
+        <Section kicker="tabs it may keep">
+          <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="tab types">
+            {[...tabTypes.map((tab) => tab.id), ...extraTabs].map((id) => {
+              const on = draft.tabTypes.includes(id)
+              const registeredTab = tabTypes.find((tab) => tab.id === id)
+              return (
+                <Chip
+                  key={id}
+                  label={registeredTab?.title === undefined || registeredTab.title.length === 0 ? id : registeredTab.title}
+                  name={`tab ${id}`}
+                  selected={on}
+                  disabled={busy}
+                  onPress={() => onChange({ tabTypes: toggleInList(draft.tabTypes, id, !on) })}
+                />
+              )
+            })}
           </View>
+          {tabTypes.length === 0 && extraTabs.length === 0 ? (
+            <Text {...NOTE}>no plugin registered a tab type yet</Text>
+          ) : null}
+          <NumberField
+            label="at most"
+            hint="how many tabs this duck may own at once"
+            value={draft.tabMax}
+            min={1}
+            whole
+            disabled={busy}
+            onChange={(next) => onChange({ tabMax: next })}
+          />
+        </Section>
 
-          <View flexDirection="row" gap={8} flexWrap="wrap">
-            <View
-              {...(canSave ? pressable(onSave, "save duck") : {})}
-              alignItems="center"
-              justifyContent="center"
-              borderRadius={8}
-              paddingVertical={9}
-              paddingHorizontal={13}
-              backgroundColor={palette.accent}
-              opacity={canSave ? 1 : 0.5}
-            >
-              <Text
-                fontFamily="mono"
-                fontSize={10}
-                lineHeight="10px"
-                fontWeight="600"
-                letterSpacing={0.6}
-                textTransform="uppercase"
-                color="#fff"
-              >
-                {editing ? "save changes" : "add duck"}
-              </Text>
+        <Section kicker="when it wakes">
+          <Field label="cares about" hint="one file pattern per line — the default routine keeps watching them">
+            <TextArea
+              aria-label="file patterns this duck cares about"
+              value={draft.caresAbout.join("\n")}
+              onChangeText={(next: string) => onChange({ caresAbout: lines(next) })}
+              disabled={busy}
+              placeholder="**/*.ts"
+              rows={3}
+              {...AREA}
+            />
+          </Field>
+
+          <View>
+            <Text {...LABEL}>routines</Text>
+            <View marginTop={6} gap={8}>
+              {draft.routines.map((routine) => (
+                <RoutineCard
+                  key={routine.id}
+                  routine={routine}
+                  disabled={busy}
+                  onChange={(next) =>
+                    onChange({
+                      routines: draft.routines.map((entry) => (entry.id === routine.id ? next : entry)),
+                    })
+                  }
+                  onRemove={() =>
+                    onChange({ routines: draft.routines.filter((entry) => entry.id !== routine.id) })
+                  }
+                />
+              ))}
+              {draft.routines.length === 0 ? <Text {...NOTE}>no routine yet — it still answers when addressed</Text> : null}
             </View>
-
-            <View
-              {...pressable(onCancel, "cancel")}
-              alignItems="center"
-              justifyContent="center"
-              borderRadius={8}
-              paddingVertical={9}
-              paddingHorizontal={13}
-              borderWidth={1}
-              borderColor={palette.line2}
-              backgroundColor={palette.card}
-            >
-              <Text
-                fontFamily="mono"
-                fontSize={10}
-                lineHeight="10px"
-                fontWeight="600"
-                letterSpacing={0.6}
-                textTransform="uppercase"
-                color={palette.muted}
-              >
-                cancel
-              </Text>
+            <View marginTop={8}>
+              <Button
+                label="add routine"
+                disabled={busy}
+                onPress={() =>
+                  onChange({
+                    routines: [
+                      ...draft.routines,
+                      { id: newRoutineId(), name: "", instruction: "", on: { kind: "file", pattern: "" } },
+                    ],
+                  })
+                }
+              />
             </View>
           </View>
-        </View>
+        </Section>
+
+        <Section kicker="limits">
+          <NumberField
+            label="max turns"
+            hint="how many steps one turn may take"
+            value={draft.limits.maxTurns}
+            min={1}
+            whole
+            disabled={busy}
+            onChange={(next) => onChange({ limits: { ...draft.limits, maxTurns: next } })}
+          />
+          <NumberField
+            label="duck call depth"
+            hint="how deep a duck may call another duck"
+            value={draft.limits.duckCallDepth}
+            min={0}
+            whole
+            disabled={busy}
+            onChange={(next) => onChange({ limits: { ...draft.limits, duckCallDepth: next } })}
+          />
+          <NumberField
+            label="turn timeout"
+            hint="milliseconds a turn may run before it is interrupted"
+            value={draft.limits.turnTimeoutMs}
+            min={1}
+            whole
+            disabled={busy}
+            onChange={(next) => onChange({ limits: { ...draft.limits, turnTimeoutMs: next } })}
+          />
+          <NumberField
+            label="budget"
+            hint="dollars this duck may spend before it parks"
+            value={draft.limits.budgetUsd}
+            min={0}
+            whole={false}
+            disabled={busy}
+            onChange={(next) => onChange({ limits: { ...draft.limits, budgetUsd: next } })}
+          />
+          <NumberField
+            label="compaction reserve"
+            hint="tokens kept free for the reply"
+            value={draft.limits.compaction.reserveTokens}
+            min={0}
+            whole
+            disabled={busy}
+            onChange={(next) =>
+              onChange({ limits: { ...draft.limits, compaction: { ...draft.limits.compaction, reserveTokens: next } } })
+            }
+          />
+          <NumberField
+            label="compaction keeps"
+            hint="recent tokens a compaction never drops"
+            value={draft.limits.compaction.keepRecentTokens}
+            min={0}
+            whole
+            disabled={busy}
+            onChange={(next) =>
+              onChange({
+                limits: { ...draft.limits, compaction: { ...draft.limits.compaction, keepRecentTokens: next } },
+              })
+            }
+          />
+          <Text {...NOTE}>a limit bounds a loop; it grants nothing</Text>
+        </Section>
+
+        <Section kicker="versions">
+          {versions.length === 0 ? (
+            <Text {...NOTE}>no version saved yet — every save writes one</Text>
+          ) : (
+            <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="saved versions">
+              {versions.map((version) => (
+                <Chip
+                  key={version}
+                  label={`v${version}`}
+                  name={`restore version ${version}`}
+                  selected={false}
+                  disabled={busy}
+                  onPress={() => onRollback(version)}
+                />
+              ))}
+            </View>
+          )}
+          <Text {...NOTE}>a rollback saves the older text as a new version; nothing is lost</Text>
+          <View>
+            <Button label="export duck" disabled={busy} onPress={onExport} />
+          </View>
+        </Section>
+      </View>
+
+      <View
+        flexDirection="row"
+        alignItems="center"
+        gap={8}
+        paddingVertical={11}
+        paddingHorizontal={15}
+        backgroundColor={palette.card}
+        borderTopWidth={1}
+        borderTopColor={palette.line}
+      >
+        <Button label="save duck" primary disabled={!canSave} onPress={onSave} />
+        <Button label="cancel" disabled={busy} onPress={onCancel} />
+        <View flex={1} />
+        <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
+          {busy ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
+        </Text>
       </View>
     </View>
   )

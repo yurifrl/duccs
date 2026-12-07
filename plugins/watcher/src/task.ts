@@ -7,6 +7,7 @@ import {
   type RecordedFile,
   type RoomState,
   type RoomWatch,
+  type StatePort,
   type TaskDefinition,
 } from "@duck/contracts"
 
@@ -60,7 +61,7 @@ export function createWatcherTask(): TaskDefinition {
   return { id: "watcher", start: startWatcher }
 }
 
-function startWatcher(services: CoreServices): () => void {
+function startWatcher(services: CoreServices, _state: StatePort): () => void {
   const port = services.watch
   const root = port.projectRoot
   const runtime = new Map<string, RoomRuntime>()
@@ -69,6 +70,9 @@ function startWatcher(services: CoreServices): () => void {
   const differ: Differ = createDiffer()
   let compiled: RoomWatchRules[] = []
   let liveWatcher: FSWatcher | undefined
+  /** Events seen before the first list sync have no room to go to yet; they wait here. */
+  const early: Array<{ path: string; at: number }> = []
+  let ready = false
   let closed = false
 
   const grouping: Grouping = createGrouping({
@@ -304,7 +308,19 @@ function startWatcher(services: CoreServices): () => void {
     const path = toProjectPath(String(filename))
     if (isInternal(path)) return
     const at = Date.now()
+    if (!ready) {
+      early.push({ path, at })
+      return
+    }
     for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
+  }
+
+  /** Hands the events buffered during the first sync to the rooms their paths now match (§4). */
+  function drainEarly(): void {
+    ready = true
+    for (const { path, at } of early.splice(0)) {
+      for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
+    }
   }
 
   function startWatching(): void {
@@ -321,9 +337,12 @@ function startWatcher(services: CoreServices): () => void {
 
   function bootstrap(): void {
     void (async () => {
+      // Armed before the baseline: a save that lands while state is read is caught
+      // instead of falling between the write and the watch (§4).
+      startWatching()
       await syncLists()
       if (closed) return
-      startWatching()
+      drainEarly()
       const unsubscribe = port.onListsChanged(() => {
         void syncLists().catch((error: unknown) => port.report("watch list", error))
       })

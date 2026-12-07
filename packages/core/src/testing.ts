@@ -315,6 +315,7 @@ export function fakePages(): PageServer {
     file: (pluginId, path) => `core://${pluginId}/${path}`,
     page: (roomId, surfaceId, version) => `core://${roomId}/${surfaceId}/${version}`,
     publish: () => {},
+    preview: () => ({ kind: "page", url: "core://preview/test", nonce: "test-nonce" }),
   }
 }
 
@@ -396,8 +397,62 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     ducks: {
       roster: async () => [],
       call: async () => ({ kind: "refused", reason: "no ducks in this test" }),
+      get: async () => undefined,
+      save: async () => {},
     },
     turns: { run: async () => [] },
+    paths: {
+      root: "/tmp/project",
+      dataDir: "/tmp/project/.rubber-duck",
+      database: "/tmp/project/.rubber-duck/core.db",
+      lock: "/tmp/project/.rubber-duck/core.lock",
+      rooms: "/tmp/project/rooms",
+      ducks: "/tmp/project/ducks",
+      plugins: "/tmp/project/plugins",
+      skills: "/tmp/project/skills",
+      market: "/tmp/project/market",
+      pub: "/tmp/project/.rubber-duck/pub",
+      settingsFile: "/tmp/project/settings.json",
+    },
+    state: {
+      get: async () => undefined,
+      set: async () => {},
+      delete: async () => {},
+      list: async () => [],
+    },
+    commands: { register: () => {} },
+    save: {
+      targets: () => [],
+      run: async () => ({ path: "" }),
+    },
+    skills: {
+      installed: async () => [],
+      pathOf: async () => undefined,
+      changed: () => {},
+    },
+    market: {
+      sources: () => [],
+      resolve: async () => ({
+        id: "stub",
+        kind: "skill" as const,
+        name: "stub",
+        tagline: "",
+        description: "",
+        author: "",
+        license: "",
+        tags: [],
+        source: { git: "", ref: "" },
+        tier: "community" as const,
+      }),
+      plugins: async () => [],
+    },
+    plugins: {
+      load: async (_dir: string) => ({ ok: false as const, failure: { dir: _dir, origin: "bundled" as const, stage: "manifest" as const, reason: "not in this test" } }),
+      unload: async () => {},
+      list: async () => [],
+    },
+    renderers: { get: () => undefined },
+    tabTypes: { get: () => undefined },
   }
 }
 

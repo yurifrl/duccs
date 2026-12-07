@@ -1,4 +1,12 @@
-import type { Capability, DuckSpec, PromptSection } from "@duck/contracts"
+import {
+  capabilityPrompt,
+  type Capability,
+  type DuckSpec,
+  type PromptSection,
+  type PromptSectionSource,
+} from "@duck/contracts"
+
+import type { SkillEntry } from "./skills"
 
 /**
  * Prompt assembly (§3): the sections a duck's system text is built from, in the
@@ -21,22 +29,34 @@ export interface PromptInput {
   spec: DuckSpec
   /** What the duck remembers, outside the conversation (§3). */
   memories: readonly string[]
-  /** The registered capabilities the spec grants, in the spec's order. */
-  capabilities: readonly Capability[]
+  /** The registered capabilities the spec grants, with each grant's own config (§3). */
+  capabilities: readonly { capability: Capability; config: unknown }[]
+  /** The attached skills that are installed, so an index line has a folder (§3, §7). */
+  skills: readonly SkillEntry[]
 }
 
+/**
+ * A section built here carries where it came from, so `prompt.resolve` can show
+ * a person which capability, skill or hook wrote each line of the system text (§8).
+ */
+export type BuiltSection = PromptSection & { source: PromptSectionSource; sourceId?: string }
 /** One section, in the order the design assembles them (§3). */
-export function buildSections(input: PromptInput): PromptSection[] {
+export function buildSections(input: PromptInput): BuiltSection[] {
   const { spec } = input
-  const sections: PromptSection[] = [
-    { id: "base", order: 10, text: `${BASE_RULES}\n\nYou are ${spec.name}: ${spec.title}.` },
+  const sections: BuiltSection[] = [
+    {
+      id: "base",
+      order: 10,
+      text: `${BASE_RULES}\n\nYou are ${spec.name}: ${spec.title}.`,
+      source: "base",
+    },
   ]
 
   if (spec.instructions.trim() !== "") {
-    sections.push({ id: "instructions", order: 20, text: spec.instructions })
+    sections.push({ id: "instructions", order: 20, text: spec.instructions, source: "instructions" })
   }
   if (spec.replyStyle !== undefined && spec.replyStyle.trim() !== "") {
-    sections.push({ id: "reply-style", order: 30, text: spec.replyStyle })
+    sections.push({ id: "reply-style", order: 30, text: spec.replyStyle, source: "reply-style" })
   }
   if (input.memories.length > 0) {
     sections.push({
@@ -46,24 +66,33 @@ export function buildSections(input: PromptInput): PromptSection[] {
         "What you remember about this project:",
         ...input.memories.map((memory) => `- ${memory}`),
       ].join("\n"),
+      source: "memories",
     })
   }
-  if (spec.skills.length > 0) {
+  const skills = input.skills ?? []
+  if (skills.length > 0) {
     sections.push({
       id: "skills",
       order: 50,
       text: [
         "The skills you may read with `read_file`, one folder each:",
-        ...spec.skills.map((skill) => `- /skills/${skill}`),
+        ...skills.map((skill) =>
+          skill.description === ""
+            ? `- /skills/${skill.name}`
+            : `- /skills/${skill.name} — ${skill.description}`,
+        ),
       ].join("\n"),
+      source: "skills",
     })
   }
 
-  input.capabilities.forEach((capability, index) => {
+  input.capabilities.forEach((grant, index) => {
     sections.push({
-      id: `capability:${capability.id}`,
+      id: `capability:${grant.capability.id}`,
       order: 60 + index,
-      text: capability.promptSection,
+      text: capabilityPrompt(grant.capability, grant.config),
+      source: "capability",
+      sourceId: grant.capability.id,
     })
   })
 

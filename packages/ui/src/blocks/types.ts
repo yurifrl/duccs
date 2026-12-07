@@ -1,4 +1,14 @@
+import type { z } from "zod"
+
 import type { CatalogBlock, MessagePart } from "@duck/contracts"
+import type {
+  BandPropsSchema,
+  CardPropsSchema,
+  ColumnsPropsSchema,
+  RowPropsSchema,
+  SectionPropsSchema,
+  StackPropsSchema,
+} from "@duck/contracts"
 
 /**
  * A view half's props are the core half's schema output (§6): the block
@@ -23,3 +33,14 @@ export type SourceProps = Extract<CatalogBlock, { type: "data-source" }>["data"]
 export type SurfaceRefProps = Extract<CatalogBlock, { type: "data-surface" }>["data"]
 export type FileProps = Extract<CatalogBlock, { type: "file" }>["data"]
 export type HiddenProps = Extract<CatalogBlock, { type: "data-hidden" }>["data"]
+
+/**
+ * The canvas layouts' props (§6). A layout is not a message part: only a canvas
+ * body names one, and it holds the ids of the elements it draws.
+ */
+export type SectionProps = z.infer<typeof SectionPropsSchema>
+export type BandProps = z.infer<typeof BandPropsSchema>
+export type StackProps = z.infer<typeof StackPropsSchema>
+export type RowProps = z.infer<typeof RowPropsSchema>
+export type ColumnsProps = z.infer<typeof ColumnsPropsSchema>
+export type CardProps = z.infer<typeof CardPropsSchema>

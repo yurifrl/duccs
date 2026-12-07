@@ -2,17 +2,37 @@ import { z } from "zod"
 import { DocumentEnvelopeSchema } from "./documents"
 import { DuckSpecSchema, MemoryEntrySchema } from "./duck"
 import { WIRE_VERSION } from "./limits"
-import { type InstallReport, MarketEntryKindSchema } from "./market"
+import {
+  type DuckExport,
+  type InstalledSkill,
+  type InstallReport,
+  type MarketEntry,
+  type MarketInspection,
+  MarketQuerySchema,
+  MarketTargetSchema,
+} from "./market"
 import { MessagePartSchema, type MessageRef, MessageRefSchema } from "./message"
 import {
+  type ChangeRecord,
   type FileMatch,
   type Room,
   type TurnOutcome,
   TurnOutcomeSchema,
   type WatchList,
 } from "./room"
-import { type SurfaceActionOutcome, SurfaceActionSchema, SurfaceCommentSchema } from "./surface"
+import { type SaveRunReply, SaveRunSchema, type SaveTargetsReply } from "./save"
+import { type ModelCatalog, type Settings, SettingsWriteSchema } from "./settings"
+import {
+  type Surface,
+  type SurfaceActionOutcome,
+  SurfaceActionSchema,
+  SurfaceCommentSchema,
+  type SurfaceReadReply,
+  SurfaceRendererSchema,
+} from "./surface"
 import { type PluginViewRef, PluginViewRefSchema } from "./view"
+import type { ReactionRecord, ReplayResult, ResolvedPrompt } from "./workshop"
+import type { FileReadReply, FileWriteReply } from "./workspace"
 
 /**
  * Where the socket listens, relative to the port the OS handed out (§11). The
@@ -61,17 +81,79 @@ export const COMMAND_NAMES = [
   "message.post",
   "surface.action",
   "surface.comment",
+  "surface.read",
+  "surface.versions",
   "files.search",
+  "file.read",
+  "file.write",
   "watch.get",
   "watch.set",
   "duck.save",
   "duck.versions",
   "duck.rollback",
   "duck.memory.set",
-  "install",
+  "duck.export",
+  "duck.import",
+  "skill.create",
+  "skill.list",
+  "market.list",
+  "market.inspect",
+  "market.install",
+  "market.uninstall",
+  "market.update",
+  "prompt.resolve",
+  "replay.list",
+  "replay.run",
+  "reactions.list",
+  "routine.run",
+  "settings.get",
+  "settings.set",
+  "models.list",
+  "save.targets",
+  "save.run",
 ] as const
 export const CommandNameSchema = z.enum(COMMAND_NAMES)
 export type CommandName = z.infer<typeof CommandNameSchema>
+
+/**
+ * The commands no plugin answers (§11): the core's own, whose reply is a
+ * document, a surface or a turn it already holds. Every other command belongs to
+ * the plugin whose registrations write it — `market.*`, `skill.*` and a duck's
+ * export and import to the market plugin, `save.*` to the save plugin, the watch
+ * and search commands to the watcher, `models.list` to a driver — and a plugin
+ * registers only those (§2).
+ */
+export const CORE_COMMAND_NAMES = [
+  "auth",
+  "room.create",
+  "room.open",
+  "room.read",
+  "room.roster.add",
+  "room.roster.remove",
+  "message.post",
+  "surface.action",
+  "surface.comment",
+  "surface.read",
+  "surface.versions",
+  "file.read",
+  "file.write",
+  "duck.save",
+  "duck.versions",
+  "duck.rollback",
+  "duck.memory.set",
+  "prompt.resolve",
+  "replay.list",
+  "replay.run",
+  "reactions.list",
+  "routine.run",
+  "settings.get",
+  "settings.set",
+] as const
+export const CoreCommandNameSchema = z.enum(CORE_COMMAND_NAMES)
+export type CoreCommandName = z.infer<typeof CoreCommandNameSchema>
+
+/** A command a plugin answers, and the only kind its `commands.register` takes (§11). */
+export type PluginCommandName = Exclude<CommandName, CoreCommandName>
 
 /** What each command carries. */
 export interface CommandPayloads {
@@ -92,7 +174,18 @@ export interface CommandPayloads {
   "message.post": { roomId: string; text: string; threadRoot?: string; refs?: MessageRef[] }
   "surface.action": z.infer<typeof SurfaceActionSchema>
   "surface.comment": z.infer<typeof SurfaceCommentSchema>
+  /**
+   * Answers what one surface version holds, so a canvas module draws it without
+   * a document scan: the version, the source and the element ids (§6, §11).
+   */
+  "surface.read": { surfaceId: string; version?: number }
+  /** The published versions of one surface, so the client offers its history (§6). */
+  "surface.versions": { surfaceId: string }
   "files.search": { roomId: string; query: string }
+  /** The interface's editor reads one file, relative to the project root (§10). */
+  "file.read": { path: string }
+  /** The editor writes one file whole; it never creates a path outside the root (§10). */
+  "file.write": { path: string; text: string }
   "watch.get": { roomId: string }
   "watch.set": { roomId: string; paths: string[] }
   /** Writes a duck's spec; a spec id the registry has not seen is created (§3, §8). */
@@ -101,7 +194,35 @@ export interface CommandPayloads {
   "duck.rollback": { duckId: string; version: number }
   /** Writes a duck's memories; the `duck-memory` document arrives as a patch (§3, §8). */
   "duck.memory.set": { duckId: string; entries: z.infer<typeof MemoryEntrySchema>[] }
-  install: { source: string; kind: z.infer<typeof MarketEntryKindSchema> }
+  /** The spec as a marketplace-ready entry, so a duck leaves the app in the shape a catalog reads (§9). */
+  "duck.export": { duckId: string }
+  /** Installs a duck from a catalog row or a link; the new `duck-spec` arrives as a patch (§9). */
+  "duck.import": z.infer<typeof MarketTargetSchema>
+  /** Writes a skill made in the app: a folder whose only file is `SKILL.md` (§7, §9). */
+  "skill.create": { name: string; description: string }
+  "skill.list": Record<string, never>
+  "market.list": z.infer<typeof MarketQuerySchema>
+  /** What a link or a row would install, read from the fetched source (§9). */
+  "market.inspect": { source: string }
+  "market.install": z.infer<typeof MarketTargetSchema>
+  "market.uninstall": { entryId: string }
+  "market.update": { entryId: string }
+  /** What the core assembles for one duck, so a prompt is edited against what it really says (§8). */
+  "prompt.resolve": { duckId: string; roomId?: string }
+  /** The changes one room recorded, so the workshop replays a real one (§8). */
+  "replay.list": { roomId: string }
+  /** Runs one change in a scratch conversation; it posts nothing (§8). */
+  "replay.run": { duckId: string; changeId: string; spec?: z.infer<typeof DuckSpecSchema> }
+  "reactions.list": { roomId: string; eventId?: string }
+  /** Runs one routine by hand, exactly as its trigger would (§3). */
+  "routine.run": { duckId: string; routineId: string }
+  "settings.get": Record<string, never>
+  /** Writes the sheet whole, and a key beside it, never in it (§11). */
+  "settings.set": z.infer<typeof SettingsWriteSchema>
+  "models.list": Record<string, never>
+  "save.targets": Record<string, never>
+  /** Writes one message or surface version through a target (§10). */
+  "save.run": z.infer<typeof SaveRunSchema>
 }
 
 export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPayloads[K]> } = {
@@ -122,14 +243,49 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   }),
   "surface.action": SurfaceActionSchema,
   "surface.comment": SurfaceCommentSchema,
+  "surface.read": z.object({
+    surfaceId: z.string().min(1),
+    version: z.number().int().nonnegative().optional(),
+  }),
+  "surface.versions": z.object({ surfaceId: z.string().min(1) }),
   "files.search": z.object({ roomId: z.string().min(1), query: z.string() }),
+  "file.read": z.object({ path: z.string().min(1) }),
+  "file.write": z.object({ path: z.string().min(1), text: z.string() }),
   "watch.get": z.object({ roomId: z.string().min(1) }),
   "watch.set": z.object({ roomId: z.string().min(1), paths: z.array(z.string().min(1)) }),
   "duck.save": z.object({ duckId: z.string().min(1), spec: DuckSpecSchema }),
   "duck.versions": z.object({ duckId: z.string().min(1) }),
   "duck.rollback": z.object({ duckId: z.string().min(1), version: z.number().int().positive() }),
   "duck.memory.set": z.object({ duckId: z.string().min(1), entries: z.array(MemoryEntrySchema) }),
-  install: z.object({ source: z.string().min(1), kind: MarketEntryKindSchema }),
+  "duck.export": z.object({ duckId: z.string().min(1) }),
+  "duck.import": MarketTargetSchema,
+  "skill.create": z.object({ name: z.string().min(1), description: z.string() }),
+  "skill.list": z.object({}),
+  "market.list": MarketQuerySchema,
+  "market.inspect": z.object({ source: z.string().min(1) }),
+  "market.install": MarketTargetSchema,
+  "market.uninstall": z.object({ entryId: z.string().min(1) }),
+  "market.update": z.object({ entryId: z.string().min(1) }),
+  "prompt.resolve": z.object({
+    duckId: z.string().min(1),
+    roomId: z.string().min(1).optional(),
+  }),
+  "replay.list": z.object({ roomId: z.string().min(1) }),
+  "replay.run": z.object({
+    duckId: z.string().min(1),
+    changeId: z.string().min(1),
+    spec: DuckSpecSchema.optional(),
+  }),
+  "reactions.list": z.object({
+    roomId: z.string().min(1),
+    eventId: z.string().min(1).optional(),
+  }),
+  "routine.run": z.object({ duckId: z.string().min(1), routineId: z.string().min(1) }),
+  "settings.get": z.object({}),
+  "settings.set": SettingsWriteSchema,
+  "models.list": z.object({}),
+  "save.targets": z.object({}),
+  "save.run": SaveRunSchema,
 }
 
 /**
@@ -150,14 +306,37 @@ export interface CommandReplies {
   /** An element action answers with what it produced: handled, answered, waking or unhandled (§6). */
   "surface.action": SurfaceActionOutcome
   "surface.comment": null
+  "surface.read": SurfaceReadReply
+  "surface.versions": { versions: Surface[] }
   "files.search": { matches: FileMatch[] }
+  "file.read": FileReadReply
+  "file.write": FileWriteReply
   "watch.get": WatchList
   "watch.set": null
   "duck.save": null
   "duck.versions": { versions: number[] }
   "duck.rollback": z.infer<typeof DuckSpecSchema>
   "duck.memory.set": null
-  install: InstallReport
+  "duck.export": DuckExport
+  /** The new duck's id; its `duck-spec` arrives as a patch (§9). */
+  "duck.import": { duckId: string }
+  "skill.create": InstalledSkill
+  "skill.list": { skills: InstalledSkill[] }
+  "market.list": { entries: MarketEntry[] }
+  "market.inspect": MarketInspection
+  "market.install": InstallReport
+  "market.uninstall": null
+  "market.update": InstallReport
+  "prompt.resolve": ResolvedPrompt
+  "replay.list": { changes: ChangeRecord[] }
+  "replay.run": ReplayResult
+  "reactions.list": { records: ReactionRecord[] }
+  "routine.run": null
+  "settings.get": Settings
+  "settings.set": null
+  "models.list": ModelCatalog
+  "save.targets": SaveTargetsReply
+  "save.run": SaveRunReply
 }
 
 /** A command frame: every command carries the `id` its reply answers (§11). */
@@ -201,7 +380,7 @@ export const RegisteredTabTypeSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
   /** The renderer that draws it, when it draws a surface. */
-  renderer: z.string().min(1).optional(),
+  renderer: SurfaceRendererSchema.optional(),
 })
 export type RegisteredTabType = z.infer<typeof RegisteredTabTypeSchema>
 
@@ -224,7 +403,8 @@ export interface EventPayloads {
    * One part of a turn still running (§5, §6). `turnId` groups the parts of one
    * turn, and `slot` is the placeholder's key: the index the part takes in the
    * message the turn posts, so the client replaces the placeholder in place
-   * instead of appending beside it.
+   * instead of appending beside it. `replay` marks the parts of a workshop
+   * replay, which never land in the room (§8).
    */
   progress: {
     roomId: string
@@ -232,6 +412,7 @@ export interface EventPayloads {
     turnId: string
     slot: number
     part: z.infer<typeof MessagePartSchema>
+    replay?: boolean
   }
   /**
    * A turn's two edges (§2, §4, §5): `started` the moment the core admits it,
@@ -263,6 +444,7 @@ export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[
     turnId: z.string().min(1),
     slot: z.number().int().nonnegative(),
     part: MessagePartSchema,
+    replay: z.boolean().optional(),
   }),
   turn: z.object({
     roomId: z.string().min(1),
