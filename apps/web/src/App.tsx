@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, ReplayResult, ResolvedPrompt, SaveTargetInfo } from "@duck/contracts"
+import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Tab } from "@duck/contracts"
+import { tabTypeOf } from "@duck/contracts"
+import type { PluginTabProps } from "@duck/ui"
 import {
   Composer,
   DuckSheet,
@@ -142,25 +144,66 @@ function clock(at: number): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
+/** How tall a page framed inside a message is drawn; the tab shows it at full height (§6). */
+const INLINE_PAGE_HEIGHT = 260
+
+/** What a surface placed in a message needs to be drawn by its renderer's plugin view (§6). */
+interface InlineHost {
+  views: readonly PluginViewRef[]
+  room: Room
+  ducks: DuckSpec[]
+  send: PluginTabProps["send"]
+  subscribe: PluginTabProps["subscribe"]
+}
+
 /** Renders a surface inside a message using the store and wire (§6). */
 function SurfaceInline({
   surfaceId,
   findSurface,
   request,
+  host,
 }: {
   surfaceId: string
   findSurface: FindSurfaceFn
   request: RequestFn
+  host: InlineHost
 }) {
   const { surface, versions, loading } = useSurface(findSurface, request, surfaceId)
-  if (loading || surface === undefined) return null
+  // The tab a surface of this renderer would live in names the plugin view that draws it; the same
+  // module draws it here, told which surface through `surfaceId`.
+  const tab = useMemo<Tab | undefined>(
+    () =>
+      surface === undefined
+        ? undefined
+        : {
+            id: `inline_${surface.id}`,
+            roomId: surface.roomId,
+            duckId: surface.ownerDuckId,
+            type: tabTypeOf(surface.renderer),
+            renderer: surface.renderer,
+            title: surface.title,
+          },
+    [surface],
+  )
+  if (loading || surface === undefined || tab === undefined) return null
+  const view = host.views.find((candidate) => candidate.tabTypes.includes(tab.type))
   return (
-    <InlineSurface
-      surface={surface}
-      versions={versions}
-      onOpen={() => {}}
-      onComment={() => {}}
-    />
+    <InlineSurface surface={surface} versions={versions} onOpen={() => {}} onComment={() => {}}>
+      {view === undefined ? undefined : (
+        // A framed page has no height of its own, so the message gives it one; a canvas keeps its own.
+        <View height={surface.renderer === "html" ? INLINE_PAGE_HEIGHT : undefined}>
+        <PluginTab
+          view={view}
+          room={host.room}
+          tab={tab}
+          ducks={host.ducks}
+          surfaceId={surface.id}
+          send={host.send}
+          subscribe={host.subscribe}
+        />
+        </View>
+      )}
+    </InlineSurface>
   )
 }
 
@@ -819,6 +862,7 @@ export function App() {
                               surfaceId={surfaceId}
                               findSurface={(sid) => findSurface(store, sid)}
                               request={request}
+                              host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
                             />
                           )}
                         />
@@ -845,6 +889,7 @@ export function App() {
                               surfaceId={surfaceId}
                               findSurface={(sid) => findSurface(store, sid)}
                               request={request}
+                              host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
                             />
                           )}
                         />

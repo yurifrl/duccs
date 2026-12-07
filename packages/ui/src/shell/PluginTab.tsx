@@ -17,6 +17,8 @@ export interface PluginTabProps {
   room: Room
   tab: Tab
   ducks: DuckSpec[]
+  /** Names the one surface to draw: set for a surface placed inline in a message (§6). */
+  surfaceId?: string
   send<K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]>
   subscribe<K extends EventName>(event: K, handler: (payload: EventPayloads[K]) => void): () => void
 }
@@ -28,7 +30,7 @@ export function viewModuleUrl(view: PluginViewRef): string {
 
 type ViewEntry = (input: PluginView) => unknown
 
-export function PluginTab({ view, room, tab, ducks, send, subscribe }: PluginTabProps) {
+export function PluginTab({ view, room, tab, ducks, surfaceId, send, subscribe }: PluginTabProps) {
   const [entry, setEntry] = useState<ViewEntry | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const url = viewModuleUrl(view)
@@ -60,8 +62,16 @@ export function PluginTab({ view, room, tab, ducks, send, subscribe }: PluginTab
   }, [url])
 
   const input = useMemo<PluginView>(
-    () => ({ pluginId: view.pluginId, room, tab, ducks, send, subscribe }),
-    [view.pluginId, room, tab, ducks, send, subscribe],
+    () => ({
+      pluginId: view.pluginId,
+      room,
+      tab,
+      ducks,
+      ...(surfaceId === undefined ? {} : { surfaceId }),
+      send,
+      subscribe,
+    }),
+    [view.pluginId, room, tab, ducks, surfaceId, send, subscribe],
   )
 
   if (error !== undefined) return <Note title="this view could not be drawn" line={error} />

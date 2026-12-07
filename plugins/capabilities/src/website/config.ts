@@ -28,5 +28,12 @@ export function websiteConfigOf(ctx: ToolContext): WebsiteCapabilityConfig {
   if (ctx.config === undefined) {
     throw new Error("this duck has no website capability, so it knows no site to show.")
   }
-  return WebsiteCapabilityConfigSchema.parse(ctx.config)
+  const parsed = WebsiteCapabilityConfigSchema.safeParse(ctx.config)
+  if (!parsed.success) {
+    // The duck sheet builds this config from the schema, so a bad one is a hand-edited spec: say
+    // which field is wrong in words a person can act on, instead of a validation dump.
+    const where = parsed.error.issues.map((issue) => `${issue.path.join(".") || "config"}: ${issue.message}`)
+    throw new Error(`this duck's website config is not valid (${where.join("; ")}).`)
+  }
+  return parsed.data
 }

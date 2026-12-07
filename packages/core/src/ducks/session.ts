@@ -42,6 +42,9 @@ import type { TurnClock, TurnTimings } from "./clock"
  * The engine pushes no event when a call parks, so the loop has to look.
  */
 const DRIVE_POLL_MS = 50
+/** How many times a turn the provider refused in passing is offered again, and the pause before each. */
+const PROVIDER_RETRIES = 2
+const PROVIDER_RETRY_PAUSE_MS = 400
 
 export interface TurnRequest {
   roomId: string
@@ -247,6 +250,21 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     await engine.submit(conversationId, request.instruction, request.ref)
     options.clock?.mark(conversationId, "submitted")
     await drive(conversationId, resolved.spec, turn)
+    // A provider that refuses one request and takes the next (a gateway's passing 401, a rate limit,
+    // a 5xx) should not cost the person their duck's answer: the same instruction is offered again,
+    // a bounded number of times, each under its own ref so the engine admits it as new work.
+    for (let attempt = 1; attempt <= PROVIDER_RETRIES; attempt += 1) {
+      const failure = (await engine.reader.live(conversationId)).failure
+      if (failure === undefined || !isPassingProviderError(failure)) break
+      log.warn("ducks", "the provider refused the turn; offering it again", {
+        duckId: resolved.spec.id,
+        attempt,
+        detail: failure.detail,
+      })
+      await pause(PROVIDER_RETRY_PAUSE_MS * attempt)
+      await engine.submit(conversationId, request.instruction, `${request.ref}#retry${attempt}`)
+      await drive(conversationId, resolved.spec, turn)
+    }
     const after = await engine.reader.entries(
       conversationId,
       cursor === undefined ? {} : { after: cursor },
@@ -422,4 +440,14 @@ function failureLine(failure: { reason: string; detail?: string }): string {
   }
   const lead = reasons[failure.reason] ?? `The turn ended (${failure.reason})`
   return failure.detail === undefined ? `${lead}.` : `${lead}: ${failure.detail}`
+}
+
+/**
+ * Whether a failed run is worth offering again (§5): the provider answered with a status that often
+ * clears by itself. An out-of-credits 402 or a missing model does not, so those are reported at once.
+ */
+export function isPassingProviderError(failure: { reason: string; detail?: string }): boolean {
+  if (failure.reason !== "model_error") return false
+  const status = /^\s*(\d{3})\b/.exec(failure.detail ?? "")?.[1]
+  return status === "401" || status === "408" || status === "429" || (status !== undefined && status.startsWith("5"))
 }

@@ -6,6 +6,7 @@ import { duckSpec, scriptedEngine } from "../testing"
 import { buildSections, joinSections } from "./prompt"
 import { openDuckRegistry, type DuckRegistry } from "./registry"
 import { conversationFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
+import { isPassingProviderError } from "./session"
 import { z } from "zod"
 
 function registry(): DuckRegistry {
@@ -220,5 +221,20 @@ describe("resolving a duck", () => {
     expect(Object.keys(mounts).sort()).toEqual(["/home", "/skills/debugging", "/work"])
     expect(mounts["/work"]).toBe("/p/rooms/room_1/work")
     expect(mounts["/home"]).toBe("/p/ducks/ghost/home")
+  })
+})
+
+describe("a failed run worth offering again", () => {
+  test("is a provider status that often clears by itself", () => {
+    expect(isPassingProviderError({ reason: "model_error", detail: '401: {"type":"authentication_error"}' })).toBe(true)
+    expect(isPassingProviderError({ reason: "model_error", detail: "429: slow down" })).toBe(true)
+    expect(isPassingProviderError({ reason: "model_error", detail: "503: unavailable" })).toBe(true)
+  })
+
+  test("is not an empty account, a bad request or a run that ended for another reason", () => {
+    expect(isPassingProviderError({ reason: "model_error", detail: "402: no credits" })).toBe(false)
+    expect(isPassingProviderError({ reason: "model_error", detail: "400: bad request" })).toBe(false)
+    expect(isPassingProviderError({ reason: "turn_limit", detail: "10 turns" })).toBe(false)
+    expect(isPassingProviderError({ reason: "model_error" })).toBe(false)
   })
 })

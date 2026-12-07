@@ -241,6 +241,13 @@ export function acceptFrameMessage(
 
 /** The newest html surface this tab draws: the duck's own, in this room, on the tab (§6). */
 function htmlSurfaceOf(surfaces: readonly Surface[], view: PluginView): Surface | undefined {
+  // A surface the host names is drawn as it is, wherever it is placed: an inline one in a message.
+  if (view.surfaceId !== undefined) {
+    return surfaces
+      .filter((surface) => surface.id === view.surfaceId)
+      .sort((a, b) => a.version - b.version)
+      .at(-1)
+  }
   return surfaces
     .filter(
       (surface) =>

@@ -21,6 +21,11 @@ export interface PluginView {
    * from here rather than guessing which one it was handed.
    */
   readonly tab: Tab
+  /**
+   * The one surface to draw, when the host names it (§6): a surface placed inline in a message. Left
+   * out for a tab, where the view draws the surface its tab's duck owns.
+   */
+  readonly surfaceId?: string
   /** The room's roster, resolved so the header can name each duck (§3, §6). */
   readonly ducks: DuckSpec[]
   /**

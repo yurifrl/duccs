@@ -27,7 +27,7 @@ try {
   } else if (which === "website") {
     if (!site) throw new Error("pass a site url")
     const origin = new URL(site).origin
-    await save(duck("site", "Site Duck", "Knows one website and shows its pages.", "You know a website. When a page of it fits what the person asks, show it with your tool, in the message. Say one short line.", [{ id: "website", config: { site: origin, pages: [{ path: new URL(site).pathname, title: "example page", description: "the page to show when asked for an example" }] } }, { id: "html", config: {} }]))
+    await save(duck("site", "Site Duck", "Knows one website and shows its pages.", "You know a website. When a page of it fits what the person asks, show it with your tool, in the message. Say one short line.", [{ id: "website", config: { site: origin, pages: { [new URL(site).pathname]: "the example page" } } }, { id: "html", config: {} }]))
     roomId = (await req("room.create", { name: "site", duckIds: ["site"] })).payload.id
     const t0 = Date.now(); await req("message.post", { roomId, text: "@Site Duck show me the example page.", mentions: ["site"] })
     const s = await until(() => surfaceOf("site", 1), "site surface v1"); console.log("site surface v1 ms:", Date.now() - t0)

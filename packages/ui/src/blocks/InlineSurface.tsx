@@ -1,4 +1,5 @@
 import type { Surface, SurfaceComment } from "@duck/contracts"
+import type { ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { SurfaceFrame } from "../shell/SurfaceFrame"
@@ -18,7 +19,8 @@ export function InlineSurface({
   onOpen,
   onComment,
   onAction,
-  height = 320,
+  height = 420,
+  children,
 }: {
   surface: Surface
   /** Every version of this surface, newest first, for the frame's picker. */
@@ -29,6 +31,8 @@ export function InlineSurface({
   onComment: (comment: { elementId: string; text: string }) => void
   onAction?: (action: { elementId: string; name: string; params: Record<string, unknown> }) => void
   height?: number
+  /** The surface as its renderer draws it; without it the frame says nothing drew it. */
+  children?: ReactNode
 }) {
   return (
     <View marginTop={13} width="100%">
@@ -83,7 +87,9 @@ export function InlineSurface({
           onPickVersion={(version) => onOpen(surface.id, version)}
           onComment={onComment}
           onAction={onAction}
-        />
+        >
+          {children}
+        </SurfaceFrame>
       </View>
     </View>
   )
