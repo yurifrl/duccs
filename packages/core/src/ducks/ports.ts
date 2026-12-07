@@ -99,6 +99,9 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
     target: DuckSpec,
     conversationId: string,
   ): Promise<void> {
+    // The called duck's failure is an answer too; a failure to deliver the answer is not, so the
+    // two are kept apart and the wait is taken exactly once.
+    let answer: string
     try {
       const report = await session.run({
         roomId: request.roomId,
@@ -107,10 +110,19 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
         digest: "",
         ref: `call_${randomUUID()}`,
       })
-      const answer = report.parts.map(partText).join("\n\n").trim()
-      await signal(request, answer === "" ? `"${target.name}" answered with nothing` : answer)
+      const said = report.parts.map(partText).join("\n\n").trim()
+      answer = said === "" ? `"${target.name}" answered with nothing` : said
     } catch (error) {
-      await signal(request, `"${target.name}" failed: ${describe(error)}`)
+      answer = `"${target.name}" failed: ${describe(error)}`
+    }
+    try {
+      await signal(request, answer)
+    } catch (error) {
+      log.warn("ducks", "a called duck's answer could not be delivered", {
+        conversationId: request.conversationId,
+        duckId: request.duckId,
+        error: describe(error),
+      })
     } finally {
       chains.delete(conversationId)
     }
@@ -125,7 +137,8 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
       })
       return
     }
-    await engine.signal(parked.wait, value)
+    // The engine takes a tool result, not bare text: the answer is the waiting call's output.
+    await engine.signal(parked.wait, { output: value })
   }
 
   async function lastEntryId(conversationId: string): Promise<string | undefined> {

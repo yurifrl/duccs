@@ -182,7 +182,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
               edge("started")
             })
           : await runDriver(request, spec, resolved)
-      if (!scratch) await postParts(request, spec, parts)
+      if (!scratch) await postParts(request, spec, parts, resolved.conversationId)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
@@ -281,11 +281,17 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       await markFirstSteps(conversationId)
       const parked = await engine.reader.pending(conversationId)
       if (parked.length > 0) {
-        answered += 1
-        if (answered > maxRounds) {
-          throw new Error(`the turn exceeded ${maxRounds} rounds of tool calls`)
+        // Calls already waiting on a person or another duck are not a new round: the loop waits
+        // with them, and the limit counts only the rounds in which a tool actually ran.
+        const ran = await pipeline.drain(conversationId, turn)
+        if (ran > 0) {
+          answered += 1
+          if (answered > maxRounds) {
+            throw new Error(`the turn exceeded ${maxRounds} rounds of tool calls`)
+          }
+          continue
         }
-        await pipeline.drain(conversationId, turn)
+        await Promise.race([settled, pause(DRIVE_POLL_MS)])
         continue
       }
       if (idle) {
@@ -328,13 +334,37 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     request: TurnRequest,
     spec: DuckSpec,
     parts: readonly MessagePart[],
+    conversationId: string,
   ): Promise<void> {
     if (parts.length === 0) {
       // A turn that produced nothing must not look like one that was never offered (§5).
-      log.warn("ducks", "a turn ended without a single part; nothing was posted", {
+      // The engine keeps why a run ended without an answer; the room is told, so a duck that went
+      // quiet because its provider refused is not mistaken for one that had nothing to say.
+      const live =
+        spec.driver === "model"
+          ? await engine.reader.live(conversationId)
+          : undefined
+      log.warn("ducks", "a turn ended without a single part", {
         duckId: spec.id,
         roomId: request.roomId,
         ref: request.ref,
+        ...(live?.failure === undefined ? {} : { failure: live.failure }),
+      })
+      if (live?.failure === undefined) return
+      await options.roomLog.append({
+        roomId: request.roomId,
+        author: "system",
+        parts: [
+          {
+            type: "data-warning",
+            data: {
+              level: "warn",
+              title: `${spec.name} could not answer`,
+              text: failureLine(live.failure),
+            },
+          },
+        ],
+        unreadTabs: [],
       })
       return
     }
@@ -378,4 +408,18 @@ export function createDuckSession(options: SessionOptions): DuckSession {
 /** A promise that resolves after `ms`, for the turn loop's look at the parked calls (§5). */
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** One readable line for a run that ended without an answer (§5): the engine's reason, then its detail. */
+function failureLine(failure: { reason: string; detail?: string }): string {
+  const reasons: Record<string, string> = {
+    model_error: "The model provider returned an error",
+    no_model: "No model is available for this duck",
+    turn_limit: "The turn reached its limit of tool rounds",
+    interrupted: "The turn was interrupted",
+    restart_limit: "The turn was cut off too many times",
+    nothing_to_answer: "There was nothing to answer",
+  }
+  const lead = reasons[failure.reason] ?? `The turn ended (${failure.reason})`
+  return failure.detail === undefined ? `${lead}.` : `${lead}: ${failure.detail}`
 }

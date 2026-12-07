@@ -105,6 +105,12 @@ export interface LiveTurn {
   readonly text: string
   readonly calls: readonly LiveCall[]
   readonly running: boolean
+  /**
+   * Set when the newest run ended without an answer (§5): why, in the engine's word (`model_error`,
+   * `no_model`, `turn_limit`, …), and its detail, such as the provider's error text. Cleared when
+   * the next run starts.
+   */
+  readonly failure?: { readonly reason: string; readonly detail?: string }
 }
 
 /** A call parked right now, as the core reads it to run the tool and answer it (§5). */

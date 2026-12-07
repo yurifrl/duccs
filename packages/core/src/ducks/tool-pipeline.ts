@@ -72,7 +72,7 @@ export interface ToolPipelineOptions {
 }
 
 export interface ToolPipeline {
-  /** Runs every call the engine has parked for one turn, in order (§5). */
+  /** Runs every call the engine has parked for one turn and no wait is held for yet, in order; answers how many ran (§5). */
   drain(conversationId: string, turn: TurnRef): Promise<number>
   /** Answers a parked call; `false` when nothing was waiting on it (§5). */
   answer(conversationId: string, callId: string, value: unknown): Promise<boolean>
@@ -232,7 +232,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
 
   return {
     async drain(conversationId, turn) {
-      const calls = await engine.reader.pending(conversationId)
+      // A call whose tool already ran and parked on an outside answer stays pending in the engine
+      // until that answer is signalled. Running it again would ask the person, or call the other
+      // duck, once per poll; only the calls no wait is held for are new work.
+      const waiting = new Set(waits.held(conversationId).map((held) => held.callId))
+      const calls = (await engine.reader.pending(conversationId)).filter((call) => !waiting.has(call.callId))
       for (const call of calls) await runOne(call, turn)
       return calls.length
     },

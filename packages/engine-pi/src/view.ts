@@ -87,5 +87,13 @@ export function liveView(state: LiveState | undefined): LiveTurn {
     text,
     calls: (state.tools ?? []).map(callView),
     running: state.run !== undefined,
+    ...(state.runFailure === undefined
+      ? {}
+      : {
+          failure: {
+            reason: state.runFailure.reason,
+            ...(state.runFailure.detail === undefined ? {} : { detail: state.runFailure.detail }),
+          },
+        }),
   }
 }
