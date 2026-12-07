@@ -43,10 +43,9 @@ describe("the reaction model chain", () => {
     onlyKeys("OPENROUTER_API_KEY", "AIHUB_API_KEY")
     expect(await reactionModel(createModelCatalog())).toEqual(DEFAULT_REACTION_MODEL)
 
-    // Without the default's provider, the next entry whose key is present answers, not the fastest
-    // one on the whole chain: the gateway's model is behind two OpenRouter entries.
-    onlyKeys("AIHUB_API_KEY")
-    expect((await reactionModel(createModelCatalog())).model).toBe("aihub/claude-haiku-5.5")
+    // Without the gateway's key, the next entry whose key is present answers.
+    onlyKeys("OPENROUTER_API_KEY")
+    expect((await reactionModel(createModelCatalog())).model).toBe("deepseek/deepseek-v4-flash")
 
     // The gateway is read from either of its two key variables.
     onlyKeys("WORK_AIHUB_API_KEY")

@@ -74,16 +74,21 @@ export const AIHUB: OpenAICompatibleProvider = {
  * own gemini loops instead of stopping after its block, so it is not here.
  */
 export const DEFAULT_REACTION_MODEL: ModelRef = {
-  provider: "openrouter",
-  model: "deepseek/deepseek-v4-flash",
+  provider: "aihub",
+  model: "aihub/claude-haiku-5.5",
   thinking: "medium",
 }
 
-/** The chain after the default, tried in order: the same account's next fastest, then our own gateway (§11). */
+/**
+ * The chain after the default, tried in order (§11). The gateway leads because it is the account that
+ * is funded: on 2026-12-06 the OpenRouter account ran out of credits, and a provider whose key is set
+ * but whose requests answer 402 would otherwise be picked first. Its two models stay as fallbacks for
+ * a machine without the gateway's key.
+ */
 export const REACTION_FALLBACKS: readonly ModelRef[] = [
-  { provider: "openrouter", model: "google/gemini-3.1-flash-lite", thinking: "medium" },
-  { provider: "aihub", model: "aihub/claude-haiku-5.5", thinking: "medium" },
   { provider: "aihub", model: "deepseek-v4.1-flash-1017", thinking: "medium" },
+  { provider: "openrouter", model: "deepseek/deepseek-v4-flash", thinking: "medium" },
+  { provider: "openrouter", model: "google/gemini-3.1-flash-lite", thinking: "medium" },
   { provider: "google", model: "gemini-3.5-flash-lite", thinking: "medium" },
 ]
 
