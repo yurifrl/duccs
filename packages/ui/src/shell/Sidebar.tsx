@@ -392,9 +392,9 @@ export function Sidebar({
           />
         ) : section === "library" ? (
           <Library ducks={ducks} onOpenDuck={onOpenDuck} onCreateDuck={onCreateDuck} onToggleDuck={onToggleDuck} />
-        ) : (
+        ) : section === "market" ? (
           <Market />
-        )}
+        ) : undefined}
         <View
           flexDirection="row"
           alignItems="center"

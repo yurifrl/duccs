@@ -65,6 +65,9 @@ export function useCore(launch: Launch): Core {
   const link = useRef<Link | MockLink | undefined>(undefined)
   const mock = useRef<MockLink | undefined>(undefined)
   const subs = useRef<Map<string, Set<(payload: unknown) => void>>>(new Map())
+  // What a late subscriber missed: the last snapshot with every later document folded in, so a
+  // plugin view mounted after the handshake still hears the documents that already arrived (§2, §6).
+  const heard = useRef<EventPayloads["snapshot"] | undefined>(undefined)
 
   useEffect(() => {
     const onEvent = (event: WireEvent) => {
@@ -80,6 +83,17 @@ export function useCore(launch: Launch): Core {
         setLive((held) => turnEdge(held, event.payload, Date.now()))
       } else {
         setLive((held) => addPart(held, event.payload, Date.now()))
+      }
+      if (event.type === "snapshot") {
+        heard.current =
+          heard.current === undefined
+            ? event.payload
+            : { ...event.payload, documents: foldDocuments(heard.current.documents, event.payload.documents) }
+      } else if (event.type === "patch" && heard.current !== undefined) {
+        heard.current = {
+          ...heard.current,
+          documents: foldDocuments(heard.current.documents, event.payload.changes),
+        }
       }
       // Notify event subscribers after state is updated.
       const handlers = subs.current.get(event.type)
@@ -127,6 +141,16 @@ export function useCore(launch: Launch): Core {
       } else {
         current.add(handler as (payload: unknown) => void)
       }
+      // A snapshot subscriber is caught up at once; it arrives after `subscribe` returns, as a
+      // snapshot from the socket would.
+      if (event === "snapshot") {
+        queueMicrotask(() => {
+          const caught = heard.current
+          if (caught !== undefined && subs.current.get(event)?.has(handler as (payload: unknown) => void)) {
+            ;(handler as (payload: EventPayloads["snapshot"]) => void)(caught)
+          }
+        })
+      }
       return () => {
         const entry = subs.current.get(event)
         if (entry) entry.delete(handler as (payload: unknown) => void)
@@ -160,4 +184,12 @@ export function useCore(launch: Launch): Core {
     send,
     simulateSave: launch.mock ? simulateSave : undefined,
   }
+}
+
+/** The newest body per document, keeping first-seen order: a later one replaces the one it supersedes. */
+function foldDocuments<D extends { kind: string; id: string }>(held: readonly D[], next: readonly D[]): D[] {
+  const byKey = new Map<string, D>()
+  for (const document of held) byKey.set(`${document.kind}\u0000${document.id}`, document)
+  for (const document of next) byKey.set(`${document.kind}\u0000${document.id}`, document)
+  return [...byKey.values()]
 }

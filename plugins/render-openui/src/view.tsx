@@ -343,6 +343,11 @@ function Sheet({ surface, read }: { surface: Surface; read: Read }) {
 
 /** Draws one canvas tab from what the wire ships and what `surface.read` answers (§2, §6). */
 export default function mount(view: PluginView): ReactNode {
+  // The host calls this as a plain function, so the hooks live in a component it returns.
+  return <CanvasTab view={view} />
+}
+
+function CanvasTab({ view }: { view: PluginView }): ReactNode {
   const surfaces = useSurfaces(view)
   const surface = canvasSurfaceOf(surfaces, view)
   const read = useRead(view, surface)

@@ -1,0 +1,14 @@
+const allDucks = ducks(store)
+  const room = allRooms.find((item) => item.id === roomId)
+  const roomDucks = allDucks.filter((item) => room?.duckIds.includes(item.id))
+  const roomTabs = tabsOfRoom(store, roomId)
+  const surfaces = surfacesOfRoom(store, roomId)
+
+  // Wraps the store's findSurface to match FindSurfaceFn's single-argument type (§6).
+  // The store version takes (Store, string), but the hook expects (string).
+  const lookupSurface: FindSurfaceFn = useCallback(
+    (sid) => findSurface(store, sid),
+    [store],
+  )
+
+  const [activeTab, setActiveTab] = useState<string | undefined>(undefined)

@@ -25,6 +25,20 @@
         color: #a9a08f;
       }
     </style>
+    <!-- What a plugin's view module shares with the app (see src/shared.ts): one React, one component set. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "react": "/shared/react.js",
+          "react/jsx-runtime": "/shared/react__jsx-runtime.js",
+          "react-dom": "/shared/react-dom.js",
+          "react-dom/client": "/shared/react-dom__client.js",
+          "@duck/ui": "/shared/duck__ui.js",
+          "@duck/contracts": "/shared/duck__contracts.js",
+          "zod/v4": "/shared/zod__v4.js"
+        }
+      }
+    </script>
     <script>
       // Tamagui reads process.env flags at runtime; a browser has no process.
       window.process = { env: {} }

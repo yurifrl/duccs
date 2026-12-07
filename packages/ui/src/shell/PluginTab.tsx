@@ -1,6 +1,6 @@
 import { PLUGIN_FILE_PATH } from "@duck/contracts"
 import type { CommandName, CommandPayloads, CommandReplies, DuckSpec, EventName, EventPayloads, PluginView, PluginViewRef, Room, Tab } from "@duck/contracts"
-import { Component, useEffect, useRef, useState, type ReactNode } from "react"
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -26,56 +26,75 @@ export function viewModuleUrl(view: PluginViewRef): string {
   return `${PLUGIN_FILE_PATH}/${view.pluginId}/${view.path}`
 }
 
-export function PluginTab({ view, room, tab, ducks, send, subscribe }: PluginTabProps) {
-  const [drawn, setDrawn] = useState<ReactNode>(undefined)
-  const [error, setError] = useState<string | undefined>(undefined)
-  const host = useRef<HTMLDivElement | null>(null)
+type ViewEntry = (input: PluginView) => unknown
 
+export function PluginTab({ view, room, tab, ducks, send, subscribe }: PluginTabProps) {
+  const [entry, setEntry] = useState<ViewEntry | undefined>(undefined)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const url = viewModuleUrl(view)
+
+  // The module is imported once per URL, not once per store change: its component keeps its state
+  // while the room, the roster and the tab it is handed move on.
   useEffect(() => {
     let live = true
-    let cleanup: (() => void) | undefined
-    setDrawn(undefined)
+    setEntry(undefined)
     setError(undefined)
     // The module is built by its plugin and served from the core, so its URL is
     // not a dependency Vite may rewrite; `@vite-ignore` keeps it untouched.
-    void import(/* @vite-ignore */ viewModuleUrl(view))
-      .then((module: { default?: (input: PluginView) => unknown }) => {
+    void import(/* @vite-ignore */ url)
+      .then((module: { default?: unknown }) => {
         if (!live) return
         if (typeof module.default !== "function") {
           setError("this plugin's view has no default export")
           return
         }
-        const input: PluginView = { pluginId: view.pluginId, room, tab, ducks, send, subscribe }
-        const result = module.default(input)
-        if (result instanceof Element) {
-          if (host.current === null) return
-          host.current.append(result)
-          cleanup = () => result.remove()
-          return
-        }
-        if (typeof result === "function") {
-          cleanup = result as () => void
-          return
-        }
-        setDrawn(result as ReactNode)
+        const found = module.default as ViewEntry
+        setEntry(() => found)
       })
       .catch((cause: unknown) => {
         if (live) setError(cause instanceof Error ? cause.message : String(cause))
       })
     return () => {
       live = false
-      cleanup?.()
     }
-  }, [view, room, tab, ducks, send, subscribe])
+  }, [url])
 
-  if (error !== undefined) {
-    return (
-      <Note title="this view could not be drawn" line={error} />
-    )
-  }
+  const input = useMemo<PluginView>(
+    () => ({ pluginId: view.pluginId, room, tab, ducks, send, subscribe }),
+    [view.pluginId, room, tab, ducks, send, subscribe],
+  )
+
+  if (error !== undefined) return <Note title="this view could not be drawn" line={error} />
+  if (entry === undefined) return null
   return (
     <View flex={1} minHeight={0}>
-      {drawn}
+      <ViewBoundary key={url}>
+        <Drawn entry={entry} input={input} />
+      </ViewBoundary>
+    </View>
+  )
+}
+
+/**
+ * Calls a plugin's view entry inside a component (§2, §6), so an entry written as a hook-using
+ * function works the same as one that returns an element. An entry may answer with something
+ * React draws, a DOM element it built itself, or a function that undoes what it mounted.
+ */
+function Drawn({ entry, input }: { entry: ViewEntry; input: PluginView }) {
+  const result = entry(input)
+  const host = useRef<HTMLDivElement | null>(null)
+  const element = typeof Element !== "undefined" && result instanceof Element ? result : undefined
+  const undo = typeof result === "function" ? (result as () => void) : undefined
+
+  useEffect(() => {
+    if (element === undefined || host.current === null) return
+    host.current.append(element)
+    return () => element.remove()
+  }, [element])
+  useEffect(() => undo, [undo])
+
+  if (element !== undefined) {
+    return (
       <View
         flex={1}
         minHeight={0}
@@ -83,8 +102,9 @@ export function PluginTab({ view, room, tab, ducks, send, subscribe }: PluginTab
           host.current = node as HTMLDivElement | null
         }}
       />
-    </View>
-  )
+    )
+  }
+  return undo === undefined ? (result as ReactNode) : null
 }
 
 function Note({ title, line }: { title: string; line: string }) {

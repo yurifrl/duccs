@@ -3,8 +3,8 @@ import { Text, View } from "tamagui"
 import { palette } from "../theme"
 import { pressable } from "./pressable"
 
-/** The three sections the rail switches between (§11). */
-export type RailSection = "chats" | "library" | "market"
+/** The four sections the rail switches between (§11). */
+export type RailSection = "chats" | "library" | "market" | "settings"
 
 /** What the connection module reports; the rail's dot is the only place it shows. */
 export type Connection = "live" | "connecting" | "offline"
@@ -44,6 +44,14 @@ const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
     icon: [
       "M4.4 7h11.2l-1 8.2a1.6 1.6 0 0 1-1.6 1.4H7a1.6 1.6 0 0 1-1.6-1.4z",
       "M7.4 7V5.6a2.6 2.6 0 0 1 5.2 0V7",
+    ],
+  },
+  {
+    id: "settings",
+    label: "settings",
+    icon: [
+      "M4 4a6 6 0 0 1 16 16a6 6 0 0 0 4 4z",
+      "M6 6a4 4 0 0 1 14 14a4 4 0 0 0 6 6z",
     ],
   },
 ]

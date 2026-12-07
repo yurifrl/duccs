@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import type { CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, Message, MessagePart } from "@duck/contracts"
+import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, ReplayResult, ResolvedPrompt, SaveTargetInfo } from "@duck/contracts"
 import {
   Composer,
   DuckSheet,
@@ -7,6 +7,8 @@ import {
   FileDock,
   FilesPane,
   InlineSurface,
+  LibraryPane,
+  MarketPane,
   Message as MessageRow,
   PageHero,
   PluginTab,
@@ -19,6 +21,7 @@ import {
   ThreadPanel,
   View,
   ViewBoundary,
+  Workshop,
   palette,
   pressable,
   type ComposerRef,
@@ -45,6 +48,8 @@ import {
   findDuck,
   findSurface,
   isUnread,
+  marketCatalogOf,
+  pluginsOf,
   skillsOf,
   messagesOfRoom,
   rooms,
@@ -140,12 +145,10 @@ function clock(at: number): string {
 /** Renders a surface inside a message using the store and wire (§6). */
 function SurfaceInline({
   surfaceId,
-  version,
   findSurface,
   request,
 }: {
   surfaceId: string
-  version?: number
   findSurface: FindSurfaceFn
   request: RequestFn
 }) {
@@ -155,6 +158,8 @@ function SurfaceInline({
     <InlineSurface
       surface={surface}
       versions={versions}
+      onOpen={() => {}}
+      onComment={() => {}}
     />
   )
 }
@@ -261,8 +266,24 @@ export function App() {
   const [models, setModels] = useState<readonly { provider: string; models: string[] }[]>([])
   const [versions, setVersions] = useState<readonly number[]>([])
   const [busy, setBusy] = useState(false)
+  const [marketBusy, setMarketBusy] = useState(false)
+  const [marketError, setMarketError] = useState<string | undefined>(undefined)
+  const [marketInspection, setMarketInspection] = useState<MarketInspection | undefined>(undefined)
+  const [workshop, setWorkshop] = useState<{ duckId: string } | undefined>(undefined)
+  const [workshopResolved, setWorkshopResolved] = useState<ResolvedPrompt | undefined>(undefined)
+  const [workshopChanges, setWorkshopChanges] = useState<ChangeRecord[]>([])
+  const [workshopRecords, setWorkshopRecords] = useState<ReactionRecord[]>([])
+  const [workshopReplay, setWorkshopReplay] = useState<ReplayResult | undefined>(undefined)
+  const [saveTargets, setSaveTargets] = useState<readonly SaveTargetInfo[]>([])
   // Tabs opened this session stop claiming new output at the mark they carried (§4).
   const [readAt, setReadAt] = useState<Record<string, number>>({})
+
+  useEffect(() => {
+    void (async () => {
+      const replied = await request("save.targets", {})
+      if (replied.ok) setSaveTargets(replied.payload.targets)
+    })()
+  }, [request])
 
   // Plugin views send commands through the same wire, unwrapping the reply (§6).
   const pluginSend = useCallback(
@@ -311,6 +332,22 @@ export function App() {
       if (listed.ok) setModels(listed.payload.providers.map((entry) => ({ provider: entry.id, models: entry.models })))
     })()
   }, [request])
+
+  // Fetch workshop data when a workshop is open (§8). room is guaranteed to be
+  // set when workshop is set (the app guards against workshop without a room).
+  useEffect(() => {
+    if (workshop === undefined || room === undefined) return
+    void (async () => {
+      const [resolved, listed, records] = await Promise.all([
+        request("prompt.resolve", { duckId: workshop.duckId, roomId: room.id }),
+        request("replay.list", { roomId: room.id }),
+        request("reactions.list", { roomId: room.id }),
+      ])
+      if (resolved.ok) setWorkshopResolved(resolved.payload)
+      if (listed.ok) setWorkshopChanges(listed.payload.changes)
+      if (records.ok) setWorkshopRecords(records.payload.records)
+    })()
+  }, [workshop, request, room])
 
   const watched = watchOf(store, roomId)?.paths ?? []
 
@@ -435,6 +472,100 @@ export function App() {
     const listed = await request("duck.versions", { duckId: sheet.duckId })
     if (listed.ok) setVersions(listed.payload.versions)
   }
+
+  // Market handlers (§9).
+  const handleMarketList = useCallback(
+    (query: MarketQuery) => {
+      setMarketError(undefined)
+      setMarketInspection(undefined)
+      setMarketBusy(true)
+      void request("market.list", query).then((replied) => {
+        setMarketBusy(false)
+        if (!replied.ok) setMarketError(replied.error.message)
+      })
+    },
+    [request],
+  )
+
+  const handleMarketInspect = useCallback(
+    (source: string) => {
+      setMarketError(undefined)
+      setMarketBusy(true)
+      void request("market.inspect", { source }).then((replied) => {
+        setMarketBusy(false)
+        if (replied.ok) setMarketInspection(replied.payload)
+        else setMarketError(replied.error.message)
+      })
+    },
+    [request],
+  )
+
+  const handleMarketInstall = useCallback(
+    (target: MarketTarget) => {
+      setMarketError(undefined)
+      setMarketBusy(true)
+      void request("market.install", target).then((replied) => {
+        setMarketBusy(false)
+        if (!replied.ok) setMarketError(replied.error.message)
+      })
+    },
+    [request],
+  )
+
+  const handleMarketUninstall = useCallback(
+    (entryId: string) => {
+      setMarketError(undefined)
+      setMarketBusy(true)
+      void request("market.uninstall", { entryId }).then((replied) => {
+        setMarketBusy(false)
+        if (!replied.ok) setMarketError(replied.error.message)
+      })
+    },
+    [request],
+  )
+
+  const handleMarketUpdate = useCallback(
+    (entryId: string) => {
+      setMarketError(undefined)
+      setMarketBusy(true)
+      void request("market.update", { entryId }).then((replied) => {
+        setMarketBusy(false)
+        if (!replied.ok) setMarketError(replied.error.message)
+      })
+    },
+    [request],
+  )
+
+  // Workshop handlers (§8).
+  const handleWorkshopResolve = useCallback(() => {
+    if (workshop === undefined || room === undefined) return
+    void (async () => {
+      const resolved = await request("prompt.resolve", { duckId: workshop.duckId, roomId: room.id })
+      if (resolved.ok) setWorkshopResolved(resolved.payload)
+    })()
+  }, [workshop, room, request])
+
+  const handleWorkshopRunChange = useCallback(
+    (changeId: string) => {
+      if (workshop === undefined || room === undefined) return
+      void (async () => {
+        const replayed = await request("replay.run", {
+          duckId: workshop.duckId,
+          changeId,
+        })
+        if (replayed.ok) setWorkshopReplay(replayed.payload)
+      })()
+    },
+    [workshop, room, request],
+  )
+
+  const handleWorkshopClose = useCallback(() => {
+    setWorkshop(undefined)
+    setWorkshopResolved(undefined)
+    setWorkshopChanges([])
+    setWorkshopRecords([])
+    setWorkshopReplay(undefined)
+  }, [])
 
   const authorOf = (message: Message): MessageAuthorView | undefined =>
     message.author === "you" || message.author === "system"
@@ -561,7 +692,59 @@ export function App() {
         paddingBottom={0}
         paddingHorizontal={30}
       >
-        {room === undefined ? (
+        {section === "library" ? (
+          <LibraryPane
+            ducks={allDucks}
+            roomDuckIds={room?.duckIds ?? []}
+            skills={skillsOf(store)}
+            plugins={pluginsOf(store)}
+            busy={busy}
+            onEdit={(duckId) => openDuck(duckId)}
+            onCreate={() => createDuck()}
+            onAddToRoom={(duckId) => {
+              if (room === undefined) return
+              void request("room.roster.add", { roomId: room.id, duckId })
+            }}
+            onRemoveFromRoom={(duckId) => {
+              if (room === undefined) return
+              void request("room.roster.remove", { roomId: room.id, duckId })
+            }}
+            onExport={(duckId) => {
+              void request("duck.export", { duckId }).then((r) => {
+                if (!r.ok) {
+                  setNotice(r.error.message)
+                  return
+                }
+                const blob = new Blob([JSON.stringify(r.payload, null, 2)], {
+                  type: "application/json",
+                })
+                const url = URL.createObjectURL(blob)
+                const anchor = document.createElement("a")
+                anchor.href = url
+                anchor.download = `${duckId}.duck.json`
+                anchor.click()
+                URL.revokeObjectURL(url)
+              })
+            }}
+            onCreateSkill={(name, description) => {
+              void request("skill.create", { name, description })
+            }}
+          />
+        ) : section === "market" ? (
+          <MarketPane
+            entries={marketCatalogOf(store)?.entries ?? []}
+            installedDuckIds={allDucks.map((d) => d.id)}
+            skills={skillsOf(store)}
+            busy={marketBusy}
+            error={marketError}
+            inspection={marketInspection}
+            onList={handleMarketList}
+            onInspect={handleMarketInspect}
+            onInstall={handleMarketInstall}
+            onUninstall={handleMarketUninstall}
+            onUpdate={handleMarketUpdate}
+          />
+        ) : room === undefined ? (
           <EmptyState
             kicker="room"
             line="no room open"
@@ -623,11 +806,18 @@ export function App() {
                           names={names}
                           replies={messages.filter((item) => item.threadRoot === message.id).length}
                           onReply={() => setThread(message.id)}
-                          renderSurface={(surfaceId, version) => (
+                          saveTargets={saveTargets}
+                          onSave={(targetId: string) => {
+                            void request("save.run", {
+                              target: targetId,
+                              kind: "message",
+                              id: message.id,
+                            })
+                          }}
+                          renderSurface={(surfaceId, _) => (
                             <SurfaceInline
                               surfaceId={surfaceId}
-                              version={version}
-                              findSurface={findSurface}
+                              findSurface={(sid) => findSurface(store, sid)}
                               request={request}
                             />
                           )}
@@ -642,11 +832,18 @@ export function App() {
                           replies={0}
                           onReply={() => undefined}
                           live
-                          renderSurface={(surfaceId, version) => (
+                          saveTargets={saveTargets}
+                          onSave={(targetId: string) => {
+                            void request("save.run", {
+                              target: targetId,
+                              kind: "message",
+                              id: turn.turnId,
+                            })
+                          }}
+                          renderSurface={(surfaceId, _) => (
                             <SurfaceInline
                               surfaceId={surfaceId}
-                              version={version}
-                              findSurface={findSurface}
+                              findSurface={(sid) => findSurface(store, sid)}
                               request={request}
                             />
                           )}
@@ -754,7 +951,12 @@ export function App() {
                       versions={[]}
                       comments={[]}
                       onPickVersion={() => {}}
-                      onComment={() => {}}
+                      onComment={({ elementId, text }) => {
+                        void request("surface.comment", { surfaceId: surface.id, version: surface.version, elementId, text })
+                      }}
+                      onAction={({ elementId, name, params }) => {
+                        void request("surface.action", { surfaceId: surface.id, version: surface.version, elementId, name, params })
+                      }}
                     />
                   </View>
                 )
@@ -824,6 +1026,20 @@ export function App() {
           onCancel={() => setSheet(undefined)}
           onExport={() => void exportDuck()}
           onRollback={(version) => void rollbackDuck(version)}
+        />
+      )}
+
+      {workshop === undefined ? null : (
+        <Workshop
+          duckName={findDuck(store, workshop.duckId)?.name ?? workshop.duckId}
+          resolved={workshopResolved}
+          changes={workshopChanges}
+          records={workshopRecords}
+          replay={workshopReplay}
+          busy={busy}
+          onResolve={handleWorkshopResolve}
+          onRunChange={handleWorkshopRunChange}
+          onClose={handleWorkshopClose}
         />
       )}
     </View>
