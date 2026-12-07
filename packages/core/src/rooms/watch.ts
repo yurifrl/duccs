@@ -16,6 +16,7 @@ import {
   type WatchList,
   WatchListSchema,
 } from "@duck/contracts"
+import { normalizeWatchPath } from "@duck/contracts/watch-paths"
 
 import type { HookBus } from "../hooks/bus"
 import type { Logger } from "../log"
@@ -66,7 +67,10 @@ function runningCard(path: string): MessagePart {
 export interface WatchStoreOptions {
   host: HostDatabase
   documents: DocumentStore
-  /** The project folder a watch-list path resolves against (§7). */
+  /**
+   * The folder the core was started on. A watch-list entry that is still relative is
+   * taken from it, so the old form keeps working; nothing else resolves against it (§7).
+   */
   projectRoot: string
   roomLog: RoomLog
   hooks: HookBus
@@ -81,7 +85,10 @@ export interface WatchStoreOptions {
 export interface WatchStore {
   /** Every room's watch list, in id order, each read from its document (§4, §12). */
   lists(): Promise<RoomWatch[]>
-  /** The project folder a watch-list path resolves against (§7). */
+  /**
+   * The folder the core was started on: what a relative entry is still taken from (§7),
+   * and where plugins that keep the `.rubber-duck` data folder beside the project look.
+   */
   readonly projectRoot: string
   onListsChanged(listener: () => void): () => void
   setList(list: WatchList): Promise<void>
@@ -109,11 +116,21 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
   const { documents, host, roomLog, hooks, log } = options
   const listeners = new Set<() => void>()
 
+  /**
+   * One list as it is now named: absolute paths, no duplicates. An entry that is still
+   * relative is taken from the project root, and one the rules refuse is dropped, so
+   * every reader below sees the same list whatever version wrote it (§7).
+   */
+  function absoluteList(list: WatchList): WatchList {
+    const paths = list.paths.flatMap((entry) => normalizeWatchPath(options.projectRoot, entry) ?? [])
+    return { roomId: list.roomId, paths: [...new Set(paths)] }
+  }
+
   /** One room's list, parsed; a document the core never wrote is an empty list (§12). */
   async function readList(roomId: string): Promise<WatchList> {
     const document = await documents.read("room-watch", roomId)
     if (document === undefined) return WatchListSchema.parse({ roomId, paths: [] })
-    return RoomWatchBodySchema.parse(document.body).watch
+    return absoluteList(RoomWatchBodySchema.parse(document.body).watch)
   }
 
   /** Records one settled change, so a window that was closed can be told the batch (§4). */
@@ -159,11 +176,12 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     }
   }
 
+  /** Every room's list, normalized as it is read: the watcher and a tool see the same paths (§7). */
   async function lists(): Promise<RoomWatch[]> {
     const written = await documents.list("room-watch")
     return written.map((document) => ({
       roomId: document.id,
-      watch: RoomWatchBodySchema.parse(document.body).watch,
+      watch: absoluteList(RoomWatchBodySchema.parse(document.body).watch),
     }))
   }
 
@@ -180,14 +198,19 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async setList(list) {
+      const normalized = absoluteList(list)
       await documents.write([
-        { kind: "room-watch", id: list.roomId, body: { roomId: list.roomId, watch: list } },
+        {
+          kind: "room-watch",
+          id: normalized.roomId,
+          body: { roomId: normalized.roomId, watch: normalized },
+        },
       ])
       for (const listener of listeners) listener()
     },
 
     state(roomId) {
-      return readState(host, roomId)
+      return readState(options.projectRoot, host, roomId)
     },
 
     async saveState(roomId, state) {
@@ -336,28 +359,40 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
 }
 
 /** The files a room's watch remembers, and the cursor built from them (§4). */
-async function readState(host: HostDatabase, roomId: string): Promise<RoomState> {
+async function readState(
+  projectRoot: string,
+  host: HostDatabase,
+  roomId: string,
+): Promise<RoomState> {
   const rows = await host.all<{
     path: string
     hash: string
     size: number
     content: string | null
   }>("SELECT path, hash, size, content FROM watch_file WHERE room_id = ? ORDER BY path", roomId)
-  const files: RecordedFile[] = rows.map((row) => ({
-    path: row.path,
-    hash: row.hash,
-    size: row.size,
-    ...(row.content === null ? {} : { content: row.content }),
-  }))
-  if (files.length === 0) return { files }
+  // A row written while paths were project-relative names the same file as an absolute
+  // path does, so it is read in the form the wire uses now and the room keeps its
+  // baseline: a save it had already recorded does not come back as a change (§7).
+  const files = new Map<string, RecordedFile>()
+  for (const row of rows) {
+    const path = normalizeWatchPath(projectRoot, row.path)
+    if (path === undefined || files.has(path)) continue
+    files.set(path, {
+      path,
+      hash: row.hash,
+      size: row.size,
+      ...(row.content === null ? {} : { content: row.content }),
+    })
+  }
+  if (files.size === 0) return { files: [] }
 
   const mark = await host.get<{ at: number }>("SELECT at FROM room_watch WHERE room_id = ?", roomId)
   const hashes: Record<string, string> = {}
-  for (const file of files) hashes[file.path] = file.hash
+  for (const file of files.values()) hashes[file.path] = file.hash
   const cursor: ChangeCursor = ChangeCursorSchema.parse({
     roomId,
     files: hashes,
     at: mark?.at ?? 0,
   })
-  return { cursor, files }
+  return { cursor, files: [...files.values()] }
 }

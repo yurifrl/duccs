@@ -10,6 +10,7 @@ import {
   type CommandReplies,
   type PluginCommandName,
   COMMAND_NAMES,
+  isEnabled,
   type CoreServices,
   DOCUMENT_KINDS,
   type DocumentEnvelope,
@@ -604,10 +605,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     function registerCommands(): void {
       commands.on("room.create", async (payload) => {
-        const room = await rooms.create({
-          name: payload.name,
-          ...(payload.duckIds === undefined ? {} : { duckIds: payload.duckIds }),
-        })
+        // A new channel starts with the ducks that are enabled, unless the caller names its own.
+        const duckIds =
+          payload.duckIds ?? (await registry.list()).filter(isEnabled).map((spec) => spec.id)
+        const room = await rooms.create({ name: payload.name, duckIds })
         await ensureTabs(room)
         return room
       })

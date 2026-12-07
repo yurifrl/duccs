@@ -4,7 +4,7 @@ import { palette } from "../theme"
 import { pressable } from "./pressable"
 
 /** The four sections the rail switches between (§11). */
-export type RailSection = "chats" | "library" | "market" | "settings"
+export type RailSection = "channels" | "library" | "market" | "settings"
 
 /** What the connection module reports; the rail's dot is the only place it shows. */
 export type Connection = "live" | "connecting" | "offline"
@@ -23,8 +23,8 @@ const CONNECTION_LABEL: Record<Connection, string> = {
 
 const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
   {
-    id: "chats",
-    label: "chats",
+    id: "channels",
+    label: "channels",
     icon: [
       "M3.5 5.2A2.2 2.2 0 0 1 5.7 3h8.6a2.2 2.2 0 0 1 2.2 2.2v6.1a2.2 2.2 0 0 1-2.2 2.2H9l-3.4 2.6v-2.6h-.1a2.2 2.2 0 0 1-2-2.2z",
       "M6.4 7.2h7.2M6.4 10h4.6",
@@ -50,8 +50,8 @@ const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
     id: "settings",
     label: "settings",
     icon: [
-      "M4 4a6 6 0 0 1 16 16a6 6 0 0 0 4 4z",
-      "M6 6a4 4 0 0 1 14 14a4 4 0 0 0 6 6z",
+      "M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7",
+      "M10.5 6.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5.5 13.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
     ],
   },
 ]

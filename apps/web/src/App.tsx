@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Tab } from "@duck/contracts"
-import { tabTypeOf } from "@duck/contracts"
+import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Settings, Tab } from "@duck/contracts"
+import { isEnabled, tabTypeOf } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
   Composer,
@@ -15,7 +15,11 @@ import {
   PageHero,
   PluginTab,
   Rail,
+  ChannelDucks,
+  type ChannelDuck,
+  DebugDot,
   RoomHeader,
+  SettingsPane,
   Sidebar,
   SurfaceFrame,
   TabStrip,
@@ -25,7 +29,6 @@ import {
   ViewBoundary,
   Workshop,
   palette,
-  pressable,
   type ComposerRef,
   type DuckDraft,
   type FileSuggestion,
@@ -80,7 +83,8 @@ const BLANK: DuckDraft = {
   capabilities: [],
   tabTypes: [],
   tabMax: 1,
-  caresAbout: [],
+  // A new duck answers the file changes of the channels it is in; the sheet can switch that off.
+  caresAbout: ["**/*"],
   routines: [],
   limits: {
     maxTurns: 8,
@@ -293,7 +297,7 @@ export function App() {
   // return object is rebuilt every render.
   const { store, live, state, views, request, subscribe, simulateSave } = useCore(launch)
 
-  const [section, setSection] = useState<RailSection>("chats")
+  const [section, setSection] = useState<RailSection>("channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
   const [tab, setTab] = useState<string>("chat")
   const [draft, setDraft] = useState("")
@@ -318,6 +322,7 @@ export function App() {
   const [workshopRecords, setWorkshopRecords] = useState<ReactionRecord[]>([])
   const [workshopReplay, setWorkshopReplay] = useState<ReplayResult | undefined>(undefined)
   const [saveTargets, setSaveTargets] = useState<readonly SaveTargetInfo[]>([])
+  const [settings, setSettings] = useState<Settings | undefined>(undefined)
   // Tabs opened this session stop claiming new output at the mark they carried (§4).
   const [readAt, setReadAt] = useState<Record<string, number>>({})
 
@@ -368,6 +373,15 @@ export function App() {
     })()
   }, [request, roomId])
 
+  // Settings are read when their page opens, not on a button.
+  useEffect(() => {
+    if (section !== "settings") return
+    void request("settings.get", {}).then((replied) => {
+      if (replied.ok) setSettings(replied.payload)
+      else setNotice(replied.error.message)
+    })
+  }, [section, request])
+
   // The model picker offers only what a driver reports; nothing here invents one (§3).
   useEffect(() => {
     void (async () => {
@@ -396,7 +410,7 @@ export function App() {
 
   const openRoom = (next: string) => {
     setRoomId(next)
-    setSection("chats")
+    setSection("channels")
     setTab("chat")
     setDock(false)
     setRefs([])
@@ -447,13 +461,21 @@ export function App() {
     openRoom(made.payload.id)
   }
 
-  const toggleDuck = async (duckId: string) => {
+  /** Adds a duck to the open channel, or takes it out. */
+  const setInChannel = async (duckId: string, inChannel: boolean) => {
     if (room === undefined) return
-    const inRoom = room.duckIds.includes(duckId)
-    const saved = await request(inRoom ? "room.roster.remove" : "room.roster.add", {
+    const saved = await request(inChannel ? "room.roster.add" : "room.roster.remove", {
       roomId: room.id,
       duckId,
     })
+    if (!saved.ok) setNotice(saved.error.message)
+  }
+
+  /** Switches a duck on or off in the library: whether it joins a new channel by itself. */
+  const toggleEnabled = async (duckId: string) => {
+    const spec = findDuck(store, duckId)
+    if (spec === undefined) return
+    const saved = await request("duck.save", { duckId, spec: { ...spec, enabled: !isEnabled(spec) } })
     if (!saved.ok) setNotice(saved.error.message)
   }
 
@@ -642,7 +664,14 @@ export function App() {
     title: spec.title,
     tint: tintOf(spec.color),
     origin: spec.origin,
-    inRoom: room?.duckIds.includes(spec.id) === true,
+    enabled: isEnabled(spec),
+  }))
+
+  const channelDucks: ChannelDuck[] = allDucks.map((spec) => ({
+    id: spec.id,
+    name: spec.name,
+    title: spec.title,
+    tint: tintOf(spec.color),
   }))
 
   // The sheet offers what the host registered and what the project installed (§3, §7).
@@ -723,7 +752,7 @@ export function App() {
         onCreateRoom={createRoom}
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
-        onToggleDuck={toggleDuck}
+        onToggleDuck={toggleEnabled}
       />
 
       <View
@@ -737,40 +766,33 @@ export function App() {
       >
         {section === "library" ? (
           <LibraryPane
-            ducks={allDucks}
-            roomDuckIds={room?.duckIds ?? []}
             skills={skillsOf(store)}
             plugins={pluginsOf(store)}
             busy={busy}
-            onEdit={(duckId) => openDuck(duckId)}
-            onCreate={() => createDuck()}
-            onAddToRoom={(duckId) => {
-              if (room === undefined) return
-              void request("room.roster.add", { roomId: room.id, duckId })
-            }}
-            onRemoveFromRoom={(duckId) => {
-              if (room === undefined) return
-              void request("room.roster.remove", { roomId: room.id, duckId })
-            }}
-            onExport={(duckId) => {
-              void request("duck.export", { duckId }).then((r) => {
-                if (!r.ok) {
-                  setNotice(r.error.message)
-                  return
-                }
-                const blob = new Blob([JSON.stringify(r.payload, null, 2)], {
-                  type: "application/json",
-                })
-                const url = URL.createObjectURL(blob)
-                const anchor = document.createElement("a")
-                anchor.href = url
-                anchor.download = `${duckId}.duck.json`
-                anchor.click()
-                URL.revokeObjectURL(url)
-              })
-            }}
             onCreateSkill={(name, description) => {
               void request("skill.create", { name, description })
+            }}
+          />
+        ) : section === "settings" ? (
+          <SettingsPane
+            settings={settings}
+            models={models}
+            capabilities={capabilities}
+            targets={saveTargets}
+            busy={busy}
+            onLoad={() => {
+              void request("settings.get", {}).then((replied) => {
+                if (replied.ok) setSettings(replied.payload)
+                else setNotice(replied.error.message)
+              })
+            }}
+            onSave={(write) => {
+              setBusy(true)
+              void request("settings.set", write).then((replied) => {
+                setBusy(false)
+                if (replied.ok) void request("settings.get", {}).then((read) => { if (read.ok) setSettings(read.payload) })
+                else setNotice(replied.error.message)
+              })
             }}
           />
         ) : section === "market" ? (
@@ -798,25 +820,9 @@ export function App() {
             }
           />
         ) : (
-          <>
-            <View flexDirection="row" alignItems="flex-start" justifyContent="space-between" gap={18} maxWidth={940} width="100%">
-              <RoomHeader name={room.name} project={store.project?.name} />
-              {simulateSave === undefined ? null : (
-              <View
-                {...pressable(() => simulateSave?.(room.id), "simulate a file save")}
-                borderWidth={1}
-                borderColor={palette.line2}
-                borderRadius={6}
-                backgroundColor={palette.card}
-                paddingVertical={5}
-                paddingHorizontal={7}
-              >
-                  <Text fontFamily="mono" fontSize={8.5} lineHeight="8.5px" fontWeight="600" letterSpacing="0.77px" textTransform="uppercase" color={palette.faint}>
-                    simulate a save
-                  </Text>
-                </View>
-              )}
-            </View>
+          <View flexDirection="row" alignItems="flex-start" gap={26} flex={1} minHeight={0}>
+          <View flexDirection="column" flex={1} minWidth={0} minHeight="100%">
+            <RoomHeader name={room.name} project={store.project?.name} />
 
             <TabStrip
               tabs={stripTabs}
@@ -849,7 +855,7 @@ export function App() {
                           names={names}
                           replies={messages.filter((item) => item.threadRoot === message.id).length}
                           onReply={() => setThread(message.id)}
-                          saveTargets={saveTargets}
+                          saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
                           onSave={(targetId: string) => {
                             void request("save.run", {
                               target: targetId,
@@ -876,7 +882,7 @@ export function App() {
                           replies={0}
                           onReply={() => undefined}
                           live
-                          saveTargets={saveTargets}
+                          saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
                           onSave={(targetId: string) => {
                             void request("save.run", {
                               target: targetId,
@@ -1028,7 +1034,15 @@ export function App() {
                 </View>
               )
             })()}
-          </>
+          </View>
+            <ChannelDucks
+              members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
+              available={channelDucks.filter((duck) => !room.duckIds.includes(duck.id))}
+              onAdd={(duckId) => void setInChannel(duckId, true)}
+              onRemove={(duckId) => void setInChannel(duckId, false)}
+              onOpen={openDuck}
+            />
+          </View>
         )}
       </View>
 
@@ -1087,6 +1101,26 @@ export function App() {
           onClose={handleWorkshopClose}
         />
       )}
+
+      <DebugDot
+        state={launch.mock ? "mock core" : state}
+        actions={[
+          ...(simulateSave === undefined || room === undefined
+            ? []
+            : [
+                {
+                  label: "simulate a file save",
+                  note: "the mock core posts an edit card and a duck's reaction in this channel",
+                  run: () => simulateSave(room.id),
+                },
+              ]),
+          {
+            label: "log the store to the console",
+            note: "every document the core has sent this window",
+            run: () => console.log(store),
+          },
+        ]}
+      />
     </View>
   )
 }

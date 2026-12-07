@@ -76,6 +76,12 @@ export const DuckSpecSchema = z.object({
   description: z.string(),
   color: z.string(),
   origin: z.enum(["system", "installed", "custom"]),
+  /**
+   * Whether the duck joins a new channel by itself (§3). Left out means enabled: a duck you have is
+   * on until you switch it off in the library. A disabled duck stays in the library and in the
+   * channels it is already in.
+   */
+  enabled: z.boolean().optional(),
   /** `model`, or the id of a plugin driver. */
   driver: z.string().min(1),
   instructions: z.string(),
@@ -174,3 +180,8 @@ export const DuckBudgetSchema = z.object({
   costUsd: z.number().nonnegative(),
 })
 export type DuckBudget = z.infer<typeof DuckBudgetSchema>
+
+/** Whether a duck joins a new channel by itself: on unless it was switched off (§3). */
+export function isEnabled(spec: Pick<DuckSpec, "enabled">): boolean {
+  return spec.enabled !== false
+}

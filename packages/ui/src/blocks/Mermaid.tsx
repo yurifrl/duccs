@@ -28,7 +28,12 @@ const THEME = {
   fontSize: "13px",
 } as const
 
-/** One parser and one renderer for the whole app: `mermaid` is a lazy chunk (§6). */
+/**
+ * One parser and one renderer for the whole app: `mermaid` is a lazy chunk (§6).
+ * `suppressErrorRendering` keeps a failure inside the block that asked: without
+ * it mermaid draws its own "Syntax error" graphic into `document.body` and
+ * leaves it there, over the whole app. With it, `render` cleans up and rejects.
+ */
 let loading: Promise<typeof import("mermaid").default> | undefined
 
 function mermaidOnce() {
@@ -37,6 +42,7 @@ function mermaidOnce() {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
+      suppressErrorRendering: true,
       theme: "base",
       themeVariables: THEME,
       flowchart: { htmlLabels: false, curve: "basis" },

@@ -17,7 +17,7 @@ export function RoomHeader({ name, project }: { name: string; project?: string }
           color={palette.faint}
           marginBottom={5}
         >
-          chat · {""}
+          channel · {""}
           <Text fontFamily="mono" fontWeight="500" letterSpacing={1.14} color={palette.muted}>
             {project ?? "local"}
           </Text>

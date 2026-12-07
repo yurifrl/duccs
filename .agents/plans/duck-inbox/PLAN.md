@@ -99,6 +99,24 @@ rendered elements, and I can chat with them there.
   app; OpenUI through its official React renderer.
 - **No guardrails:** no sandbox, no permission or approval machinery.
 
+## Interface decisions (Yuri, 2026-12-07)
+
+- **Channels, not chats.** The list is called channels.
+- **A channel's ducks are managed in the channel**, in a column on its right: who is there, add, remove.
+  The library never adds a duck to a channel.
+- **A new channel starts with the ducks that are enabled.** A duck is switched on or off in the library.
+- **A duck's config never names a file.** Which files are watched is set in the channel. A duck only
+  says whether it reacts to file changes, and optionally which file types.
+- **Editing a duck from the library takes the whole page.** The side sheet is for opening a duck from a
+  channel. The prompt is the most important input: a proper markdown editor, not a plain text box.
+- **Tab names are set in the duck's config.** A tab is not named after its type.
+- **A duck can have as many capabilities as it wants**, including more than one canvas renderer. This
+  replaces the earlier "one canvas renderer per duck".
+- **Debug controls live in one small round floating button** that is clearly not part of the layout,
+  with its options shown on hover. Nothing for debugging sits in the layout.
+- **Copy, do not invent.** Screens are ported from `mock.html` and from products worth copying, and
+  each is looked at in the browser before it is called done.
+
 # Open points
 
 None.

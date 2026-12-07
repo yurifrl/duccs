@@ -1,22 +1,14 @@
-import type { DuckSpec, InstalledPlugin, InstalledSkill } from "@duck/contracts"
+import type { InstalledPlugin, InstalledSkill } from "@duck/contracts"
 import { useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { Avatar, TINT_COLORS, type Tint } from "./Avatar"
 import { pressable } from "./pressable"
 
 export type LibraryPaneProps = {
-  ducks: readonly DuckSpec[]
-  roomDuckIds: readonly string[]
   skills: readonly InstalledSkill[]
   plugins: readonly InstalledPlugin[]
   busy: boolean
-  onEdit: (duckId: string) => void
-  onCreate: () => void
-  onAddToRoom: (duckId: string) => void
-  onRemoveFromRoom: (duckId: string) => void
-  onExport: (duckId: string) => void
   onCreateSkill: (name: string, description: string) => void
 }
 
@@ -34,13 +26,6 @@ const NOTE = {
   fontSize: 10.5,
   lineHeight: "15.2px",
   color: palette.faint,
-} as const
-
-const NAME = {
-  fontSize: 11.5,
-  lineHeight: "15px",
-  fontWeight: "600",
-  color: palette.ink,
 } as const
 
 const DIM = {
@@ -114,7 +99,6 @@ const FIELD = {
   outline: "none",
 } as const
 
-const TINTS = Object.keys(TINT_COLORS) as Tint[]
 
 /** A dim state word: `system`, `installed`, `off`. */
 function Tag({ label }: { label: string }) {
@@ -133,41 +117,6 @@ function Tag({ label }: { label: string }) {
 }
 
 /** One icon-only control of a row; `active` makes it a toggle in the tree. */
-function IconButton({
-  glyph,
-  label,
-  onPress,
-  disabled,
-  active,
-  color,
-}: {
-  glyph: string
-  label: string
-  onPress: () => void
-  disabled: boolean
-  active?: boolean
-  color?: string
-}) {
-  return (
-    <View
-      {...pressable(() => {
-        if (!disabled) onPress()
-      }, label, active)}
-      aria-disabled={disabled}
-      width={19}
-      height={19}
-      alignItems="center"
-      justifyContent="center"
-      borderRadius={5}
-      backgroundColor={{ hover: palette.line }}
-    >
-      <Text fontFamily="mono" fontSize={11} lineHeight="11px" fontWeight="600" color={color ?? palette.faint}>
-        {glyph}
-      </Text>
-    </View>
-  )
-}
-
 /** A section of the pane: a mono kicker with one optional action, then its rows. */
 function Section({ kicker, action, children }: { kicker: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -188,106 +137,15 @@ function Section({ kicker, action, children }: { kicker: string; action?: ReactN
   )
 }
 
-function DuckRow({
-  duck,
-  inRoom,
-  starred,
-  busy,
-  onEdit,
-  onAdd,
-  onRemove,
-  onStar,
-  onExport,
-}: {
-  duck: DuckSpec
-  inRoom: boolean
-  starred: boolean
-  busy: boolean
-  onEdit: () => void
-  onAdd: () => void
-  onRemove: () => void
-  onStar: () => void
-  onExport: () => void
-}) {
-  return (
-    <View role="listitem" flexDirection="row" alignItems="center" gap={2} borderRadius={8} backgroundColor={{ hover: palette.hoverRow }}>
-      <View
-        {...pressable(() => {
-          if (!busy) onEdit()
-        }, `edit ${duck.name}`)}
-        aria-disabled={busy}
-        flex={1}
-        minWidth={0}
-        flexDirection="row"
-        alignItems="center"
-        gap={8}
-        paddingVertical={4}
-        paddingHorizontal={8}
-        borderRadius={8}
-        backgroundColor={{ hover: palette.paper2 }}
-      >
-        <Avatar name={duck.name} tint={TINTS.includes(duck.color as Tint) ? (duck.color as Tint) : "duck"} size="sm" />
-        <View flex={1} minWidth={0} flexDirection="column">
-          <View flexDirection="row" alignItems="center" gap={5}>
-            <Text {...NAME} flexShrink={1} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
-              {duck.name}
-            </Text>
-            {duck.origin === "system" ? <Tag label="system" /> : null}
-            {duck.origin === "installed" ? <Tag label="installed" /> : null}
-          </View>
-          <Text {...DIM} marginTop={1}>
-            {duck.title}
-          </Text>
-        </View>
-      </View>
-
-      <View flexDirection="row" alignItems="center" gap={1}>
-        <IconButton
-          glyph={starred ? "★" : "☆"}
-          label={`${starred ? "unstar" : "star"} ${duck.name}`}
-          active={starred}
-          disabled={busy}
-          onPress={onStar}
-          color={starred ? palette.syn : palette.faint}
-        />
-        <IconButton glyph="↓" label={`export ${duck.name}`} disabled={busy} onPress={onExport} />
-        {inRoom ? (
-          <IconButton glyph="×" label={`remove ${duck.name} from the room`} disabled={busy} onPress={onRemove} />
-        ) : (
-          <IconButton glyph="+" label={`add ${duck.name} to the room`} disabled={busy} onPress={onAdd} />
-        )}
-      </View>
-    </View>
-  )
-}
-
 /**
- * The library pane (§3, §9): every duck the project knows, which of them the
- * open room runs, the skills installed, and the plugins loaded. A duck is a
- * document; this lists it and hands the intent back to the app.
+ * The library pane (§3, §9): the skills installed and the plugins loaded. The ducks themselves are
+ * listed beside it, in the sidebar, where each is opened and switched on or off; which ducks a
+ * channel runs is managed in that channel.
  */
-export function LibraryPane({
-  ducks,
-  roomDuckIds,
-  skills,
-  plugins,
-  busy,
-  onEdit,
-  onCreate,
-  onAddToRoom,
-  onRemoveFromRoom,
-  onExport,
-  onCreateSkill,
-}: LibraryPaneProps) {
-  /** Stars are one person's mark on a duck, so they never leave this pane. */
-  const [starred, setStarred] = useState<readonly string[]>([])
+export function LibraryPane({ skills, plugins, busy, onCreateSkill }: LibraryPaneProps) {
   const [creating, setCreating] = useState(false)
   const [skillName, setSkillName] = useState("")
   const [skillDescription, setSkillDescription] = useState("")
-
-  const toggleStar = (duckId: string) => {
-    setStarred((prev) => (prev.includes(duckId) ? prev.filter((id) => id !== duckId) : [...prev, duckId]))
-  }
 
   const createSkill = () => {
     const name = skillName.trim()
@@ -300,60 +158,12 @@ export function LibraryPane({
 
   return (
     <View flexDirection="column" flex={1} minHeight={0}>
-      <View
-        flexDirection="row"
-        alignItems="center"
-        justifyContent="space-between"
-        gap={8}
-        paddingHorizontal={8}
-        paddingBottom={6}
-      >
-        <Text {...KICKER}>library</Text>
-        <View
-          {...pressable(() => {
-            if (!busy) onCreate()
-          }, "create a duck")}
-          aria-disabled={busy}
-          width={22}
-          height={22}
-          alignItems="center"
-          justifyContent="center"
-          borderWidth={1}
-          borderColor={{ default: palette.line2, hover: palette.accent }}
-          borderRadius={6}
-          backgroundColor={palette.card}
-          opacity={busy ? 0.45 : 1}
-        >
-          <Text fontFamily="mono" fontSize={13} lineHeight="13px" fontWeight="600" color={palette.muted}>
-            +
-          </Text>
-        </View>
-      </View>
-
-      <Text {...NOTE} marginHorizontal={8} marginBottom={8}>
-        System ducks ship with duck. Algorithm ducks install from the marketplace. Open a row to edit it.
+      <Text {...KICKER} marginHorizontal={8} marginBottom={6}>
+        library
       </Text>
-
-      <View role="list" aria-label="ducks" flexDirection="column" gap={2}>
-        {ducks.length === 0 ? (
-          <Text {...EMPTY}>no ducks yet — create one</Text>
-        ) : (
-          ducks.map((duck) => (
-            <DuckRow
-              key={duck.id}
-              duck={duck}
-              inRoom={roomDuckIds.includes(duck.id)}
-              starred={starred.includes(duck.id)}
-              busy={busy}
-              onEdit={() => onEdit(duck.id)}
-              onAdd={() => onAddToRoom(duck.id)}
-              onRemove={() => onRemoveFromRoom(duck.id)}
-              onStar={() => toggleStar(duck.id)}
-              onExport={() => onExport(duck.id)}
-            />
-          ))
-        )}
-      </View>
+      <Text {...NOTE} marginHorizontal={8} marginBottom={8}>
+        What your ducks can be taught and what the app is extended with. Ducks are in the list on the left.
+      </Text>
 
       <Section
         kicker="skills"

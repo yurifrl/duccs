@@ -1,0 +1,178 @@
+import { useState } from "react"
+import { Text, View } from "tamagui"
+
+import { marks, palette } from "../theme"
+import { Avatar, type Tint } from "./Avatar"
+import { pressable } from "./pressable"
+
+/** A duck as the channel's roster shows it. */
+export type ChannelDuck = {
+  id: string
+  name: string
+  title: string
+  tint: Tint
+}
+
+/** How wide the roster's column is; the channel leaves this much room on its right. */
+export const CHANNEL_DUCKS_WIDTH = 218
+
+/**
+ * Who is in this channel (§3, §4): a column on the channel's right listing every duck it runs, each
+ * removable, with one control that adds a duck from the ones you have. This is the only place a
+ * channel's ducks are managed, so what answers in a channel is always visible beside it.
+ */
+export function ChannelDucks({
+  members,
+  available,
+  onAdd,
+  onRemove,
+  onOpen,
+}: {
+  /** The ducks in the channel, in the order the channel lists them. */
+  members: readonly ChannelDuck[]
+  /** The ducks you have that are not in the channel. */
+  available: readonly ChannelDuck[]
+  onAdd: (duckId: string) => void
+  onRemove: (duckId: string) => void
+  /** Opens a duck's settings. */
+  onOpen: (duckId: string) => void
+}) {
+  const [adding, setAdding] = useState(false)
+
+  return (
+    <View
+      role="complementary"
+      aria-label="ducks in this channel"
+      width={CHANNEL_DUCKS_WIDTH}
+      flexShrink={0}
+      position="sticky"
+      top={0}
+      alignSelf="flex-start"
+      borderLeftWidth={1}
+      borderLeftColor={palette.line}
+      paddingLeft={16}
+      paddingTop={4}
+      paddingBottom={20}
+      gap={8}
+    >
+      <View flexDirection="row" alignItems="baseline" justifyContent="space-between">
+        <Text {...marks.kicker} margin={0}>
+          ducks here
+        </Text>
+        <Text fontFamily="mono" fontSize={9.5} lineHeight="12px" color={palette.faint}>
+          {members.length}
+        </Text>
+      </View>
+
+      <View role="list" aria-label="ducks in this channel" gap={1}>
+        {members.length === 0 ? (
+          <Text fontSize={11} lineHeight="16px" color={palette.faint}>
+            No duck is in this channel, so nothing will answer here.
+          </Text>
+        ) : (
+          members.map((duck) => (
+            <Row
+              key={duck.id}
+              duck={duck}
+              action="×"
+              actionLabel={`remove ${duck.name} from this channel`}
+              onAction={() => onRemove(duck.id)}
+              onOpen={() => onOpen(duck.id)}
+              openLabel={`open ${duck.name} settings`}
+            />
+          ))
+        )}
+      </View>
+
+      <View
+        alignSelf="flex-start"
+        borderWidth={1}
+        borderStyle="dashed"
+        borderColor={adding ? palette.accent : palette.line2}
+        borderRadius={7}
+        paddingHorizontal={9}
+        paddingVertical={4}
+        {...pressable(() => setAdding((open) => !open), adding ? "close the list of ducks to add" : "add a duck to this channel", adding)}
+      >
+        <Text fontFamily="mono" fontSize={10} lineHeight="14px" fontWeight="600" color={adding ? palette.accent : palette.muted}>
+          {adding ? "done" : "+ add duck"}
+        </Text>
+      </View>
+
+      {adding ? (
+        <View role="list" aria-label="ducks you can add" gap={1}>
+          {available.length === 0 ? (
+            <Text fontSize={11} lineHeight="16px" color={palette.faint}>
+              Every duck you have is already here. Create or install more in the library.
+            </Text>
+          ) : (
+            available.map((duck) => (
+              <Row
+                key={duck.id}
+                duck={duck}
+                action="add"
+                actionLabel={`add ${duck.name} to this channel`}
+                onAction={() => onAdd(duck.id)}
+                onOpen={() => onAdd(duck.id)}
+                openLabel={`add ${duck.name} to this channel`}
+              />
+            ))
+          )}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+/** One duck in the column: who it is, and the one thing that can be done with it there. */
+function Row({
+  duck,
+  action,
+  actionLabel,
+  onAction,
+  onOpen,
+  openLabel,
+}: {
+  duck: ChannelDuck
+  action: string
+  actionLabel: string
+  onAction: () => void
+  onOpen: () => void
+  openLabel: string
+}) {
+  return (
+    <View
+      flexDirection="row"
+      alignItems="center"
+      gap={6}
+      borderRadius={7}
+      paddingVertical={4}
+      paddingHorizontal={5}
+      marginHorizontal={-5}
+      backgroundColor={{ default: "transparent", hover: palette.hoverRow }}
+    >
+      <View flexDirection="row" alignItems="center" gap={7} flex={1} minWidth={0} {...pressable(onOpen, openLabel)}>
+        <Avatar name={duck.name} tint={duck.tint} size="sm" />
+        <View flex={1} minWidth={0}>
+          <Text display="block" fontSize={11.5} lineHeight="15px" fontWeight="600" color={palette.ink} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
+            {duck.name}
+          </Text>
+          <Text display="block" fontSize={10} lineHeight="13px" color={palette.faint} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
+            {duck.title}
+          </Text>
+        </View>
+      </View>
+      <Text
+        fontFamily="mono"
+        fontSize={action.length === 1 ? 12 : 9.5}
+        lineHeight="14px"
+        fontWeight="600"
+        color={{ default: action.length === 1 ? palette.faint : palette.accent, hover: palette.ink }}
+        paddingHorizontal={3}
+        {...pressable(onAction, actionLabel)}
+      >
+        {action}
+      </Text>
+    </View>
+  )
+}

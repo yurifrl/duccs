@@ -145,14 +145,6 @@ function singleLine(text: string): string {
   return text.replace(/[\r\n]+/g, " ")
 }
 
-/** A list edited as lines: one entry per non-empty line. */
-function lines(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-}
-
 /** A trigger read as data, so an unknown plugin kind still round-trips untouched. */
 function triggerData(trigger: Trigger): Record<string, unknown> & { kind: string } {
   return trigger as unknown as Record<string, unknown> & { kind: string }
@@ -191,6 +183,82 @@ function Section({ kicker, children }: { kicker: string; children: ReactNode }) 
       <Text {...KICKER}>{kicker}</Text>
       <View marginTop={11} gap={11}>
         {children}
+      </View>
+    </View>
+  )
+}
+
+/** The pattern that means "any file a channel watches". */
+const ANY_FILE = "**/*"
+
+/** Whether a duck answers a file change at all (§4): it does when it names any pattern. */
+export function reactsToFiles(caresAbout: readonly string[]): boolean {
+  return caresAbout.length > 0
+}
+
+/** The file types a duck is narrowed to, read back from its patterns; none means every type. */
+export function fileTypesOf(caresAbout: readonly string[]): string[] {
+  return caresAbout.flatMap((pattern) => {
+    const type = /^\*\*\/\*\.([A-Za-z0-9]+)$/.exec(pattern)?.[1]
+    return type === undefined ? [] : [type]
+  })
+}
+
+/** The patterns for a list of file types as a person types it: `go, md` or `.go .md`; empty means any file. */
+export function patternsOf(types: string): string[] {
+  const named = types
+    .split(/[\s,]+/)
+    .map((type) => type.replace(/^\*?\./, "").trim())
+    .filter((type) => /^[A-Za-z0-9]+$/.test(type))
+  return named.length === 0 ? [ANY_FILE] : [...new Set(named)].map((type) => `**/*.${type}`)
+}
+
+/** One on/off setting of the duck: a box, its name, and a line that says what it changes. */
+function Check({
+  label,
+  note,
+  on,
+  disabled,
+  onToggle,
+}: {
+  label: string
+  note: string
+  on: boolean
+  disabled: boolean
+  onToggle: () => void
+}) {
+  return (
+    <View
+      {...switchable(() => {
+        if (!disabled) onToggle()
+      }, label, on)}
+      aria-disabled={disabled}
+      flexDirection="row"
+      alignItems="flex-start"
+      gap={9}
+    >
+      <View
+        width={13}
+        height={13}
+        marginTop={1}
+        alignItems="center"
+        justifyContent="center"
+        borderRadius={4}
+        borderWidth={1}
+        borderColor={on ? palette.accent : palette.line2}
+        backgroundColor={on ? palette.accent : palette.card}
+      >
+        {on ? (
+          <Text fontFamily="mono" fontSize={8.5} lineHeight="8.5px" fontWeight="600" color={palette.sendOn}>
+            ✓
+          </Text>
+        ) : null}
+      </View>
+      <View flex={1} minWidth={0}>
+        <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="600" color={palette.slate}>
+          {label}
+        </Text>
+        <Text {...NOTE}>{note}</Text>
       </View>
     </View>
   )
@@ -490,6 +558,8 @@ export function DuckSheet({
   onRollback,
 }: DuckSheetProps) {
   const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
+  /** The file types as typed, so a half-written list is not rewritten under the cursor. */
+  const [typesText, setTypesText] = useState<string | undefined>(undefined)
 
   const tint = TINTS.find((value) => value === draft.color) ?? "duck"
   const colors = TINT_COLORS[tint]
@@ -704,40 +774,13 @@ export function DuckSheet({
               {...AREA}
             />
           </Field>
-          <View
-            {...switchable(() => {
-              if (!busy) onChange({ blind: !draft.blind })
-            }, "blind", draft.blind)}
-            aria-disabled={busy}
-            flexDirection="row"
-            alignItems="center"
-            gap={9}
-          >
-            <View
-              width={13}
-              height={13}
-              alignItems="center"
-              justifyContent="center"
-              borderRadius={4}
-              borderWidth={1}
-              borderColor={draft.blind ? palette.accent : palette.line2}
-              backgroundColor={draft.blind ? palette.accent : palette.card}
-            >
-              {draft.blind ? (
-                <Text fontFamily="mono" fontSize={8.5} lineHeight="8.5px" fontWeight="600" color={palette.sendOn}>
-                  ✓
-                </Text>
-              ) : null}
-            </View>
-            <View flex={1} minWidth={0}>
-              <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="600" color={palette.slate}>
-                blind
-              </Text>
-              <Text {...NOTE}>
-                it sees the change and its own conversation, but not the rest of the room
-              </Text>
-            </View>
-          </View>
+          <Check
+            label="blind"
+            note="it sees the change and its own conversation, but not the rest of the channel"
+            on={draft.blind}
+            disabled={busy}
+            onToggle={() => onChange({ blind: !draft.blind })}
+          />
         </Section>
 
         <Section kicker="what runs it">
@@ -1025,17 +1068,29 @@ export function DuckSheet({
         </Section>
 
         <Section kicker="when it wakes">
-          <Field label="cares about" hint="one file pattern per line — the default routine keeps watching them">
-            <TextArea
-              aria-label="file patterns this duck cares about"
-              value={draft.caresAbout.join("\n")}
-              onChangeText={(next: string) => onChange({ caresAbout: lines(next) })}
-              disabled={busy}
-              placeholder="**/*.ts"
-              rows={3}
-              {...AREA}
-            />
-          </Field>
+          <Check
+            label="reacts to file changes"
+            note="when a file a channel watches is saved, this duck answers in that channel; which files are watched is set in the channel, not here"
+            on={reactsToFiles(draft.caresAbout)}
+            disabled={busy}
+            onToggle={() => onChange({ caresAbout: reactsToFiles(draft.caresAbout) ? [] : [ANY_FILE] })}
+          />
+          {reactsToFiles(draft.caresAbout) ? (
+            <Field label="only these file types" hint="extensions, separated by spaces or commas — leave empty for every type">
+              <TextArea
+                aria-label="file types this duck reacts to"
+                value={typesText ?? fileTypesOf(draft.caresAbout).join(", ")}
+                onChangeText={(next: string) => {
+                  setTypesText(next)
+                  onChange({ caresAbout: patternsOf(next) })
+                }}
+                disabled={busy}
+                placeholder="go, md"
+                rows={1}
+                {...AREA}
+              />
+            </Field>
+          ) : null}
 
           <View>
             <Text {...LABEL}>routines</Text>

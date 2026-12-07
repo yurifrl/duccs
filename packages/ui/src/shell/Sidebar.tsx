@@ -17,15 +17,15 @@ export type SidebarRoom = {
   unread: boolean
 }
 
-/** A duck as the library lists it: name, title, family tint, and whether it is in the open room (§3). */
+/** A duck as the library lists it: name, title, family tint, and whether it is switched on (§3). */
 export type SidebarDuck = {
   id: string
   name: string
   title: string
   tint: Tint
   origin: "system" | "installed" | "custom"
-  /** Whether the open room counts this duck among its members. */
-  inRoom: boolean
+  /** Whether the duck joins a new channel by itself; a channel's own ducks are managed in the channel. */
+  enabled: boolean
 }
 
 function Kicker({ children }: { children: string }) {
@@ -65,7 +65,7 @@ function Chats({
         paddingHorizontal={8}
         marginBottom={8}
       >
-        <Kicker>chats</Kicker>
+        <Kicker>channels</Kicker>
         <View
           width={22}
           height={22}
@@ -77,7 +77,7 @@ function Chats({
           justifyContent="center"
           {...pressable(
             () => setDraft(draft === undefined ? "" : undefined),
-            draft === undefined ? "create a room" : "cancel the new room",
+            draft === undefined ? "create a channel" : "cancel the new channel",
             draft !== undefined,
           )}
         >
@@ -89,10 +89,10 @@ function Chats({
       {draft === undefined ? null : (
         <View flexDirection="row" alignItems="center" gap={5} paddingHorizontal={8} paddingBottom={7}>
           <TextArea
-            aria-label="new room name"
+            aria-label="new channel name"
             value={draft}
             onChangeText={setDraft}
-            placeholder="room name"
+            placeholder="channel name"
             rows={1}
             flex={1}
             minHeight={24}
@@ -117,7 +117,7 @@ function Chats({
             paddingHorizontal={7}
             borderRadius={6}
             backgroundColor={palette.accent}
-            {...pressable(create, "create the room")}
+            {...pressable(create, "create the channel")}
           >
             <Text
               fontFamily="mono"
@@ -133,10 +133,10 @@ function Chats({
           </View>
         </View>
       )}
-      <View role="navigation" aria-label="chats" gap={2}>
+      <View role="navigation" aria-label="channels" gap={2}>
         {rooms.length === 0 ? (
           <Text fontFamily="mono" fontSize={10.5} color={palette.faint} paddingHorizontal={8}>
-            no rooms yet
+            no channels yet
           </Text>
         ) : (
           rooms.map((room) => {
@@ -255,22 +255,26 @@ function DuckRow({
           </Text>
         </View>
       </View>
-      <Text
-        fontFamily="mono"
-        fontSize={11}
-        lineHeight="14px"
-        fontWeight="600"
-        color={{ default: palette.faint, hover: palette.muted }}
-        paddingHorizontal={4}
-        paddingVertical={2}
-        borderRadius={5}
+      <View
+        width={26}
+        height={15}
+        borderRadius={8}
+        borderWidth={1}
+        borderColor={duck.enabled ? palette.accent : palette.line2}
+        backgroundColor={duck.enabled ? palette.accentSoft : palette.card}
+        justifyContent="center"
+        alignItems={duck.enabled ? "flex-end" : "flex-start"}
+        paddingHorizontal={2}
         {...pressable(
           () => onToggle(duck.id),
-          duck.inRoom ? `remove ${duck.name} from the room` : `add ${duck.name} to the room`,
+          duck.enabled
+            ? `${duck.name} is on: it joins new channels. Switch it off`
+            : `${duck.name} is off: it does not join new channels. Switch it on`,
+          duck.enabled,
         )}
       >
-        {duck.inRoom ? "×" : "+"}
-      </Text>
+        <View width={9} height={9} borderRadius={5} backgroundColor={duck.enabled ? palette.accent : palette.faint} />
+      </View>
     </View>
   )
 }
@@ -307,7 +311,7 @@ function Library({
         </View>
       </View>
       <Text marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
-        System ducks ship with duck. Algorithm ducks install from the marketplace. Open a row to edit it.
+        Every duck you have. A duck that is on joins each new channel; a channel's own ducks are added and removed in the channel. Open a row to edit it.
       </Text>
       <View role="list" aria-label="ducks" gap={2}>
         {ducks.map((duck) => (
@@ -383,7 +387,7 @@ export function Sidebar({
       </View>
 
       <View flexDirection="column" flex={1} minHeight={0}>
-        {section === "chats" ? (
+        {section === "channels" ? (
           <Chats
             rooms={rooms}
             activeRoomId={activeRoomId}
