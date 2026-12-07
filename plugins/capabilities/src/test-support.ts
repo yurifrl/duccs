@@ -349,7 +349,16 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
           }
         },
       },
-      turns: {
+      harness: {
+      open: async () => ({
+        system: "",
+        tools: [],
+        mounts: {},
+        call: async () => ({ output: "" }),
+        say: () => {},
+      }),
+    },
+    turns: {
         async run(input) {
           turns.push(input)
           return []

@@ -13,6 +13,11 @@ export interface ParkedWait {
   wait: WaitRef
   /** Epoch ms after which the answer is refused, when the tool set one (§5). */
   until?: number
+  /**
+   * Set for a call no engine task holds (a driver that runs its own agent loop): the answer resolves
+   * this instead of being signalled to the engine. Such a wait lives in memory only.
+   */
+  resolve?: (value: unknown) => void
 }
 
 export interface WaitTable {

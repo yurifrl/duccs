@@ -380,6 +380,15 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     },
     unload: () => {},
     engine,
+    harness: {
+      open: async () => ({
+        system: "",
+        tools: [],
+        mounts: {},
+        call: async () => ({ output: "" }),
+        say: () => {},
+      }),
+    },
     pages: fakePages(),
     surfaces: fakeSurfaces(),
     watch: {

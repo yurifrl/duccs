@@ -1,0 +1,6 @@
+{
+  "id": "driver-claude",
+  "name": "Claude agent driver",
+  "version": "0.1.0",
+  "appVersion": ">=0.0.0"
+}

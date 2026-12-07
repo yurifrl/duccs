@@ -9,6 +9,7 @@ import {
   type DuckSpec,
   type Engine,
   MAX_DUCK_CALL_DEPTH,
+  type HarnessPort,
   type TurnPort,
 } from "@duck/contracts"
 
@@ -39,6 +40,7 @@ export interface DuckPortsOptions {
 export interface DuckPorts {
   ducks: DuckPort
   turns: TurnPort
+  harness: HarnessPort
 }
 
 export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
@@ -138,7 +140,8 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
       return
     }
     // The engine takes a tool result, not bare text: the answer is the waiting call's output.
-    await engine.signal(parked.wait, { output: value })
+    if (parked.resolve !== undefined) parked.resolve({ output: value })
+    else await engine.signal(parked.wait, { output: value })
   }
 
   async function lastEntryId(conversationId: string): Promise<string | undefined> {
@@ -146,7 +149,7 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
     return entries.at(-1)?.id
   }
 
-  return { ducks, turns }
+  return { ducks, turns, harness: { open: (input) => session.open(input) } }
 }
 
 function describe(error: unknown): string {

@@ -14,6 +14,7 @@ import type {
   SkillPort,
   StatePort,
   SurfacePort,
+  HarnessPort,
   TurnPort,
 } from "./services"
 import type { ProjectPaths } from "./settings"
@@ -257,6 +258,8 @@ export interface CoreServices {
   ducks: DuckPort
   /** Admits a duck's turn for a driver, and reads back what it wrote (§3, §5). */
   turns: TurnPort
+  /** Opens a duck's turn for a driver that runs its own agent loop (§3, §5). */
+  harness: HarnessPort
   /** The version store behind a canvas, so a capability owns no table (§6). */
   surfaces: SurfacePort
   pages: PageServer

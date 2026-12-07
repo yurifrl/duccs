@@ -1,5 +1,8 @@
+import type { z } from "zod"
+
+import type { MessagePart } from "./catalog"
 import type { DocumentWrite } from "./documents"
-import type { DuckInput, DuckSpec } from "./duck"
+import type { DuckInput, DuckSpec, ModelRef } from "./duck"
 import type { ConversationEntry } from "./engine"
 import type { InstalledPlugin, InstalledSkill, MarketEntry, MarketSource } from "./market"
 import type { SaveRun, SaveRunReply, SaveTargetInfo } from "./save"
@@ -189,4 +192,49 @@ export interface SavePort {
    * not registered is refused in one line; the reply is the path it wrote.
    */
   run(request: SaveRun): Promise<SaveRunReply>
+}
+
+/** One tool as a driver with its own agent loop offers it to its model (§3, §5). */
+export interface HarnessTool {
+  name: string
+  description: string
+  /** The tool's own argument schema; the core validates a call against it again before it runs. */
+  parameters: z.ZodTypeAny
+}
+
+/** What one tool call answered: the text the model reads next, and the part the room was shown. */
+export interface HarnessAnswer {
+  output: string
+  part?: MessagePart
+  /** Set when the call did not run or its tool failed. */
+  failed?: boolean
+}
+
+/**
+ * One turn of a duck, opened for a driver that runs its own agent loop (§3, §5): the prompt and
+ * the tools the core resolved for this duck, and the one way to run a tool. A call goes through the
+ * same steps a model duck's does — hooks, validation, the tool, its documents — so a canvas version
+ * or a block lands the same way whichever loop asked for it.
+ */
+export interface HarnessTurn {
+  /** The duck's assembled system prompt (§3). */
+  system: string
+  tools: HarnessTool[]
+  /** The model the duck's spec names, when it names one; the driver decides what it means to it. */
+  model?: ModelRef
+  /** The duck's folders, mount path to absolute host folder (§7). */
+  mounts: Record<string, string>
+  /** Runs one tool call and resolves with its answer; a call that waits on a person resolves when answered. */
+  call(request: { callId: string; name: string; args: unknown }): Promise<HarnessAnswer>
+  /** Shows a part in the room while the turn still runs; the driver still returns it at the end. */
+  say(part: MessagePart): void
+}
+
+/**
+ * How a plugin's duck driver reaches what the core resolved for a duck (§2, §3). The bundled model
+ * driver hands the whole turn to the engine through `TurnPort`; a driver that brings its own agent
+ * loop opens the turn here instead and returns the parts it gathered.
+ */
+export interface HarnessPort {
+  open(input: DuckInput): Promise<HarnessTurn>
 }

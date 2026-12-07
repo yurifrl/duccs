@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  type DuckInput,
+  type HarnessTurn,
   type DuckMemory,
   type DuckSpec,
   type Engine,
@@ -19,7 +21,7 @@ import type { HookBus } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
 import type { RoomLog } from "../rooms/log"
 import type { DocumentStore } from "../storage/documents"
-import { type DuckCatalog, resolveDuck, type ResolvedDuck } from "./resolve"
+import { type DuckCatalog, parseConversation, resolveDuck, type ResolvedDuck } from "./resolve"
 import type { DuckRegistry } from "./registry"
 import type { TurnQueue } from "./queue"
 import type { ToolPipeline } from "./tool-pipeline"
@@ -101,7 +103,6 @@ export interface SessionOptions {
   defaultModel?: ModelRef
   /**
    * A turn's two edges, so a client shows the duck working and then stops (§11).
-   * Only a model turn mints an id: a code duck returns its parts in one go.
    */
   onTurn?: (edge: EventPayloads["turn"]) => void
 }
@@ -109,22 +110,52 @@ export interface SessionOptions {
 export interface DuckSession {
   /** Runs one turn through its conversation's queue, and reports how it ended. */
   run(request: TurnRequest): Promise<TurnReport>
+  /** Opens the turn a plugin driver is running, for a driver that brings its own agent loop (§3, §5). */
+  open(input: DuckInput): Promise<HarnessTurn>
 }
 
 export function createDuckSession(options: SessionOptions): DuckSession {
   const { engine, hooks, log, queue, pipeline, waits } = options
+  /** The turn each running plugin driver is in, by conversation, and the next live slot it writes. */
+  const driverTurns = new Map<string, { turn: TurnRef; slot: number }>()
+
+  /** A spec resolved for one room: the prompt, the tools, the model and the mounts (§3). */
+  async function resolveFor(spec: DuckSpec, roomId: string): Promise<ResolvedDuck> {
+    return resolveDuck(spec, {
+      roomId,
+      catalog: options.catalog,
+      defaultModel: options.defaultModel,
+      memories: await readMemories(spec.id),
+      paths: options.paths,
+      addSections: (sections) => addHookSections(spec, sections),
+    })
+  }
+
+  async function open(input: DuckInput): Promise<HarnessTurn> {
+    const resolved = await resolveFor(input.spec, input.roomId)
+    // A driver opened outside a running turn (a test, a probe) still gets a turn of its own.
+    const held = driverTurns.get(input.conversationId) ?? { turn: { id: randomUUID() }, slot: 0 }
+    const { roomId, duckId } = parseConversation(input.conversationId)
+    return {
+      system: resolved.system,
+      tools: resolved.tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+      })),
+      ...(input.spec.model === undefined ? {} : { model: input.spec.model }),
+      mounts: resolved.mounts,
+      call: (request) =>
+        pipeline.direct({ conversationId: input.conversationId, ...request }, held.turn, () => held.slot++),
+      say: (part) =>
+        pipeline.say({ roomId, duckId, turnId: held.turn.id, slot: held.slot++, part }),
+    }
+  }
 
   async function run(request: TurnRequest): Promise<TurnReport> {
     const spec = request.scratch?.spec ?? (await options.registry.get(request.duckId))
     if (spec === undefined) throw new Error(`no duck "${request.duckId}"`)
-    const saved = await resolveDuck(spec, {
-      roomId: request.roomId,
-      catalog: options.catalog,
-      defaultModel: options.defaultModel,
-      memories: await readMemories(request.duckId),
-      paths: options.paths,
-      addSections: (sections) => addHookSections(spec, sections),
-    })
+    const saved = await resolveFor(spec, request.roomId)
     // A scratch turn keeps the saved duck's conversation untouched: it runs in
     // the id the workshop minted, so its transcript is its own (§8).
     const resolved =
@@ -184,7 +215,10 @@ export function createDuckSession(options: SessionOptions): DuckSession {
               open = id
               edge("started")
             })
-          : await runDriver(request, spec, resolved)
+          : await runDriver(request, spec, resolved, (id) => {
+              open = id
+              edge("started")
+            })
       if (!scratch) await postParts(request, spec, parts, resolved.conversationId)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
@@ -336,16 +370,27 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     request: TurnRequest,
     spec: DuckSpec,
     resolved: ResolvedDuck,
+    started: (turnId: string) => void,
   ): Promise<MessagePart[]> {
     if (resolved.driver === "model") throw new Error("a model duck has no code driver")
-    return resolved.driver.run({
-      spec,
-      roomId: request.roomId,
-      conversationId: resolved.conversationId,
-      instruction: request.instruction,
-      digest: request.digest,
-      blind: spec.blind,
-    })
+    const turn: TurnRef = {
+      id: randomUUID(),
+      ...(request.scratch === undefined ? {} : { replay: true }),
+    }
+    driverTurns.set(resolved.conversationId, { turn, slot: 0 })
+    started(turn.id)
+    try {
+      return await resolved.driver.run({
+        spec,
+        roomId: request.roomId,
+        conversationId: resolved.conversationId,
+        instruction: request.instruction,
+        digest: request.digest,
+        blind: spec.blind,
+      })
+    } finally {
+      driverTurns.delete(resolved.conversationId)
+    }
   }
 
   async function postParts(
@@ -420,7 +465,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     return document === undefined ? undefined : (document.body as DuckMemory)
   }
 
-  return { run }
+  return { run, open }
 }
 
 /** A promise that resolves after `ms`, for the turn loop's look at the parked calls (§5). */

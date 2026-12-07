@@ -57,6 +57,15 @@ function fakeCore(entries: ConversationEntry[] = []) {
     engine,
     watch: {} as CoreServices["watch"],
     ducks: {} as CoreServices["ducks"],
+    harness: {
+      open: async () => ({
+        system: "",
+        tools: [],
+        mounts: {},
+        call: async () => ({ output: "" }),
+        say: () => {},
+      }),
+    },
     turns: {
       async run(input) {
         turns.push(input)

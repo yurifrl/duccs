@@ -69,6 +69,41 @@ export interface ToolPipelineOptions {
   discards(conversationId: string): Promise<void>
   /** Streams a part into the room while the turn still runs (§5, §11). */
   progress(live: LivePart): void
+  /** Writes the documents a directly answered call produced (§5, §12). */
+  write(writes: DocumentWrite[]): Promise<void>
+}
+
+/** One call to run: what the engine parked, or what a driver's own loop asked for. */
+export interface CallRequest {
+  conversationId: string
+  callId: string
+  name: string
+  args: unknown
+}
+
+/** What a directly answered call hands back: the model's text, and the room's part. */
+export interface DirectAnswer {
+  output: string
+  part?: MessagePart
+  /** Set when the call did not run or the tool failed, so the driver can mark the result an error. */
+  failed?: boolean
+}
+
+type Performed =
+  | { kind: "failed"; output: string }
+  | { kind: "held"; until?: number }
+  | { kind: "done"; result: ToolResultWithWrites; stream: (part: MessagePart) => void }
+
+/** The wait reference of a call no engine task holds: its answer resolves a promise instead. */
+const DIRECT_WAIT = { taskId: "direct", key: "direct" } as const
+
+/** An answer as a directly answered call reads it: a tool result, or bare text. */
+function answerOf(value: unknown): DirectAnswer {
+  if (typeof value === "object" && value !== null && "output" in value) {
+    const { output, part } = value as { output: unknown; part?: MessagePart }
+    return { output: String(output), ...(part === undefined ? {} : { part }) }
+  }
+  return { output: typeof value === "string" ? value : JSON.stringify(value) }
 }
 
 export interface ToolPipeline {
@@ -76,6 +111,9 @@ export interface ToolPipeline {
   drain(conversationId: string, turn: TurnRef): Promise<number>
   /** Answers a parked call; `false` when nothing was waiting on it (§5). */
   answer(conversationId: string, callId: string, value: unknown): Promise<boolean>
+  /** Runs one call for a driver with its own agent loop, and hands the answer back (§3, §5). */
+  direct(call: CallRequest, turn: TurnRef, nextSlot: () => number): Promise<DirectAnswer>  /** Shows one part in the room while a turn still runs (§5, §11). */
+  say(live: LivePart): void
 }
 
 export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
@@ -88,19 +126,21 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     return partsOf(entries, options).length
   }
 
-  async function runOne(call: ParkedCall, turn: TurnRef): Promise<void> {
+  /**
+   * Steps 1 to 4 for one call, whoever asked for it: the engine's parked call or a driver that runs
+   * its own agent loop. What happens to the outcome — a commit through the engine, or an answer
+   * handed straight back — is the caller's.
+   */
+  async function perform(call: CallRequest, turn: TurnRef, nextSlot: () => number): Promise<Performed> {
     const owner = await options.owner(call.conversationId)
     if (owner === undefined) {
-      await settle(call, `No duck runs in conversation ${call.conversationId}.`)
-      return
+      return { kind: "failed", output: `No duck runs in conversation ${call.conversationId}.` }
     }
-
     const { roomId, duckId } = parseConversation(call.conversationId)
 
     const tool = options.tools().get(call.name)
     if (tool === undefined) {
-      await settle(call, `There is no tool named "${call.name}" in this build.`)
-      return
+      return { kind: "failed", output: `There is no tool named "${call.name}" in this build.` }
     }
 
     const before = await hooks.emit("tool.before", {
@@ -109,28 +149,23 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       duck: owner.spec,
     })
     if (before.wait !== undefined) {
-      waits.park({
-        conversationId: call.conversationId,
-        callId: call.callId,
-        wait: call.wait,
-        ...(before.wait.until === undefined ? {} : { until: before.wait.until }),
-      })
-      return
+      return { kind: "held", ...(before.wait.until === undefined ? {} : { until: before.wait.until }) }
     }
 
     const args = before.args === undefined ? call.args : before.args
     const validated = tool.parameters.safeParse(args)
     if (!validated.success) {
-      await settle(call, `The call's arguments are not valid for "${call.name}": ${validated.error.message}`)
-      return
+      return {
+        kind: "failed",
+        output: `The call's arguments are not valid for "${call.name}": ${validated.error.message}`,
+      }
     }
-    let slot = await slotOf(call.conversationId, turn)
     const stream = (part: MessagePart): void =>
       options.progress({
         roomId,
         duckId,
         turnId: turn.id,
-        slot: slot++,
+        slot: nextSlot(),
         part,
         ...(turn.replay === true ? { replay: true } : {}),
       })
@@ -152,34 +187,89 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         callId: call.callId,
         error: describeError(error),
       })
-      await settle(call, `The tool "${call.name}" failed: ${describeError(error)}`)
-      return
+      return { kind: "failed", output: `The tool "${call.name}" failed: ${describeError(error)}` }
     }
 
     const after = await hooks.emit("tool.after", {
       call: { id: call.callId, name: call.name, args },
       result,
     })
-    const settled: ToolResultWithWrites = {
-      ...result,
-      output: after.output ?? result.output,
-      ...(after.part === undefined ? {} : { part: after.part }),
+    return {
+      kind: "done",
+      stream,
+      result: {
+        ...result,
+        output: after.output ?? result.output,
+        ...(after.part === undefined ? {} : { part: after.part }),
+      },
     }
+  }
 
-    if (settled.park !== undefined) {
+  async function runOne(call: ParkedCall, turn: TurnRef): Promise<void> {
+    let slot = await slotOf(call.conversationId, turn)
+    const performed = await perform(call, turn, () => slot++)
+    if (performed.kind === "failed") {
+      await settle(call, performed.output)
+      return
+    }
+    const held = { conversationId: call.conversationId, callId: call.callId, wait: call.wait }
+    if (performed.kind === "held") {
+      waits.park({ ...held, ...(performed.until === undefined ? {} : { until: performed.until }) })
+      return
+    }
+    const { result, stream } = performed
+    if (result.park !== undefined) {
       waits.park(
-        {
-          conversationId: call.conversationId,
-          callId: call.callId,
-          wait: call.wait,
-          ...(settled.park.until === undefined ? {} : { until: settled.park.until }),
-        },
-        settled.park.wait,
+        { ...held, ...(result.park.until === undefined ? {} : { until: result.park.until }) },
+        result.park.wait,
       )
       return
     }
+    await commitResult(call, result, stream, await options.promotes(call.conversationId))
+  }
 
-    await commitResult(call, settled, stream, await options.promotes(call.conversationId))
+  /**
+   * One call from a driver that runs its own agent loop (§3, §5): the same steps, with the answer
+   * handed back instead of committed through the engine. The documents a tool drafted are written
+   * before its part is shown, so a version exists by the time the room names it. A call that parks
+   * waits here, in memory, for `answer`: such a wait does not outlive the process.
+   */
+  async function direct(call: CallRequest, turn: TurnRef, nextSlot: () => number): Promise<DirectAnswer> {
+    const performed = await perform(call, turn, nextSlot)
+    if (performed.kind === "failed") {
+      await options.discards(call.conversationId)
+      return { output: performed.output, failed: true }
+    }
+    const park =
+      performed.kind === "held"
+        ? { ...(performed.until === undefined ? {} : { until: performed.until }) }
+        : performed.result.park
+    if (park !== undefined) {
+      if (performed.kind === "done" && performed.result.part !== undefined) {
+        performed.stream(performed.result.part)
+      }
+      const asked = performed.kind === "done" ? performed.result.part : undefined
+      const answered = await new Promise<DirectAnswer>((resolve) => {
+        waits.park(
+          {
+            conversationId: call.conversationId,
+            callId: call.callId,
+            wait: DIRECT_WAIT,
+            resolve: (value) => resolve(answerOf(value)),
+            ...(park.until === undefined ? {} : { until: park.until }),
+          },
+          "wait" in park ? park.wait : undefined,
+        )
+      })
+      // The part that asked stays in the room beside the answer the model reads.
+      return asked === undefined || answered.part !== undefined ? answered : { ...answered, part: asked }
+    }
+    if (performed.kind !== "done") return { output: "The call is waiting.", failed: true }
+    const { result, stream } = performed
+    const writes = [...(result.documents ?? []), ...(await options.promotes(call.conversationId))]
+    if (writes.length > 0) await options.write(writes)
+    if (result.part !== undefined) stream(result.part)
+    return { output: result.output, ...(result.part === undefined ? {} : { part: result.part }) }
   }
 
   /**
@@ -226,7 +316,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       })
       return false
     }
-    await engine.signal(parked.wait, value)
+    if (parked.resolve !== undefined) parked.resolve(value)
+    else await engine.signal(parked.wait, value)
     return true
   }
 
@@ -242,5 +333,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     },
 
     answer,
+    direct,
+    say: (live) => options.progress(live),
   }
 }

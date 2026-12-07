@@ -242,6 +242,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       // version never lands without the part that names it (§6 step 4).
       discards: (conversationId) => surfaces.discard(conversationId),
       promotes: (conversationId) => surfaces.promote(conversationId),
+      write: async (writes) => {
+        await documents.write(writes)
+      },
       progress: (live) => {
         clock.mark(conversationFor(live.roomId, live.duckId), "partCommitted")
         clients.progress(live)
@@ -290,6 +293,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       watch,
       ducks: ports.ducks,
       turns: ports.turns,
+      harness: ports.harness,
       surfaces,
       paths,
       renderers: { get: (id: string) => tables.renderers[id] },

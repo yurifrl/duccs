@@ -60,12 +60,16 @@ function pipelineFor(
   const engine = scriptedEngine()
   const hooks = createHookBus({ log: quietLogger() })
   const waits = createWaitTable()
+  const written: DocumentWrite[] = []
   const pipeline = createToolPipeline({
     engine,
     log: quietLogger(),
     hooks,
     promotes: options.promotes ?? (async () => []),
     discards: options.discards ?? (async () => {}),
+    write: async (writes) => {
+      written.push(...writes)
+    },
     waits,
     services: () => fakeServices(),
     tools: () => new Map(tools.map((tool) => [tool.name, tool])),
@@ -73,7 +77,7 @@ function pipelineFor(
       options.owner === false ? undefined : { spec: DUCK, mounts: { "/work": "/tmp/work" }, config: () => undefined },
     progress: () => {},
   })
-  return { engine, hooks, waits, pipeline }
+  return { engine, hooks, waits, pipeline, written }
 }
 
 describe("the tool pipeline", () => {
@@ -223,5 +227,58 @@ describe("the tool pipeline", () => {
     const { pipeline } = pipelineFor([echo])
 
     expect(await pipeline.answer(CONVERSATION, "never_parked", "x")).toBe(false)
+  })
+})
+
+describe("a call from a driver that runs its own agent loop", () => {
+  const call = (name: string, args: unknown) => ({ conversationId: CONVERSATION, callId: "call_d", name, args })
+  const slots = () => {
+    let slot = 0
+    return () => slot++
+  }
+
+  test("runs the tool and hands the answer back, with nothing committed through the engine", async () => {
+    const { engine, pipeline } = pipelineFor([block])
+
+    const answer = await pipeline.direct(call("post_blocks", { text: "hello" }), TURN, slots())
+
+    expect(answer).toEqual({ output: "posted", part: { type: "text", text: "hello" } })
+    expect(await engine.reader.entries(CONVERSATION)).toHaveLength(0)
+  })
+
+  test("answers a call that does not fit its schema as a failure, and drops what it drafted", async () => {
+    let discarded = 0
+    const { pipeline } = pipelineFor([echo], {
+      discards: async () => {
+        discarded += 1
+      },
+    })
+
+    const answer = await pipeline.direct(call("echo", { text: 7 }), TURN, slots())
+
+    expect(answer.failed).toBe(true)
+    expect(answer.output).toContain("not valid")
+    expect(discarded).toBe(1)
+  })
+
+  test("writes the documents the call drafted before it answers", async () => {
+    const draft: DocumentWrite = { kind: "surface", id: "surface_1@1", body: { id: "surface_1" } }
+    const { pipeline, written } = pipelineFor([echo], { promotes: async () => [draft] })
+
+    await pipeline.direct(call("echo", { text: "hi" }), TURN, slots())
+
+    expect(written).toEqual([draft])
+  })
+
+  test("waits in memory when the tool parks, and resolves with the answer", async () => {
+    const { engine, pipeline, waits } = pipelineFor([park])
+
+    const pending = pipeline.direct(call("ask_user", { question: "which?" }), TURN, slots())
+    await Bun.sleep(5)
+    expect(waits.held(CONVERSATION)).toHaveLength(1)
+
+    expect(await pipeline.answer(CONVERSATION, "call_d", { output: "the second" })).toBe(true)
+    expect(await pending).toEqual({ output: "the second" })
+    expect(engine.signals).toHaveLength(0)
   })
 })
