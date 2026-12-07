@@ -330,4 +330,274 @@ JSON.stringify({
       outcome: { status: "ok" },
     })
   })
+
+  describe("commands", () => {
+    test("surface.read returns a surface, its source and element ids", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(duckSpec({ id: "sr", name: "Surface Duck" }))
+      const room = await core.rooms.create({ name: "SR", duckIds: [spec.spec.id] })
+      const stored = await core.surfaces.create({
+        roomId: room.id,
+        duckId: spec.spec.id,
+        renderer: "markdown" as const,
+        placement: "inline" as const,
+        source: { content: "hello", id: "elem_1" },
+      })
+
+      const answer = await core.commands.handle(
+        "surface.read",
+        { surfaceId: stored.surface.id },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as { surface: { id: string; version: number }; source: unknown; elementIds: string[] }
+      expect(result.surface).toMatchObject({ id: stored.surface.id, version: 1 })
+      expect(result.source).toEqual({ content: "hello", id: "elem_1" })
+      expect(result.elementIds).toEqual(["elem_1"])
+    })
+
+    test("surface.versions lists all versions of a surface", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(duckSpec({ id: "sv", name: "Surface Versions" }))
+      const room = await core.rooms.create({ name: "SV", duckIds: [spec.spec.id] })
+      const stored = await core.surfaces.create({
+        roomId: room.id,
+        duckId: spec.spec.id,
+        renderer: "markdown" as const,
+        placement: "inline" as const,
+        source: { text: "v1" },
+      })
+
+      await core.surfaces.write(stored.surface.id, { source: { text: "v2" } })
+
+      const answer = await core.commands.handle(
+        "surface.versions",
+        { surfaceId: stored.surface.id },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as { versions: { id: string; version: number }[] }
+      expect(result.versions).toHaveLength(2)
+      expect(result.versions[0]).toMatchObject({ id: stored.surface.id, version: 1 })
+      expect(result.versions[1]).toMatchObject({ id: stored.surface.id, version: 2 })
+    })
+
+    test("prompt.resolve returns a resolved prompt for a duck", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(duckSpec({ id: "pr", name: "Prompt Duck" }))
+
+      const answer = await core.commands.handle(
+        "prompt.resolve",
+        { duckId: spec.spec.id },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as {
+        duckId: string
+        system: string
+        sections: unknown[]
+        tools: unknown[]
+        input: unknown
+        model: unknown
+        estimate: { tokens: number; costUsd: number }
+      }
+      expect(result.duckId).toBe(spec.spec.id)
+      expect(typeof result.system).toBe("string")
+      expect(Array.isArray(result.sections)).toBe(true)
+      expect(Array.isArray(result.tools)).toBe(true)
+      expect(result.input).toBeDefined()
+      expect(result.model).toBeDefined()
+      expect(result.estimate).toMatchObject({ tokens: 0, costUsd: 0 })
+    })
+
+    test("replay.list returns changes recorded via watch", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(duckSpec({ id: "rl", name: "Replay List" }))
+      const room = await core.rooms.create({ name: "RL", duckIds: [spec.spec.id] })
+
+      await core.watch.settleCard({
+        kind: "change",
+        roomId: room.id,
+        duckId: spec.spec.id,
+        at: Date.now(),
+        change: {
+          id: "change_1",
+          roomId: room.id,
+          path: "test.txt",
+          at: Date.now(),
+          hash: "abc123",
+          diff: "+hello world",
+        },
+        part: { type: "text", text: "watched change" },
+      })
+
+      const answer = await core.commands.handle(
+        "replay.list",
+        { roomId: room.id },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as { changes: unknown[] }
+      expect(result.changes.length).toBeGreaterThanOrEqual(1)
+      expect(result.changes[0]).toMatchObject({ id: "change_1", path: "test.txt" })
+    })
+
+    test("replay.run replays a change in a scratch conversation", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(duckSpec({ id: "rr", name: "Replay Run" }))
+      const room = await core.rooms.create({ name: "RR", duckIds: [spec.spec.id] })
+
+      await core.watch.settleCard({
+        kind: "change",
+        roomId: room.id,
+        duckId: spec.spec.id,
+        at: Date.now(),
+        change: {
+          id: "change_replay",
+          roomId: room.id,
+          path: "greeting.txt",
+          at: Date.now(),
+          hash: "def456",
+          diff: "+Hello",
+        },
+        part: { type: "text", text: "change" },
+      })
+
+      const answer = await core.commands.handle(
+        "replay.run",
+        { duckId: spec.spec.id, changeId: "change_replay" },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as { conversationId: string; parts: unknown[]; timings: Record<string, number>; tokens: number; costUsd: number }
+      expect(typeof result.conversationId).toBe("string")
+      expect(result.conversationId).toMatch(/^scratch-replay-/)
+      expect(Array.isArray(result.parts)).toBe(true)
+      expect(typeof result.tokens).toBe("number")
+      expect(typeof result.costUsd).toBe("number")
+    })
+
+    test("reactions.list returns reaction records", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(duckSpec({ id: "rx", name: "Reaction Duck" }))
+      const room = await core.rooms.create({ name: "RX", duckIds: [spec.spec.id] })
+
+      await core.reactions.record({
+        roomId: room.id,
+        duckId: spec.spec.id,
+        why: "test why",
+        queue: "idle",
+        hook: { drop: false, wake: [] },
+        status: "ok",
+        tokens: 42,
+        costUsd: 0.01,
+        timings: { firstToken: 100, settled: 200 },
+      })
+
+      const answer = await core.commands.handle(
+        "reactions.list",
+        { roomId: room.id },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as { records: unknown[] }
+      expect(result.records.length).toBeGreaterThanOrEqual(1)
+      expect(result.records[0]).toMatchObject({
+        duckId: spec.spec.id,
+        why: "test why",
+        queue: "idle",
+        status: "ok",
+        tokens: 42,
+        costUsd: 0.01,
+      })
+    })
+
+    test("settings.set writes and settings.get reads app settings", async () => {
+      const core = await coreFor(project())
+
+      const newSettings: Settings = {
+        providers: [{ id: "test-p", hasKey: false }],
+        defaultModel: { provider: "test-p", model: "test-m" },
+        capabilityDefaults: {},
+        mcp: { servers: {} },
+        saveFolders: {},
+      }
+
+      const setResult = await core.commands.handle(
+        "settings.set",
+        { settings: newSettings },
+        STUB_CLIENT,
+      )
+      expect(setResult.handled).toBe(true)
+      expect(setResult.payload).toBeNull()
+
+      const getResult = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+      expect(getResult.handled).toBe(true)
+      expect(getResult.payload).toMatchObject(newSettings)
+    })
+
+    test("models.list returns providers from settings", async () => {
+      const core = await coreFor(project())
+
+      const answer = await core.commands.handle("models.list", {}, STUB_CLIENT)
+      expect(answer.handled).toBe(true)
+      const result = answer.payload as { providers: { id: string; models: unknown[] }[] }
+      expect(result.providers.length).toBeGreaterThanOrEqual(1)
+      expect(result.providers[0]).toMatchObject({ id: "faux", models: [] })
+    })
+
+    test("file.write and file.read round-trip file contents", async () => {
+      const core = await coreFor(project())
+
+      const writeResult = await core.commands.handle(
+        "file.write",
+        { path: "hello.txt", text: "Hello World" },
+        STUB_CLIENT,
+      )
+      expect(writeResult.handled).toBe(true)
+      expect(writeResult.payload).toMatchObject({ path: "hello.txt", bytes: 11 })
+
+      const readResult = await core.commands.handle(
+        "file.read",
+        { path: "hello.txt" },
+        STUB_CLIENT,
+      )
+      expect(readResult.handled).toBe(true)
+      expect(readResult.payload).toMatchObject({ path: "hello.txt", text: "Hello World", truncated: false })
+    })
+
+    test("routine.run executes a routine for a duck", async () => {
+      const core = await coreFor(project())
+      const spec = await core.registry.save(
+        duckSpec({
+          id: "rout",
+          name: "Routine Duck",
+          routines: [{ id: "greet", name: "Greet", instruction: "Say hello", on: { kind: "message" } }],
+        }),
+      )
+      await core.rooms.create({ name: "Rout", duckIds: [spec.spec.id] })
+
+      const answer = await core.commands.handle(
+        "routine.run",
+        { duckId: spec.spec.id, routineId: "greet" },
+        STUB_CLIENT,
+      )
+      expect(answer.handled).toBe(true)
+      expect(answer.payload).toBeNull()
+    })
+
+    test("surface.read throws for unknown surface", async () => {
+      const core = await coreFor(project())
+      await expect(
+        core.commands.handle("surface.read", { surfaceId: "unknown" }, STUB_CLIENT),
+      ).rejects.toThrow(/not found/)
+    })
+
+    test("prompt.resolve throws for unknown duck", async () => {
+      const core = await coreFor(project())
+      await expect(
+        core.commands.handle("prompt.resolve", { duckId: "unknown" }, STUB_CLIENT),
+      ).rejects.toThrow(/not found/)
+    })
+  })
 })

@@ -198,6 +198,8 @@ export const DuckExportSchema = z.object({
 export type DuckExport = z.infer<typeof DuckExportSchema>
 
 export interface MarketSource {
+  /** The source's id: the key the host registers it under (§2, §9). */
+  id: string
   /**
    * A source answers the five `market.*` commands the host dispatches to it.
    * The commands that act on a duck rather than a catalog — `duck.export`,

@@ -69,6 +69,7 @@ export function createCatalogSource(options: CatalogSourceOptions): MarketSource
   }
 
   return {
+    id: "bundled",
     async list(query?: MarketQuery) {
       const rows = filterCatalog(options.entries, query)
       for (const row of rows) {

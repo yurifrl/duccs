@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import { randomUUID } from "node:crypto"
 
 import { z } from "zod"
 
@@ -43,7 +44,7 @@ import { messageText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
 import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
-import { type DuckCatalog, conversationFor, mountsFor, parseConversation } from "./ducks/resolve"
+import { resolveDuck, type DuckCatalog, conversationFor, mountsFor, parseConversation } from "./ducks/resolve"
 import { type RoutedWake, routeEvent, routeWakes } from "./ducks/router"
 import { type DuckSession, createDuckSession } from "./ducks/session"
 import { createToolPipeline } from "./ducks/tool-pipeline"
@@ -62,10 +63,31 @@ import { type WatchStore, openWatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
 import { type StorageLock, StorageLockError, acquireLock } from "./storage/lock"
 import { migrate } from "./storage/migrations"
+import { readProjectFile, writeProjectFile } from "./files"
 
 /** A capability's own config as the wire carries it: JSON Schema, so the sheet builds a form (§3, §11). */
 function configSchemaOf(schema: z.ZodTypeAny): Record<string, unknown> {
   return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>
+}
+
+/** Recursively scans source for `id` string properties (§6). */
+function extractElementIds(source: unknown): string[] {
+  const ids: string[] = []
+  function walk(value: unknown): void {
+    if (value === null || value === undefined || typeof value !== "object") return
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item)
+    } else {
+      for (const val of Object.values(value)) {
+        walk(val)
+      }
+      if ("id" in (value as Record<string, unknown>) && typeof (value as Record<string, unknown>).id === "string") {
+        ids.push((value as Record<string, unknown>).id as string)
+      }
+    }
+  }
+  walk(source)
+  return ids
 }
 
 /**
@@ -725,6 +747,145 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         throw new CommandUnavailableError(
           `market.install is not available yet: no source resolves "${target}"`,
         )
+      })
+
+      commands.on("surface.read", async (payload) => {
+        const stored = await surfaces.read(payload.surfaceId, payload.version)
+        if (stored === undefined) throw new Error(`surface "${payload.surfaceId}" not found`)
+        const elementIds = extractElementIds(stored.source)
+        return { surface: stored.surface, source: stored.source, elementIds }
+      })
+
+      commands.on("surface.versions", async (payload) => {
+        const versions = await surfaces.versions(payload.surfaceId)
+        return { versions }
+      })
+
+      commands.on("prompt.resolve", async (payload) => {
+        const spec = await registry.get(payload.duckId)
+        if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
+        const defaultModel = options.settings?.defaultModel
+        const resolved = await resolveDuck(spec, {
+          roomId: payload.roomId ?? "",
+          catalog,
+          defaultModel,
+          paths: { rooms: options.paths.rooms, ducks: options.paths.ducks, skills: options.paths.skills },
+        })
+        return {
+          duckId: payload.duckId,
+          roomId: payload.roomId,
+          system: resolved.system,
+          sections: resolved.sections,
+          tools: resolved.tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            source: resolved.toolSources[t.name] ?? "",
+          })),
+          input: { instruction: "", digest: "", blind: false },
+          model: resolved.model,
+          estimate: { tokens: 0, costUsd: 0 },
+        }
+      })
+
+      commands.on("replay.list", async (payload) => {
+        const changes = await watch.changes(payload.roomId)
+        return { changes }
+      })
+
+      commands.on("replay.run", async (payload) => {
+        const spec = payload.spec ?? (await registry.get(payload.duckId))
+        if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
+        const allRooms = await rooms.list()
+        const room = allRooms.find((r) => r.duckIds.includes(payload.duckId))
+        if (room === undefined) throw new Error(`no room found for duck "${payload.duckId}"`)
+        const changes = await watch.changes(room.id)
+        const change = changes.find((c) => c.id === payload.changeId)
+        if (change === undefined) throw new Error(`change "${payload.changeId}" not found in room "${room.id}"`)
+        const conversationId = `scratch-replay-${randomUUID()}`
+        const instruction = change.diff
+          ? `File: ${change.path}\n\n${change.diff}`
+          : `File: ${change.path}`
+        const report = await session.run({
+          roomId: room.id,
+          duckId: payload.duckId,
+          instruction,
+          digest: `replay-${payload.changeId}`,
+          ref: `replay-${randomUUID()}`,
+          scratch: { conversationId, spec: payload.spec },
+        })
+        return {
+          conversationId,
+          parts: report.parts,
+          timings: report.timings as Record<string, number>,
+          tokens: report.outcome.tokens,
+          costUsd: report.outcome.costUsd,
+        }
+      })
+
+      commands.on("reactions.list", async (payload) => {
+        const records = await reactions.list(payload.roomId)
+        const filtered = payload.eventId === undefined
+          ? records
+          : records.filter((r) => r.changeId === payload.eventId)
+        const mapped = filtered.map((r) => ({
+          id: r.id,
+          roomId: r.roomId,
+          eventId: r.changeId,
+          duckId: r.duckId,
+          why: r.why,
+          queue: r.queue,
+          hook: r.hook,
+          status: r.status,
+          tokens: r.tokens,
+          costUsd: r.costUsd,
+          timings: r.timings,
+          at: r.at,
+        }))
+        return { records: mapped }
+      })
+
+      commands.on("settings.get", async () => {
+        const document = await documents.read("settings", "settings")
+        if (document === undefined) return {} as Settings
+        return document.body as Settings
+      })
+
+      commands.on("settings.set", async (payload) => {
+        await documents.write([{ kind: "settings", id: "settings", body: payload.settings }])
+        return null
+      })
+
+      commands.on("models.list", async () => {
+        if (options.settings?.providers) {
+          return { providers: options.settings.providers.map((p) => ({ id: p.id, models: [] })) }
+        }
+        return { providers: [] }
+      })
+
+      commands.on("file.read", async (payload) => {
+        return readProjectFile(options.paths.root, payload.path)
+      })
+
+      commands.on("file.write", async (payload) => {
+        return writeProjectFile(options.paths.root, payload.path, payload.text)
+      })
+
+      commands.on("routine.run", async (payload) => {
+        const spec = await registry.get(payload.duckId)
+        if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
+        const routine = spec.routines.find((r) => r.id === payload.routineId)
+        if (routine === undefined) throw new Error(`routine "${payload.routineId}" not found on duck "${payload.duckId}"`)
+        const allRooms = await rooms.list()
+        const room = allRooms.find((r) => r.duckIds.includes(payload.duckId))
+        if (room === undefined) throw new Error(`no room found for duck "${payload.duckId}"`)
+        await session.run({
+          roomId: room.id,
+          duckId: payload.duckId,
+          instruction: routine.instruction,
+          digest: `routine-${payload.routineId}`,
+          ref: `routine-${randomUUID()}`,
+        })
+        return null
       })
 
       // Every command that has no handler yet is refused by name instead of
