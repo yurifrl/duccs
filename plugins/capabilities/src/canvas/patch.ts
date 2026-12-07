@@ -1,7 +1,7 @@
 import { CanvasPatchArgsSchema, CanvasWriteResultSchema, type Tool } from "@duck/contracts"
 
 import { refused } from "./refused"
-import { rendererOf } from "./renderer"
+import { asRendererInput, rendererOf } from "./renderer"
 import { draftCanvas } from "./write"
 
 /**
@@ -33,7 +33,11 @@ export const canvasPatch: Tool = {
       }
     }
 
-    const patched = found.renderer.patch(held.source, patch)
+    const { renderer } = found
+    const patched = renderer.patch(
+      held.source,
+      asRendererInput(patch, (candidate) => renderer.patch(held.source, candidate).errors.length === 0),
+    )
     if (patched.errors.length > 0) return refused(patched.errors)
     // The renderer's patch answers what it produced; a renderer that skips its own
     // check still never lands an invalid source, because this gate is the capability's.

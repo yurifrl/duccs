@@ -57,13 +57,16 @@ export interface RegistrationIds {
 /** Every registration kind that commits into a table; hooks live on the bus. */
 export type TableKind = Exclude<PluginRegistrationKind, "hooks">
 
-/** What a registration is keyed by: a tool by name, everything else by id. */
-const KEY_FIELD_BY_KIND: Record<PluginRegistrationKind, "id" | "name"> = {
+/**
+ * What a registration is keyed by: a tool by name, a renderer by the renderer it draws
+ * (`json-render`, `openui`, `html`: what a duck's config and a surface name), everything else by id.
+ */
+const KEY_FIELD_BY_KIND: Record<PluginRegistrationKind, "id" | "name" | "renderer"> = {
   drivers: "id",
   tools: "name",
   capabilities: "id",
   ducks: "id",
-  renderers: "id",
+  renderers: "renderer",
   tabTypes: "id",
   triggers: "id",
   promptSections: "id",

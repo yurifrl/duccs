@@ -1,7 +1,7 @@
 import { CanvasCreateArgsSchema, CanvasWriteResultSchema, type Tool } from "@duck/contracts"
 
 import { refused } from "./refused"
-import { rendererOf } from "./renderer"
+import { asRendererInput, rendererOf } from "./renderer"
 import { canvasOf, createCanvas, draftCanvas } from "./write"
 
 /**
@@ -18,9 +18,11 @@ export const canvasCreate: Tool = {
   parameters: CanvasCreateArgsSchema,
   afterCrash: "rerun",
   async execute(args, ctx) {
-    const { title, source } = CanvasCreateArgsSchema.parse(args)
+    const { title, source: sent } = CanvasCreateArgsSchema.parse(args)
     const found = rendererOf(ctx)
     if ("refusal" in found) return { output: found.refusal }
+    const { renderer } = found
+    const source = asRendererInput(sent, (candidate) => renderer.validate(candidate).length === 0)
 
     const errors = found.renderer.validate(source)
     if (errors.length > 0) return refused(errors)

@@ -10,6 +10,7 @@ import {
 import { jsonRenderCore } from "../../../render-json-render/src/core"
 import { openuiRenderer } from "../../../render-openui/src/core"
 import { fakeCore, type FakeCore } from "../test-support"
+import { asRendererInput } from "./renderer"
 import { createCanvasCapability } from "./index"
 import { canvasPrompt } from "./prompt"
 
@@ -347,3 +348,16 @@ function partOf(result: { part?: unknown }): { surfaceId: string; version: numbe
   }
   return { surfaceId, version }
 }
+
+describe("a structured argument sent as its JSON text", () => {
+  const accepts = (candidate: unknown) => typeof candidate === "object" && candidate !== null
+
+  test("is read as the value it spells when the renderer refuses the string", () => {
+    expect(asRendererInput('{"root":"a"}', accepts)).toEqual({ root: "a" })
+  })
+
+  test("stays a string when the renderer takes text, or when it is not JSON", () => {
+    expect(asRendererInput("root = Stack([])", (candidate) => typeof candidate === "string")).toBe("root = Stack([])")
+    expect(asRendererInput("not json", accepts)).toBe("not json")
+  })
+})

@@ -29,3 +29,19 @@ export function rendererOf(ctx: ToolContext): RendererFound {
   }
   return { renderer: found }
 }
+
+/**
+ * What a model meant by a tool argument (§5): real providers often send a structured argument as its
+ * JSON text. A renderer whose source is text (OpenUI's program) accepts the string as it is, so the
+ * string is tried first; only when the renderer refuses it and it parses as JSON is the parsed value
+ * offered instead. `accepts` is the renderer's own check, so no renderer's format is guessed here.
+ */
+export function asRendererInput(value: unknown, accepts: (candidate: unknown) => boolean): unknown {
+  if (typeof value !== "string" || accepts(value)) return value
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return accepts(parsed) ? parsed : value
+  } catch {
+    return value
+  }
+}
