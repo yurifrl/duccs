@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import { createSdkMcpServer, query, type Query, tool } from "@anthropic-ai/claude-agent-sdk"
 import { toolFields, turnText } from "@duck/contracts"
-import type { CoreServices, DuckDriver, DuckInput, HarnessTool, HarnessTurn, MessagePart } from "@duck/contracts"
-import type { z } from "zod"
+import type { CoreServices, DuckDriver, HarnessTurn, MessagePart } from "@duck/contracts"
 
 /** The id a plugin driver carries for the Claude agent; the `claude` provider names it (§3). */
 export const CLAUDE_DRIVER_ID = "claude-agent"
