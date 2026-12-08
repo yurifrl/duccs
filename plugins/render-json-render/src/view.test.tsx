@@ -42,7 +42,7 @@ function recording(): { sent: { type: string; payload: unknown }[]; send: Surfac
 function tabView(overrides: Partial<PluginView> = {}): PluginView {
   return {
     pluginId: "render-json-render",
-    room: { id: "room-1", name: "Duck Legion", duckIds: ["scout"], fanOutPerSave: 1 },
+    room: { id: "room-1", name: "DUCC", duckIds: ["scout"], fanOutPerSave: 1 },
     tab: {
       id: "tab_surface-1",
       roomId: "room-1",

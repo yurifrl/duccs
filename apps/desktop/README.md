@@ -4,7 +4,7 @@ The Tauri v2 window the product runs in (§11, Stage 10). The shell holds no
 product logic: it starts the core, reads the one line the core prints
 
 ```text
-duck legion: http://127.0.0.1:<port>/?token=<token>
+ducc: http://127.0.0.1:<port>/?token=<token>
 ```
 
 and sends the window to that address. The token is taken out of the line in
@@ -51,7 +51,7 @@ folder's lock.
 
 `tauri build` then carries `core/` as a resource of the app bundle, so a
 release build starts the compiled core from its own resources and reads nothing
-from the checkout. Artifact: `apps/desktop/src-tauri/target/release/bundle/macos/Duck Legion.app`.
+from the checkout. Artifact: `apps/desktop/src-tauri/target/release/bundle/macos/DUCC.app`.
 
 Run the pieces on their own when checking a build:
 

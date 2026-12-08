@@ -59,7 +59,7 @@ pub fn run() {
             watch_signals(app.handle());
             build_menu(app)?;
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(LOCAL_PAGE.into()))
-                .title("Duck Legion")
+                .title("DUCC")
                 .inner_size(1180.0, 800.0)
                 .min_inner_size(760.0, 520.0)
                 .build()?;
@@ -68,7 +68,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("duck legion did not start")
+        .expect("ducc did not start")
         .run(|app, event| {
             if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
                 stop(app);
@@ -81,7 +81,7 @@ pub fn run() {
 fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let duck = Submenu::with_items(
         app,
-        "Duck Legion",
+        "DUCC",
         true,
         &[
             &PredefinedMenuItem::about(app, None, None)?,
@@ -242,7 +242,7 @@ fn open(app: &AppHandle, generation: u64, launch: Launch) {
     };
     match Url::parse(&launch.url) {
         Ok(url) => {
-            eprintln!("duck legion: showing {}", launch.shown());
+            eprintln!("ducc: showing {}", launch.shown());
             if let Err(error) = window.navigate(url) {
                 fail(app, generation, &format!("the window refused the address: {error}"));
             }
@@ -265,7 +265,7 @@ fn fail(app: &AppHandle, generation: u64, text: &str) {
     if generation_of(app) != generation {
         return;
     }
-    eprintln!("duck legion: {text}");
+    eprintln!("ducc: {text}");
     show(app, "window.__duckError", text);
 }
 

@@ -103,7 +103,7 @@ class ServerLink implements McpServer {
     const attempt = this.#attempt
     // A session the server ended leaves a client that can never answer again; dropping it below
     // means the next call starts a fresh server instead of failing every time (§5).
-    const client = new Client({ name: "rubber-duck", version: "0.0.0" })
+    const client = new Client({ name: "ducc", version: "0.0.0" })
     client.onclose = () => {
       if (this.#attempt === attempt) this.#live = undefined
     }

@@ -8,10 +8,22 @@ import react from "@vitejs/plugin-react"
  * it the page opens the mock transport and needs no core at all.
  */
 const core = process.env.DUCK_CORE
+// The socket, the plugin view modules and the published surface pages all live
+// on the core's own port (§11). In development only the page is Vite's, so each
+// of those three paths is proxied to the origin `DUCK_CORE` names.
+const origin = core?.replace(/^ws/, "http")
 
 export default defineConfig({
   base: "./",
   plugins: [react()],
-  server: core ? { proxy: { "/ws": { target: core, ws: true } } } : {},
+  server: origin
+    ? {
+        proxy: {
+          "/ws": { target: origin, ws: true },
+          "/plugin": { target: origin },
+          "/page": { target: origin },
+        },
+      }
+    : {},
   build: { outDir: "dist", emptyOutDir: true },
 })

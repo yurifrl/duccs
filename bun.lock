@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "duck-legion",
+      "name": "ducc",
       "devDependencies": {
         "@types/bun": "1.4.5",
         "typescript": "7.0.2",

@@ -5,8 +5,7 @@ import type {
   CommandReplies,
   DuckSpec,
   FileMatch,
-  MarketEntry,
-  MarketInspection,
+  MarketEntry, MarketInspection,
   MarketQuery,
   MarketTarget,
   Message,
@@ -28,6 +27,7 @@ import {
   ChannelDucks,
   Composer,
   type ComposerRef,
+  CreateChannel,
   DebugDot,
   debounce,
   type DuckDraft,
@@ -77,6 +77,7 @@ import {
   findDuck,
   findSurface,
   isUnread,
+  memoriesOf,
   messagesOfRoom,
   pluginsOf,
   rooms,
@@ -341,6 +342,7 @@ export function App() {
   const [draft, setDraft] = useState("")
   const [refs, setRefs] = useState<ComposerRef[]>([])
   const [dock, setDock] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [query, setQuery] = useState("")
   const [hits, setHits] = useState<FileMatch[]>([])
   const [picking, setPicking] = useState(false)
@@ -531,14 +533,17 @@ export function App() {
     await setWatch([...watched, ...picked.payload.paths])
   }
 
-  const createRoom = async (name: string) => {
+  /**
+   * Creates a channel from the dialog and opens it. Resolves to a message for the
+   * dialog to show, or undefined once the channel was made.
+   */
+  const createRoom = async (name: string, duckIds: string[]): Promise<string | undefined> => {
     setNotice(undefined)
-    const made = await request("room.create", { name })
-    if (!made.ok) {
-      setNotice(made.error.message)
-      return
-    }
+    const made = await request("room.create", { name, duckIds })
+    if (!made.ok) return made.error.message
+    setCreating(false)
     openRoom(made.payload.id)
+    return undefined
   }
 
   /** Adds a duck to the open channel, or takes it out. */
@@ -842,6 +847,12 @@ export function App() {
         tabTypes={registeredTabs}
         models={models}
         versions={versions}
+        memories={memoriesOf(store, sheet.duckId)}
+        onMemories={(entries) => {
+          void request("duck.memory.set", { duckId: sheet.duckId, entries }).then((set) => {
+            if (!set.ok) setNotice(set.error.message)
+          })
+        }}
         busy={busy}
         onChange={(patch) =>
           setSheet((current) =>
@@ -870,7 +881,7 @@ export function App() {
         ducks={sidebarDucks}
         activeRoomId={roomId}
         onOpenRoom={openRoom}
-        onCreateRoom={createRoom}
+        onCreateRoom={() => setCreating(true)}
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
         onToggleDuck={toggleEnabled}
@@ -1271,6 +1282,17 @@ export function App() {
           onClose={handleWorkshopClose}
         />
       )}
+
+      {creating ? (
+        <CreateChannel
+          ducks={channelDucks}
+          initialDuckIds={sidebarDucks
+            .filter((duck) => !duck.system && duck.enabled)
+            .map((duck) => duck.id)}
+          onCreate={createRoom}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
 
       {/* No core is behind this page: it runs on sample data that lives in memory, so nothing a
           person does here is kept. It is said where it cannot be missed, in the page's own top

@@ -15,7 +15,7 @@ export const forgetParameters = z
 /** Drops the facts that match: by id, or by exact text. */
 export const forget: Tool = {
   name: "forget",
-  description: "Drop a fact you kept, by its id or by its exact text.",
+  description: "Delete a memory, by its id from `list_memories` or by its exact text.",
   parameters: forgetParameters,
   afterCrash: "rerun",
   async execute(args, ctx): Promise<ToolResult> {

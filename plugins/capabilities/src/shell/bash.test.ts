@@ -100,9 +100,9 @@ describe("runBash", () => {
 
 describe("shellEnv", () => {
   test("names each mount as a shell-safe variable", () => {
-    expect(mountEnvName("/work")).toBe("RUBBER_DUCK_WORK")
-    expect(mountEnvName("/skills/node-docs")).toBe("RUBBER_DUCK_SKILLS_NODE_DOCS")
-    expect(mountEnvName("/home")).toBe("RUBBER_DUCK_HOME")
+    expect(mountEnvName("/work")).toBe("DUCC_WORK")
+    expect(mountEnvName("/skills/node-docs")).toBe("DUCC_SKILLS_NODE_DOCS")
+    expect(mountEnvName("/home")).toBe("DUCC_HOME")
   })
 
   test("exports the mounts, keeps the base environment, and puts the shim first on PATH", () => {
@@ -110,8 +110,8 @@ describe("shellEnv", () => {
       { "/work": "/tmp/x", "/skills/node-docs": "/tmp/y" },
       { PATH: "/usr/bin", HOME: "/home/dana" },
     )
-    expect(env.RUBBER_DUCK_WORK).toBe("/tmp/x")
-    expect(env.RUBBER_DUCK_SKILLS_NODE_DOCS).toBe("/tmp/y")
+    expect(env.DUCC_WORK).toBe("/tmp/x")
+    expect(env.DUCC_SKILLS_NODE_DOCS).toBe("/tmp/y")
     expect(env.HOME).toBe("/home/dana")
     expect(env.PATH).toBe(`${SHELL_BIN_DIR}:/usr/bin`)
     expect(env.BUN_SHIM_TARGET).toBe(process.execPath)

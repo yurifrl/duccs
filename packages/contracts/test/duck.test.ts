@@ -100,7 +100,7 @@ describe("duck documents", () => {
 
   test("parses memory and budget", () => {
     expect(
-      DuckMemorySchema.parse({ duckId: "duck-1", entries: [{ id: "m1", text: "x", at: 1 }] })
+      DuckMemorySchema.parse({ duckId: "duck-1", entries: [{ id: "m1", text: "x", at: 1, source: "manual" }] })
         .entries,
     ).toHaveLength(1)
     expect(DuckBudgetSchema.parse({ duckId: "duck-1", tokens: 10, costUsd: 0.01 }).tokens).toBe(10)
