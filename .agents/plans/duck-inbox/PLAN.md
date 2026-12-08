@@ -112,6 +112,10 @@ rendered elements, and I can chat with them there.
 - **Tab names are set in the duck's config.** A tab is not named after its type.
 - **A tab appears only once its duck has something to show there** (2026-12-07): the duck's tool call
   creates it. Adding a duck to a channel creates no tab.
+- **System ducks are a different kind from normal ducks** (2026-12-07). A system duck is part of the
+  app, shipped by a plugin; the file watcher is one. It is in every channel and cannot be removed, it
+  cannot be switched off, and its tabs are there from the moment the channel exists. The interface
+  lists system ducks apart from yours.
 - **A duck can have as many capabilities as it wants**, including more than one canvas renderer. This
   replaces the earlier "one canvas renderer per duck".
 - **Debug controls live in one small round floating button** that is clearly not part of the layout,

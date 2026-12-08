@@ -5,7 +5,6 @@ import type { DocumentWrite } from "./documents"
 import type { DuckInput, DuckSpec, ModelRef } from "./duck"
 import type { ConversationEntry } from "./engine"
 import type { InstalledPlugin, InstalledSkill, MarketEntry, MarketSource } from "./market"
-import type { Tab } from "./room"
 import type { SaveRun, SaveRunReply, SaveTargetInfo } from "./save"
 import type { CanvasTab, StoredSurface, Surface, SurfaceInput, SurfaceWriteInput } from "./surface"
 import type { WaitKey } from "./tools"
@@ -111,24 +110,6 @@ export interface SurfacePort {
   list(roomId: string): Promise<StoredSurface[]>
   /** The room's canvas tabs, with the version each one shows (§6). */
   listTabs(roomId: string): Promise<CanvasTab[]>
-}
-
-/** One tab a duck asks for (§6). */
-export interface TabOpenInput {
-  roomId: string
-  duckId: string
-  /** A registered tab type; a surface's tab needs no call, it comes with the surface. */
-  type: string
-}
-
-/**
- * The tabs a duck opens itself (§6). A channel gains a duck's tab when the duck has something to
- * show there, never when the duck joins: a surface brings its own tab, and a duck whose tab shows
- * no surface (the watcher's files) opens it here. The name is the one the duck's config sets.
- */
-export interface TabPort {
-  /** Opens the duck's tab of one type in one room; a second call returns the tab already there. */
-  open(input: TabOpenInput): Promise<Tab>
 }
 
 /**

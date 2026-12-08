@@ -812,7 +812,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       description:
         "The host duck. Writes the edit cards for watched files and sends one instruction to each blind duck.",
       color: "#2e6a4e",
-      origin: "system",
+      origin: "custom",
       driver: "model",
       instructions: "Write the edit cards for watched files: one diff, one line of why.",
       replyStyle: "Noted. I'll fold this into the next canvas pass.",
@@ -887,7 +887,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       description:
         "Owns the canvas tab: consolidates the room's diagrams, code and deep-dives into one versioned page. Never a summary.",
       color: "#6b4a86",
-      origin: "system",
+      origin: "custom",
       driver: "model",
       instructions: "Rebuild the room's page from the thread: components only, never a summary.",
       replyStyle: "I'll rebuild the page on the next pass.",
@@ -937,7 +937,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       description:
         "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
       color: "#2f5d7c",
-      origin: "system",
+      origin: "custom",
       driver: "model",
       instructions:
         "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
@@ -968,7 +968,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       description:
         "A system duck that owns a markdown tab: one idea per page, short prose and a list, no diagrams, no recap.",
       color: "#6b4a86",
-      origin: "system",
+      origin: "custom",
       driver: "model",
       instructions: "Write one markdown explainer page per idea: short prose, a list, one caption. No code, no recap.",
       replyStyle: "One explainer page, in markdown, then.",
@@ -993,7 +993,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       description:
         "A system duck that owns a raw HTML tab: one self-contained page, and every element on it can be commented like a diff.",
       color: "#8a4a6b",
-      origin: "system",
+      origin: "custom",
       driver: "model",
       instructions:
         "Write one self-contained HTML page per chat: semantic markup, inline SVG and CSS only, every block a commentable element.",

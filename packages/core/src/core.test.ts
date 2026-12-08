@@ -229,6 +229,46 @@ JSON.stringify({
     expect(await core.rooms.tabs(room.id)).toEqual([])
   })
 
+  test("a system duck is in every channel with its tab, and cannot leave or be switched off", async () => {
+    const core = await coreFor(project(), { bundled: true })
+    await core.load()
+    const watcher = await core.registry.get("watcher")
+    if (watcher === undefined) throw new Error("the watcher plugin seeded no duck")
+    expect(watcher.origin).toBe("system")
+
+    // The caller named no duck at all; the system duck is in the channel anyway.
+    await core.commands.handle("room.create", { name: "the room", duckIds: [] }, STUB_CLIENT)
+    const room = (await core.rooms.list())[0]
+    if (room === undefined) throw new Error("room.create made no room")
+    expect(room.duckIds).toContain("watcher")
+    expect(await core.rooms.tabs(room.id)).toMatchObject([
+      { type: "files", duckId: "watcher", title: "files" },
+    ])
+
+    await expect(
+      core.commands.handle("room.roster.remove", { roomId: room.id, duckId: "watcher" }, STUB_CLIENT),
+    ).rejects.toThrow("system duck")
+    expect((await core.rooms.get(room.id))?.duckIds).toContain("watcher")
+
+    await core.commands.handle(
+      "duck.save",
+      { duckId: "watcher", spec: { ...watcher, enabled: false, origin: "custom" } },
+      STUB_CLIENT,
+    )
+    const saved = await core.registry.get("watcher")
+    expect(saved?.origin).toBe("system")
+    expect(saved?.enabled).toBeUndefined()
+  })
+
+  test("a save cannot make a duck of yours a system duck", async () => {
+    const core = await coreFor(project())
+    const spec = duckSpec({ id: "mine", origin: "system" })
+
+    await core.commands.handle("duck.save", { duckId: spec.id, spec }, STUB_CLIENT)
+
+    expect((await core.registry.get("mine"))?.origin).toBe("custom")
+  })
+
   test("a duck's tab carries the name its config sets, and a rename reaches the open tab", async () => {
     const core = await coreFor(project())
     const spec = duckSpec({ id: "painter", tabs: { names: { html: "sketches" } } })

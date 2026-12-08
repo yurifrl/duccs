@@ -190,7 +190,21 @@ export const DuckBudgetSchema = z.object({
 })
 export type DuckBudget = z.infer<typeof DuckBudgetSchema>
 
-/** Whether a duck joins a new channel by itself: on unless it was switched off (§3). */
-export function isEnabled(spec: Pick<DuckSpec, "enabled">): boolean {
-  return spec.enabled !== false
+/**
+ * Whether a duck is a system duck (§3): part of the app rather than one of yours. A plugin ships it
+ * (the file watcher is one), and the core holds three rules for it that no other duck has: it is in
+ * every channel and cannot be removed from one, it cannot be switched off, and its tabs stand from
+ * the moment a channel exists instead of waiting for it to write. Every other duck, made by you or
+ * installed, is a normal duck.
+ */
+export function isSystem(spec: Pick<DuckSpec, "origin">): boolean {
+  return spec.origin === "system"
+}
+
+/**
+ * Whether a duck joins a new channel by itself (§3): on unless it was switched off. A system duck
+ * is always on.
+ */
+export function isEnabled(spec: Pick<DuckSpec, "enabled" | "origin">): boolean {
+  return isSystem(spec) || spec.enabled !== false
 }

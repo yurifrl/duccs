@@ -61,6 +61,7 @@ import { ensurePaths } from "./storage/paths"
 import { type RoomStore, openRoomStore } from "./rooms/rooms"
 
 import { openSurfaceStore } from "./rooms/surfaces"
+import { openSystemDucks } from "./ducks/system"
 import { type ReactionStore, openReactionStore } from "./rooms/reactions"
 import { type WatchStore, openWatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
@@ -218,6 +219,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const clock: TurnClock = createTurnClock()
     const reactions = openReactionStore({ host, now })
     const tables: RegistrationTables = createTableSet()
+    const systemDucks = openSystemDucks({
+      registry,
+      rooms,
+      capabilities: tables.capabilities,
+      tabTypes: tables.tabTypes,
+      tabName: (duckId, type) => tabTitle(duckId, type),
+    })
     const catalog: DuckCatalog = { capabilities: tables.capabilities, drivers: tables.drivers }
 
     const pipeline = createToolPipeline({
@@ -302,16 +310,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       turns: ports.turns,
       harness: ports.harness,
       surfaces,
-      tabs: {
-        open: async (input) =>
-          rooms.openTab({
-            ...input,
-            title:
-              (await tabTitle(input.duckId, input.type)) ??
-              tables.tabTypes[input.type]?.title ??
-              input.type,
-          }),
-      },
       paths,
       renderers: { get: (id: string) => tables.renderers[id] },
       tabTypes: { get: (id: string) => tables.tabTypes[id] },
@@ -622,8 +620,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         // A new channel starts with the ducks that are enabled, unless the caller names its own.
         const duckIds =
           payload.duckIds ?? (await registry.list()).filter(isEnabled).map((spec) => spec.id)
-        const room = await rooms.create({ name: payload.name, duckIds })
-        return room
+        // The system ducks are in it whatever list the caller named (§3).
+        return systemDucks.join(await rooms.create({ name: payload.name, duckIds }))
       })
 
       commands.on("room.open", async (payload, client) => {
@@ -643,6 +641,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       })
 
       commands.on("room.roster.remove", async (payload) => {
+        await systemDucks.refuseRemoval(payload.duckId)
         return rooms.removeDuck(payload.roomId, payload.duckId)
       })
 
@@ -731,8 +730,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         if (payload.spec.id !== payload.duckId) {
           throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
         }
-        await registry.save(payload.spec)
-        await renameTabs(payload.spec)
+        const spec = await systemDucks.settle(payload.spec)
+        await registry.save(spec)
+        await renameTabs(spec)
         return null
       })
 
@@ -962,8 +962,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       async load() {
         const report = await plugins.load()
         for (const spec of Object.values(tables.ducks)) {
-          if ((await registry.get(spec.id)) === undefined) await registry.save(spec)
+          // A duck a plugin ships is a system duck, whatever its spec says (§2, §3).
+          if ((await registry.get(spec.id)) === undefined) {
+            await registry.save({ ...spec, origin: "system" })
+          }
         }
+        await systemDucks.joinAll()
         return report
       },
 

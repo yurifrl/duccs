@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Settings, Surface, Tab } from "@duck/contracts"
-import { isEnabled, tabTypeOf } from "@duck/contracts"
+import { isEnabled, isSystem, tabTypeOf } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
   Composer,
@@ -674,7 +674,7 @@ export function App() {
     name: spec.name,
     title: spec.title,
     tint: tintOf(spec.color),
-    origin: spec.origin,
+    system: isSystem(spec),
     enabled: isEnabled(spec),
   }))
 
@@ -683,6 +683,7 @@ export function App() {
     name: spec.name,
     title: spec.title,
     tint: tintOf(spec.color),
+    system: isSystem(spec),
   }))
 
   // The sheet offers what the host registered and what the project installed (§3, §7).
@@ -1065,7 +1066,7 @@ export function App() {
           </View>
             <ChannelDucks
               members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
-              available={channelDucks.filter((duck) => !room.duckIds.includes(duck.id))}
+              available={channelDucks.filter((duck) => !duck.system && !room.duckIds.includes(duck.id))}
               onAdd={(duckId) => void setInChannel(duckId, true)}
               onRemove={(duckId) => void setInChannel(duckId, false)}
               onOpen={openDuck}

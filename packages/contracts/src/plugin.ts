@@ -14,7 +14,6 @@ import type {
   SkillPort,
   StatePort,
   SurfacePort,
-  TabPort,
   HarnessPort,
   TurnPort,
 } from "./services"
@@ -263,8 +262,6 @@ export interface CoreServices {
   harness: HarnessPort
   /** The version store behind a canvas, so a capability owns no table (§6). */
   surfaces: SurfacePort
-  /** Opens a duck's own tab once it has something to show (§6). */
-  tabs: TabPort
   pages: PageServer
   /** This plugin's durable key-value, scoped to it by the host (§2, §5). */
   state: StatePort

@@ -23,7 +23,8 @@ export type SidebarDuck = {
   name: string
   title: string
   tint: Tint
-  origin: "system" | "installed" | "custom"
+  /** A system duck is part of the app: always on, in every channel (§3). */
+  system: boolean
   /** Whether the duck joins a new channel by itself; a channel's own ducks are managed in the channel. */
   enabled: boolean
 }
@@ -216,7 +217,8 @@ function DuckRow({
 }: {
   duck: SidebarDuck
   onOpen: (duckId: string) => void
-  onToggle: (duckId: string) => void
+  /** Left out for a system duck, which has no switch: it is always on. */
+  onToggle?: (duckId: string) => void
 }) {
   return (
     <View
@@ -251,30 +253,32 @@ function DuckRow({
             overflow="hidden"
             textOverflow="ellipsis"
           >
-            {duck.origin === "system" ? "system duck" : duck.title || "installed duck"}
+            {duck.title}
           </Text>
         </View>
       </View>
-      <View
-        width={26}
-        height={15}
-        borderRadius={8}
-        borderWidth={1}
-        borderColor={duck.enabled ? palette.accent : palette.line2}
-        backgroundColor={duck.enabled ? palette.accentSoft : palette.card}
-        justifyContent="center"
-        alignItems={duck.enabled ? "flex-end" : "flex-start"}
-        paddingHorizontal={2}
-        {...pressable(
-          () => onToggle(duck.id),
-          duck.enabled
-            ? `${duck.name} is on: it joins new channels. Switch it off`
-            : `${duck.name} is off: it does not join new channels. Switch it on`,
-          duck.enabled,
-        )}
-      >
-        <View width={9} height={9} borderRadius={5} backgroundColor={duck.enabled ? palette.accent : palette.faint} />
-      </View>
+      {onToggle === undefined ? null : (
+        <View
+          width={26}
+          height={15}
+          borderRadius={8}
+          borderWidth={1}
+          borderColor={duck.enabled ? palette.accent : palette.line2}
+          backgroundColor={duck.enabled ? palette.accentSoft : palette.card}
+          justifyContent="center"
+          alignItems={duck.enabled ? "flex-end" : "flex-start"}
+          paddingHorizontal={2}
+          {...pressable(
+            () => onToggle(duck.id),
+            duck.enabled
+              ? `${duck.name} is on: it joins new channels. Switch it off`
+              : `${duck.name} is off: it does not join new channels. Switch it on`,
+            duck.enabled,
+          )}
+        >
+          <View width={9} height={9} borderRadius={5} backgroundColor={duck.enabled ? palette.accent : palette.faint} />
+        </View>
+      )}
     </View>
   )
 }
@@ -311,13 +315,32 @@ function Library({
         </View>
       </View>
       <Text marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
-        Every duck you have. A duck that is on joins each new channel; a channel's own ducks are added and removed in the channel. Open a row to edit it.
+        Your ducks. A duck that is on joins each new channel; a channel's own ducks are added and removed in the channel. Open a row to edit it.
       </Text>
-      <View role="list" aria-label="ducks" gap={2}>
-        {ducks.map((duck) => (
-          <DuckRow key={duck.id} duck={duck} onOpen={onOpenDuck} onToggle={onToggleDuck} />
-        ))}
+      <View role="list" aria-label="your ducks" gap={2}>
+        {ducks
+          .filter((duck) => !duck.system)
+          .map((duck) => (
+            <DuckRow key={duck.id} duck={duck} onOpen={onOpenDuck} onToggle={onToggleDuck} />
+          ))}
       </View>
+      {ducks.some((duck) => duck.system) ? (
+        <>
+          <View paddingHorizontal={8} paddingTop={18} paddingBottom={6}>
+            <Kicker>system</Kicker>
+          </View>
+          <Text marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
+            Part of the app. Always on and in every channel.
+          </Text>
+          <View role="list" aria-label="system ducks" gap={2}>
+            {ducks
+              .filter((duck) => duck.system)
+              .map((duck) => (
+                <DuckRow key={duck.id} duck={duck} onOpen={onOpenDuck} />
+              ))}
+          </View>
+        </>
+      ) : null}
     </View>
   )
 }

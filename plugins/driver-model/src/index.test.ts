@@ -57,15 +57,6 @@ function fakeCore(entries: ConversationEntry[] = []) {
     engine,
     watch: {} as CoreServices["watch"],
     ducks: {} as CoreServices["ducks"],
-    tabs: {
-      open: async (input) => ({
-        id: `tab_${input.duckId}_${input.type}`,
-        roomId: input.roomId,
-        duckId: input.duckId,
-        type: input.type,
-        title: input.type,
-      }),
-    },
     harness: {
       open: async () => ({
         system: "",

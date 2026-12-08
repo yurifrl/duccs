@@ -642,7 +642,9 @@ export function DuckSheet({
       >
         <View flexDirection="row" alignItems="center" gap={8}>
           <Text flex={1} {...KICKER}>
-            {`${draft.origin} duck · ${draft.driver}`}
+            {draft.origin === "system"
+              ? `system duck · part of the app, always on, in every channel`
+              : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${draft.driver}`}
           </Text>
           <View
             {...pressable(() => {

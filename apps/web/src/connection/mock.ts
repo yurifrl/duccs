@@ -8,6 +8,7 @@ import {
   SurfaceSchema,
   TabSchema,
   isEnabled,
+  isSystem,
   tabNameOf,
   WatchListSchema,
   WIRE_VERSION,
@@ -143,6 +144,40 @@ export function openMock(
     const body = held("room", `room/${roomId}`)?.body
     const room = RoomSchema.safeParse(body)
     return room.success ? room.data : undefined
+  }
+
+  const ducks = (): DuckSpec[] =>
+    all().flatMap((document) => {
+      if (document.kind !== "duck-spec") return []
+      const spec = DuckSpecSchema.safeParse(document.body)
+      return spec.success ? [spec.data] : []
+    })
+
+  /**
+   * The system ducks' place in a room, as the core keeps it (§3): each is a member, and each tab
+   * type its capabilities bring is open from the start.
+   */
+  const withSystemDucks = (room: Room): { room: Room; writes: Held[] } => {
+    const system = ducks().filter(isSystem)
+    const writes: Held[] = []
+    for (const spec of system) {
+      const types = spec.capabilities.flatMap(
+        (grant) => MOCK_CAPABILITIES.find((capability) => capability.id === grant.id)?.tabTypes ?? [],
+      )
+      for (const type of types) {
+        if (tabsOf(room.id).some((tab) => tab.duckId === spec.id && tab.type === type)) continue
+        const tab: Tab = {
+          id: `tab_${crypto.randomUUID()}`,
+          roomId: room.id,
+          duckId: spec.id,
+          type,
+          title: tabNameOf(spec, type) ?? MOCK_TAB_TYPES.find((known) => known.id === type)?.title ?? type,
+        }
+        writes.push(wrote("tab", `tab/${tab.id}`, tab))
+      }
+    }
+    const missing = system.map((spec) => spec.id).filter((id) => !room.duckIds.includes(id))
+    return { room: { ...room, duckIds: [...room.duckIds, ...missing] }, writes }
   }
 
   const tabsOf = (roomId: string): Tab[] => {
@@ -338,13 +373,7 @@ export function openMock(
         id: `room_${crypto.randomUUID()}`,
         name,
         // A new channel starts with the ducks that are enabled, as the core's does (§3).
-        duckIds:
-          duckIds ??
-          all().flatMap((document) => {
-            if (document.kind !== "duck-spec") return []
-            const spec = DuckSpecSchema.safeParse(document.body)
-            return spec.success && isEnabled(spec.data) ? [spec.data.id] : []
-          }),
+        duckIds: duckIds ?? ducks().filter(isEnabled).map((spec) => spec.id),
         fanOutPerSave: 4,
       })
       if (!created.success) {
@@ -353,11 +382,13 @@ export function openMock(
           error: { code: "invalid", message: created.error.issues[0]?.message ?? "bad room" },
         }
       }
-      const room = created.data
+      const joined = withSystemDucks(created.data)
+      const room = joined.room
       const opened = message(room.id, "duck", [{ type: "text", text: `#${room.name} is open.` }])
       commitAll([
         wrote("room", `room/${room.id}`, room),
         ...logWrites(room.id, [opened]),
+        ...joined.writes,
       ])
       return { ok: true, payload: room }
     },
@@ -389,6 +420,16 @@ export function openMock(
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: "no room with that id" } }
       }
+      const leaving = ducks().find((spec) => spec.id === duckId)
+      if (leaving !== undefined && isSystem(leaving)) {
+        return {
+          ok: false,
+          error: {
+            code: "system-duck",
+            message: `${leaving.name} is a system duck: it is part of every channel`,
+          },
+        }
+      }
       const next: Room = { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
       commit("room", `room/${roomId}`, next)
       return { ok: true, payload: next }
@@ -406,7 +447,15 @@ export function openMock(
       return { ok: true, payload: null }
     },
     "duck.save": (save) => {
-      const spec = DuckSpecSchema.safeParse(save.spec)
+      // What a duck is was decided when it was first stored, and a system duck is always on (§3).
+      const stored = ducks().find((held) => held.id === save.duckId)
+      const { enabled, ...rest } = save.spec
+      const settled =
+        stored !== undefined && isSystem(stored)
+          ? { ...rest, origin: "system" as const }
+          : { ...save.spec, origin: stored?.origin ?? (isSystem(save.spec) ? "custom" : save.spec.origin) }
+      void enabled
+      const spec = DuckSpecSchema.safeParse(settled)
       if (!spec.success) {
         return {
           ok: false,
