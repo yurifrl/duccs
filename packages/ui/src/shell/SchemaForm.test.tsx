@@ -6,10 +6,10 @@ import { UiProvider } from "../provider"
 import { SchemaForm } from "./SchemaForm"
 
 /**
- * The form's depth cap (F12): `MAX_DEPTH` 3 is a local constant in `SchemaForm.tsx`,
- * not a value `limits.ts` owns, and below it a nested object stops being a form and
- * becomes one text field holding `String(value)`. This net pins where the cap bites,
- * so a fix that moves it into the shared limits — or raises it — has to say so here.
+ * The form's depth cap (F12): `MAX_DEPTH` is `limits.ts`'s 3, and below it a nested
+ * object stops being a form and becomes one text field holding `String(value)`.
+ * This net pins where the cap bites, so a fix that raises the limit — wherever it
+ * is stated — has to say so here.
  */
 function render(node: ReactNode): string {
   return renderReact(<UiProvider>{node}</UiProvider>)

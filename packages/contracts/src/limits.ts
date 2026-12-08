@@ -40,6 +40,18 @@ export const MAX_DUCK_CALL_DEPTH = 3
 /** One duck-to-duck call gives up after this long, in ms (§4). */
 export const DUCK_CALL_TIMEOUT_MS = 120_000
 
+/**
+ * How long the turn loop sleeps between looks at the calls the engine parked, in ms: the engine
+ * pushes no event when a call parks, so the loop has to look (§5).
+ */
+export const DRIVE_POLL_MS = 50
+
+/** How many times a turn the provider refused in passing is offered again (§5). */
+export const PROVIDER_RETRIES = 2
+
+/** The pause before a refused turn is offered again, in ms, multiplied by the attempt (§5). */
+export const PROVIDER_RETRY_PAUSE_MS = 400
+
 /** Ducks that may start per save; a room's `fanOutPerSave` starts at this (§4). */
 export const MAX_FANOUT_PER_SAVE = 4
 
@@ -48,6 +60,9 @@ export const CATCH_UP_FILES_PER_ROOM = 20
 
 /** A file above this size is a change record that says it was too large to diff, in bytes (§4). */
 export const MAX_DIFF_FILE_BYTES = 1_048_576
+
+/** How deep a nested object schema of a duck's sheet is drawn as fields; deeper is one text field of raw JSON (§3). */
+export const MAX_DEPTH = 3
 
 /** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
 export const MAX_EDIT_FILE_BYTES = 1_048_576

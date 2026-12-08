@@ -1,3 +1,5 @@
+import { MAX_DEPTH } from "@duck/contracts"
+
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -48,9 +50,6 @@ export function SchemaForm({
     </View>
   )
 }
-
-/** How deep a nested object schema may go before it is shown as raw JSON. */
-const MAX_DEPTH = 3
 
 type Node = Record<string, unknown>
 type Primitive = string | number | boolean
