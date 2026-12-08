@@ -973,7 +973,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return null
       })
 
-      commands.on("providers.list", async () => ({ providers: await providers.list() }))
+      commands.on("providers.list", () => providers.catalog())
 
       commands.on("providers.scan", async () => ({ providers: await providers.scan() }))
 

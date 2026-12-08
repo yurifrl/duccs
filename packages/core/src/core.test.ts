@@ -79,6 +79,8 @@ const SETTINGS: Settings = {
   mcp: { servers: {} },
   saveFolders: {},
   definitionFolders: [],
+  customAgents: [],
+  localDetection: true,
 }
 
 /** One provider source, as a plugin registers one: a provider and the driver a turn on it runs (§3). */
@@ -761,6 +763,8 @@ describe("core", () => {
         mcp: { servers: {} },
         saveFolders: {},
         definitionFolders: [],
+        customAgents: [],
+        localDetection: true,
       }
 
       const setResult = await core.commands.handle(

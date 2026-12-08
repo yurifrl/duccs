@@ -21,7 +21,12 @@ import {
   type WatchList,
 } from "./room"
 import { type SaveRunReply, SaveRunSchema, type SaveTargetsReply } from "./save"
-import type { FoundProvider, Provider, ProviderVersion, RegistryEntry } from "./provider"
+import type {
+  FoundProvider,
+  ProviderCatalog,
+  ProviderVersion,
+  RegistryEntry,
+} from "./provider"
 import { type Settings, SettingsWriteSchema } from "./settings"
 import {
   type Surface,
@@ -368,7 +373,7 @@ export interface CommandReplies {
   "routine.run": null
   "settings.get": Settings
   "settings.set": null
-  "providers.list": { providers: Provider[] }
+  "providers.list": ProviderCatalog
   "providers.scan": { providers: FoundProvider[] }
   "providers.registry.search": { entries: RegistryEntry[] }
   /** An install adds the provider its entry carries; the page lists again to see it (§3). */

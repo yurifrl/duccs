@@ -1,3 +1,5 @@
+import { providerEntry, type Settings } from "./settings"
+
 /**
  * Providers (§3): the places a duck's models come from, and the one thing that decides how a turn
  * on a duck runs. A provider names the driver that runs a duck on it, so a duck carries no driver
@@ -108,4 +110,78 @@ export interface ProviderRegistry {
   search(query: string): Promise<RegistryEntry[]>
   install(entryId: string): Promise<void>
   remove(entryId: string): Promise<void>
+}
+
+/**
+ * The verbs a source may carry (§3). `scan` finds agents on this computer, `registry` installs them
+ * from a catalogue; the other two are the controls on a provider's own page. The page draws a
+ * control only when the verb behind it is here, so it never shows one that does nothing.
+ */
+export const PROVIDER_VERBS = ["scan", "registry", "restart", "checkUpdate"] as const
+export type ProviderVerb = (typeof PROVIDER_VERBS)[number]
+
+/** A provider source as the page sees it (§3): the providers it lists now, and the verbs it carries. */
+export interface ProviderSourceInfo {
+  id: string
+  /**
+   * The provider ids it lists. The first source to list an id owns it, so the verbs behind that row
+   * are the ones here and not another source's.
+   */
+  providers: string[]
+  verbs: ProviderVerb[]
+}
+
+/** What `providers.list` answers (§3): every provider the sources offer now, and the sources behind them. */
+export interface ProviderCatalog {
+  providers: Provider[]
+  sources: ProviderSourceInfo[]
+}
+
+/** The verbs behind one provider: those of the source that lists it (§3). */
+export function providerVerbs(catalog: ProviderCatalog, providerId: string): ProviderVerb[] {
+  return catalog.sources.find((source) => source.providers.includes(providerId))?.verbs ?? []
+}
+
+/** Whether any loaded source carries a verb; a block built on one is drawn only when this is true (§3). */
+export function hasProviderVerb(catalog: ProviderCatalog, verb: ProviderVerb): boolean {
+  return catalog.sources.some((source) => source.verbs.includes(verb))
+}
+
+/**
+ * The providers a picker offers (§3): those whose settings entry leaves them on, each with the models
+ * it leaves visible. Every model picker filters through here, so none offers a provider switched off
+ * or a model the person hid.
+ */
+export function pickableProviders(
+  providers: readonly Provider[],
+  settings: Settings | undefined,
+): Provider[] {
+  if (settings === undefined) return [...providers]
+  const shown: Provider[] = []
+  for (const provider of providers) {
+    const entry = providerEntry(settings, provider.id)
+    if (!entry.enabled) continue
+    const hidden = new Set(entry.hiddenModels)
+    shown.push(
+      hidden.size === 0
+        ? provider
+        : { ...provider, models: provider.models.filter((model) => !hidden.has(model.id)) },
+    )
+  }
+  return shown
+}
+
+/**
+ * The model ids a provider's entry hides after showing or hiding some of them (§3): showing takes an
+ * id off the list, hiding puts it on, and an id the provider no longer lists stays as it was. The
+ * row switch and "Hide all" are the same call, one id or every id.
+ */
+export function hiddenIdsAfter(
+  hidden: readonly string[],
+  ids: readonly string[],
+  hide: boolean,
+): string[] {
+  const changed = new Set(ids)
+  const kept = hidden.filter((id) => !changed.has(id))
+  return hide ? [...kept, ...ids] : kept
 }

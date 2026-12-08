@@ -1,8 +1,10 @@
 import type {
   FoundProvider,
   Provider,
+  ProviderCatalog,
   ProviderRegistry,
   ProviderSource,
+  ProviderVerb,
   ProviderVersion,
   RegistryEntry,
 } from "@duck/contracts"
@@ -15,21 +17,61 @@ import { CommandRefusedError } from "../client/commands"
  * to the source that owns the provider, as `market.*` is sent to the source that lists the row.
  */
 
+/** A source's verbs, in one fixed order, so every page draws the same controls in the same places (§3). */
+function verbsOf(source: ProviderSource): ProviderVerb[] {
+  const verbs: ProviderVerb[] = []
+  if (source.scan !== undefined) verbs.push("scan")
+  if (source.registry !== undefined) verbs.push("registry")
+  if (source.restart !== undefined) verbs.push("restart")
+  if (source.checkUpdate !== undefined) verbs.push("checkUpdate")
+  return verbs
+}
+
+/**
+ * The whole answer to `providers.list` (§3): every provider the sources offer now, and each source
+ * with the ids it lists and the verbs it carries. A control is drawn from a verb, so the page cannot
+ * learn which ones exist from the rows alone.
+ *
+ * A row two sources list belongs to the first, as a row two sources list answers once, so its verbs
+ * are that source's. A source that cannot list contributes none: one broken source must not empty
+ * the page, or stop a duck from resolving its provider.
+ */
+export async function catalogOf(
+  sources: readonly ProviderSource[],
+  report: (sourceId: string, error: unknown) => void,
+): Promise<ProviderCatalog> {
+  const catalog: ProviderCatalog = { providers: [], sources: [] }
+  const seen = new Set<string>()
+  for (const source of sources) {
+    let listed: readonly Provider[]
+    try {
+      listed = await source.list()
+    } catch (error) {
+      report(source.id, error)
+      continue
+    }
+    const owned: string[] = []
+    for (const row of listed) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      catalog.providers.push(row)
+      owned.push(row.id)
+    }
+    catalog.sources.push({ id: source.id, providers: owned, verbs: verbsOf(source) })
+  }
+  return catalog
+}
+
 /**
  * Every provider the sources offer, in load order, one row per id so a provider two sources list
  * answers once. A source that cannot list contributes none: one broken source must not empty the
  * page, or stop a duck from resolving its provider.
  */
-export function listProviders(
+export async function listProviders(
   sources: readonly ProviderSource[],
-  report?: (sourceId: string, error: unknown) => void,
+  report: (sourceId: string, error: unknown) => void = () => {},
 ): Promise<Provider[]> {
-  return fromSources(
-    sources,
-    report ?? (() => {}),
-    (source) => source.list(),
-    (row) => row.id,
-  )
+  return (await catalogOf(sources, report)).providers
 }
 
 /**
@@ -73,8 +115,11 @@ export interface ProviderOptions {
 }
 
 export interface Providers {
-  /** "Connected" and "Other providers": every provider, with the models and status it reports now. */
-  list(): Promise<Provider[]>
+  /**
+   * "Connected", "Other providers" and the verbs behind them: every provider with the models and
+   * status it reports now, and each source with what it lists and can do.
+   */
+  catalog(): Promise<ProviderCatalog>
   /** "Found on this computer": what the sources that can look around found, from all of them. */
   scan(): Promise<FoundProvider[]>
   registrySearch(query: string): Promise<RegistryEntry[]>
@@ -114,7 +159,7 @@ export function openProviders(options: ProviderOptions): Providers {
   }
 
   return {
-    list: () => listProviders(options.sources(), options.report),
+    catalog: () => catalogOf(options.sources(), options.report),
     async scan() {
       return fromSources(
         options.sources(),
