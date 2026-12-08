@@ -1,7 +1,7 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
+  COMMAND_TIMEOUT_MS,
   EVENT_PAYLOAD_SCHEMAS,
-  MessagePartSchema,
   ReplyFrameSchema,
   WIRE_VERSION,
   WireFrameSchema,
@@ -12,8 +12,6 @@ import {
   type ReplyError,
   type WireEvent,
 } from "@duck/contracts"
-
-import { z } from "zod"
 
 /**
  * The browser's side of §11: one WebSocket, an `auth` frame first, a snapshot
@@ -58,6 +56,9 @@ type Settled = { payload?: unknown; error?: ReplyError }
 /** A command that never reached a live socket fails instead of hanging (§11). */
 const OFFLINE: ReplyError = { code: "offline", message: "the core is not connected" }
 
+/** A command whose reply never came is given up on rather than waited on forever (§11). */
+const TIMED_OUT: ReplyError = { code: "timeout", message: "the core did not answer in time" }
+
 export interface LinkOptions {
   url: string
   token: string
@@ -80,47 +81,51 @@ type Inbound =
   | { kind: "reply"; id: string; payload: unknown; error?: ReplyError }
 
 /**
- * A live part as the client reads it: the slot the part will keep in the message
- * the turn posts, or none when the core has not named one yet and the part
- * appends. The contract requires the slot; this reads both while the core is
- * behind it (§11).
- */
-const LIVE_PART = z.object({
-  roomId: z.string().min(1),
-  duckId: z.string().min(1),
-  turnId: z.string().min(1),
-  slot: z.number().int().nonnegative().optional(),
-  part: MessagePartSchema,
-})
-
-/**
  * The core and these contracts are being changed side by side (§11): a snapshot
- * may arrive without the plugin views, and a live part keyed by the duck's
- * conversation instead of by room, duck and slot. Both shapes are read here —
- * the one place a frame enters the client — and this goes away once the core
- * sends what the contracts name.
+ * may arrive without the plugin views. Both shapes are read here — the one
+ * place a frame enters the client — and this goes away once the core sends what
+ * the contracts name.
  */
 function normalize(name: string, payload: unknown): unknown {
+  if (name !== "snapshot") return payload
   if (typeof payload !== "object" || payload === null) return payload
-  const held = payload as Record<string, unknown>
-  if (name === "snapshot") {
-    return { views: [], capabilities: [], tabTypes: [], renderers: [], ...held }
-  }
-  if (name !== "progress" || typeof held.roomId === "string") return held
-  const conversationId = held.conversationId
-  if (typeof conversationId !== "string") return held
-  const [roomId, duckId] = conversationId.split("#")
-  if (roomId === undefined || duckId === undefined) return held
-  return { roomId, duckId, turnId: conversationId, part: held.part }
+  return { views: [], capabilities: [], tabTypes: [], renderers: [], ...(payload as Record<string, unknown>) }
 }
 
-function decode(raw: unknown): Inbound | undefined {
-  if (typeof raw !== "string") return undefined
+/** Names a frame the client would not read, and answers what a refusal is (§11). */
+type Refuse = (reason: string) => undefined
+
+/**
+ * Names a frame the client would not read (§11). Nothing on screen shows one, so the log is the
+ * only place a producer sending the wrong shape can be found — and a running turn sends one
+ * frame per part, so the same refusal would be written once per part. One line per kind is
+ * enough to find the producer; the name goes in it, never the payload, which can be large and
+ * can hold what a duck wrote.
+ */
+function refusals(): Refuse {
+  const named = new Set<string>()
+  return (reason) => {
+    if (named.has(reason)) return undefined
+    named.add(reason)
+    console.warn(`dropped a frame the wire contract will not read: ${reason}`)
+    return undefined
+  }
+}
+
+/** The type a frame claims, for a frame too malformed to read: how a broken producer is found. */
+function claimedType(value: unknown): string {
+  if (typeof value !== "object" || value === null) return "a frame that is not an object"
+  const type = (value as Record<string, unknown>).type
+  return typeof type === "string" ? `a "${type}" frame` : "a frame with no type"
+}
+
+function decode(raw: unknown, refuse: Refuse): Inbound | undefined {
+  if (typeof raw !== "string") return refuse("a frame that is not text")
   let value: unknown
   try {
     value = JSON.parse(raw)
   } catch {
-    return undefined
+    return refuse("a frame that is not JSON")
   }
 
   const reply = ReplyFrameSchema.safeParse(value)
@@ -132,12 +137,12 @@ function decode(raw: unknown): Inbound | undefined {
   }
 
   const frame = WireFrameSchema.safeParse(value)
-  if (!frame.success) return undefined
+  if (!frame.success) return refuse(claimedType(value))
   const name = frame.data.type
-  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return undefined
-  const schema = name === "progress" ? LIVE_PART : EVENT_PAYLOAD_SCHEMAS[name as EventName]
-  const payload = (schema as z.ZodTypeAny).safeParse(normalize(name, frame.data.payload))
-  if (!payload.success) return undefined
+  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return refuse(`an event type the contract has no payload for: "${name}"`)
+  const schema = EVENT_PAYLOAD_SCHEMAS[name as EventName]
+  const payload = schema.safeParse(normalize(name, frame.data.payload))
+  if (!payload.success) return refuse(`a "${name}" payload the contract will not carry`)
   return {
     kind: "event",
     event: { v: WIRE_VERSION, type: name, id: frame.data.id, payload: payload.data } as WireEvent,
@@ -156,6 +161,9 @@ export function openLink(options: LinkOptions): Link {
   let closed = false
   let cancelRetry: (() => void) | undefined
   let authed = false
+  // One link's own log once per kind: a producer that streams refusals is named by the
+  // connection it broke, and a fresh link starts its own account of what it has said (§11).
+  const refuse = refusals()
   const pending = new Map<string, (settled: Settled) => void>()
 
   let nextId = 0
@@ -194,7 +202,7 @@ export function openLink(options: LinkOptions): Link {
       )
     }
     next.onmessage = (message) => {
-      const inbound = decode(message.data)
+      const inbound = decode(message.data, refuse)
       if (inbound === undefined) return
       if (inbound.kind === "event") {
         options.onEvent(inbound.event)
@@ -233,7 +241,14 @@ export function openLink(options: LinkOptions): Link {
       nextId += 1
       const id = `${command}-${nextId}`
       const waiting = Promise.withResolvers<Reply<K>>()
+      // The wait ends on a reply, on a close, or here: a reply lost on a live socket is a failure
+      // the caller can see, not a promise nothing ever settles (§11).
+      const deadline = timer.after(COMMAND_TIMEOUT_MS, () => {
+        pending.delete(id)
+        waiting.resolve({ ok: false, error: TIMED_OUT })
+      })
       pending.set(id, (settled) => {
+        deadline()
         if (settled.error) {
           waiting.resolve({ ok: false, error: settled.error })
           return

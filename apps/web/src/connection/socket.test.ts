@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { WIRE_VERSION, type WireEvent } from "@duck/contracts"
 
 import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
@@ -150,5 +150,140 @@ describe("openLink", () => {
     expect(await waiting).toEqual({ ok: true, payload: { matches: [] } })
     expect(pending).toHaveLength(0)
     link.close()
+  })
+
+  test("a command in flight fails as offline when the socket closes", async () => {
+    const { link, sockets } = harness()
+    sockets[0]!.open()
+
+    const waiting = link.request("files.search", { roomId: "one-pass", query: "ma" })
+    link.close()
+
+    // Nothing may be left hanging when the one socket that could answer goes away.
+    expect(await waiting).toMatchObject({ ok: false, error: { code: "offline" } })
+  })
+
+  test("a command nothing answers is given up on rather than waited on forever", async () => {
+    const { link, sockets, pending } = harness()
+    sockets[0]!.open()
+
+    const waiting = link.request("settings.get", {})
+    // Every command in flight carries a deadline, so a lost reply cannot strand the caller.
+    expect(pending).toHaveLength(1)
+    pending[0]!.callback()
+
+    expect(await waiting).toMatchObject({ ok: false, error: { code: "timeout" } })
+    link.close()
+  })
+
+  test("a live part reaches the listener at the slot the frame names", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    const payload = {
+      roomId: "room_1",
+      duckId: "loop",
+      turnId: "turn_1",
+      slot: 2,
+      part: { type: "text", text: "half written" },
+    }
+    socket.deliver({ v: WIRE_VERSION, type: "progress", id: "p1", payload })
+
+    // The part is passed through as the core wrote it: same room, same slot, same
+    // part — the client places it, and never recolours what it read.
+    const delivered = events[0]?.payload as { roomId?: string; slot?: number; part?: unknown }
+    expect(events).toHaveLength(1)
+    expect(events[0]?.type).toBe("progress")
+    expect(delivered.roomId).toBe("room_1")
+    expect(delivered.slot).toBe(2)
+    expect(delivered.part).toEqual({ type: "text", text: "half written" })
+    link.close()
+  })
+
+  test("a progress payload the contract would not carry is dropped", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    // The older shape, keyed by the duck's conversation instead of by room and duck.
+    socket.deliver({
+      v: WIRE_VERSION,
+      type: "progress",
+      id: "p1",
+      payload: { conversationId: "room_1#loop", part: { type: "text", text: "half written" } },
+    })
+    // The contract names the slot a part will keep; a frame that names none is not one.
+    socket.deliver({
+      v: WIRE_VERSION,
+      type: "progress",
+      id: "p2",
+      payload: {
+        roomId: "room_1",
+        duckId: "loop",
+        turnId: "turn_1",
+        part: { type: "text", text: "half written" },
+      },
+    })
+
+    expect(events).toHaveLength(0)
+    link.close()
+  })
+
+  test("a frame the contract will not read is named in the log, once per kind", () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    const warned = spyOn(console, "warn")
+    try {
+      // Nothing on screen shows a dropped frame, so the log is the one place a broken
+      // producer can be found. The type names it; the payload it carried does not reach
+      // the log, which is what keeps a malformed frame from being printed in full (§11).
+      const bad = { v: WIRE_VERSION, type: "patch", payload: { changes: "nope" } }
+      socket.deliver(bad)
+      socket.deliver(bad)
+
+      expect(warned).toHaveBeenCalledTimes(1)
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said.every((line) => line.includes("patch"))).toBe(true)
+      expect(said.some((line) => line.includes("nope"))).toBe(false)
+    } finally {
+      warned.mockRestore()
+      link.close()
+    }
+  })
+
+  test("a producer that streams frames the contract refuses is named once per kind", () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    const warned = spyOn(console, "warn")
+    try {
+      // One frame per part is what a running turn sends, so the same refusal arrives with
+      // every part of it: the log names the kind once instead of once per part (§11).
+      const badProgress = {
+        v: WIRE_VERSION,
+        type: "progress",
+        payload: {
+          roomId: "room_1",
+          duckId: "loop",
+          turnId: "turn_1",
+          part: { type: "text", text: "half written" },
+        },
+      }
+      for (let part = 0; part < 50; part += 1) socket.deliver(badProgress)
+      // A second kind is a second line: it is another producer that has to be found.
+      socket.deliver({ v: WIRE_VERSION, type: "patch", payload: { changes: "nope" } })
+
+      expect(warned).toHaveBeenCalledTimes(2)
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said.filter((line) => line.includes('"progress"'))).toHaveLength(1)
+      expect(said.filter((line) => line.includes('"patch"'))).toHaveLength(1)
+    } finally {
+      warned.mockRestore()
+      link.close()
+    }
   })
 })

@@ -869,6 +869,23 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     },
   },
   {
+    kind: "duck-memory",
+    id: "duck",
+    version: 1,
+    body: {
+      duckId: "duck",
+      entries: [
+        { id: "m-bun", text: "Use Bun for package scripts.", at: Date.UTC(2026, 11, 6, 12), source: "manual" },
+        {
+          id: "m-updates",
+          text: "The user prefers short progress updates with the result first.",
+          at: Date.UTC(2026, 11, 5, 12),
+          source: "learned",
+        },
+      ],
+    },
+  },
+  {
     kind: "duck-spec",
     id: "duck-spec/syntax",
     version: 1,

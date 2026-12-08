@@ -27,7 +27,12 @@ export interface FileSnapshot {
   binary?: boolean
 }
 
-/** Reads one watched path — absolute, the way a watch list names it — or reports it as gone. */
+/**
+ * Reads one watched path — absolute, the way a watch list names it — or reports it as gone.
+ * Only a path that is not there is gone: a stat that fails for any other reason (a denied
+ * folder, a loop) leaves the file's state unknown, and the failure travels to the caller
+ * rather than being read as a deletion nothing on disk supports (§4).
+ */
 export async function snapshot(path: string): Promise<FileSnapshot> {
   let size: number
   let mtimeMs: number
@@ -36,7 +41,9 @@ export async function snapshot(path: string): Promise<FileSnapshot> {
     if (!info.isFile()) return { exists: false, hash: "", size: 0 }
     size = info.size
     mtimeMs = info.mtimeMs
-  } catch {
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error
     return { exists: false, hash: "", size: 0 }
   }
   if (size > MAX_DIFF_FILE_BYTES) {

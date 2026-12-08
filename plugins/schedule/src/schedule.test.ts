@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { SCHEDULE_MIN_INTERVAL_MS, dueSince, nextDue, parseEvery, type Every } from "./schedule"
+import { SCHEDULE_MIN_INTERVAL_MS, lastDue, nextDue, parseEvery, type Every } from "./schedule"
 import { scheduleTrigger } from "./trigger"
-
 const MINUTE = 60_000
 
 /** One `every` the fixtures assume the contract accepts; a refusal is a broken fixture. */
@@ -74,16 +73,23 @@ describe("nextDue", () => {
   })
 })
 
-describe("dueSince", () => {
+describe("lastDue", () => {
   test("one window gone by is a window, half of one is not", () => {
     const interval = every("5m")
-    expect(dueSince(interval, 0, 5 * MINUTE)).toBe(true)
-    expect(dueSince(interval, 0, 5 * MINUTE - 1)).toBe(false)
+    expect(lastDue(interval, 0, 5 * MINUTE)).toBe(5 * MINUTE)
+    expect(lastDue(interval, 0, 5 * MINUTE - 1)).toBeUndefined()
   })
 
-  test("however many windows were slept through, the answer is still one window", () => {
+  test("however many windows were slept through, the answer is the last one", () => {
     const interval = every("5m")
-    expect(dueSince(interval, 0, 50 * MINUTE)).toBe(true)
+    expect(lastDue(interval, 0, 50 * MINUTE)).toBe(50 * MINUTE)
+  })
+
+  test("a cron expression answers the newest window it came due at", () => {
+    const cron = every("0 9 * * 1")
+    const at = new Date(2026, 0, 12, 9, 30, 0).getTime()
+    const due = lastDue(cron, new Date(2026, 0, 5, 8, 0, 0).getTime(), at)
+    expect(due).toBe(new Date(2026, 0, 12, 9, 0, 0).getTime())
   })
 })
 

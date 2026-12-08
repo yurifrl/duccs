@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "duck-legion",
+      "name": "ducc",
       "devDependencies": {
         "@types/bun": "1.4.5",
         "typescript": "7.0.2",
@@ -44,7 +44,7 @@
         "@earendil-works/pi-ai": "1.8.0",
       },
       "devDependencies": {
-        "zod": "4.6.7",
+        "@duck/plugin-capabilities": "0.0.0",
       },
     },
     "packages/contracts": {
@@ -59,8 +59,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@duck/contracts": "0.0.0",
-      },
-      "devDependencies": {
         "zod": "4.6.7",
       },
     },
@@ -87,6 +85,7 @@
         "zod": "4.6.7",
       },
       "devDependencies": {
+        "@happy-dom/global-registrator": "21.0.4",
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
         "react": "19.3.1",
@@ -103,6 +102,10 @@
         "@duck/contracts": "0.0.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@duck/plugin-render-json-render": "0.0.0",
+        "@duck/plugin-render-openui": "0.0.0",
       },
     },
     "plugins/driver-claude": {

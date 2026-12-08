@@ -44,7 +44,7 @@ async function store(): Promise<TestStore> {
     roomLog,
     hooks: createHookBus({ log: quietLogger() }),
     // The app's own data folder, which none of these lists names (§12).
-    dataDir: "/Users/you/Library/Application Support/Duck Legion",
+    dataDir: "/Users/you/Library/Application Support/DUCC",
     log: quietLogger(),
     fanOut: async () => {},
     tabIds: async () => [],

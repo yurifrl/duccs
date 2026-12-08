@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -302,6 +302,29 @@ describe("the watcher task", () => {
 
     expect(cards(port).map((settle) => settle.roomId)).toEqual(["around"])
     expect(cards(port)[0]?.change.path).toBe(join(elsewhere, "a.txt"))
+    stop()
+  })
+
+  test("a file it cannot stat is reported, and never recorded as a deletion", async () => {
+    const dir = tempDir()
+    const file = join(dir, "a.txt")
+    writeFileSync(file, "one\n")
+    const port = createFakePort()
+    port.watchRoom("room", [join(dir, "*.txt")])
+    const stop = start(port)
+
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+
+    // A symlink pointing at itself fails every stat for a reason that is not the file being
+    // gone, so the change is skipped: nothing wakes, and the room still remembers the file.
+    rmSync(file)
+    symlinkSync("a.txt", file)
+    await port.waitFor(() => port.reports.length === 1, "the read failure")
+
+    expect(port.reports.map((report) => report.context)).toEqual([`read ${file}`])
+    expect(cards(port)).toHaveLength(0)
+    expect(port.settled.map((settle) => settle.kind)).toEqual(["unchanged"])
+    expect(port.states.get("room")?.files.map((recorded) => recorded.path)).toEqual([file])
     stop()
   })
 })

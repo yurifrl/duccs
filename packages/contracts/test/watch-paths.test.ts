@@ -274,7 +274,7 @@ describe("watchedPath", () => {
 
 describe("isInternal", () => {
   test("names the app's own data folder and what is under it, and nothing else", () => {
-    const dataDir = join(homedir(), "Library", "Application Support", "Duck Legion")
+    const dataDir = join(homedir(), "Library", "Application Support", "DUCC")
     expect(isInternal(dataDir, dataDir)).toBe(true)
     expect(isInternal(dataDir, join(dataDir, "duck.db"))).toBe(true)
     expect(isInternal(dataDir, join(dataDir, "rooms", "a.json"))).toBe(true)

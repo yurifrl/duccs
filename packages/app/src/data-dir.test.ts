@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { resolveDataDir } from "./data-dir"
 
-const APP = "Duck Legion"
+const APP = "DUCC"
 
 describe("resolveDataDir", () => {
   test("takes the folder DUCK_DATA_DIR names, so a test or a second install points elsewhere", () => {
@@ -26,9 +26,9 @@ describe("resolveDataDir", () => {
 
   test("uses XDG_DATA_HOME on other platforms, and the home folder's share when it is unset", () => {
     expect(resolveDataDir({ XDG_DATA_HOME: "/home/u/.share" }, "linux")).toBe(
-      join("/home/u/.share", "duck-legion"),
+      join("/home/u/.share", "ducc"),
     )
-    expect(resolveDataDir({}, "linux")).toBe(join(homedir(), ".local", "share", "duck-legion"))
+    expect(resolveDataDir({}, "linux")).toBe(join(homedir(), ".local", "share", "ducc"))
   })
 
   test("names one place for one user, so the app never keeps data in a project folder", () => {

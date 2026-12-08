@@ -18,6 +18,29 @@ import type { CommandPayloads, CommandReplies, PluginCommandName } from "./wire"
  * engine's transaction.
  */
 
+export type LogLevel = "debug" | "info" | "warn" | "error"
+
+/** One line a logger wrote; `data` carries whatever the caller attaches (§11). */
+export interface LogEntry {
+  level: LogLevel
+  scope: string
+  message: string
+  at: number
+  data?: Record<string, unknown>
+}
+
+/**
+ * The log a plugin writes to (§2, §11): the core's own log, with the scope already set to the
+ * plugin's id, so every entry a plugin writes is read back as that plugin's. The ring the core
+ * keeps, and where each entry also goes, stay the core's business; a plugin only writes lines.
+ */
+export interface LogPort {
+  debug(message: string, data?: Record<string, unknown>): void
+  info(message: string, data?: Record<string, unknown>): void
+  warn(message: string, data?: Record<string, unknown>): void
+  error(message: string, data?: Record<string, unknown>): void
+}
+
 /** One duck call a tool asks the core to run (§5). */
 export interface DuckCallRequest {
   roomId: string

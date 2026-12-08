@@ -12,6 +12,7 @@ import {
   type TaskDefinition,
 } from "@duck/contracts"
 import {
+  isFolder,
   isInternal,
   type RoomWatchRules,
   roomRules,
@@ -184,6 +185,21 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
    * forgotten, and no card is posted (§4). A file already remembered keeps its record, so a save
    * that has not settled yet is still a change.
    */
+  /**
+   * One path as it is now, or nothing when it cannot be read: a stat that fails for a reason
+   * other than the file being gone is reported, and the caller skips the change instead of
+   * recording the file as deleted (§4).
+   */
+  async function readPath(path: string): Promise<FileSnapshot | undefined> {
+    try {
+      return await snapshot(path)
+    } catch (error) {
+      port.report(`read ${path}`, error)
+      return undefined
+    }
+  }
+
+  /** The first start of a watch: every matching file is recorded whole, and no card is posted (§4). */
   async function recordBaseline(room: RoomRuntime): Promise<void> {
     const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
     const files = new Map<string, RecordedFile>()
@@ -193,8 +209,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
         files.set(path, known)
         continue
       }
-      const snap = await snapshot(path)
-      if (!snap.exists) continue
+      const snap = await readPath(path)
+      if (snap === undefined || !snap.exists) continue
       files.set(path, recordedFrom(path, snap))
       if (snap.mtimeMs !== undefined) room.written.set(path, snap.mtimeMs)
     }
@@ -244,8 +260,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     const seen = new Set(paths)
     const changed: DiscoveredChange[] = []
     for (const path of paths) {
-      const snap = await snapshot(path)
-      if (!snap.exists) continue
+      const snap = await readPath(path)
+      if (snap === undefined || !snap.exists) continue
       const before = room.files.get(path)
       if (before === undefined) {
         // A file that appeared while the window was closed is a change too; it is recorded whole.
@@ -282,7 +298,13 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     at: number,
     runningCard: string | undefined,
   ): Promise<void> {
-    const snap = await snapshot(path)
+    const snap = await readPath(path)
+    if (snap === undefined) {
+      // The file's state is unknown, so nothing is recorded and nothing wakes: the running card
+      // is dropped as unchanged, and the failure is already reported (§4).
+      await port.settleCard({ kind: "unchanged", roomId: room.roomId, at, runningCard })
+      return
+    }
     const before = room.files.get(path)
     if (!snap.exists) {
       if (before === undefined || before.hash === "") {
@@ -459,8 +481,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     await Bun.sleep(0)
     for (const path of await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)) {
       if (room.files.has(path) || grouping.pending(room.roomId, path)) continue
-      const snap = await snapshot(path)
-      if (snap.exists) room.files.set(path, recordedFrom(path, snap))
+      const snap = await readPath(path)
+      if (snap?.exists) room.files.set(path, recordedFrom(path, snap))
     }
     await saveState(room)
   }
@@ -495,8 +517,11 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     // else now, so they are compiled again and the folder is watched itself (§4).
     rebuildRules()
     // A folder appearing is the mkdir behind a save, never the save: only a file is a change,
-    // and a path that is gone still counts, so a missing entry is not filtered out here (§4).
-    if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) return
+    // and a path that is gone still counts, so a missing entry is not filtered out here. A stat
+    // that resolves to anything else — a file, or an entry this process may not resolve at all —
+    // is not a folder, so the path goes on to be read, where a failed read is reported rather
+    // than recorded as a deletion (§4).
+    if (isFolder(path)) return
     const at = Date.now()
     if (!ready) {
       early.push({ path, at })

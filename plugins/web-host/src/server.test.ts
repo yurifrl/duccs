@@ -17,7 +17,7 @@ function folder(): string {
 function appBuild(root: string): string {
   const dist = join(root, "dist")
   mkdirSync(join(dist, "assets"), { recursive: true })
-  writeFileSync(join(dist, "index.html"), "<h1>duck legion</h1>")
+  writeFileSync(join(dist, "index.html"), "<h1>ducc</h1>")
   writeFileSync(join(dist, "assets", "app.js"), "export const ready = true")
   return dist
 }
@@ -57,7 +57,7 @@ describe("web host", () => {
     const entry = await fetch(`${host.origin}/`)
     expect(entry.status).toBe(200)
     expect(entry.headers.get("content-type")).toContain("text/html")
-    expect(await entry.text()).toContain("duck legion")
+    expect(await entry.text()).toContain("ducc")
 
     const asset = await fetch(`${host.origin}/assets/app.js`)
     expect(asset.status).toBe(200)

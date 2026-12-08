@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, type Capability, type Tool } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
-import { type DocsFetch, createDocCache } from "./cache"
+import { type DocsFetch, createDocCache, fetchHtml } from "./cache"
 import { createDocsCapability } from "./index"
 
 const PAGE =
@@ -207,5 +207,31 @@ describe("the docs prompt", () => {
       typeof capability.promptSection === "function" ? capability.promptSection({}) : capability.promptSection
 
     expect(text).toContain("no documentation sources")
+  })
+})
+
+/**
+ * The docs tools' real network call: a page comes back as its words, and a
+ * non-2xx answer is a failure rather than a page. A fix may change how the call
+ * is bounded (§F14), and these two answers stay what a duck sees either way.
+ */
+describe("fetchHtml", () => {
+  test("answers a page with its words, and a non-2xx answer with a failure", async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = (() =>
+      Promise.resolve(new Response(PAGE, { status: 200 }))) as unknown as typeof fetch
+    try {
+      expect(await fetchHtml("https://docs.example.com/page")).toContain("Configure a source")
+    } finally {
+      globalThis.fetch = real
+    }
+
+    const gone = () => Promise.resolve(new Response("gone", { status: 500 }))
+    globalThis.fetch = gone as unknown as typeof fetch
+    try {
+      await expect(fetchHtml("https://docs.example.com/page")).rejects.toThrow("500")
+    } finally {
+      globalThis.fetch = real
+    }
   })
 })

@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 /// The one line the core prints when it is ready (§1): its address, with the
 /// token the socket handshake wants carried in the query (§11).
-pub const LAUNCH_PREFIX: &str = "duck legion: ";
+pub const LAUNCH_PREFIX: &str = "ducc: ";
 
 /// The query parameter that carries the launch token (§11).
 pub const TOKEN_PARAM: &str = "token";
@@ -101,7 +101,7 @@ mod tests {
     use super::*;
     use std::ffi::OsStr;
 
-    const LINE: &str = "duck legion: http://127.0.0.1:51234/?token=a1b2c3\n";
+    const LINE: &str = "ducc: http://127.0.0.1:51234/?token=a1b2c3\n";
 
     fn args(command: &Command) -> Vec<String> {
         command
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn reads_the_token_from_a_query_with_other_parameters() {
-        let line = "duck legion: http://127.0.0.1:9/?room=app&token=t0k&x=1";
+        let line = "ducc: http://127.0.0.1:9/?room=app&token=t0k&x=1";
         assert_eq!(launch_of(line).map(|launch| launch.token), Some("t0k".to_string()));
     }
 
@@ -134,14 +134,14 @@ mod tests {
         assert_eq!(launch_of("plugins: web-host, watcher\n"), None);
         assert_eq!(launch_of("plugin refused: watcher (load): boom\n"), None);
         assert_eq!(launch_of("the web app is not built: run `bun run build:web`\n"), None);
-        assert_eq!(launch_of("duck legion: http://127.0.0.1:51234/\n"), None);
-        assert_eq!(launch_of("duck legion: http://127.0.0.1:51234/?token=\n"), None);
-        assert_eq!(launch_of("duck legion: http://10.0.0.2:51234/?token=a1b2c3\n"), None);
+        assert_eq!(launch_of("ducc: http://127.0.0.1:51234/\n"), None);
+        assert_eq!(launch_of("ducc: http://127.0.0.1:51234/?token=\n"), None);
+        assert_eq!(launch_of("ducc: http://10.0.0.2:51234/?token=a1b2c3\n"), None);
     }
 
     #[test]
     fn finds_the_line_among_the_rest() {
-        let output = "plugins: web-host\nplugin refused: x (load): boom\nduck legion: http://127.0.0.1:7/?token=zz\nplugins: web-host\n";
+        let output = "plugins: web-host\nplugin refused: x (load): boom\nducc: http://127.0.0.1:7/?token=zz\nplugins: web-host\n";
         assert_eq!(launch_in(output).map(|launch| launch.token), Some("zz".to_string()));
         assert_eq!(launch_in("plugins: web-host\n"), None);
     }

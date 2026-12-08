@@ -8,13 +8,13 @@ import { resolve } from "node:path"
 export const SHELL_BIN_DIR = resolve(import.meta.dir, "../../bin")
 
 /**
- * The environment name for a mount (§7): `/work` is `RUBBER_DUCK_WORK`, `/skills/node-docs` is
- * `RUBBER_DUCK_SKILLS_NODE_DOCS`. A shell cannot read a `/` in a name, so every run of characters
+ * The environment name for a mount (§7): `/work` is `DUCC_WORK`, `/skills/node-docs` is
+ * `DUCC_SKILLS_NODE_DOCS`. A shell cannot read a `/` in a name, so every run of characters
  * that is not alphanumeric becomes one `_`.
  */
 export function mountEnvName(mount: string): string {
   const name = mount.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase()
-  return `RUBBER_DUCK_${name}`
+  return `DUCC_${name}`
 }
 
 /**

@@ -267,7 +267,7 @@ describe("transport constants", () => {
   test("a duck's memories are their own write, because they are not part of its spec (§3, §11)", () => {
     const payload = COMMAND_PAYLOAD_SCHEMAS["duck.memory.set"].parse({
       duckId: "duck-1",
-      entries: [{ id: "m1", text: "keeps a turn under 10 ms", at: 10 }],
+      entries: [{ id: "m1", text: "keeps a turn under 10 ms", at: 10, source: "manual" }],
     })
     expect(payload.entries).toHaveLength(1)
   })
@@ -318,6 +318,7 @@ describe("the workshop and catalog commands", () => {
         capabilityDefaults: {},
         mcp: { servers: {} },
         saveFolders: {},
+        definitionFolders: [],
       },
       key: { provider: "anthropic", value: "sk-test" },
     })

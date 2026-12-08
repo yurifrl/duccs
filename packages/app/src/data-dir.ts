@@ -14,19 +14,19 @@ export function resolveDataDir(
   const named = env.DUCK_DATA_DIR
   if (named !== undefined && named !== "") return named
   if (platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "Duck Legion")
+    return join(homedir(), "Library", "Application Support", "DUCC")
   }
   if (platform === "win32") {
     const appData = env.APPDATA
     return join(
       appData !== undefined && appData !== "" ? appData : join(homedir(), "AppData", "Roaming"),
-      "Duck Legion",
+      "DUCC",
     )
   }
   const xdg = env.XDG_DATA_HOME
   return join(
     xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".local", "share"),
-    "duck-legion",
+    "ducc",
   )
 }
 

@@ -4,7 +4,7 @@ import { ProjectPathsSchema } from "@duck/contracts"
 
 import { type DialogResult, type DialogSpawner, dialogFor, filesPickHook, NO_DIALOG } from "./pick"
 
-const DATA = "/Users/you/Library/Application Support/Duck Legion"
+const DATA = "/Users/you/Library/Application Support/DUCC"
 
 /** The core services this hook reads, with the data folder no pick may name (§12). */
 const services = {

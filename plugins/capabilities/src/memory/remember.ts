@@ -11,8 +11,9 @@ export const rememberParameters = z.object({
 export const remember: Tool = {
   name: "remember",
   description:
-    "Keep one short fact for later turns. Use it for what you would otherwise re-derive: a " +
-    "decision, a name, a rule the person gave you. One fact per call.",
+    "Save one new memory: a short fact you will be given again on every later turn. Use it for " +
+    "what you would otherwise re-derive: a decision, a name, a rule the person gave you. One " +
+    "fact per call.",
   parameters: rememberParameters,
   afterCrash: "rerun",
   async execute(args, ctx): Promise<ToolResult> {
@@ -23,7 +24,7 @@ export const remember: Tool = {
       return { output: "Already remembered." }
     }
 
-    memory.entries.push({ id: crypto.randomUUID(), text, at: Date.now() })
+    memory.entries.push({ id: crypto.randomUUID(), text, at: Date.now(), source: "learned" })
     await writeMemory(ctx, memory)
     const kept = memory.entries.length
     return { output: `Remembered (${kept} fact${kept === 1 ? "" : "s"} kept).` }

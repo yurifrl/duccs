@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { fakePageCore } from "../html/testing"
+import { fetchText } from "./site"
 import { createSitePages } from "./site-pages"
 import { siteCore } from "./testing"
 
@@ -68,5 +69,53 @@ describe("site_pages", () => {
     await expect(createSitePages(async () => "").execute({}, core.context())).rejects.toThrow(
       "no website capability",
     )
+  })
+})
+
+/**
+ * The website tools' real network call: a page comes back as its words, and a
+ * non-2xx answer is a failure that names the address and the status. How the
+ * call is bounded is a fix's business (§F14); what a duck sees is these two.
+ */
+describe("fetchText", () => {
+  test("answers a page with its words, and a non-2xx answer with a failure naming both", async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = (() =>
+      Promise.resolve(new Response("page", { status: 200 }))) as unknown as typeof fetch
+    try {
+      expect(await fetchText("https://walk.example/docs/walk")).toBe("page")
+    } finally {
+      globalThis.fetch = real
+    }
+
+    globalThis.fetch = (() =>
+      Promise.resolve(new Response("gone", { status: 404 }))) as unknown as typeof fetch
+    try {
+      await expect(fetchText("https://walk.example/docs/gone")).rejects.toThrow(
+        "https://walk.example/docs/gone answered 404.",
+      )
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+
+  test("asks within the policy both read tools share: redirects followed, and a wait that ends", async () => {
+    const real = globalThis.fetch
+    let asked: { redirect?: RequestInit["redirect"]; signal?: AbortSignal | null } | undefined
+    globalThis.fetch = ((_url: string, init: RequestInit) => {
+      asked = { redirect: init.redirect, signal: init.signal }
+      return Promise.resolve(new Response("page", { status: 200 }))
+    }) as unknown as typeof fetch
+    try {
+      expect(await fetchText("https://walk.example/docs/walk")).toBe("page")
+    } finally {
+      globalThis.fetch = real
+    }
+
+    // One page is one bounded read whichever tool asked: the timeout and the redirect policy live
+    // in the helper the two callers share, so neither can drift out of it (§F14).
+    expect(asked?.redirect).toBe("follow")
+    expect(asked?.signal).toBeInstanceOf(AbortSignal)
+    expect(asked?.signal?.aborted).toBe(false)
   })
 })

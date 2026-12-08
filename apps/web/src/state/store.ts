@@ -74,13 +74,19 @@ export const EMPTY_HEADER: SnapshotHeader = {
 export type Store = {
   readonly documents: ReadonlyMap<DocumentKey, DocumentEnvelope>
   readonly header: SnapshotHeader
+  /**
+   * The document versions already named in the log, as `kind/id@version` (§11). A selector runs on
+   * every render, so a document the contract refuses is reported once here rather than once per
+   * read; it travels with the store because it records what was said, not what is shown.
+   */
+  readonly reported: Set<string>
 }
 
 export function keyOf(kind: DocumentKind, id: string): DocumentKey {
   return `${kind}/${id}`
 }
 
-export const EMPTY_STORE: Store = { documents: new Map(), header: EMPTY_HEADER }
+export const EMPTY_STORE: Store = { documents: new Map(), header: EMPTY_HEADER, reported: new Set() }
 
 /**
  * A snapshot replaces the store: the core just told us everything it holds. A
@@ -125,7 +131,9 @@ export function applySnapshot(
             : { definitionFolder: snapshot.definitionFolder }),
         }
       : previous.header
-  return { documents, header }
+  // A copy, so the store owns the record: `EMPTY_STORE` is the default a first snapshot replaces,
+  // and a shared set would carry one store's reports into another's log.
+  return { documents, header, reported: new Set(previous.reported) }
 }
 
 /** A patch merges, and a change older than what we hold is dropped (§11). */
@@ -137,7 +145,7 @@ export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): 
     if (held && held.version >= change.version) continue
     documents.set(key, change)
   }
-  return { documents, header: store.header }
+  return { documents, header: store.header, reported: new Set(store.reported) }
 }
 
 /**
@@ -159,7 +167,18 @@ function bodiesOfIn<K extends DocumentKind>(
     const parsed = schema.safeParse(document.body) as z.ZodSafeParseResult<
       z.infer<(typeof DOCUMENT_BODY_SCHEMAS)[K]>
     >
-    if (parsed.success) bodies.push(parsed.data)
+    if (parsed.success) {
+      bodies.push(parsed.data)
+      continue
+    }
+    // A row the contract will not read is left off the screen, so the log is the one place that
+    // can say a document arrived and was dropped. What it names is the key the report is kept
+    // under, so two refusals of one document read apart by their version (§11); a selector runs
+    // on every render, so one version is named once rather than once per read.
+    const version = `${document.kind}/${document.id}@${document.version}`
+    if (store.reported.has(version)) continue
+    store.reported.add(version)
+    console.warn(`dropped a ${document.kind} the contract will not read: ${version}`)
   }
   return bodies
 }
@@ -308,13 +327,5 @@ export function pluginsOf(store: Store): InstalledPlugin[] {
  * which is what `duck.rollback` reads (§3, §8).
  */
 export function duckVersions(store: Store, duckId: string): DuckSpec[] {
-  const versions: DuckSpec[] = []
-  for (const document of store.documents.values()) {
-    if (document.kind !== "duck-spec") continue
-    const prefix = `${duckId}@`
-    if (!document.id.startsWith(prefix)) continue
-    const parsed = DOCUMENT_BODY_SCHEMAS["duck-spec"].safeParse(document.body)
-    if (parsed.success) versions.push(parsed.data)
-  }
-  return versions
+  return bodiesOfIn(store, "duck-spec", (id) => id.startsWith(`${duckId}@`))
 }

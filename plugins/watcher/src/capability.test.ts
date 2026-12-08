@@ -7,7 +7,7 @@ import type { ToolContext, WatchList, WatchPort } from "@duck/contracts"
 import { watchTools } from "./capability"
 
 /** The app's own data folder, as a real install names it (§12). */
-const DATA = join(homedir(), "Library", "Application Support", "Duck Legion")
+const DATA = join(homedir(), "Library", "Application Support", "DUCC")
 
 /** The list one tool reads and writes; every other port call is the watcher's own (§4). */
 function portOver(paths: string[], onSet?: (list: WatchList) => void): WatchPort {
@@ -44,7 +44,7 @@ describe("watch_add", () => {
     const ctx = contextOver(portOver([], (list) => saved.push(list)))
 
     const result = await watchAdd.execute(
-      { paths: ["~/Library/Application Support/Duck Legion/duck.db"] },
+      { paths: ["~/Library/Application Support/DUCC/duck.db"] },
       ctx,
     )
 
