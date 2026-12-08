@@ -55,6 +55,14 @@ export const WIRE_SOCKET_PATH = "/ws"
 export const WIRE_TOKEN_PARAM = "token"
 
 /**
+ * The prefix of the one line the core prints when it is ready (§1). The line is
+ * `<prefix><url>`; the desktop shell reads it from the core's output and sends the
+ * window there, so the shell's copy is held to this one by a test.
+ */
+export const WIRE_LAUNCH_PREFIX = "ducc: "
+
+
+/**
  * Where a plugin's own files are served: `${PLUGIN_FILE_PATH}/<pluginId>/<path>`
  * (§2, §6). A view module's path is the manifest's `view`, resolved against the
  * plugin's folder.

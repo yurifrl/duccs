@@ -207,4 +207,31 @@ mod tests {
             assert!(!value.contains(&launch.token));
         }
     }
+
+    /// The launch line is written on both sides of a language boundary and no module is
+    /// shared between them: the core prints the prefix and names the token parameter, and
+    /// this shell reads both. The TypeScript declarations are read here, so a rename or a
+    /// new value on either side fails this test instead of leaving a shell that never
+    /// finds the line (§1, §11).
+    const WIRE_TS: &str = include_str!("../../../../packages/contracts/src/wire.ts");
+
+    fn ts_const(text: &str, name: &str) -> Option<String> {
+        let marker = format!("export const {name} = \"");
+        let line = text.lines().find(|line| line.contains(&marker))?;
+        Some(line.split_once(&marker)?.1.split('"').next()?.to_string())
+    }
+
+    #[test]
+    fn the_launch_line_is_the_one_the_contracts_declare() {
+        assert_eq!(
+            ts_const(WIRE_TS, "WIRE_LAUNCH_PREFIX").as_deref(),
+            Some(LAUNCH_PREFIX),
+            "the prefix the core prints is declared in packages/contracts/src/wire.ts",
+        );
+        assert_eq!(
+            ts_const(WIRE_TS, "WIRE_TOKEN_PARAM").as_deref(),
+            Some(TOKEN_PARAM),
+            "the token parameter name is declared in packages/contracts/src/wire.ts",
+        );
+    }
 }

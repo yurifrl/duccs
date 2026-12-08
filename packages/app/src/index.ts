@@ -1,3 +1,5 @@
+import { WIRE_LAUNCH_PREFIX } from "@duck/contracts"
+
 import { start } from "./compose"
 import { resolveConfigDir, resolveDataDir } from "./data-dir"
 
@@ -10,7 +12,7 @@ import { resolveConfigDir, resolveDataDir } from "./data-dir"
 const running = await start({ dataDir: resolveDataDir(), configDir: resolveConfigDir() })
 const report = running.core.plugins.report()
 
-process.stdout.write(`ducc: ${running.url}\n`)
+process.stdout.write(`${WIRE_LAUNCH_PREFIX}${running.url}\n`)
 process.stdout.write(`plugins: ${report.plugins.map((plugin) => plugin.id).join(", ") || "none"}\n`)
 for (const failure of report.failures) {
   process.stderr.write(
