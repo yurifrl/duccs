@@ -303,6 +303,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     promptSections: [],
     saveTargets: options.saveTargets ?? [],
     marketSources: [],
+    providers: [],
     hooks: [],
     tasks: [],
   }

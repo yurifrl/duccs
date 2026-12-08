@@ -177,6 +177,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       promptSections: Object.keys(tables.promptSections),
       saveTargets: Object.keys(tables.saveTargets),
       marketSources: Object.keys(tables.marketSources),
+      providers: Object.keys(tables.providers),
       tasks: Object.keys(tables.tasks),
     }
   }
@@ -389,6 +390,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
           promptSections: plugin.registers.promptSections,
           saveTargets: plugin.registers.saveTargets,
           marketSources: plugin.registers.marketSources,
+          providers: plugin.registers.providers,
           hooks: plugin.registers.hooks,
           tasks: plugin.registers.tasks,
         },

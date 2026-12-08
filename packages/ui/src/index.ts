@@ -108,6 +108,13 @@ export { LibraryPane, type LibraryPaneProps } from "./shell/LibraryPane"
 export { MarketPane, type MarketPaneProps } from "./shell/MarketPane"
 export { MARKET_LIST_KINDS, marketCountsOf, type MarketListKind } from "./shell/market"
 export { SettingsPane, type SettingsPaneProps } from "./shell/SettingsPane"
+export { ProvidersPane, type ProvidersPaneProps } from "./shell/ProvidersPane"
+export {
+  CustomAgentDialog,
+  type CustomAgentDialogProps,
+  joinArguments,
+  splitArguments,
+} from "./shell/CustomAgentDialog"
 export { SurfaceFrame, type SurfaceFrameProps } from "./shell/SurfaceFrame"
 export { SchemaForm } from "./shell/SchemaForm"
 export { Workshop, type WorkshopProps } from "./shell/Workshop"

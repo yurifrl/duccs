@@ -21,7 +21,13 @@ import {
   type WatchList,
 } from "./room"
 import { type SaveRunReply, SaveRunSchema, type SaveTargetsReply } from "./save"
-import { type ModelCatalog, type Settings, SettingsWriteSchema } from "./settings"
+import type {
+  FoundProvider,
+  ProviderCatalog,
+  ProviderVersion,
+  RegistryEntry,
+} from "./provider"
+import { type Settings, SettingsWriteSchema } from "./settings"
 import {
   type Surface,
   type SurfaceActionOutcome,
@@ -109,7 +115,13 @@ export const COMMAND_NAMES = [
   "routine.run",
   "settings.get",
   "settings.set",
-  "models.list",
+  "providers.list",
+  "providers.scan",
+  "providers.registry.search",
+  "providers.registry.install",
+  "providers.registry.remove",
+  "providers.restart",
+  "providers.checkUpdate",
   "save.targets",
   "save.run",
 ] as const
@@ -121,8 +133,7 @@ export type CommandName = z.infer<typeof CommandNameSchema>
  * document, a surface or a turn it already holds. Every other command belongs to
  * the plugin whose registrations write it — `market.*`, `skill.*` and a duck's
  * export and import to the market plugin, `save.*` to the save plugin, the watch
- * and search commands to the watcher, `models.list` to a driver — and a plugin
- * registers only those (§2).
+ * and search commands to the watcher — and a plugin registers only those (§2).
  */
 export const CORE_COMMAND_NAMES = [
   "auth",
@@ -149,6 +160,13 @@ export const CORE_COMMAND_NAMES = [
   "routine.run",
   "settings.get",
   "settings.set",
+  "providers.list",
+  "providers.scan",
+  "providers.registry.search",
+  "providers.registry.install",
+  "providers.registry.remove",
+  "providers.restart",
+  "providers.checkUpdate",
 ] as const
 export const CoreCommandNameSchema = z.enum(CORE_COMMAND_NAMES)
 export type CoreCommandName = z.infer<typeof CoreCommandNameSchema>
@@ -222,7 +240,17 @@ export interface CommandPayloads {
   "settings.get": Record<string, never>
   /** Writes the sheet whole, and a key beside it, never in it (§11). */
   "settings.set": z.infer<typeof SettingsWriteSchema>
-  "models.list": Record<string, never>
+  /** Every provider the sources offer now, with its models and status (§3, §11). */
+  "providers.list": Record<string, never>
+  /** What the sources find installed on this computer (§3, §11). */
+  "providers.scan": Record<string, never>
+  "providers.registry.search": { query: string }
+  /** The registry row names the source that answered it, so the install goes back to that source (§3). */
+  "providers.registry.install": { source: string; entryId: string }
+  "providers.registry.remove": { source: string; entryId: string }
+  /** Restarts one provider's runtime, or every source's when none is named (§3, §11). */
+  "providers.restart": { providerId?: string }
+  "providers.checkUpdate": { providerId: string }
   "save.targets": Record<string, never>
   /** Writes one message or surface version through a target (§10). */
   "save.run": z.infer<typeof SaveRunSchema>
@@ -287,7 +315,13 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   "routine.run": z.object({ duckId: z.string().min(1), routineId: z.string().min(1) }),
   "settings.get": z.object({}),
   "settings.set": SettingsWriteSchema,
-  "models.list": z.object({}),
+  "providers.list": z.object({}),
+  "providers.scan": z.object({}),
+  "providers.registry.search": z.object({ query: z.string() }),
+  "providers.registry.install": z.object({ source: z.string().min(1), entryId: z.string().min(1) }),
+  "providers.registry.remove": z.object({ source: z.string().min(1), entryId: z.string().min(1) }),
+  "providers.restart": z.object({ providerId: z.string().min(1).optional() }),
+  "providers.checkUpdate": z.object({ providerId: z.string().min(1) }),
   "save.targets": z.object({}),
   "save.run": SaveRunSchema,
 }
@@ -339,7 +373,14 @@ export interface CommandReplies {
   "routine.run": null
   "settings.get": Settings
   "settings.set": null
-  "models.list": ModelCatalog
+  "providers.list": ProviderCatalog
+  "providers.scan": { providers: FoundProvider[] }
+  "providers.registry.search": { entries: RegistryEntry[] }
+  /** An install adds the provider its entry carries; the page lists again to see it (§3). */
+  "providers.registry.install": null
+  "providers.registry.remove": null
+  "providers.restart": null
+  "providers.checkUpdate": ProviderVersion
   "save.targets": SaveTargetsReply
   "save.run": SaveRunReply
 }

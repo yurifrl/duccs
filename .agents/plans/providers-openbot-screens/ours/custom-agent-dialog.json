@@ -1,0 +1,923 @@
+{
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "scroll": {
+  "scrolled": true,
+  "scrollHeight": 1020,
+  "clientHeight": 900,
+  "top": 120
+ },
+ "overlaps": 0,
+ "first": [],
+ "boxes": [
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "channels",
+   "x": 4,
+   "y": 64,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "library of ducks",
+   "x": 4,
+   "y": 112,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "marketplace",
+   "x": 4,
+   "y": 160,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "settings",
+   "x": 4,
+   "y": 208,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "update all",
+   "x": 763,
+   "y": -20,
+   "w": 71,
+   "h": 20
+  },
+  {
+   "tag": "textarea",
+   "label": "search providers",
+   "x": 842,
+   "y": -26,
+   "w": 200,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "role": "list",
+   "label": "connected providers",
+   "x": 322,
+   "y": 18,
+   "w": 720,
+   "h": 118
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "CClaudesigned in on this machine",
+   "x": 323,
+   "y": 19,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "open Claude",
+   "x": 323,
+   "y": 19,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "OOhMyPiACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acpUpdate available",
+   "x": 323,
+   "y": 77,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "open OhMyPi",
+   "x": 323,
+   "y": 77,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "div",
+   "role": "list",
+   "label": "other providers",
+   "x": 322,
+   "y": 196,
+   "w": 720,
+   "h": 118
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "OOpenRouterno key in the environment",
+   "x": 323,
+   "y": 197,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "open OpenRouter",
+   "x": 323,
+   "y": 197,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "GGemininot downloaded: run the install",
+   "x": 323,
+   "y": 254,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "open Gemini",
+   "x": 323,
+   "y": 254,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "scan again",
+   "x": 971,
+   "y": 349,
+   "w": 71,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "list",
+   "label": "found on this computer",
+   "x": 322,
+   "y": 381,
+   "w": 720,
+   "h": 118
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "OOhMyPiACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acpAddededit",
+   "x": 323,
+   "y": 382,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "edit",
+   "x": 995,
+   "y": 400,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "HHermesACP agent · /Users/you/.local/bin/hermes acp",
+   "x": 323,
+   "y": 439,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "textarea",
+   "label": "search registry",
+   "x": 322,
+   "y": 593,
+   "w": 665,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "search",
+   "x": 995,
+   "y": 605,
+   "w": 47,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "restart agents",
+   "x": 861,
+   "y": 660,
+   "w": 95,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "+ add agent",
+   "x": 965,
+   "y": 660,
+   "w": 77,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "list",
+   "label": "custom agents",
+   "x": 322,
+   "y": 713,
+   "w": 720,
+   "h": 62
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "OOhMyPi/Users/you/.omp/plugins/node_modules/.bin/omp acpeditdelete",
+   "x": 323,
+   "y": 714,
+   "w": 718,
+   "h": 60
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "edit",
+   "x": 940,
+   "y": 734,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "delete",
+   "x": 982,
+   "y": 734,
+   "w": 47,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "Look for local models and agentson",
+   "x": 323,
+   "y": 855,
+   "w": 718,
+   "h": 44
+  },
+  {
+   "tag": "div",
+   "role": "switch",
+   "label": "Look for local models and agents",
+   "x": 1000,
+   "y": 867,
+   "w": 29,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "dialog",
+   "label": "add a custom ACP agent",
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "close the dialog",
+   "x": 957,
+   "y": 151,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "textarea",
+   "label": "display name",
+   "x": 461,
+   "y": 245,
+   "w": 518,
+   "h": 32
+  },
+  {
+   "tag": "textarea",
+   "label": "agent id",
+   "x": 461,
+   "y": 308,
+   "w": 518,
+   "h": 32
+  },
+  {
+   "tag": "textarea",
+   "label": "command",
+   "x": 461,
+   "y": 392,
+   "w": 518,
+   "h": 32
+  },
+  {
+   "tag": "textarea",
+   "label": "arguments",
+   "x": 461,
+   "y": 476,
+   "w": 518,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "add variable",
+   "x": 462,
+   "y": 561,
+   "w": 516,
+   "h": 34
+  },
+  {
+   "tag": "textarea",
+   "label": "usage command",
+   "x": 461,
+   "y": 626,
+   "w": 518,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "add agent",
+   "x": 461,
+   "y": 730,
+   "w": 518,
+   "h": 25
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "debug actions",
+   "x": 1404,
+   "y": 864,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "span",
+   "label": "d",
+   "x": 19,
+   "y": 20,
+   "w": 10,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "duck",
+   "x": 70,
+   "y": 20,
+   "w": 62,
+   "h": 27
+  },
+  {
+   "tag": "span",
+   "label": ".",
+   "x": 132,
+   "y": 20,
+   "w": 8,
+   "h": 27
+  },
+  {
+   "tag": "span",
+   "label": "local",
+   "x": 82,
+   "y": 871,
+   "w": 31,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "providers",
+   "x": 322,
+   "y": -98,
+   "w": 720,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Where a duck's models come from. Open one for its models, its environment and what runs it",
+   "x": 322,
+   "y": -80,
+   "w": 600,
+   "h": 19
+  },
+  {
+   "tag": "span",
+   "label": "connected",
+   "x": 322,
+   "y": -16,
+   "w": 433,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "update all",
+   "x": 768,
+   "y": -16,
+   "w": 61,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "C",
+   "x": 343,
+   "y": 43,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "Claude",
+   "x": 369,
+   "y": 31,
+   "w": 634,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "signed in on this machine",
+   "x": 369,
+   "y": 52,
+   "w": 634,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "O",
+   "x": 343,
+   "y": 101,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "OhMyPi",
+   "x": 369,
+   "y": 90,
+   "w": 517,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "ACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acp",
+   "x": 369,
+   "y": 110,
+   "w": 517,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "Update available",
+   "x": 905,
+   "y": 102,
+   "w": 91,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "other providers",
+   "x": 322,
+   "y": 171,
+   "w": 720,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "O",
+   "x": 343,
+   "y": 220,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "OpenRouter",
+   "x": 369,
+   "y": 209,
+   "w": 634,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "no key in the environment",
+   "x": 369,
+   "y": 229,
+   "w": 634,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "G",
+   "x": 343,
+   "y": 278,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "Gemini",
+   "x": 369,
+   "y": 267,
+   "w": 634,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "not downloaded: run the install",
+   "x": 369,
+   "y": 288,
+   "w": 634,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "found on this computer",
+   "x": 322,
+   "y": 353,
+   "w": 641,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "scan again",
+   "x": 976,
+   "y": 353,
+   "w": 61,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "O",
+   "x": 343,
+   "y": 405,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "OhMyPi",
+   "x": 369,
+   "y": 394,
+   "w": 563,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "ACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acp",
+   "x": 369,
+   "y": 414,
+   "w": 563,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "Added",
+   "x": 951,
+   "y": 406,
+   "w": 28,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "edit",
+   "x": 1000,
+   "y": 404,
+   "w": 24,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "H",
+   "x": 343,
+   "y": 463,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "Hermes",
+   "x": 369,
+   "y": 452,
+   "w": 660,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "ACP agent · /Users/you/.local/bin/hermes acp",
+   "x": 369,
+   "y": 473,
+   "w": 660,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "acp registry",
+   "x": 322,
+   "y": 534,
+   "w": 720,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Install agents on this server. Remove runtime keeps agent settings, credentials, and conve",
+   "x": 322,
+   "y": 551,
+   "w": 560,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "search registry",
+   "x": 322,
+   "y": 579,
+   "w": 665,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "search",
+   "x": 1000,
+   "y": 609,
+   "w": 37,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "custom agents",
+   "x": 322,
+   "y": 664,
+   "w": 531,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "restart agents",
+   "x": 866,
+   "y": 664,
+   "w": 85,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "+ add agent",
+   "x": 970,
+   "y": 664,
+   "w": 67,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "ACP agents that the app starts on this computer.",
+   "x": 322,
+   "y": 685,
+   "w": 560,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "O",
+   "x": 343,
+   "y": 738,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "OhMyPi",
+   "x": 369,
+   "y": 726,
+   "w": 559,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "/Users/you/.omp/plugins/node_modules/.bin/omp acp",
+   "x": 369,
+   "y": 746,
+   "w": 559,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "edit",
+   "x": 945,
+   "y": 738,
+   "w": 24,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "delete",
+   "x": 987,
+   "y": 738,
+   "w": 37,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "local detection",
+   "x": 322,
+   "y": 810,
+   "w": 720,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Where the app looks for local model servers and ACP agents.",
+   "x": 322,
+   "y": 827,
+   "w": 560,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "Look for local models and agents",
+   "x": 335,
+   "y": 869,
+   "w": 653,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "on",
+   "x": 1008,
+   "y": 872,
+   "w": 13,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Custom ACP agent",
+   "x": 461,
+   "y": 151,
+   "w": 484,
+   "h": 22
+  },
+  {
+   "tag": "span",
+   "label": "Any agent that speaks the Agent Client Protocol.",
+   "x": 461,
+   "y": 177,
+   "w": 484,
+   "h": 19
+  },
+  {
+   "tag": "span",
+   "label": "×",
+   "x": 965,
+   "y": 156,
+   "w": 7,
+   "h": 11
+  },
+  {
+   "tag": "span",
+   "label": "Display name *",
+   "x": 461,
+   "y": 231,
+   "w": 518,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "*",
+   "x": 534,
+   "y": 230,
+   "w": 12,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Agent ID *",
+   "x": 461,
+   "y": 293,
+   "w": 518,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "*",
+   "x": 509,
+   "y": 292,
+   "w": 12,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Lowercase letters, numbers, or hyphens. You cannot change it later.",
+   "x": 461,
+   "y": 346,
+   "w": 518,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "Command *",
+   "x": 461,
+   "y": 377,
+   "w": 518,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "*",
+   "x": 503,
+   "y": 376,
+   "w": 12,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "The program to start. The app looks for it on your PATH.",
+   "x": 461,
+   "y": 430,
+   "w": 518,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "Arguments",
+   "x": 461,
+   "y": 461,
+   "w": 518,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "Separate arguments with spaces. Put quotes around an argument that has spaces.",
+   "x": 461,
+   "y": 514,
+   "w": 518,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "environment variables",
+   "x": 461,
+   "y": 545,
+   "w": 518,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "+ add variable",
+   "x": 462,
+   "y": 572,
+   "w": 516,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Usage command",
+   "x": 461,
+   "y": 612,
+   "w": 518,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "The app sends it at most every 5 minutes and shows the last answer. Use a command that the",
+   "x": 461,
+   "y": 664,
+   "w": 518,
+   "h": 31
+  },
+  {
+   "tag": "span",
+   "label": "add agent",
+   "x": 693,
+   "y": 738,
+   "w": 54,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "sample data, not the app · nothing here is saved and a refresh resets it · start the app w",
+   "x": 539,
+   "y": 4,
+   "w": 655,
+   "h": 12
+  }
+ ],
+ "scope": "[role=dialog]"
+}

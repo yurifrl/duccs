@@ -313,16 +313,26 @@ export function Workshop({
           ) : (
             <>
               <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6}>
-                <Pill
-                  text={`${resolved.model.provider}/${resolved.model.model}`}
-                  background={palette.paper2}
-                  color={palette.slate}
-                />
-                <Pill
-                  text={resolved.model.thinking === undefined ? "thinking default" : `thinking ${resolved.model.thinking}`}
-                  background={palette.paper2}
-                  color={palette.slate}
-                />
+                {resolved.model === undefined ? (
+                  <Pill text="runs code, no model" background={palette.paper2} color={palette.slate} />
+                ) : (
+                  <>
+                    <Pill
+                      text={`${resolved.model.provider}/${resolved.model.model}`}
+                      background={palette.paper2}
+                      color={palette.slate}
+                    />
+                    <Pill
+                      text={
+                        resolved.model.thinking === undefined
+                          ? "thinking default"
+                          : `thinking ${resolved.model.thinking}`
+                      }
+                      background={palette.paper2}
+                      color={palette.slate}
+                    />
+                  </>
+                )}
                 <Pill
                   text={`${resolvedTools.length} ${resolvedTools.length === 1 ? "tool" : "tools"}`}
                   background={palette.paper2}

@@ -14,6 +14,7 @@ import {
   createModelCatalog,
   type EngineHandle,
   type EngineModels,
+  engineProviders,
   openEngineStorage,
   reactionModel,
 } from "@duck/engine-pi"
@@ -145,6 +146,7 @@ export async function start(options: StartOptions): Promise<Running> {
       appVersion: APP_VERSION,
       settings: { ...settings, defaultModel: await defaultModel(models, settings) },
       bundledPluginsDir: join(repoRoot(), "plugins"),
+      providers: [engineProviders(models)],
       log,
     })
   } catch (error) {

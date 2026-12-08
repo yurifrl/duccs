@@ -91,8 +91,11 @@ export const DuckSpecSchema = z.object({
    * channels it is already in.
    */
   enabled: z.boolean().optional(),
-  /** `model`, or the id of a plugin driver. */
-  driver: z.string().min(1),
+  /**
+   * The driver that runs this duck, for a duck that is code rather than a model: the file watcher
+   * names its own. A duck without one runs on the driver its model's provider names (§3).
+   */
+  driver: z.string().min(1).optional(),
   instructions: z.string(),
   replyStyle: z.string().optional(),
   model: ModelRefSchema.optional(),
@@ -130,7 +133,7 @@ export const DuckDefinitionSchema = z
     description: z.string().default(""),
     color: z.string().default("#6b7a8f"),
     enabled: z.boolean().optional(),
-    driver: z.string().min(1).default("model"),
+    driver: z.string().min(1).optional(),
     instructions: z.string(),
     replyStyle: z.string().optional(),
     model: ModelRefSchema.optional(),
@@ -182,6 +185,15 @@ export interface DuckInput {
   /** The room digest a blind duck does not receive (§3). */
   digest: string
   blind: boolean
+}
+
+/**
+ * What the turn says to the agent in its own message: the instruction, and the room's digest for a
+ * duck that is shown it (§3). Every driver that brings its own loop opens with this text, so the
+ * one rule for how a turn reads lives here rather than in each of them.
+ */
+export function turnText(input: Pick<DuckInput, "blind" | "digest" | "instruction">): string {
+  return input.blind || input.digest === "" ? input.instruction : `${input.digest}\n\n${input.instruction}`
 }
 
 /** How a duck runs: the bundled model loop, or code a plugin registers (§2, §3). */

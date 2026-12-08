@@ -1,0 +1,6 @@
+{
+  "id": "driver-acp",
+  "name": "ACP agent driver",
+  "version": "0.1.0",
+  "appVersion": ">=0.0.0"
+}

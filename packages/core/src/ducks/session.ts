@@ -13,6 +13,7 @@ import {
   type MessagePart,
   type ModelRef,
   type ProjectPaths,
+  MODEL_DRIVER_ID,
   type PromptSection,
   partsOf,
   type TurnOutcome,
@@ -138,7 +139,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         description: tool.description,
         parameters: tool.parameters,
       })),
-      ...(input.spec.model === undefined ? {} : { model: input.spec.model }),
+      model: resolved.model,
       mounts: resolved.mounts,
       call: (request) =>
         pipeline.direct(
@@ -209,7 +210,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     }
     try {
       const written =
-        resolved.driver === "model"
+        resolved.driver === MODEL_DRIVER_ID
           ? await runModelTurn(request, resolved, (id) => {
               open = id
               edge("started")
@@ -222,7 +223,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       // a turn that failed to answer: the room is told nothing either way.
       const parts = spokenParts(written)
       const silent = written.length > 0 && parts.length === 0
-      if (!scratch && !silent) await postParts(request, spec, parts, resolved.conversationId)
+      if (!scratch && !silent) await postParts(request, resolved, parts, resolved.conversationId)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
@@ -375,7 +376,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     resolved: ResolvedDuck,
     started: (turnId: string) => void,
   ): Promise<MessagePart[]> {
-    if (resolved.driver === "model") throw new Error("a model duck has no code driver")
+    if (resolved.driver === MODEL_DRIVER_ID) throw new Error("a model duck has no code driver")
     const turn: TurnRef = {
       id: randomUUID(),
       ...(request.scratch === undefined ? {} : { replay: true }),
@@ -398,7 +399,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
 
   async function postParts(
     request: TurnRequest,
-    spec: DuckSpec,
+    resolved: ResolvedDuck,
     parts: readonly MessagePart[],
     conversationId: string,
   ): Promise<void> {
@@ -406,9 +407,10 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       // A turn that produced nothing must not look like one that was never offered (§5).
       // The engine keeps why a run ended without an answer; the room is told, so a duck that went
       // quiet because its provider refused is not mistaken for one that had nothing to say.
-      const live = spec.driver === "model" ? await engine.reader.live(conversationId) : undefined
+      const live =
+        resolved.driver === MODEL_DRIVER_ID ? await engine.reader.live(conversationId) : undefined
       log.warn("ducks", "a turn ended without a single part", {
-        duckId: spec.id,
+        duckId: resolved.spec.id,
         roomId: request.roomId,
         ref: request.ref,
         ...(live?.failure === undefined ? {} : { failure: live.failure }),
@@ -422,7 +424,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
             type: "data-warning",
             data: {
               level: "warn",
-              title: `${spec.name} could not answer`,
+              title: `${resolved.spec.name} could not answer`,
               text: failureLine(live.failure),
             },
           },
@@ -433,7 +435,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     }
     await options.roomLog.append({
       roomId: request.roomId,
-      author: spec.id,
+      author: resolved.spec.id,
       parts: [...parts],
       unreadTabs: await options.tabIds(request.roomId),
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),

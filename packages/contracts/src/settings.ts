@@ -18,24 +18,35 @@ export const McpServerConfigSchema = z.discriminatedUnion("transport", [
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>
 
 /**
- * One model provider as the settings sheet shows it (§11). Whether a key exists
- * is a fact a read answers; the key itself never travels out — the environment
- * wins at read time, and a new key is written through `settings.set`'s own field.
+ * A custom agent (§3): an ACP agent the person pointed the app at by hand. It is stored as a
+ * settings entry, because that is what it is, and its `id` is the provider id it appears under. The
+ * dialog that writes one emits exactly this value; no folder of its own is involved.
  */
-export const ProviderSettingsSchema = z.object({
-  id: z.string().min(1),
-  /** An OpenAI-compatible endpoint; the provider's own when absent. */
-  baseUrl: z.string().min(1).optional(),
-  /** The environment variable the key is read from. */
-  keyEnv: z.string().min(1).optional(),
-  /** Whether a key is present. The key is never part of a settings read (§11). */
-  hasKey: z.boolean(),
+export const CustomAgentSchema = z.object({
+  /** What its provider is called everywhere; "Lowercase letters, numbers, or hyphens." */
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  name: z.string().min(1),
+  /** The program its source starts, already an agent that speaks the protocol. */
+  command: z.string().min(1),
+  args: z.array(z.string()).default([]),
+  /** The variables its process starts with: name to value. */
+  env: z.record(z.string(), z.string()).default({}),
+  /** A command the person runs to see how it spends a plan, when it has one. */
+  usageCommand: z.string().optional(),
 })
-export type ProviderSettings = z.infer<typeof ProviderSettingsSchema>
+export type CustomAgent = z.infer<typeof CustomAgentSchema>
 
-/** The settings document: providers, the default model, capability defaults, MCP servers and save folders (§11). */
+/**
+ * The settings document: per-provider settings, the default model, capability defaults, MCP
+ * servers, custom agents and save folders (§11).
+ */
 export const SettingsSchema = z.object({
-  providers: z.array(ProviderSettingsSchema),
+  /**
+   * One entry per provider id, holding a `ProviderEntry` beside whatever that provider's own schema
+   * says, and nothing the core knows. A key is never part of a settings read; it is written through
+   * `settings.set` (§11).
+   */
+  providers: z.record(z.string(), z.unknown()).default({}),
   defaultModel: ModelRefSchema.optional(),
   /** Capability id to the config a new grant of it starts from (§3, §11). */
   capabilityDefaults: z.record(z.string(), z.unknown()),
@@ -47,8 +58,39 @@ export const SettingsSchema = z.object({
    * a marketplace: every definition file in it is listed there. `~/` is the home folder.
    */
   definitionFolders: z.array(z.string().min(1)).default([]),
+  /** The ACP agents the person added by hand (§3); a provider source turns each into a provider. */
+  customAgents: z.array(CustomAgentSchema).default([]),
+  /** Whether a source looks around this computer for local model servers and ACP agents (§3). */
+  localDetection: z.boolean().default(true),
 })
 export type Settings = z.infer<typeof SettingsSchema>
+
+/**
+ * What the app stores in a provider's settings entry (§3, §11): the models a picker leaves out, the
+ * variables a turn on it reads, whether it is offered at all, and the values the provider's own
+ * `configSchema` describes. The app owns this shape; a provider's own fields sit in `config` beside
+ * it, so neither has to know the other's keys.
+ */
+export const ProviderEntrySchema = z.object({
+  /** Model ids every picker leaves out. */
+  hiddenModels: z.array(z.string().min(1)).default([]),
+  /** Variables added to every turn that runs on this provider: name to value. */
+  env: z.record(z.string(), z.string()).default({}),
+  /** Off keeps the provider, and every model it lists, out of every picker. */
+  enabled: z.boolean().default(true),
+  /** The provider's own values, as its `configSchema` describes them. */
+  config: z.record(z.string(), z.unknown()).default({}),
+})
+export type ProviderEntry = z.infer<typeof ProviderEntrySchema>
+
+/**
+ * One provider's entry, with the app's defaults filled in where the document said nothing (§3). An
+ * entry written in a shape this build does not know reads as a fresh one: the app never migrates.
+ */
+export function providerEntry(settings: Settings, providerId: string): ProviderEntry {
+  const stored = ProviderEntrySchema.safeParse(settings.providers[providerId] ?? {})
+  return stored.success ? stored.data : ProviderEntrySchema.parse({})
+}
 
 /** A key written beside the document, for one provider (§11). */
 export const SettingsKeyWriteSchema = z.object({
@@ -67,12 +109,6 @@ export const SettingsWriteSchema = z.object({
   key: SettingsKeyWriteSchema.optional(),
 })
 export type SettingsWrite = z.infer<typeof SettingsWriteSchema>
-
-/** What `models.list` answers (§11): each configured provider and the models it offers. */
-export const ModelCatalogSchema = z.object({
-  providers: z.array(z.object({ id: z.string().min(1), models: z.array(z.string().min(1)) })),
-})
-export type ModelCatalog = z.infer<typeof ModelCatalogSchema>
 
 /** The data folder's layout as plain data (§7): one place per user, wherever it is. */
 export const ProjectPathsSchema = z.object({

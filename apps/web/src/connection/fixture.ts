@@ -1,11 +1,17 @@
 import type {
+  CustomAgent,
   DocumentEnvelope,
+  FoundProvider,
   DuckSpec,
   MarketEntry,
   Message,
+  Provider,
+  ProviderSourceInfo,
   RegisteredCapability,
   RegisteredTabType,
+  RegistryEntry,
   RoomLogSegmentHeader,
+  Settings,
 } from "@duck/contracts"
 
 /** The demo's home folder, so every path the fixture names is absolute (§7). */
@@ -56,7 +62,7 @@ const DUCK_LIMITS = {
   compaction: { reserveTokens: 8000, keepRecentTokens: 24000 },
 }
 
-const MODEL = { provider: "anthropic", model: "claude-sonnet-4-5" }
+const MODEL = { provider: "claude", model: "claude-sonnet-4-5" }
 
 /** The figure the room's canvas drew: four items over two lanes. */
 const FIG_LOOP = `<svg viewBox="0 0 660 218" role="img" aria-label="Four items above two lanes, position and value.">
@@ -807,7 +813,6 @@ const DOCS_DUCK: DuckSpec = {
     "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
   color: "#2f5d7c",
   origin: "custom",
-  driver: "model",
   instructions:
     "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
   replyStyle: "Quoted the passage, URL kept as the source.",
@@ -855,7 +860,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "The host duck. Writes the edit cards for watched files and sends one instruction to each blind duck.",
       color: "#2e6a4e",
       origin: "custom",
-      driver: "model",
       instructions: "Write the edit cards for watched files: one diff, one line of why.",
       replyStyle: "Noted. I'll fold this into the next canvas pass.",
       model: MODEL,
@@ -897,7 +901,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Names one grammar move at a time and shows its variants, without reading the file it will end up in.",
       color: "#8a5a24",
       origin: "installed",
-      driver: "model",
       instructions: "Explain one grammar move per message; at most three variants; no code dumps.",
       replyStyle: "Point taken. I'll keep the variants short.",
       model: MODEL,
@@ -922,7 +925,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "An algorithm duck, installed for this room. Asks what you carry between steps; one hidden note per idea.",
       color: "#2f5d7c",
       origin: "installed",
-      driver: "model",
       instructions:
         "Name what to carry between steps; one idea per message; keep hidden notes name-free.",
       replyStyle: "Fair. I'll keep it to what you carry.",
@@ -948,7 +950,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Owns the canvas tab: consolidates the room's diagrams, code and deep-dives into one versioned page. Never a summary.",
       color: "#6b4a86",
       origin: "custom",
-      driver: "model",
       instructions: "Rebuild the room's page from the thread: components only, never a summary.",
       replyStyle: "I'll rebuild the page on the next pass.",
       model: MODEL,
@@ -973,7 +974,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Owns the files tab. Publishes what the room may read; /files edits that list from the composer.",
       color: "#7a5a24",
       origin: "system",
-      driver: "model",
       instructions:
         "Publish the list of files the room may read. One instruction in, the same list out, whenever it changes.",
       replyStyle: "List is current. Nothing else moved.",
@@ -1005,7 +1005,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "A system duck that owns a markdown tab: one idea per page, short prose and a list, no diagrams, no recap.",
       color: "#6b4a86",
       origin: "custom",
-      driver: "model",
       instructions:
         "Write one markdown explainer page per idea: short prose, a list, one caption. No code, no recap.",
       replyStyle: "One explainer page, in markdown, then.",
@@ -1031,7 +1030,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "A system duck that owns a raw HTML tab: one self-contained page, and every element on it can be commented like a diff.",
       color: "#8a4a6b",
       origin: "custom",
-      driver: "model",
       instructions:
         "Write one self-contained HTML page per chat: semantic markup, inline SVG and CSS only, every block a commentable element.",
       replyStyle: "The page is written — comment on any element.",
@@ -1326,6 +1324,131 @@ export const MOCK_TAB_TYPES: RegisteredTabType[] = [
   { id: "markdown", title: "markdown", renderer: "markdown" },
   { id: "files", title: "files" },
 ]
+
+/**
+ * The providers the sample project runs on (§3): two the engine carries, the Claude plan, one that
+ * needs a key and one nothing downloaded yet. Every block of the providers page has data here, so the
+ * page can be read whole with no core behind it.
+ */
+export const MOCK_PROVIDERS: Provider[] = [
+  {
+    id: "claude",
+    name: "Claude",
+    driver: "claude-agent",
+    status: { state: "connected", line: "signed in on this machine" },
+    models: [
+      { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      { id: "claude-sonnet-5", name: "Claude Sonnet 5" },
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+    ],
+    version: { version: "2.4.1", installedBy: "the Claude Agent SDK" },
+    configSchema: {
+      type: "object",
+      properties: {
+        useContext: {
+          type: "boolean",
+          title: "Use my Claude Code setup",
+          description:
+            "Ducks load your CLAUDE.md, skills, agents, hooks and plugins from ~/.claude. Off, each turn sends a shorter prompt. Workspace files still load.",
+        },
+        contextTokens: {
+          type: "number",
+          title: "Context",
+          description: "How many tokens of a chat stay in the cache between turns.",
+        },
+      },
+    },
+  },
+  {
+    id: "omp",
+    name: "OhMyPi",
+    driver: "acp",
+    status: { state: "connected", line: "ACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acp" },
+    models: [
+      { id: "omp-code", name: "OMP Code" },
+      { id: "omp-chat", name: "OMP Chat" },
+    ],
+    version: { version: "0.9.5", installedBy: "you", available: "0.10.0" },
+    custom: true,
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    driver: "engine",
+    status: { state: "not-connected", line: "no key in the environment" },
+    models: [{ id: "qwen-3", name: "Qwen 3" }],
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    driver: "engine",
+    status: { state: "not-downloaded", line: "not downloaded: run the install" },
+    models: [],
+  },
+]
+
+/** The sources behind them: the agent's own carries the verbs the page's lower blocks are drawn from. */
+export const MOCK_PROVIDER_SOURCES: ProviderSourceInfo[] = [
+  { id: "engine", providers: ["openrouter", "gemini"], verbs: [] },
+  { id: "claude", providers: ["claude"], verbs: [] },
+  { id: "acp", providers: ["omp"], verbs: ["scan", "registry", "restart", "checkUpdate"] },
+]
+
+/** What the agent source found on this computer: one it has added, one nobody added yet (§3). */
+export const MOCK_FOUND_PROVIDERS: FoundProvider[] = [
+  {
+    id: "omp",
+    name: "OhMyPi",
+    line: "ACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acp",
+  },
+  {
+    id: "hermes",
+    name: "Hermes",
+    line: "ACP agent · /Users/you/.local/bin/hermes acp",
+  },
+]
+
+/** The registry the agent source installs from (§3). */
+export const MOCK_REGISTRY_ENTRIES: RegistryEntry[] = [
+  {
+    id: "omp",
+    source: "acp",
+    name: "OhMyPi",
+    description: "A coding agent with plugins, sessions and its own tool set.",
+  },
+  {
+    id: "hermes",
+    source: "acp",
+    name: "Hermes",
+    description: "A small agent that answers from the files it is pointed at.",
+  },
+]
+
+/** The agent the dialog wrote last, as the sample settings document carries it (§3). */
+export const MOCK_CUSTOM_AGENTS: CustomAgent[] = [
+  {
+    id: "omp",
+    name: "OhMyPi",
+    command: "/Users/you/.omp/plugins/node_modules/.bin/omp",
+    args: ["acp"],
+    env: {},
+  },
+]
+
+/** The settings document the mock answers with, once its page asks (§11). */
+export const MOCK_SETTINGS: Settings = {
+  providers: {
+    claude: { hiddenModels: ["claude-opus-5-5"], env: { ANTHROPIC_LOG: "warn" }, enabled: true, config: {} },
+    omp: { hiddenModels: [], env: {}, enabled: true, config: {} },
+  },
+  defaultModel: { provider: "claude", model: "claude-haiku-5-5", thinking: "high" },
+  capabilityDefaults: {},
+  mcp: { servers: {} },
+  saveFolders: {},
+  definitionFolders: [],
+  customAgents: MOCK_CUSTOM_AGENTS,
+  localDetection: true,
+}
 
 /**
  * A catalog the marketplace screen can list without a source (§9). It is the

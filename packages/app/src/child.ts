@@ -27,7 +27,7 @@ const running = await start({
   dataDir,
   models,
   settings: {
-    providers: [],
+    providers: {},
     capabilityDefaults: {},
     mcp: { servers: {} },
     saveFolders: {},

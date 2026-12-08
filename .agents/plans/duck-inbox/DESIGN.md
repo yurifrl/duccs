@@ -282,13 +282,14 @@ type Plugin = {
     promptSections?: PromptSection[]
     saveTargets?: SaveTarget[]
     marketSources?: MarketSource[]
+    providers?: ProviderSource[]         // where providers come from: what a duck's brain runs on
     hooks?: HookSubscription[]
     tasks?: TaskDefinition[]             // durable work the engine runs, such as the watcher
   }
 }
 ```
 
-**The eleven registration kinds.** Each has a type in `packages/contracts` and a bundled plugin that
+**The twelve registration kinds.** Each has a type in `packages/contracts` and a bundled plugin that
 registers one, so none is declared without a user.
 
 | Kind | The type, in one line | Who registers one |
@@ -302,6 +303,7 @@ registers one, so none is declared without a user.
 | `promptSections` | a `PromptSection`: a named block of prompt text with a place in the order (§3) | `driver-model` (the base rules), `capabilities` |
 | `saveTargets` | a `SaveTarget`: takes markdown and a body and writes it (§10) | `save-markdown` |
 | `marketSources` | a `MarketSource`: where catalog entries are read from (§9) | `market` |
+| `providers` | a `ProviderSource`: the providers it offers right now, with the driver each names (§3) | the composition root (the engine's own catalog), `driver-claude` |
 | `hooks` | a `HookSubscription`: one hook name and one handler | any plugin |
 | `tasks` | a `TaskDefinition`: durable work the engine runs (§5) | `watcher`, `schedule` |
 
@@ -314,7 +316,7 @@ in `packages/contracts/src/plugin.ts`; every member is listed here:
 type CoreServices = {
   ids: { drivers: string[]; tools: string[]; capabilities: string[]; renderers: string[]
          tabTypes: string[]; triggers: string[]; promptSections: string[]; saveTargets: string[]
-         marketSources: string[]; hooks: string[]; tasks: string[] }   // as the host resolved them
+         marketSources: string[]; providers: string[]; hooks: string[]; tasks: string[] }   // as the host resolved them
   engine: Engine                  // the engine port (§5): submit, commit, signal, watch, resume
   pages: PageServer               // serves a plugin's own files and folders (§6, §9)
   unload: () => void              // called once, when the plugin is replaced or removed
@@ -383,7 +385,7 @@ capabilities, a driver or a trigger kind.
 |---|---|---|
 | Identity | `id`, `name`, `title`, `color`, `origin` | Who it is in a room. `origin` is `system`, `installed` or `custom`. |
 | Identity | `description` | One line about what this duck is for. Orchestrators read it to decide whom to call. |
-| Driver | `driver` | `model`, or the id of a plugin driver. A code duck is a duck whose driver is code. |
+| Loop | `driver` | Set only on a code duck: the id of a plugin driver that runs it with no model. Every other duck runs on the driver its model's provider names. |
 | Mind | `instructions`, `replyStyle` | Its prompt, and how it answers. |
 | Mind | `model` | Provider, model id, thinking level. Falls back to the app default. |
 | Mind | `blind` | True: the turn gets the instruction only. False: it also gets the room and the room's watch files. |
@@ -399,7 +401,7 @@ capabilities, a driver or a trigger kind.
 type DuckSpec = {
   id: string; name: string; title: string; description: string
   color: string; origin: "system" | "installed" | "custom"
-  driver: "model" | string
+  driver?: string                          // a code duck only; every other duck's loop follows its provider
   instructions: string; replyStyle?: string; model?: ModelRef
   blind: boolean
   skills: string[]
@@ -494,12 +496,14 @@ Resolving a spec into a running duck, in this order:
    each), then one section per granted capability, then anything `prompt.build` adds.
 2. **Tools.** The union of the granted capabilities' tools, deduplicated by name. Nothing else is
    callable.
-3. **Model.** The duck's model, or the app default. A provider key comes from the environment first.
+3. **Model.** The duck's model, or the app default. The provider it names is what chooses the loop, and a
+   provider key comes from the environment first.
 4. **Mounts.** Mounts follow grants: `/work` and `/home` come with `workspace`; `/skills/<name>` for each
    attached skill; `/watch` when a file capability is granted, holding the room's watch list: the paths
    and globs the core watches.
-5. **Driver.** The model driver, or the plugin named by `driver`. A code duck receives the same input
-   object a model duck would and returns parts; it calls no model and spends no tokens.
+5. **Driver.** The driver the model's provider names: the engine's own loop, or the one a source's
+   provider names. A code duck names its own driver instead, receives the same input object a model duck
+   would and returns parts; it calls no model and spends no tokens.
 6. **Conversation.** One per duck per room, held by the engine. `blind` decides how much of the room
    reaches it; the conversation itself is the same shape either way.
 

@@ -199,7 +199,7 @@ function duckNeeds(entry: MarketEntry, dir: string, context: InspectContext): st
   if (missing.length > 0) {
     needs.push(`needs capabilities this build does not have: ${missing.join(", ")}`)
   }
-  if (spec.driver !== "model" && context.drivers !== undefined && !context.drivers.includes(spec.driver)) {
+  if (spec.driver !== undefined && context.drivers !== undefined && !context.drivers.includes(spec.driver)) {
     needs.push(`needs a driver this build does not have: ${spec.driver}`)
   }
   if (spec.model !== undefined) needs.push(`calls ${spec.model.provider}:${spec.model.model}`)

@@ -1,8 +1,15 @@
-import { type Capability, type DuckSpec, type Tool } from "@duck/contracts"
+import {
+  type Capability,
+  type DuckDriver,
+  type DuckSpec,
+  MODEL_DRIVER_ID,
+  type ProviderSource,
+  type Tool,
+} from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 
 import { openDocumentStore } from "../storage/documents"
-import { duckSpec, scriptedEngine } from "../testing"
+import { duckSpec, engineSource, scriptedEngine } from "../testing"
 import { buildSections, joinSections, REPLY_RULES, SILENT_REPLY, spokenParts } from "./prompt"
 import { openDuckRegistry, type DuckRegistry } from "./registry"
 import { conversationFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
@@ -164,7 +171,11 @@ describe("resolving a duck", () => {
 
     const resolved = await resolveDuck(spec({ capabilities: [{ id: "blocks", config: {} }] }), {
       roomId: "room_1",
-      catalog: { capabilities: { blocks: capability }, drivers: {} },
+      catalog: {
+        capabilities: { blocks: capability },
+        drivers: {},
+        providers: { engine: engineSource(["openai"]) },
+      },
       defaultModel: { provider: "openai", model: "gpt-5" },
       paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
     })
@@ -191,7 +202,11 @@ describe("resolving a duck", () => {
     }
     const options = {
       roomId: "room_1",
-      catalog: { capabilities: { blocks: capability }, drivers: {} },
+      catalog: {
+        capabilities: { blocks: capability },
+        drivers: {},
+        providers: { engine: engineSource(["openai"]) },
+      },
       defaultModel: { provider: "openai", model: "gpt-5" },
       paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
     }
@@ -211,7 +226,7 @@ describe("resolving a duck", () => {
     await expect(
       resolveDuck(spec({ model: undefined }), {
         roomId: "room_1",
-        catalog: { capabilities: {}, drivers: {} },
+        catalog: { capabilities: {}, drivers: {}, providers: {} },
         paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
       }),
     ).rejects.toThrow("no model")
@@ -221,11 +236,85 @@ describe("resolving a duck", () => {
     await expect(
       resolveDuck(spec({ driver: "ghost" }), {
         roomId: "room_1",
-        catalog: { capabilities: {}, drivers: {} },
+        catalog: { capabilities: {}, drivers: {}, providers: {} },
         defaultModel: { provider: "openai", model: "gpt-5" },
         paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
       }),
     ).rejects.toThrow("ghost")
+  })
+
+  test("a duck whose model names a provider runs on the driver that provider names (§3)", async () => {
+    const claude: DuckDriver = {
+      id: "claude-agent",
+      async run() {
+        return []
+      },
+    }
+    const source: ProviderSource = {
+      id: "claude",
+      async list() {
+        return [
+          {
+            id: "claude",
+            name: "Claude",
+            driver: "claude-agent",
+            status: { state: "connected", line: "signed in" },
+            models: [],
+          },
+        ]
+      },
+    }
+
+    const resolved = await resolveDuck(
+      spec({ model: { provider: "claude", model: "claude-sonnet-5" } }),
+      {
+        roomId: "room_1",
+        catalog: {
+          capabilities: {},
+          drivers: { "claude-agent": claude },
+          providers: { claude: source },
+        },
+        paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+      },
+    )
+
+    // The duck carries no driver of its own: the provider its model names answers which loop runs.
+    expect(resolved.driver).toBe(claude)
+  })
+
+  test("a duck whose model names a provider no source lists is refused by name (§3)", async () => {
+    await expect(
+      resolveDuck(spec({ model: { provider: "nowhere", model: "x" } }), {
+        roomId: "room_1",
+        catalog: { capabilities: {}, drivers: {}, providers: {} },
+        paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+      }),
+    ).rejects.toThrow('names provider "nowhere"')
+  })
+
+  test("a provider that names the engine's own loop runs the duck there (§3)", async () => {
+    const source: ProviderSource = {
+      id: "engine",
+      async list() {
+        return [
+          {
+            id: "aihub",
+            name: "AIHub",
+            driver: MODEL_DRIVER_ID,
+            status: { state: "connected", line: "1 model" },
+            models: [{ id: "deepseek", name: "DeepSeek" }],
+          },
+        ]
+      },
+    }
+
+    const resolved = await resolveDuck(spec({ model: { provider: "aihub", model: "deepseek" } }), {
+      roomId: "room_1",
+      catalog: { capabilities: {}, drivers: {}, providers: { engine: source } },
+      paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
+    })
+
+    expect(resolved.driver).toBe(MODEL_DRIVER_ID)
   })
 
   test("the mounts a duck reaches are the ones it earned", () => {

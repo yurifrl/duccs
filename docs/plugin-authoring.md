@@ -71,6 +71,7 @@ Every kind is a table keyed by id, except tools, which are keyed by the name the
 | `promptSections` | `PromptSection` | prompt text at a fixed place in the order (§2, §3) |
 | `saveTargets` | `SaveTarget` | somewhere a finished card can be filed (§9) |
 | `marketSources` | `MarketSource` | where the market lists and installs from (§9) |
+| `providers` | `ProviderSource` | where models come from: each provider names the driver a turn on it runs (§3) |
 | `hooks` | `HookSubscription` | you observe or rewrite something the core does (§2) |
 | `tasks` | `TaskDefinition` | durable background work with a start/stop (§5) |
 

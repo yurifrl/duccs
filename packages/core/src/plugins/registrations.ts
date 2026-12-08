@@ -8,6 +8,7 @@ import {
   type PluginRegistrationKind,
   type PluginRegistrations,
   type PromptSection,
+  type ProviderSource,
   type Renderer,
   type SaveTarget,
   type TabType,
@@ -35,6 +36,7 @@ export interface RegistrationTables {
   promptSections: Record<string, PromptSection>
   saveTargets: Record<string, SaveTarget>
   marketSources: Record<string, MarketSource>
+  providers: Record<string, ProviderSource>
   tasks: Record<string, TaskDefinition>
 }
 
@@ -50,6 +52,7 @@ export interface RegistrationIds {
   promptSections: string[]
   saveTargets: string[]
   marketSources: string[]
+  providers: string[]
   hooks: string[]
   tasks: string[]
 }
@@ -72,6 +75,7 @@ const KEY_FIELD_BY_KIND: Record<PluginRegistrationKind, "id" | "name" | "rendere
   promptSections: "id",
   saveTargets: "id",
   marketSources: "id",
+  providers: "id",
   hooks: "id",
   tasks: "id",
 }
@@ -88,6 +92,7 @@ export function createTableSet(): RegistrationTables {
     promptSections: {},
     saveTargets: {},
     marketSources: {},
+    providers: {},
     tasks: {},
   }
 }
@@ -104,6 +109,7 @@ export function emptyIds(): RegistrationIds {
     promptSections: [],
     saveTargets: [],
     marketSources: [],
+    providers: [],
     hooks: [],
     tasks: [],
   }

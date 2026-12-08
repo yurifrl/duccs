@@ -26,9 +26,14 @@ import { z } from "zod"
 import {
   MOCK_CAPABILITIES,
   MOCK_DOCUMENTS,
+  MOCK_FOUND_PROVIDERS,
   MOCK_HOME,
   MOCK_MARKET_ENTRIES,
   MOCK_PATHS,
+  MOCK_PROVIDERS,
+  MOCK_PROVIDER_SOURCES,
+  MOCK_REGISTRY_ENTRIES,
+  MOCK_SETTINGS,
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
   mockDuckSpec,
@@ -97,6 +102,10 @@ export function openMock(
   }
   /** The mock's one workspace: the files the watch lists name, with text to read (§7, §10). */
   const files = new Map<string, string>(MOCK_PATHS.map((path) => [path, `// ${path}\n`]))
+  // The settings document and the registry entries the person installed, so a control on the
+  // providers page changes what the next read answers instead of doing nothing (§3, §11).
+  let stored = MOCK_SETTINGS
+  const installed = new Set<string>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let closed = false
   let counter = 0
@@ -709,9 +718,61 @@ export function openMock(
     "replay.run": () => unanswerable("replay"),
     "reactions.list": () => ({ ok: true, payload: { records: [] } }),
     "routine.run": () => unanswerable("routine run"),
-    "settings.get": () => unanswerable("settings get"),
-    "settings.set": () => unanswerable("settings set"),
-    "models.list": () => ({ ok: true, payload: { providers: [] } }),
+    "settings.get": () => ({ ok: true, payload: stored }),
+    "settings.set": ({ settings }) => {
+      stored = settings
+      return { ok: true, payload: null }
+    },
+    // The providers the sample project has, plus whatever it installed from the registry (§3).
+    "providers.list": () => ({
+      ok: true,
+      payload: {
+        providers: [
+          ...MOCK_PROVIDERS,
+          ...MOCK_REGISTRY_ENTRIES.filter((entry) => installed.has(entry.id)).map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            driver: "acp",
+            status: { state: "connected" as const, line: `ACP agent · ${entry.id} acp` },
+            models: [],
+            custom: true,
+          })),
+        ],
+        sources: MOCK_PROVIDER_SOURCES.map((source) =>
+          source.id === "acp"
+            ? { ...source, providers: [...source.providers, ...installed] }
+            : source,
+        ),
+      },
+    }),
+    "providers.scan": () => ({ ok: true, payload: { providers: MOCK_FOUND_PROVIDERS } }),
+    "providers.registry.search": ({ query }) => {
+      const needle = query.trim().toLowerCase()
+      return {
+        ok: true,
+        payload: {
+          entries: MOCK_REGISTRY_ENTRIES.filter(
+            (entry) =>
+              needle === "" ||
+              entry.name.toLowerCase().includes(needle) ||
+              entry.description.toLowerCase().includes(needle),
+          ),
+        },
+      }
+    },
+    "providers.registry.install": ({ entryId }) => {
+      installed.add(entryId)
+      return { ok: true, payload: null }
+    },
+    "providers.registry.remove": ({ entryId }) => {
+      installed.delete(entryId)
+      return { ok: true, payload: null }
+    },
+    "providers.restart": () => ({ ok: true, payload: null }),
+    "providers.checkUpdate": ({ providerId }) => {
+      const provider = MOCK_PROVIDERS.find((row) => row.id === providerId)
+      return { ok: true, payload: provider?.version ?? { version: "0.0.0" } }
+    },
     "save.targets": () => ({ ok: true, payload: { targets: [] } }),
     "save.run": () => unanswerable("save run"),
   }

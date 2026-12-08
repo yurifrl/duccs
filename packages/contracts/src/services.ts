@@ -225,6 +225,15 @@ export interface HarnessTool {
   parameters: z.ZodTypeAny
 }
 
+/**
+ * The fields of a tool's argument object, which is what an agent SDK registers a tool with. Every
+ * tool in the app takes an object; one that does not cannot be offered to an agent and is left out.
+ */
+export function toolFields(offered: HarnessTool): Record<string, z.ZodTypeAny> | undefined {
+  const shape = (offered.parameters as { shape?: unknown }).shape
+  return typeof shape === "object" && shape !== null ? (shape as Record<string, z.ZodTypeAny>) : undefined
+}
+
 /** What one tool call answered: the text the model reads next, and the part the room was shown. */
 export interface HarnessAnswer {
   output: string
@@ -243,7 +252,7 @@ export interface HarnessTurn {
   /** The duck's assembled system prompt (§3). */
   system: string
   tools: HarnessTool[]
-  /** The model the duck's spec names, when it names one; the driver decides what it means to it. */
+  /** The model the duck runs, its own or the app default: the driver names it to its agent (§3). */
   model?: ModelRef
   /** The duck's folders, mount path to absolute host folder (§7). */
   mounts: Record<string, string>

@@ -210,8 +210,10 @@ capability and dispatches work with `ask_duck(duckId, instruction)`. The tool su
 duck's conversation and parks until it settles, holding no process. A user `@mention` takes the same
 path without the owner in between. There is no separate workflow engine.
 
-Driving external CLI agents (Claude Code, Codex, opencode over ACP), which is how OpenBot works, is out
-of the first version. The engine port in §8 is the seam where an "external duck" would plug in later.
+Driving an external CLI agent is how OpenBot works, and it comes in the same way here: a provider names
+the driver that runs a duck, and a source that manages installed agents registers it. The Claude Agent
+SDK is that path today (`plugins/driver-claude` registers the `claude` provider and its driver); an ACP
+agent registers the same way. The engine port in §8 is still the seam for the bundled loop.
 
 ## 4. The tool-calling system
 

@@ -5,6 +5,7 @@ import type { Capability, DuckDriver, DuckSpec, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
+import type { ProviderSource } from "./provider"
 import type { SaveTarget } from "./save"
 import type {
   Commands,
@@ -50,6 +51,7 @@ export const PLUGIN_REGISTRATION_KINDS = [
   "promptSections",
   "saveTargets",
   "marketSources",
+  "providers",
   "hooks",
   "tasks",
 ] as const
@@ -73,6 +75,8 @@ export interface PluginRegistrations {
   promptSections?: PromptSection[]
   saveTargets?: SaveTarget[]
   marketSources?: MarketSource[]
+  /** Where providers come from, one source per plugin that has them (§2, §3). */
+  providers?: ProviderSource[]
   hooks?: HookSubscription[]
   tasks?: TaskDefinition[]
 }

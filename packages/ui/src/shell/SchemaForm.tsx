@@ -3,7 +3,8 @@ import { SCHEMA_FORM_MAX_DEPTH } from "@duck/contracts"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { pressable, switchable } from "./pressable"
+import { Card, KICKER, Toggle } from "./page-parts"
+import { pressable } from "./pressable"
 
 /**
  * A capability's config form (§3, §11): the host converts a capability's Zod
@@ -11,42 +12,70 @@ import { pressable, switchable } from "./pressable"
  * fields in advance. This reads the JSON Schema it is handed — objects, strings,
  * numbers, booleans, enums, arrays of either — and reports the whole config
  * upward on every change. It holds no state and understands no capability.
+ *
+ * `separated` draws every field as a row of a card, with the schema's heading above it as the
+ * section's name; without it the fields stack under the card that holds them, as a sheet does.
  */
 export function SchemaForm({
   schema,
   value,
   onChange,
   disabled = false,
+  emptyNote = "this capability takes no settings",
+  separated = false,
 }: {
   schema: unknown
   value: unknown
   onChange: (next: unknown) => void
   disabled?: boolean
+  /** What to say when the schema describes no field: a capability's line is not a provider's. */
+  emptyNote?: string
+  /** Rows of a card, under the schema's own heading, instead of a column inside one. */
+  separated?: boolean
 }) {
   const root = asNode(schema)
   const config = asRecord(value)
   const fields = root === undefined ? [] : propertiesOf(root)
 
   if (root === undefined || fields.length === 0) {
-    return <Text {...NOTE}>this capability takes no settings</Text>
+    return <Text {...NOTE}>{emptyNote}</Text>
   }
 
   const required = requiredOf(root)
+  const field = (key: string, schema: Node) => (
+    <SchemaField
+      key={key}
+      name={key}
+      schema={schema}
+      value={config[key]}
+      required={required.has(key)}
+      disabled={disabled}
+      depth={0}
+      onChange={(next) => onChange(withKey(asRecord(value), key, next))}
+    />
+  )
+  if (!separated) return <View gap={11}>{fields.map(([key, schema]) => field(key, schema))}</View>
 
+  const heading = headingOf(root)
   return (
-    <View gap={11}>
-      {fields.map(([key, field]) => (
-        <SchemaField
-          key={key}
-          name={key}
-          schema={field}
-          value={config[key]}
-          required={required.has(key)}
-          disabled={disabled}
-          depth={0}
-          onChange={(next) => onChange(withKey(asRecord(value), key, next))}
-        />
-      ))}
+    <View borderTopWidth={1} borderTopColor={palette.line} paddingTop={14} marginTop={20}>
+      {heading === undefined ? null : (
+        <Text {...KICKER} marginBottom={11}>
+          {heading}
+        </Text>
+      )}
+      <Card pad={14}>
+        {fields.map(([key, schema], index) => (
+          <View
+            key={key}
+            borderTopWidth={index === 0 ? 0 : 1}
+            borderTopColor={palette.line2}
+            paddingVertical={11}
+          >
+            {field(key, schema)}
+          </View>
+        ))}
+      </Card>
     </View>
   )
 }
@@ -144,6 +173,11 @@ function propertiesOf(schema: Node): Array<[string, Node]> {
 
 function requiredOf(schema: Node): Set<string> {
   return new Set(Array.isArray(schema.required) ? schema.required.filter((key): key is string => typeof key === "string") : [])
+}
+
+/** The schema's own name for the set of fields, when it carries one: the card's heading. */
+function headingOf(schema: Node): string | undefined {
+  return typeof schema.title === "string" && schema.title.length > 0 ? schema.title : undefined
 }
 
 /** The fixed values a schema allows, whether it says so with `enum` or `const`. */
@@ -272,30 +306,7 @@ function SchemaField({
           <Text {...LABEL}>{label}</Text>
           {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
         </View>
-        <View
-          {...switchable(
-            () => {
-              if (!disabled) onChange(!checked)
-            },
-            label,
-            checked,
-          )}
-          aria-disabled={disabled}
-          opacity={disabled ? 0.55 : 1}
-          flexDirection="row"
-          alignItems="center"
-          gap={6}
-          paddingVertical={4}
-          paddingHorizontal={7}
-          borderWidth={1}
-          borderColor={checked ? palette.accentLine : palette.line2}
-          borderRadius={5}
-          backgroundColor={checked ? palette.accentSoft : palette.card}
-        >
-          <Text {...CHIP} color={checked ? palette.accentDark : palette.faint}>
-            {checked ? "on" : "off"}
-          </Text>
-        </View>
+        <Toggle label={label} checked={checked} onToggle={() => onChange(!checked)} disabled={disabled} />
       </View>
     )
   }
@@ -395,7 +406,6 @@ function SchemaField({
             onChange(type === "integer" ? Math.trunc(parsed) : parsed)
           }}
           disabled={disabled}
-          placeholder={type === "integer" ? "whole number" : "number"}
           rows={1}
           {...FIELD}
         />
@@ -413,7 +423,6 @@ function SchemaField({
         value={shown}
         onChangeText={(next: string) => onChange(next.length === 0 ? undefined : next)}
         disabled={disabled}
-        placeholder={type ?? "text"}
         {...FIELD}
       />
     </View>

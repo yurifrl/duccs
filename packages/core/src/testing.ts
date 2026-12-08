@@ -14,13 +14,14 @@ import type {
   HostDatabase,
   HostExecutor,
   PageServer,
+  ProviderSource,
   SqlValue,
   StoredDocument,
   SurfacePort,
   WaitRef,
 } from "@duck/contracts"
 
-import { DuckSpecSchema } from "@duck/contracts"
+import { DuckSpecSchema, MODEL_DRIVER_ID } from "@duck/contracts"
 
 import { createLogger, type Logger, scopedLog } from "./log"
 
@@ -388,6 +389,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       promptSections: [],
       saveTargets: [],
       marketSources: [],
+      providers: [],
       hooks: [],
       tasks: [],
     },
@@ -495,7 +497,6 @@ export function duckSpec(overrides: Partial<DuckSpec> = {}): DuckSpec {
     description: "Explains things.",
     color: "#f5c518",
     origin: "custom",
-    driver: "model",
     instructions: "Explain with a diagram.",
     blind: false,
     skills: [],
@@ -512,4 +513,24 @@ export function duckSpec(overrides: Partial<DuckSpec> = {}): DuckSpec {
     },
     ...overrides,
   })
+}
+
+/**
+ * The engine's own provider source, as the composition root seeds one (§3): every provider it lists
+ * runs on the bundled loop. A test that resolves a duck needs one, because resolution refuses a duck
+ * whose model names a provider no source lists.
+ */
+export function engineSource(providerIds: readonly string[]): ProviderSource {
+  return {
+    id: "engine",
+    async list() {
+      return providerIds.map((id) => ({
+        id,
+        name: id,
+        driver: MODEL_DRIVER_ID,
+        status: { state: "connected" as const, line: "test provider" },
+        models: [],
+      }))
+    },
+  }
 }
