@@ -135,6 +135,32 @@ describe("shellEnv", () => {
     expect(env.BUN_SHIM_TARGET).toBe(process.execPath)
   })
 
+  test("inherits exactly the listed variables and nothing else", () => {
+    const env = shellEnv(
+      {},
+      {
+        PATH: "/usr/bin",
+        HOME: "/home/dana",
+        USER: "dana",
+        SHELL: "/bin/zsh",
+        LANG: "en_US.UTF-8",
+        TERM: "xterm-256color",
+        TMPDIR: "/tmp",
+        LOGNAME: "dana",
+        TMP: "/tmp",
+        TEMP: "/tmp",
+        LC_ALL: "en_US.UTF-8",
+        LC_CTYPE: "UTF-8",
+        TZ: "UTC",
+        AIHUB_API_KEY: "sk-live",
+      },
+    )
+    expect(Object.keys(env).sort()).toEqual(
+      ["BUN_SHIM_TARGET", "HOME", "LANG", "PATH", "SHELL", "TERM", "TMPDIR", "USER"].sort(),
+    )
+  })
+
+
   test("keeps only the variables a shell needs from the base environment", () => {
     const env = shellEnv(
       {},

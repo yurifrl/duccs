@@ -27,16 +27,10 @@ export const SHELL_ENV_INHERITED = [
   "PATH",
   "HOME",
   "USER",
-  "LOGNAME",
   "SHELL",
+  "LANG",
   "TERM",
   "TMPDIR",
-  "TMP",
-  "TEMP",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "TZ",
 ] as const
 
 /**
