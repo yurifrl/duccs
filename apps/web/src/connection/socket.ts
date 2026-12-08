@@ -92,13 +92,30 @@ function normalize(name: string, payload: unknown): unknown {
   return { views: [], capabilities: [], tabTypes: [], renderers: [], ...(payload as Record<string, unknown>) }
 }
 
+/**
+ * Names a frame the client would not read (§11). Nothing on screen shows one, so the log is the
+ * only place a producer sending the wrong shape can be found. The name goes in it, never the
+ * payload: a payload can be large, and can hold what a duck wrote.
+ */
+function dropped(reason: string): undefined {
+  console.warn(`dropped a frame the wire contract will not read: ${reason}`)
+  return undefined
+}
+
+/** The type a frame claims, for a frame too malformed to read: how a broken producer is found. */
+function claimedType(value: unknown): string {
+  if (typeof value !== "object" || value === null) return "a frame that is not an object"
+  const type = (value as Record<string, unknown>).type
+  return typeof type === "string" ? `a "${type}" frame` : "a frame with no type"
+}
+
 function decode(raw: unknown): Inbound | undefined {
-  if (typeof raw !== "string") return undefined
+  if (typeof raw !== "string") return dropped("a frame that is not text")
   let value: unknown
   try {
     value = JSON.parse(raw)
   } catch {
-    return undefined
+    return dropped("a frame that is not JSON")
   }
 
   const reply = ReplyFrameSchema.safeParse(value)
@@ -110,12 +127,12 @@ function decode(raw: unknown): Inbound | undefined {
   }
 
   const frame = WireFrameSchema.safeParse(value)
-  if (!frame.success) return undefined
+  if (!frame.success) return dropped(claimedType(value))
   const name = frame.data.type
-  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return undefined
+  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return dropped(`an event type the contract has no payload for: "${name}"`)
   const schema = EVENT_PAYLOAD_SCHEMAS[name as EventName]
   const payload = schema.safeParse(normalize(name, frame.data.payload))
-  if (!payload.success) return undefined
+  if (!payload.success) return dropped(`a "${name}" payload the contract will not carry`)
   return {
     kind: "event",
     event: { v: WIRE_VERSION, type: name, id: frame.data.id, payload: payload.data } as WireEvent,

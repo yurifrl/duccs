@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { WIRE_VERSION, type WireEvent } from "@duck/contracts"
 
 import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
@@ -228,5 +228,29 @@ describe("openLink", () => {
 
     expect(events).toHaveLength(0)
     link.close()
+  })
+
+  test("a frame the contract will not read is named in the log, once per drop", () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    const warned = spyOn(console, "warn")
+    try {
+      // Nothing on screen shows a dropped frame, so the log is the one place a broken
+      // producer can be found. The type names it; the payload it carried does not reach
+      // the log, which is what keeps a malformed frame from being printed in full (§11).
+      const bad = { v: WIRE_VERSION, type: "patch", payload: { changes: "nope" } }
+      socket.deliver(bad)
+      socket.deliver(bad)
+
+      expect(warned).toHaveBeenCalledTimes(2)
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said.every((line) => line.includes("patch"))).toBe(true)
+      expect(said.some((line) => line.includes("nope"))).toBe(false)
+    } finally {
+      warned.mockRestore()
+      link.close()
+    }
   })
 })

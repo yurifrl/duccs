@@ -1,6 +1,6 @@
 import { PLUGIN_FILE_PATH } from "@duck/contracts"
 import type { CommandName, CommandPayloads, CommandReplies, DuckSpec, EventName, EventPayloads, PluginView, PluginViewRef, Room, Tab } from "@duck/contracts"
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -138,12 +138,23 @@ function Note({ title, line }: { title: string; line: string }) {
   )
 }
 
+/**
+ * What the boundary writes to the log when it catches (§F18): the note on screen says the view
+ * failed, and this line is the one place the error itself survives — React's own report is
+ * stripped from a production build, so a view that throws would otherwise leave no trace.
+ */
+export const VIEW_CAUGHT_LOG = "a plugin view threw while drawing"
+
 /** Catches a plugin module that throws while rendering, so the shell stays up. */
 export class ViewBoundary extends Component<{ children: ReactNode }, { failure?: string }> {
   state: { failure?: string } = {}
 
   static getDerivedStateFromError(cause: unknown): { failure: string } {
     return { failure: cause instanceof Error ? cause.message : String(cause) }
+  }
+
+  componentDidCatch(cause: unknown, info: ErrorInfo) {
+    console.error(VIEW_CAUGHT_LOG, cause, info.componentStack)
   }
 
   render() {
