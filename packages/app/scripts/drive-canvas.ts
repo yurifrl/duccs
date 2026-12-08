@@ -1,6 +1,6 @@
 // Drives the REAL running core (real model) through a canvas build and edit.
-// Usage: bun packages/app/scripts/drive-canvas.ts "<app url>" <json-render|openui> [driver, default model]
-const url = new URL(process.argv[2]!); const renderer = process.argv[3] ?? "json-render"; const driver = process.argv[4] ?? "model"
+// Usage: bun packages/app/scripts/drive-canvas.ts "<app url>" <json-render|openui>
+const url = new URL(process.argv[2]!); const renderer = process.argv[3] ?? "json-render"
 const token = url.searchParams.get("token")!
 const ws = new WebSocket(`ws://${url.host}/ws`)
 const frames: any[] = []; let n = 0
@@ -13,8 +13,8 @@ const docs = (kind: string) => { const newest = new Map<string, any>(); for (con
 send("auth", { token }); const snap = await until(() => frames.find((f) => f.type === "snapshot"), "snapshot")
 console.log("capabilities:", (snap.payload.capabilities ?? []).map((c: any) => c.id).join(","))
 console.log("renderers:", JSON.stringify(snap.payload.renderers), "tabTypes:", (snap.payload.tabTypes ?? []).map((t: any) => t.id ?? t).join(","))
-const id = "canvas-" + renderer.replace(/[^a-z]/g, "") + (driver === "model" ? "" : "-" + driver.replace(/[^a-z]/g, ""))
-const spec = { id, name: "Canvas Duck", title: "canvas keeper", description: "Builds a canvas that explains an idea.", color: "#5b4a8a", origin: "custom", driver,
+const id = "canvas-" + renderer.replace(/[^a-z]/g, "")
+const spec = { id, name: "Canvas Duck", title: "canvas keeper", description: "Builds a canvas that explains an idea.", color: "#5b4a8a", origin: "custom",
   instructions: "You keep a canvas. When asked to build or change it, use the canvas tools. Do not paste the canvas into the chat; say one short line when done.",
   blind: false, skills: [], capabilities: [{ id: "canvas", config: { renderer } }, { id: "blocks", config: {} }], caresAbout: [], routines: [], tabs: { names: {} },
   limits: { maxTurns: 10, duckCallDepth: 1, turnTimeoutMs: 90000, budgetUsd: 1, compaction: { reserveTokens: 0, keepRecentTokens: 0 } } }

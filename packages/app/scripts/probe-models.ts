@@ -115,7 +115,6 @@ const DUCK: DuckSpec = DuckSpecSchema.parse({
   description: "Watches the files a room cares about and answers a change with a rendered block.",
   color: "amber",
   origin: "system",
-  driver: "model",
   instructions: "When a watched file changes, say what changed and why it matters.",
   blind: false,
   skills: [],

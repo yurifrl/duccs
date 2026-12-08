@@ -26,7 +26,7 @@ const msgs = () => {
   return [...newest.values()].sort((a, b) => a.index - b.index).flatMap((body) => body.messages ?? [])
 }
 send("auth", { token }); await until(() => frames.find((f) => f.type === "snapshot"), "snapshot")
-const spec = { id: "loop", name: "Loop Duck", title: "loops", description: "Helps you see how a loop walks a collection.", color: "#8a5a1c", origin: "custom", driver: "model",
+const spec = { id: "loop", name: "Loop Duck", title: "loops", description: "Helps you see how a loop walks a collection.", color: "#8a5a1c", origin: "custom",
   instructions: "When a watched Go file changes, look at the diff and help the person think about the loop. Never write the corrected code. Use post_block once with a 'stats' or 'table' block that shows what the loop reads on each step, then one short question that nudges. Pass post_block's block argument as a JSON object such as {\"type\":\"data-table\",\"data\":{...}}, never as a JSON string.",
   blind: false, skills: [], capabilities: [{ id: "blocks", config: {} }], caresAbout: ["**/*.go"], routines: [], tabs: { names: {} },
   limits: { maxTurns: 8, duckCallDepth: 1, turnTimeoutMs: 60000, budgetUsd: 1, compaction: { reserveTokens: 0, keepRecentTokens: 0 } } }

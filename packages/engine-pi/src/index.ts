@@ -24,3 +24,4 @@ export {
   type OpenAICompatibleModel,
   type OpenAICompatibleProvider,
 } from "./model"
+export { engineProviders } from "./providers"

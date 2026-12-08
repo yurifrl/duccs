@@ -213,7 +213,6 @@ const SPEC = {
   description: "Notes a save in one line.",
   color: "#3b6ea5",
   origin: "custom",
-  driver: "model",
   instructions: "Nudge, never answer. One line per save.",
   blind: false,
   skills: [],
