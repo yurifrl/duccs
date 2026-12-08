@@ -66,5 +66,8 @@ function signIn(): ProviderStatus {
   if (existsSync(join(configDir, ".credentials.json"))) {
     return { state: "connected", line: "signed in on this machine" }
   }
-  return { state: "not-connected", line: "not signed in: run `claude login`, or set ANTHROPIC_API_KEY" }
+  return {
+    state: "not-connected",
+    line: "not signed in: run `claude login`, or set ANTHROPIC_API_KEY",
+  }
 }
