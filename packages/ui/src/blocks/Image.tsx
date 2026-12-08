@@ -1,7 +1,6 @@
-import { View } from "tamagui"
-
 import { palette } from "../theme"
 import { Block } from "./common"
+import { Figure } from "./Figure"
 import type { ImageProps } from "./types"
 
 /** An image: a pre-rendered inline SVG, or a picture from a URL, plus a caption. */
@@ -10,16 +9,7 @@ export function ImageBlock(props: ImageProps) {
     <Block kind="image" cap={props.caption}>
       {props.kind === "inline-svg" ? (
         props.svg ? (
-          <View
-            borderRadius={8}
-            backgroundColor={palette.paper2}
-            padding={8}
-          >
-            <View
-              dangerouslySetInnerHTML={{ __html: props.svg }}
-              style={{ display: "block" }}
-            />
-          </View>
+          <Figure svg={props.svg} />
         ) : null
       ) : (
         <img

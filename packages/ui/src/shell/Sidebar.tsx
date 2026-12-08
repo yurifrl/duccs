@@ -3,6 +3,7 @@ import { Text, TextArea, View } from "tamagui"
 
 import { palette, marks } from "../theme"
 import { Avatar, type Tint } from "./Avatar"
+import { MARKET_LIST_KINDS, type MarketListKind } from "./market"
 import { pressable } from "./pressable"
 import type { RailSection } from "./Rail"
 
@@ -342,7 +343,15 @@ function Library({
   )
 }
 
-function Market() {
+function Market({
+  kind,
+  counts,
+  onKind,
+}: {
+  kind: MarketListKind
+  counts: Record<MarketListKind, number>
+  onKind: (kind: MarketListKind) => void
+}) {
   return (
     <View flexDirection="column" flex={1} minHeight={0}>
       <View paddingHorizontal={8} paddingBottom={6}>
@@ -351,6 +360,33 @@ function Market() {
       <Text marginHorizontal={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
         Ducks and skills publish from a marketplace source; entries install into this project.
       </Text>
+      <View role="group" aria-label="what the marketplace lists" flexDirection="column" gap={1} marginTop={16}>
+        {MARKET_LIST_KINDS.map((next) => {
+          const on = next === kind
+          const label = next === "duck" ? "ducks" : "skills"
+          return (
+            <View
+              key={next}
+              {...pressable(() => onKind(next), `list ${label}`, on)}
+              flexDirection="row"
+              alignItems="center"
+              gap={8}
+              paddingVertical={5}
+              paddingHorizontal={8}
+              borderRadius={8}
+              backgroundColor={{ default: on ? palette.card : "transparent", hover: on ? palette.card : palette.hoverRow }}
+            >
+              <View width={5} height={5} borderRadius={2.5} backgroundColor={on ? palette.accent : palette.faint} />
+              <Text flex={1} fontFamily="mono" fontSize={10} lineHeight="14px" fontWeight="500" letterSpacing={0.6} color={on ? palette.ink : palette.muted}>
+                {label}
+              </Text>
+              <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" color={palette.faint}>
+                {counts[next]}
+              </Text>
+            </View>
+          )
+        })}
+      </View>
     </View>
   )
 }
@@ -366,6 +402,9 @@ export function Sidebar({
   onOpenDuck,
   onCreateDuck,
   onToggleDuck,
+  marketKind,
+  marketCounts,
+  onMarketKind,
 }: {
   section: RailSection
   rooms: readonly SidebarRoom[]
@@ -376,6 +415,9 @@ export function Sidebar({
   onOpenDuck: (duckId: string) => void
   onCreateDuck: () => void
   onToggleDuck: (duckId: string) => void
+  marketKind: MarketListKind
+  marketCounts: Record<MarketListKind, number>
+  onMarketKind: (kind: MarketListKind) => void
 }) {
   return (
     <View
@@ -414,7 +456,7 @@ export function Sidebar({
         ) : section === "library" ? (
           <Library ducks={ducks} onOpenDuck={onOpenDuck} onCreateDuck={onCreateDuck} onToggleDuck={onToggleDuck} />
         ) : section === "market" ? (
-          <Market />
+          <Market kind={marketKind} counts={marketCounts} onKind={onMarketKind} />
         ) : undefined}
         <View
           flexDirection="row"

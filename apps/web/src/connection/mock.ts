@@ -27,6 +27,7 @@ import {
   MOCK_CAPABILITIES,
   MOCK_DOCUMENTS,
   MOCK_HOME,
+  MOCK_MARKET_ENTRIES,
   MOCK_PATHS,
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
@@ -606,9 +607,23 @@ export function openMock(
       commitMessage(posted, false)
       return { ok: true, payload: null }
     },
-    // A project with no source configured lists an empty catalog, and every
-    // command that needs a fetched source says so rather than inventing one (§9).
-    "market.list": () => ({ ok: true, payload: { entries: [] } }),
+    // The demo's shelf is a fixture, so listing answers from it; every command
+    // that needs a fetched source says so rather than inventing one (§9).
+    "market.list": ({ kind, query }) => {
+      const needle = query?.trim().toLowerCase() ?? ""
+      return {
+        ok: true,
+        payload: {
+          entries: MOCK_MARKET_ENTRIES.filter(
+            (entry) =>
+              (kind === undefined || entry.kind === kind) &&
+              (needle === "" ||
+                entry.name.toLowerCase().includes(needle) ||
+                entry.tagline.toLowerCase().includes(needle)),
+          ),
+        },
+      }
+    },
     "market.inspect": () => unsourced("inspect"),
     "market.install": () => unsourced("install"),
     "market.uninstall": () => unsourced("uninstall"),
