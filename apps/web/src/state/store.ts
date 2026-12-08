@@ -172,12 +172,13 @@ function bodiesOfIn<K extends DocumentKind>(
       continue
     }
     // A row the contract will not read is left off the screen, so the log is the one place that
-    // can say a document arrived and was dropped; the kind and the id are what finds it (§11).
-    // A selector runs on every render, so the same version is named once rather than once per read.
+    // can say a document arrived and was dropped. What it names is the key the report is kept
+    // under, so two refusals of one document read apart by their version (§11); a selector runs
+    // on every render, so one version is named once rather than once per read.
     const version = `${document.kind}/${document.id}@${document.version}`
     if (store.reported.has(version)) continue
     store.reported.add(version)
-    console.warn(`dropped a ${document.kind} the contract will not read: ${document.id}`)
+    console.warn(`dropped a ${document.kind} the contract will not read: ${version}`)
   }
   return bodies
 }

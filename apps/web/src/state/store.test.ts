@@ -200,4 +200,28 @@ describe("store", () => {
       warned.mockRestore()
     }
   })
+
+  test("a body nobody can read is named with the version that was refused", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // Two refusals of one document differ only by version, so the version is what tells the
+    // second line from the first when both say the same kind and id (§11).
+    const warned = spyOn(console, "warn")
+    try {
+      expect(rooms(store)).toHaveLength(1)
+      const newer = applyPatch(store, [
+        { kind: "room", id: "broken", version: 2, body: { id: "x" } },
+      ])
+      expect(rooms(newer)).toHaveLength(1)
+
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said).toHaveLength(2)
+      expect(said[0]).toContain("broken@1")
+      expect(said[1]).toContain("broken@2")
+    } finally {
+      warned.mockRestore()
+    }
+  })
 })
