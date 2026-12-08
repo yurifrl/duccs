@@ -27,9 +27,7 @@ export function registerMarketCommands(
   host: InstallHost,
 ): void {
   commands.register("market.list", async (query) => ({ entries: await source.list(query) }))
-  commands.register("market.inspect", async (payload) =>
-    source.inspect({ source: payload.source }),
-  )
+  commands.register("market.inspect", async (target) => source.inspect(target))
   commands.register("market.install", async (target) => source.install(target))
   commands.register("market.uninstall", async (payload) => {
     await source.uninstall(payload.entryId)

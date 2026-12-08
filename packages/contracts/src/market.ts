@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { DuckSpecSchema } from "./duck"
+import { type DuckSpec, DuckSpecSchema } from "./duck"
 
 /** The three kinds a catalog lists (§9). */
 export const MARKET_ENTRY_KINDS = ["skill", "duck", "plugin"] as const
@@ -103,11 +103,12 @@ export const MarketTargetSchema = z.union([
 export type MarketTarget = z.infer<typeof MarketTargetSchema>
 
 /**
- * What a target would install, read from the fetched source itself (§9): its
- * kind, its name, the commit it resolves to, and what it needs. Install-time
- * inspection is authoritative; nothing in the catalog repeats it.
+ * The fields an inspection carries (§9): the kind, the name, the commit it
+ * resolved to, what installing it needs, and — for a duck — the document it
+ * lands as. Install-time inspection is authoritative; nothing in the catalog
+ * repeats it.
  */
-export const MarketInspectionSchema = z.object({
+const MarketInspectionFields = {
   kind: MarketEntryKindSchema,
   name: z.string().min(1),
   /** The catalog row, when the target named one; absent for a link (§9). */
@@ -116,18 +117,37 @@ export const MarketInspectionSchema = z.object({
   commit: z.string().min(1),
   /** What installing it needs, found while inspecting it (§9). */
   needs: z.array(z.string()),
-})
+  /**
+   * The duck's own definition, when the entry is a duck (§9): the document an
+   * install commits, so looking at a duck and adding it read one shape.
+   */
+  spec: DuckSpecSchema.optional(),
+}
+
+/** A spec is a duck's document, so an inspection of any other kind carrying one is refused (§9). */
+function specOnDuckOnly(
+  inspected: { kind: MarketEntryKind; spec?: DuckSpec },
+  ctx: z.RefinementCtx,
+): void {
+  if (inspected.spec === undefined || inspected.kind === "duck") return
+  ctx.addIssue({ code: "custom", path: ["spec"], message: "only a duck carries its spec" })
+}
+
+export const MarketInspectionSchema = z.object(MarketInspectionFields).superRefine(specOnDuckOnly)
 export type MarketInspection = z.infer<typeof MarketInspectionSchema>
 
 /**
  * What `market.install` and `market.update` answer (§9): the inspection that
  * preceded them, whether it landed, and the commit it replaced.
  */
-export const InstallReportSchema = MarketInspectionSchema.extend({
-  ok: z.boolean(),
-  /** The commit the update replaced; absent on a first install (§9). */
-  previousCommit: z.string().min(1).optional(),
-})
+export const InstallReportSchema = z
+  .object({
+    ...MarketInspectionFields,
+    ok: z.boolean(),
+    /** The commit the update replaced; absent on a first install (§9). */
+    previousCommit: z.string().min(1).optional(),
+  })
+  .superRefine(specOnDuckOnly)
 export type InstallReport = z.infer<typeof InstallReportSchema>
 
 /**

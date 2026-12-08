@@ -30,8 +30,8 @@ import {
   type EngineHandle,
   type EngineModels,
 } from "@duck/engine-pi"
+import { blocksCapability } from "@duck/plugin-capabilities/blocks"
 
-import { blocksCapability } from "../../../plugins/capabilities/src/blocks"
 import { changeInput } from "../../core/src/ducks/input"
 import { buildSections, joinSections } from "../../core/src/ducks/prompt"
 

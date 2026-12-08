@@ -21,6 +21,6 @@
     "@earendil-works/pi-ai": "1.8.0"
   },
   "devDependencies": {
-    "zod": "4.6.7"
+    "@duck/plugin-capabilities": "0.0.0"
   }
 }

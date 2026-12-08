@@ -1,3 +1,5 @@
+import { SCHEMA_FORM_MAX_DEPTH } from "@duck/contracts"
+
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -52,9 +54,6 @@ export function SchemaForm({
     </View>
   )
 }
-
-/** How deep a nested object schema may go before it is shown as raw JSON. */
-const MAX_DEPTH = 3
 
 type Node = Record<string, unknown>
 type Primitive = string | number | boolean
@@ -235,7 +234,7 @@ function SchemaField({
 
   const nested = type === "object" || (type === undefined && asNode(schema.properties) !== undefined)
 
-  if (nested && depth < MAX_DEPTH) {
+  if (nested && depth < SCHEMA_FORM_MAX_DEPTH) {
     const fields = propertiesOf(schema)
     const group = asRecord(value)
     const innerRequired = requiredOf(schema)

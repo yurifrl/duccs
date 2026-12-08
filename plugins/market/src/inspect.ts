@@ -82,13 +82,14 @@ export function inspectEntry(
     case "duck": {
       const spec = readSpec(specOf(dir))
       return {
-        entry: { ...entry, starterDuck: spec },
+        entry,
         inspection: {
           kind: "duck",
           name: spec.name,
           ...row,
           commit,
           needs: duckNeeds(entry, dir, context),
+          spec,
         },
       }
     }

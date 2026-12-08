@@ -3,7 +3,7 @@ import { Text, View } from "tamagui"
 
 import { Markdown } from "../marks"
 import { palette } from "../theme"
-import { pressable } from "./pressable"
+import { Segmented } from "./Segmented"
 
 type Mode = "write" | "preview" | "split"
 
@@ -69,21 +69,7 @@ export function PromptEditor({
           {words === 1 ? "1 word" : `${words} words`}
         </Text>
         <View flex={1} />
-        <View role="tablist" aria-label={`${label} view`} flexDirection="row" borderWidth={1} borderColor={palette.line2} borderRadius={7} overflow="hidden">
-          {modes.map((option) => (
-            <View
-              key={option}
-              paddingVertical={4}
-              paddingHorizontal={9}
-              backgroundColor={mode === option ? palette.card : "transparent"}
-              {...pressable(() => setMode(option), `${option} view`, mode === option)}
-            >
-              <Text fontFamily="mono" fontSize={9} lineHeight="12px" fontWeight="600" letterSpacing={0.5} textTransform="uppercase" color={mode === option ? palette.ink : palette.faint}>
-                {option}
-              </Text>
-            </View>
-          ))}
-        </View>
+        <Segmented label={`${label} view`} options={modes} value={mode} onChange={setMode} optionLabel={(option) => `${option} view`} />
       </View>
 
       <View flexDirection="row" alignItems="stretch" minHeight={roomy ? 420 : 200}>

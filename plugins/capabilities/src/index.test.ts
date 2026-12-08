@@ -116,6 +116,8 @@ const requiredTools = [
   "ask_duck",
   "list_ducks",
   "remember",
+  "list_memories",
+  "edit_memory",
   "forget",
   "read",
   "write",

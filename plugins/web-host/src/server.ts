@@ -142,7 +142,7 @@ function fileAt(target: string | undefined): Response | undefined {
 
 const NOT_BUILT = `<!doctype html>
 <meta charset="utf-8">
-<title>Duck Legion</title>
+<title>DUCC</title>
 <body style="font: 16px system-ui; max-width: 40rem; margin: 4rem auto">
 <h1>The web app is not built</h1>
 <p><code>apps/web/dist</code> has no index.html. Build the app, then reload.</p>

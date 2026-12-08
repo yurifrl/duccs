@@ -28,6 +28,7 @@ import {
   MOCK_DOCUMENTS,
   MOCK_FOUND_PROVIDERS,
   MOCK_HOME,
+  MOCK_MARKET_ENTRIES,
   MOCK_PATHS,
   MOCK_PROVIDERS,
   MOCK_PROVIDER_SOURCES,
@@ -35,6 +36,7 @@ import {
   MOCK_SETTINGS,
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
+  mockDuckSpec,
   segmentHeader,
 } from "./fixture"
 import type { Link, LinkState, Reply } from "./socket"
@@ -615,10 +617,43 @@ export function openMock(
       commitMessage(posted, false)
       return { ok: true, payload: null }
     },
-    // A project with no source configured lists an empty catalog, and every
-    // command that needs a fetched source says so rather than inventing one (§9).
-    "market.list": () => ({ ok: true, payload: { entries: [] } }),
-    "market.inspect": () => unsourced("inspect"),
+    // The demo's shelf is a fixture, so listing answers from it; every command
+    // that needs a fetched source says so rather than inventing one (§9).
+    "market.list": ({ kind, query }) => {
+      const needle = query?.trim().toLowerCase() ?? ""
+      return {
+        ok: true,
+        payload: {
+          entries: MOCK_MARKET_ENTRIES.filter(
+            (entry) =>
+              (kind === undefined || entry.kind === kind) &&
+              (needle === "" ||
+                entry.name.toLowerCase().includes(needle) ||
+                entry.tagline.toLowerCase().includes(needle)),
+          ),
+        },
+      }
+    },
+    // A row of the fixture's own shelf can be looked at with no source behind it; a pasted address
+    // names something no fixture holds, so it keeps saying so (§9).
+    "market.inspect": (target) => {
+      const entry =
+        "entryId" in target
+          ? MOCK_MARKET_ENTRIES.find((row) => row.id === target.entryId)
+          : undefined
+      if (entry === undefined) return unsourced("inspect")
+      return {
+        ok: true,
+        payload: {
+          kind: entry.kind,
+          name: entry.name,
+          entryId: entry.id,
+          commit: entry.source.ref,
+          needs: [],
+          ...(entry.kind === "duck" ? { spec: mockDuckSpec(entry) } : {}),
+        },
+      }
+    },
     "market.install": () => unsourced("install"),
     "market.uninstall": () => unsourced("uninstall"),
     "market.update": () => unsourced("update"),

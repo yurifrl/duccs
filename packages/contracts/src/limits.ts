@@ -40,6 +40,18 @@ export const MAX_DUCK_CALL_DEPTH = 3
 /** One duck-to-duck call gives up after this long, in ms (§4). */
 export const DUCK_CALL_TIMEOUT_MS = 120_000
 
+/**
+ * How long the turn loop sleeps between looks at the calls the engine parked, in ms: the engine
+ * pushes no event when a call parks, so the loop has to look (§5).
+ */
+export const DRIVE_POLL_MS = 50
+
+/** How many times a turn the provider refused in passing is offered again (§5). */
+export const PROVIDER_RETRIES = 2
+
+/** The pause before a refused turn is offered again, in ms, multiplied by the attempt (§5). */
+export const PROVIDER_RETRY_PAUSE_MS = 400
+
 /** Ducks that may start per save; a room's `fanOutPerSave` starts at this (§4). */
 export const MAX_FANOUT_PER_SAVE = 4
 
@@ -48,6 +60,9 @@ export const CATCH_UP_FILES_PER_ROOM = 20
 
 /** A file above this size is a change record that says it was too large to diff, in bytes (§4). */
 export const MAX_DIFF_FILE_BYTES = 1_048_576
+
+/** How deep a nested object schema of a duck's sheet is drawn as fields; deeper is one text field of raw JSON (§3). */
+export const SCHEMA_FORM_MAX_DEPTH = 3
 
 /** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
 export const MAX_EDIT_FILE_BYTES = 1_048_576
@@ -109,8 +124,8 @@ export const MAX_SEARCH_MATCHES = 50
 /** A search tool scoped to one folder answers at most this many matches (§7). */
 export const MAX_TOOL_SEARCH_MATCHES = 200
 
-/** Fetching one doc page gives up after this long, in ms (§7). */
-export const DOC_FETCH_TIMEOUT_MS = 10_000
+/** Fetching one page off the network gives up after this long, in ms (§5, §7). */
+export const PAGE_FETCH_TIMEOUT_MS = 10_000
 
 /** A fetched doc page is cached this long, in ms (§7). */
 export const DOC_CACHE_TTL_MS = 600_000
@@ -118,8 +133,19 @@ export const DOC_CACHE_TTL_MS = 600_000
 /** The docs tool caches at most this many pages (§7). */
 export const DOC_CACHE_MAX_PAGES = 32
 
+/** One market source's `git` run is killed after this long, in ms: a source that stops answering must not hold an install open (§9). */
+export const GIT_FETCH_TIMEOUT_MS = 120_000
+
 /** One connection waits this long on a busy database, in ms (§12). */
 export const SQLITE_BUSY_TIMEOUT_MS = 5000
+
+/**
+ * A command the client is still waiting on after this long, in ms, is given up on: a reply lost
+ * on a live socket would otherwise leave the caller waiting on a promise nothing settles. Above
+ * the file dialog's own deadline and a tool's limit, because a command that runs a whole turn
+ * legitimately waits that long (§11).
+ */
+export const COMMAND_TIMEOUT_MS = 1_200_000
 
 /** The wire contract's version, matched by both ends (§11). */
 export const WIRE_VERSION = 1

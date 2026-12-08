@@ -23,7 +23,7 @@ import type {
 
 import { DuckSpecSchema, MODEL_DRIVER_ID } from "@duck/contracts"
 
-import { createLogger, type Logger } from "./log"
+import { createLogger, type Logger, scopedLog } from "./log"
 
 /**
  * What the tests share: a throwaway folder for one test's data, a logger that writes nothing
@@ -394,6 +394,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       tasks: [],
     },
     unload: () => {},
+    log: scopedLog(quietLogger(), "fake"),
     engine,
     harness: {
       open: async () => ({
@@ -425,17 +426,17 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     },
     turns: { run: async () => [] },
     paths: {
-      dataDir: "/tmp/duck-legion",
-      database: "/tmp/duck-legion/duck.db",
-      lock: "/tmp/duck-legion/duck.lock",
-      rooms: "/tmp/duck-legion/rooms",
-      ducks: "/tmp/duck-legion/ducks",
-      plugins: "/tmp/duck-legion/plugins",
-      skills: "/tmp/duck-legion/skills",
-      market: "/tmp/duck-legion/market",
-      pub: "/tmp/duck-legion/pub",
-      configDir: "/tmp/duck-legion",
-      settingsFile: "/tmp/duck-legion/settings.json",
+      dataDir: "/tmp/ducc",
+      database: "/tmp/ducc/duck.db",
+      lock: "/tmp/ducc/duck.lock",
+      rooms: "/tmp/ducc/rooms",
+      ducks: "/tmp/ducc/ducks",
+      plugins: "/tmp/ducc/plugins",
+      skills: "/tmp/ducc/skills",
+      market: "/tmp/ducc/market",
+      pub: "/tmp/ducc/pub",
+      configDir: "/tmp/ducc",
+      settingsFile: "/tmp/ducc/settings.json",
     },
     state: {
       get: async () => undefined,

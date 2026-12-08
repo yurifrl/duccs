@@ -69,6 +69,7 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
       entryId: definition.entry.id,
       commit: definition.entry.source.ref,
       needs: [],
+      ...(definition.spec === undefined ? {} : { spec: definition.spec }),
     }
   }
 

@@ -17,7 +17,7 @@ import {
 
 import type { CommandClient } from "../client/commands"
 import { type HookBus, isHookName } from "../hooks/bus"
-import { describeError, type Logger } from "../log"
+import { describeError, type Logger, scopedLog } from "../log"
 import {
   DEFAULT_MODULE_FILES,
   findPluginModule,
@@ -101,7 +101,7 @@ export interface PluginHostOptions {
   /** The build's version; the host refuses a plugin that needs another one. */
   appVersion: string
   /** What a plugin is handed, before the host adds the parts it scopes per plugin. */
-  services: Omit<CoreServices, "ids" | "unload" | "commands" | "state" | "plugins">
+  services: Omit<CoreServices, "ids" | "unload" | "commands" | "state" | "log" | "plugins">
   /**
    * Claims one wire command for a plugin and answers its release: a core
    * command name is refused, and so is a name another plugin already claimed,
@@ -316,6 +316,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         ...options.services,
         ids: ids(),
         commands: commandsOf(pluginId, releases),
+        log: scopedLog(log, pluginId),
         state: options.stateFor(pluginId),
         plugins: pluginsPort(),
         unload: () => unload(),

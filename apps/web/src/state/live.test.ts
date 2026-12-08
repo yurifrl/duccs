@@ -65,3 +65,26 @@ describe("live turns", () => {
     expect(liveTurnOf(landed, ROOM, DUCK)).toBeUndefined()
   })
 })
+
+/**
+ * A part arriving at its slot (§11): the core names the index the part will keep
+ * in the message the turn posts, so the client fills that slot and leaves the
+ * ones before it empty. The row is later replaced in place, never appended to.
+ */
+describe("a part at its named slot", () => {
+  test("lands in the slot the core named, leaving the earlier ones empty", () => {
+    const opened = turnEdge(EMPTY_LIVE, { roomId: ROOM, duckId: DUCK, turnId: TURN, state: "started" }, 10)
+    const live = addPart(
+      opened,
+      { roomId: ROOM, duckId: DUCK, turnId: TURN, slot: 2, part: text("third") },
+      20,
+    )
+
+    const turn = liveTurnOf(live, ROOM, DUCK)
+    expect(turn?.parts).toHaveLength(3)
+    expect(turn?.parts[0]).toBeUndefined()
+    expect(turn?.parts[1]).toBeUndefined()
+    // A reader sees the parts the core has written, in slot order, with the holes gone.
+    expect(partsOf(turn!)).toEqual([text("third")])
+  })
+})

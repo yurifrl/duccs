@@ -86,11 +86,34 @@ export function nextDue(every: Every, afterMs: number): number | undefined {
 }
 
 /**
- * Whether a window went by unobserved between `lastMs` and `nowMs` (§3, §5):
- * the one answer a check timer needs after a sleep, since a machine that was
- * closed for hours must not fire every window it slept through.
+ * How many cron windows a gap is counted through before the answer is the newest
+ * one counted (§3): a walk is the only way to name the last window of an
+ * expression, and a claim that stops here leaves the rest to the timer, which
+ * costs one turn per window rather than losing one.
  */
-export function dueSince(every: Every, lastMs: number, nowMs: number): boolean {
-  const due = nextDue(every, lastMs)
-  return due !== undefined && due <= nowMs
+const CRON_WINDOWS_COUNTED = 1_000
+
+/**
+ * The last window of `fromMs`'s grid at or before `atMs` (§3, §5): the window a
+ * wake covers, so a claim records a boundary and the next check counts from the
+ * grid rather than from the instant the claim was taken. `undefined` when no
+ * window has come due since `fromMs`, which is why a machine closed for hours asks
+ * this once instead of firing every window it slept through.
+ */
+export function lastDue(every: Every, fromMs: number, atMs: number): number | undefined {
+  if (atMs < fromMs) return undefined
+  if (every.kind === "interval") {
+    const windows = Math.floor((atMs - fromMs) / every.intervalMs)
+    return windows === 0 ? undefined : fromMs + windows * every.intervalMs
+  }
+
+  let last: number | undefined
+  let cursor = fromMs
+  for (let counted = 0; counted < CRON_WINDOWS_COUNTED; counted += 1) {
+    const due = nextDue(every, cursor)
+    if (due === undefined || due > atMs) break
+    last = due
+    cursor = due
+  }
+  return last
 }

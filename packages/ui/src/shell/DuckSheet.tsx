@@ -1,6 +1,7 @@
 import type {
   DuckLimits,
   GrantedCapability,
+  MemoryEntry,
   ModelRef,
   Provider,
   RegisteredCapability,
@@ -8,6 +9,7 @@ import type {
   Routine,
   Trigger,
 } from "@duck/contracts"
+import { MODEL_DRIVER_ID } from "@duck/contracts"
 import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
@@ -30,7 +32,10 @@ export type DuckDraft = {
   description: string
   color: string
   origin: "system" | "installed" | "custom"
-  /** Set only on a duck that is code, and shown but not edited: a model duck's driver follows its model. */
+  /**
+   * Set only on a duck that is code, and shown but not edited: a model duck's driver follows the
+   * provider its model names, so it carries none (§3).
+   */
   driver: string | undefined
   instructions: string
   replyStyle: string
@@ -45,6 +50,32 @@ export type DuckDraft = {
   limits: DuckLimits
 }
 
+/**
+ * What a sheet does with the duck it shows (§3, §9): edit it, where every field is writable and
+ * the footer saves a version, or look at one the marketplace offers, where the fields show the
+ * document as it stands and the footer adds it. One component holds both because both are one
+ * document; the union is what keeps an edit callback out of a sheet that must not take one.
+ */
+type SheetMode =
+  | {
+      readOnly?: false
+      /** The saved versions of this duck, newest first, for a rollback (§8). */
+      versions: readonly number[]
+      /** What the duck remembers, from its own document (§3). */
+      memories: readonly MemoryEntry[]
+      /** Replaces the duck's memories: it is saved at once, apart from the draft. */
+      onMemories: (entries: MemoryEntry[]) => void
+      onChange: (patch: Partial<DuckDraft>) => void
+      onSave: () => void
+      onExport: () => void
+      onRollback: (version: number) => void
+    }
+  | {
+      readOnly: true
+      /** Adds the duck being looked at, in the marketplace's own word for it (§9). */
+      onAdd: () => void
+    }
+
 export type DuckSheetProps = {
   draft: DuckDraft
   /** The capabilities the host registered; the sheet hardcodes none of them (§3). */
@@ -55,20 +86,16 @@ export type DuckSheetProps = {
   tabTypes: readonly RegisteredTabType[]
   /** The providers a model picker may offer, already filtered by the settings (§3). */
   providers: readonly Provider[]
-  /** The saved versions of this duck, newest first, for a rollback (§8). */
-  versions: readonly number[]
+
   busy: boolean
-  onChange: (patch: Partial<DuckDraft>) => void
-  onSave: () => void
   onCancel: () => void
   /**
    * `sheet` slides over the channel it was opened from; `page` takes the whole main column, for
-   * editing a duck from the library, where the prompt gets the room of a page.
+   * editing a duck from the library, where the prompt gets the room of a page; `dialog` is a wide
+   * card over the dimmed app, listing the sections and showing one at a time.
    */
-  layout?: "sheet" | "page"
-  onExport: () => void
-  onRollback: (version: number) => void
-}
+  layout?: "sheet" | "page" | "dialog"
+} & SheetMode
 
 const TINTS: Tint[] = (Object.keys(TINT_COLORS) as Tint[]).filter((tint) => tint !== "you")
 
@@ -555,36 +582,299 @@ function RoutineCard({
   )
 }
 
+/** Who wrote a memory and when, as the list says it under each one. */
+function memoryNote(entry: MemoryEntry): string {
+  const when = new Date(entry.at).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  })
+  return `${entry.source === "manual" ? "Added manually" : "Learned automatically"} · ${when}`
+}
+
+/**
+ * What the duck remembers, in place of its definition: the list, a way to drop one, and a
+ * way to add one by hand. Every change leaves through `onChange` as the whole list.
+ */
+function MemoriesView({
+  duckName,
+  tint,
+  memories,
+  page,
+  onChange,
+  onBack,
+}: {
+  duckName: string
+  /** The duck's own colour, for the one word the pitch underlines. */
+  tint: string
+  memories: readonly MemoryEntry[]
+  page: boolean
+  onChange: (entries: MemoryEntry[]) => void
+  onBack: () => void
+}) {
+  /** The memory being typed; `undefined` while the add button shows instead. */
+  const [adding, setAdding] = useState<string | undefined>(undefined)
+  const text = adding?.trim() ?? ""
+
+  const add = (): void => {
+    if (text.length === 0) return
+    onChange([...memories, { id: crypto.randomUUID(), text, at: Date.now(), source: "manual" }])
+    setAdding(undefined)
+  }
+
+  return (
+    <>
+      <View
+        flexDirection="row"
+        alignItems="center"
+        paddingVertical={13}
+        paddingHorizontal={page ? 30 : 15}
+        backgroundColor={palette.paper2}
+        borderBottomWidth={1}
+        borderBottomColor={palette.line}
+      >
+        <View
+          {...pressable(onBack, "back to the duck")}
+          width={22}
+          height={22}
+          alignItems="center"
+          justifyContent="center"
+          borderRadius={11}
+          borderWidth={1}
+          borderColor={palette.line2}
+          backgroundColor={palette.card}
+        >
+          <Text fontFamily="mono" fontSize={13} lineHeight="13px" color={palette.muted}>
+            ‹
+          </Text>
+        </View>
+        <Text
+          flex={1}
+          textAlign="center"
+          fontFamily="sans"
+          fontSize={14}
+          lineHeight="18px"
+          fontWeight="700"
+          color={palette.ink}
+        >
+          Memories
+        </Text>
+        <View width={22} />
+      </View>
+
+      <View
+        flex={1}
+        overflow="auto"
+        paddingTop={page ? 22 : 15}
+        paddingHorizontal={page ? 30 : 15}
+        paddingBottom={40}
+      >
+        <View width="100%" maxWidth={560} alignSelf="center">
+          {memories.map((entry) => (
+            <View
+              key={entry.id}
+              flexDirection="row"
+              alignItems="center"
+              gap={12}
+              paddingVertical={11}
+              borderBottomWidth={1}
+              borderBottomColor={palette.line}
+            >
+              <View flex={1} minWidth={0}>
+                <Text fontFamily="sans" fontSize={13.5} lineHeight="19px" color={palette.ink}>
+                  {entry.text}
+                </Text>
+                <Text marginTop={3} {...NOTE}>
+                  {memoryNote(entry)}
+                </Text>
+              </View>
+              <View
+                {...pressable(
+                  () => onChange(memories.filter((kept) => kept.id !== entry.id)),
+                  `delete the memory "${entry.text}"`,
+                )}
+                width={26}
+                height={26}
+                flexShrink={0}
+                alignItems="center"
+                justifyContent="center"
+                borderRadius={7}
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width={14}
+                  height={14}
+                  fill="none"
+                  stroke={palette.faint}
+                  strokeWidth={1.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.7 7v3.8M9.3 7v3.8" />
+                </svg>
+              </View>
+            </View>
+          ))}
+
+          <View alignItems="center" paddingTop={memories.length === 0 ? 56 : 44}>
+            <Text
+              fontFamily="sans"
+              fontSize={22}
+              lineHeight="27px"
+              fontWeight="700"
+              letterSpacing={-0.33}
+              color={palette.muted}
+            >
+              Tell it once.
+            </Text>
+            <Text
+              fontFamily="sans"
+              fontSize={22}
+              lineHeight="27px"
+              fontWeight="700"
+              letterSpacing={-0.33}
+              color={palette.ink}
+            >
+              It will <Text color={tint}>remember</Text>.
+            </Text>
+            <Text
+              marginTop={12}
+              maxWidth={300}
+              textAlign="center"
+              fontFamily="sans"
+              fontSize={13}
+              lineHeight="19px"
+              color={palette.muted}
+            >
+              {`${duckName.trim() || "This duck"} saves what it learns in your chats. You can also add a memory yourself.`}
+            </Text>
+
+            {adding === undefined ? (
+              <View marginTop={16}>
+                <Button label="+ add memory" onPress={() => setAdding("")} />
+              </View>
+            ) : (
+              <View marginTop={16} width="100%" gap={8}>
+                <TextArea
+                  aria-label="new memory"
+                  value={adding}
+                  onChangeText={(next: string) => setAdding(singleLine(next))}
+                  placeholder="One fact, in one line"
+                  rows={2}
+                  autoFocus
+                  {...AREA}
+                />
+                <View flexDirection="row" gap={8}>
+                  <Button label="save" primary disabled={text.length === 0} onPress={add} />
+                  <Button
+                    label="cancel"
+                    name="cancel the new memory"
+                    onPress={() => setAdding(undefined)}
+                  />
+                </View>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+    </>
+  )
+}
+
+/** One section of the sheet: its name, and the fields under it. A dialog shows one at a time. */
+type SheetSection = { id: string; body: ReactNode }
+
+/** The dialog's list of the sheet's own sections, in the sheet's order, with the open one lit. */
+function SheetNav({
+  sections,
+  active,
+  onSelect,
+}: {
+  sections: readonly SheetSection[]
+  active: string
+  onSelect: (id: string) => void
+}) {
+  return (
+    <View
+      width={196}
+      flexShrink={0}
+      overflow="auto"
+      gap={2}
+      paddingVertical={13}
+      paddingHorizontal={10}
+      backgroundColor={palette.paper2}
+      borderRightWidth={1}
+      borderRightColor={palette.line}
+      role="navigation"
+      aria-label="sheet sections"
+    >
+      {sections.map((section) => {
+        const on = section.id === active
+        return (
+          <View
+            key={section.id}
+            paddingVertical={8}
+            paddingHorizontal={10}
+            borderRadius={7}
+            backgroundColor={{ default: on ? palette.line : palette.paper2, hover: palette.card }}
+            {...pressable(() => onSelect(section.id), section.id, on)}
+          >
+            <Text {...KICKER} color={on ? palette.ink : palette.muted}>
+              {section.id}
+            </Text>
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
 /**
  * The duck sheet: a duck's whole definition — who it is, what runs it, what it
  * is allowed to do, when it wakes, and what it may spend. It holds no state but
- * which capability config is open, and every edit leaves through `onChange`.
+ * which capability config is open and which of its sections the dialog shows,
+ * and every edit leaves through `onChange`.
  */
-export function DuckSheet({
-  draft,
-  capabilities,
-  skills,
-  tabTypes,
-  providers,
-  versions,
-  busy,
-  onChange,
-  onSave,
-  onCancel,
-  layout = "sheet",
-  onExport,
-  onRollback,
-}: DuckSheetProps) {
+export function DuckSheet(props: DuckSheetProps) {
+  const { draft, capabilities, skills, tabTypes, providers, busy: saving, onCancel, layout = "sheet" } = props
   const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
-  /** Whether the model picker under the "model" row is open (§3). */
-  const [picking, setPicking] = useState(false)
+  /** The memories take the sheet's place while they are open, and hand it back. */
+  const [view, setView] = useState<"definition" | "memories">("definition")
   /** The file types as typed, so a half-written list is not rewritten under the cursor. */
   const [typesText, setTypesText] = useState<string | undefined>(undefined)
+  /** The section a dialog shows: the one picked in its list, or the first until one is. */
+  const [shownId, setShownId] = useState<string | undefined>(undefined)
+  /** Whether the model picker under the Model row is open. */
+  const [picking, setPicking] = useState(false)
+
+  /**
+   * One document, read two ways (§3, §9): a look shows it before anything is added and offers an
+   * add; an edit takes the caller's handlers and writes through them. Named apart so neither mode
+   * can reach the handlers it does not have.
+   */
+  const looking = props.readOnly === true ? props : undefined
+  const editing = props.readOnly === true ? undefined : props
+  /** Where a field's edit leaves (§3). A look has no edit to take, so the one guard lives here. */
+  const onChange = (patch: Partial<DuckDraft>): void => {
+    editing?.onChange(patch)
+  }
 
   const tint = TINTS.find((value) => value === draft.color) ?? "duck"
   const colors = TINT_COLORS[tint]
   const wordCount = draft.instructions.split(/\s+/).filter(Boolean).length
-  const canSave = !busy && draft.name.trim().length > 0
+  const canSave = !saving && draft.name.trim().length > 0
+  /**
+   * Whether the controls refuse input. A look takes none, so it holds them the way a save in
+   * flight already does; the footer's own buttons go by `saving` alone, so a look can be left.
+   */
+  const busy = saving || looking !== undefined
+  /** What runs the duck, as the header says it: a code duck's driver, or the engine for a model duck (§3). */
+  const runsOn = draft.driver ?? MODEL_DRIVER_ID
+  /** A duck that was never saved has no document of its own, so nothing to remember into. */
+  const saved = draft.id.length > 0
+  /** What the duck remembers; a look shows none of it, because nothing was added to remember (§9). */
+  const memories = editing?.memories ?? []
 
   const registered = new Map(capabilities.map((capability) => [capability.id, capability]))
   const knownCapabilityIds = new Set(registered.keys())
@@ -626,131 +916,20 @@ export function DuckSheet({
   }
 
   const page = layout === "page"
-  /** On a page the two columns sit side by side, as the mock's duck page does; in a sheet they stack. */
-  const column = page
-    ? ({ flexDirection: "column", gap: 13, minWidth: 0 } as const)
-    : ({ display: "contents" } as const)
+  const dialog = layout === "dialog"
 
   const toggleInList = (list: string[], id: string, on: boolean): string[] =>
     on ? [...list.filter((entry) => entry !== id), id] : list.filter((entry) => entry !== id)
 
-  return (
-    <View
-      {...(page
-        ? { flex: 1, minHeight: 0, marginHorizontal: -30, marginTop: -22 }
-        : {
-            position: "fixed",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            width: 460,
-            maxWidth: "100vw",
-            zIndex: 42,
-            borderLeftWidth: 1,
-            borderLeftColor: palette.line2,
-            boxShadow: "-42px 0 72px -52px rgba(0,0,0,0.6)",
-          })}
-      flexDirection="column"
-      backgroundColor={palette.paper}
-      role="region"
-      aria-label={`duck sheet for ${draft.name || "a new duck"}`}
-    >
-      <View
-        paddingTop={page ? 20 : 13}
-        paddingHorizontal={page ? 30 : 15}
-        paddingBottom={page ? 16 : 13}
-        backgroundColor={palette.paper2}
-        borderBottomWidth={1}
-        borderBottomColor={palette.line}
-      >
-        <View flexDirection="row" alignItems="center" gap={8}>
-          <Text flex={1} {...KICKER}>
-            {draft.origin === "system"
-              ? `system duck · part of the app, always on, in every channel`
-              : draft.origin === "installed"
-                ? "installed duck"
-                : "your duck"}
-          </Text>
-          <View
-            {...pressable(() => {
-              if (!busy) onCancel()
-            }, page ? "close the duck and go back to the library" : "close the duck sheet")}
-            aria-disabled={busy}
-            width={22}
-            height={22}
-            alignItems="center"
-            justifyContent="center"
-            borderRadius={11}
-            borderWidth={1}
-            borderColor={palette.line2}
-            backgroundColor={palette.card}
-          >
-            <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.muted}>
-              ×
-            </Text>
-          </View>
-        </View>
-
-        <View flexDirection="row" alignItems="flex-start" gap={12} marginTop={9}>
-          <View
-            width={44}
-            height={44}
-            flexShrink={0}
-            alignItems="center"
-            justifyContent="center"
-            borderRadius={22}
-            backgroundColor={palette.sendOff}
-            aria-hidden
-          >
-            <Text
-              fontFamily="mono"
-              fontSize={14}
-              lineHeight="14px"
-              fontWeight="600"
-              letterSpacing={0.3}
-              color={colors.color}
-            >
-              {initials(draft.name || "duck")}
-            </Text>
-          </View>
-
-          <View flex={1} minWidth={0}>
-            <Text
-              fontFamily="sans"
-              fontSize={22}
-              lineHeight="25.3px"
-              fontWeight="700"
-              letterSpacing={-0.33}
-              color={palette.ink}
-            >
-              {draft.name.trim().length === 0 ? "A duck with one job." : draft.name}
-            </Text>
-            <Text marginTop={4} fontFamily="mono" fontSize={9} lineHeight="13.5px" color={palette.muted}>
-              {`${wordCount} ${wordCount === 1 ? "word" : "words"} of instruction · ${draft.capabilities.length} ${
-                draft.capabilities.length === 1 ? "capability" : "capabilities"
-              }`}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <View
-        flex={1}
-        overflow="auto"
-        {...(page
-          ? {
-              display: "grid",
-              gridTemplateColumns: "minmax(0,1.3fr) minmax(300px,.8fr)",
-              alignItems: "start",
-              gap: 30,
-              paddingTop: 22,
-              paddingHorizontal: 30,
-              paddingBottom: 40,
-            }
-          : { paddingTop: 15, paddingHorizontal: 15, paddingBottom: 26, gap: 13 })}
-      >
-        <View {...column}>
-        <Section kicker="identity">
+  /**
+   * The sheet's sections, once: every presentation renders these same cards, and the dialog's
+   * list is built from them, so a section is added here and nowhere else.
+   */
+  const sections: SheetSection[] = [
+    {
+      id: "identity",
+      body: (
+        <>
           <Field label="name">
             <TextArea
               aria-label="duck name"
@@ -808,9 +987,13 @@ export function DuckSheet({
               ))}
             </View>
           </View>
-        </Section>
-
-        <Section kicker="instruction">
+        </>
+      ),
+    },
+    {
+      id: "instruction",
+      body: (
+        <>
           <Field label="what it does" hint="the duck's prompt, in markdown: who it is, what it does when it wakes, what it never does">
             <PromptEditor
               label="duck instructions"
@@ -839,16 +1022,43 @@ export function DuckSheet({
             disabled={busy}
             onToggle={() => onChange({ blind: !draft.blind })}
           />
-        </Section>
-        </View>
-
-        <View {...column}>
-        <Section kicker="brain">
+        </>
+      ),
+    },
+    ...(editing !== undefined && saved
+      ? [
+          {
+            id: "memories",
+            body: (
+              <View
+                {...pressable(() => setView("memories"), "open the memories")}
+                flexDirection="row"
+                alignItems="center"
+                gap={8}
+              >
+                <Text flex={1} fontFamily="sans" fontSize={13} lineHeight="18px" fontWeight="600" color={palette.ink}>
+                  Memories
+                </Text>
+                <Text {...NOTE} color={palette.muted}>{`${memories.length} saved`}</Text>
+                <Text fontFamily="mono" fontSize={13} lineHeight="13px" color={palette.faint}>
+                  ›
+                </Text>
+              </View>
+            ),
+          },
+        ]
+      : []),
+    {
+      id: "brain",
+      body: (
+        <>
           {draft.driver === undefined ? (
             <>
               <View
                 {...pressable(
-                  () => setPicking((open) => !open),
+                  () => {
+                    if (!busy) setPicking((open) => !open)
+                  },
                   "choose the model",
                   picking,
                 )}
@@ -868,7 +1078,7 @@ export function DuckSheet({
                 <Text {...NAME} flex={1} minWidth={0} {...LINE}>
                   {pickedLine}
                 </Text>
-                <Text {...META}>{picking ? "close" : "change"}</Text>
+                {busy ? null : <Text {...META}>{picking ? "close" : "change"}</Text>}
               </View>
 
               {picking ? (
@@ -974,9 +1184,13 @@ export function DuckSheet({
               {`this duck returns parts from code; its model and thinking settings are unused`}
             </Text>
           )}
-        </Section>
-
-        <Section kicker="skills">
+        </>
+      ),
+    },
+    {
+      id: "skills",
+      body: (
+        <>
           {skills.length === 0 && draft.skills.length === 0 ? (
             <Text {...NOTE}>no skill is installed yet</Text>
           ) : (
@@ -997,9 +1211,13 @@ export function DuckSheet({
             </View>
           )}
           <Text {...NOTE}>a skill adds its own instructions; it grants no tool by itself</Text>
-        </Section>
-
-        <Section kicker="capabilities">
+        </>
+      ),
+    },
+    {
+      id: "capabilities",
+      body: (
+        <>
           {capabilities.length === 0 && extraGrants.length === 0 ? (
             <Text {...NOTE}>no capability is registered yet</Text>
           ) : (
@@ -1112,39 +1330,49 @@ export function DuckSheet({
               ))}
             </View>
           )}
-        </Section>
-
-        {openable.length === 0 ? null : (
-          <Section kicker="its tabs">
-            <Text {...NOTE}>
-              A tab appears in a channel the first time this duck has something to show there. Name each
-              one here; left empty, the duck names it when it writes.
-            </Text>
-            <View gap={10} marginTop={10}>
-              {openable.map((id) => {
-                const kind = tabTypes.find((tab) => tab.id === id)?.title
-                const label = kind === undefined || kind.length === 0 ? id : kind
-                return (
-                  <Field key={id} label={`${label} tab`}>
-                    <TextArea
-                      aria-label={`name of the ${label} tab`}
-                      value={draft.tabNames[id] ?? ""}
-                      onChangeText={(next: string) =>
-                        onChange({ tabNames: { ...draft.tabNames, [id]: singleLine(next) } })
-                      }
-                      disabled={busy}
-                      placeholder="named by the duck"
-                      rows={1}
-                      {...FIELD}
-                    />
-                  </Field>
-                )
-              })}
-            </View>
-          </Section>
-        )}
-
-        <Section kicker="when it wakes">
+        </>
+      ),
+    },
+    ...(openable.length === 0
+      ? []
+      : [
+          {
+            id: "its tabs",
+            body: (
+              <>
+                <Text {...NOTE}>
+                  A tab appears in a channel the first time this duck has something to show there. Name each
+                  one here; left empty, the duck names it when it writes.
+                </Text>
+                <View gap={10} marginTop={10}>
+                  {openable.map((id) => {
+                    const kind = tabTypes.find((tab) => tab.id === id)?.title
+                    const label = kind === undefined || kind.length === 0 ? id : kind
+                    return (
+                      <Field key={id} label={`${label} tab`}>
+                        <TextArea
+                          aria-label={`name of the ${label} tab`}
+                          value={draft.tabNames[id] ?? ""}
+                          onChangeText={(next: string) =>
+                            onChange({ tabNames: { ...draft.tabNames, [id]: singleLine(next) } })
+                          }
+                          disabled={busy}
+                          placeholder="named by the duck"
+                          rows={1}
+                          {...FIELD}
+                        />
+                      </Field>
+                    )
+                  })}
+                </View>
+              </>
+            ),
+          },
+        ]),
+    {
+      id: "when it wakes",
+      body: (
+        <>
           <Check
             label="reacts to file changes"
             note="when a file a channel watches is saved, this duck answers in that channel; which files are watched is set in the channel, not here"
@@ -1204,9 +1432,13 @@ export function DuckSheet({
               />
             </View>
           </View>
-        </Section>
-
-        <Section kicker="limits">
+        </>
+      ),
+    },
+    {
+      id: "limits",
+      body: (
+        <>
           <NumberField
             label="max turns"
             hint="how many steps one turn may take"
@@ -1268,50 +1500,250 @@ export function DuckSheet({
             }
           />
           <Text {...NOTE}>a limit bounds a loop; it grants nothing</Text>
-        </Section>
+        </>
+      ),
+    },
+    // A look has nothing saved to restore and no file to export, so it shows no versions (§9).
+    ...(editing === undefined
+      ? []
+      : [
+          {
+            id: "versions",
+            body: (
+              <>
+                {editing.versions.length === 0 ? (
+                  <Text {...NOTE}>no version saved yet — every save writes one</Text>
+                ) : (
+                  <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="saved versions">
+                    {editing.versions.map((version) => (
+                      <Chip
+                        key={version}
+                        label={`v${version}`}
+                        name={`restore version ${version}`}
+                        selected={false}
+                        disabled={busy}
+                        onPress={() => editing.onRollback(version)}
+                      />
+                    ))}
+                  </View>
+                )}
+                <Text {...NOTE}>a rollback saves the older text as a new version; nothing is lost</Text>
+                <View>
+                  <Button label="export duck" disabled={busy} onPress={editing.onExport} />
+                </View>
+              </>
+            ),
+          },
+        ]),
+  ]
 
-        <Section kicker="versions">
-          {versions.length === 0 ? (
-            <Text {...NOTE}>no version saved yet — every save writes one</Text>
-          ) : (
-            <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="saved versions">
-              {versions.map((version) => (
-                <Chip
-                  key={version}
-                  label={`v${version}`}
-                  name={`restore version ${version}`}
-                  selected={false}
-                  disabled={busy}
-                  onPress={() => onRollback(version)}
-                />
-              ))}
+  /** The section the dialog shows: the one picked by name, or the first. */
+  const shown = sections.find((section) => section.id === shownId) ?? sections[0]
+
+  return (
+    <>
+      {dialog ? (
+        <View
+          position="fixed"
+          top={0}
+          left={0}
+          right={0}
+          bottom={0}
+          zIndex={41}
+          backgroundColor={palette.railBg}
+          opacity={0.72}
+          aria-hidden
+        />
+      ) : null}
+      <View
+        {...(page
+          ? { flex: 1, minHeight: 0, marginHorizontal: -30, marginTop: -22 }
+          : dialog
+            ? {
+                position: "fixed",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                margin: "auto",
+                width: 1040,
+                height: 760,
+                maxWidth: "calc(100vw - 48px)",
+                maxHeight: "calc(100vh - 48px)",
+                zIndex: 42,
+                borderWidth: 1,
+                borderColor: palette.line,
+                borderRadius: 12,
+                overflow: "hidden",
+                boxShadow: "0 24px 64px -24px rgba(0,0,0,0.6)",
+              }
+            : {
+                position: "fixed",
+                top: 0,
+                right: 0,
+                bottom: 0,
+                width: 460,
+                maxWidth: "100vw",
+                zIndex: 42,
+                borderLeftWidth: 1,
+                borderLeftColor: palette.line2,
+                boxShadow: "-42px 0 72px -52px rgba(0,0,0,0.6)",
+              })}
+        flexDirection="column"
+        backgroundColor={palette.paper}
+        role={dialog ? "dialog" : "region"}
+        aria-label={`duck sheet for ${draft.name || "a new duck"}`}
+      >
+        {editing !== undefined && saved && view === "memories" ? (
+          <MemoriesView
+            duckName={draft.name}
+            tint={colors.color}
+            memories={memories}
+            page={page}
+            onChange={editing.onMemories}
+            onBack={() => setView("definition")}
+          />
+        ) : (
+          <>
+        <View
+          paddingTop={page ? 20 : 13}
+          paddingHorizontal={page ? 30 : 15}
+          paddingBottom={page ? 16 : 13}
+          backgroundColor={palette.paper2}
+          borderBottomWidth={1}
+          borderBottomColor={palette.line}
+        >
+          <View flexDirection="row" alignItems="center" gap={8}>
+            <Text flex={1} {...KICKER}>
+              {looking !== undefined
+                ? runsOn
+                : draft.origin === "system"
+                  ? `system duck · part of the app, always on, in every channel`
+                  : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${runsOn}`}
+            </Text>
+            <View
+              {...pressable(() => {
+                if (!saving) onCancel()
+              }, page ? "close the duck and go back to the library" : "close the duck sheet")}
+              aria-disabled={saving}
+              width={22}
+              height={22}
+              alignItems="center"
+              justifyContent="center"
+              borderRadius={11}
+              borderWidth={1}
+              borderColor={palette.line2}
+              backgroundColor={palette.card}
+            >
+              <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.muted}>
+                ×
+              </Text>
             </View>
-          )}
-          <Text {...NOTE}>a rollback saves the older text as a new version; nothing is lost</Text>
-          <View>
-            <Button label="export duck" disabled={busy} onPress={onExport} />
           </View>
-        </Section>
+
+          <View flexDirection="row" alignItems="flex-start" gap={12} marginTop={9}>
+            <View
+              width={44}
+              height={44}
+              flexShrink={0}
+              alignItems="center"
+              justifyContent="center"
+              borderRadius={22}
+              backgroundColor={palette.sendOff}
+              aria-hidden
+            >
+              <Text
+                fontFamily="mono"
+                fontSize={14}
+                lineHeight="14px"
+                fontWeight="600"
+                letterSpacing={0.3}
+                color={colors.color}
+              >
+                {initials(draft.name || "duck")}
+              </Text>
+            </View>
+
+            <View flex={1} minWidth={0}>
+              <Text
+                fontFamily="sans"
+                fontSize={22}
+                lineHeight="25.3px"
+                fontWeight="700"
+                letterSpacing={-0.33}
+                color={palette.ink}
+              >
+                {draft.name.trim().length === 0 ? "A duck with one job." : draft.name}
+              </Text>
+              <Text marginTop={4} fontFamily="mono" fontSize={9} lineHeight="13.5px" color={palette.muted}>
+                {`${wordCount} ${wordCount === 1 ? "word" : "words"} of instruction · ${draft.capabilities.length} ${
+                  draft.capabilities.length === 1 ? "capability" : "capabilities"
+                }`}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {dialog ? (
+          <View flexDirection="row" flex={1} minHeight={0}>
+            <SheetNav sections={sections} active={shown.id} onSelect={setShownId} />
+            <View flex={1} minWidth={0} overflow="auto" padding={15} gap={13}>
+              <Section key={shown.id} kicker={shown.id}>
+                {shown.body}
+              </Section>
+            </View>
+          </View>
+        ) : (
+          <View
+            flex={1}
+            overflow="auto"
+            {...(page
+              ? {
+                  display: "grid",
+                  gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
+                  gridAutoRows: "min-content",
+                  alignItems: "start",
+                  gap: 13,
+                  paddingTop: 22,
+                  paddingHorizontal: 30,
+                  paddingBottom: 40,
+                }
+              : { paddingTop: 15, paddingHorizontal: 15, paddingBottom: 26, gap: 13 })}
+          >
+            {sections.map((section) => (
+              <Section key={section.id} kicker={section.id}>
+                {section.body}
+              </Section>
+            ))}
+          </View>
+        )}
+          </>
+        )}
+
+        <View
+          flexDirection="row"
+          alignItems="center"
+          gap={8}
+          paddingVertical={11}
+          paddingHorizontal={page ? 30 : 15}
+          backgroundColor={palette.card}
+          borderTopWidth={1}
+          borderTopColor={palette.line}
+        >
+          {props.readOnly === true ? (
+            <Button label="add" primary disabled={saving} onPress={props.onAdd} />
+          ) : (
+            <Button label="save duck" primary disabled={!canSave} onPress={props.onSave} />
+          )}
+          <Button label="cancel" disabled={saving} onPress={onCancel} />
+          <View flex={1} />
+          {props.readOnly === true ? null : (
+            <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
+              {saving ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
+            </Text>
+          )}
         </View>
       </View>
-
-      <View
-        flexDirection="row"
-        alignItems="center"
-        gap={8}
-        paddingVertical={11}
-        paddingHorizontal={page ? 30 : 15}
-        backgroundColor={palette.card}
-        borderTopWidth={1}
-        borderTopColor={palette.line}
-      >
-        <Button label="save duck" primary disabled={!canSave} onPress={onSave} />
-        <Button label="cancel" disabled={busy} onPress={onCancel} />
-        <View flex={1} />
-        <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
-          {busy ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
-        </Text>
-      </View>
-    </View>
+    </>
   )
 }

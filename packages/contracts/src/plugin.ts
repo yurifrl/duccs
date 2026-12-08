@@ -16,6 +16,7 @@ import type {
   StatePort,
   SurfacePort,
   HarnessPort,
+  LogPort,
   TurnPort,
 } from "./services"
 import type { ProjectPaths } from "./settings"
@@ -269,6 +270,8 @@ export interface CoreServices {
   pages: PageServer
   /** This plugin's durable key-value, scoped to it by the host (§2, §5). */
   state: StatePort
+  /** The core's log, scoped to this plugin's id, so every entry it writes is its own (§2, §11). */
+  log: LogPort
   /** Registers a wire command no core handler answers (§11). */
   commands: Commands
   /** The registered save targets behind `save.*` (§10). */

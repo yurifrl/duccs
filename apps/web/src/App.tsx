@@ -5,8 +5,7 @@ import type {
   CommandReplies,
   DuckSpec,
   FileMatch,
-  MarketEntry,
-  MarketInspection,
+  MarketEntry, MarketInspection,
   MarketQuery,
   MarketTarget,
   Message,
@@ -26,6 +25,7 @@ import {
   type FoundProvider,
   isEnabled,
   isSystem,
+  MODEL_DRIVER_ID,
   type ModelRef,
   pickableProviders,
   type ProviderCatalog,
@@ -40,6 +40,7 @@ import {
   ChannelDucks,
   Composer,
   type ComposerRef,
+  CreateChannel,
   CustomAgentDialog,
   DebugDot,
   debounce,
@@ -52,6 +53,8 @@ import {
   type FindSurfaceFn,
   InlineSurface,
   LibraryPane,
+  marketCountsOf,
+  type MarketListKind,
   MarketPane,
   type MessageAuthorView,
   Message as MessageRow,
@@ -73,6 +76,7 @@ import {
   type TabStatus,
   TabStrip,
   Text,
+  THREAD_PANEL_WIDTH,
   ThreadPanel,
   type ThreadReply,
   type Tint,
@@ -91,6 +95,7 @@ import {
   findDuck,
   findSurface,
   isUnread,
+  memoriesOf,
   messagesOfRoom,
   pluginsOf,
   rooms,
@@ -271,7 +276,8 @@ function draftOf(spec: DuckSpec | undefined): DuckDraft {
     description: spec.description,
     color: spec.color,
     origin: spec.origin,
-    driver: spec.driver,
+    // A duck that runs on the engine carries no driver of its own: its model names one (§3).
+    driver: spec.driver === MODEL_DRIVER_ID ? undefined : spec.driver,
     instructions: spec.instructions,
     replyStyle: spec.replyStyle ?? "",
     blind: spec.blind,
@@ -354,6 +360,7 @@ export function App() {
   const [draft, setDraft] = useState("")
   const [refs, setRefs] = useState<ComposerRef[]>([])
   const [dock, setDock] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [query, setQuery] = useState("")
   const [hits, setHits] = useState<FileMatch[]>([])
   const [picking, setPicking] = useState(false)
@@ -377,6 +384,14 @@ export function App() {
   const [marketEntries, setMarketEntries] = useState<readonly MarketEntry[]>([])
   const [marketError, setMarketError] = useState<string | undefined>(undefined)
   const [marketInspection, setMarketInspection] = useState<MarketInspection | undefined>(undefined)
+  /**
+   * The duck a look in the marketplace is showing (§9): the row it came from, its name, and the
+   * document the source sent. Nothing is saved until the person adds it.
+   */
+  const [look, setLook] = useState<
+    { entryId: string; name: string; spec: DuckSpec } | undefined
+  >(undefined)
+  const [marketKind, setMarketKind] = useState<MarketListKind>("duck")
   const [workshop, setWorkshop] = useState<{ duckId: string } | undefined>(undefined)
   const [workshopResolved, setWorkshopResolved] = useState<ResolvedPrompt | undefined>(undefined)
   const [workshopChanges, setWorkshopChanges] = useState<ChangeRecord[]>([])
@@ -559,14 +574,17 @@ export function App() {
     await setWatch([...watched, ...picked.payload.paths])
   }
 
-  const createRoom = async (name: string) => {
+  /**
+   * Creates a channel from the dialog and opens it. Resolves to a message for the
+   * dialog to show, or undefined once the channel was made.
+   */
+  const createRoom = async (name: string, duckIds: string[]): Promise<string | undefined> => {
     setNotice(undefined)
-    const made = await request("room.create", { name })
-    if (!made.ok) {
-      setNotice(made.error.message)
-      return
-    }
+    const made = await request("room.create", { name, duckIds })
+    if (!made.ok) return made.error.message
+    setCreating(false)
     openRoom(made.payload.id)
+    return undefined
   }
 
   /** Adds a duck to the open channel, or takes it out. */
@@ -753,6 +771,27 @@ export function App() {
     [request],
   )
 
+  /** A look at one catalog duck (§9): the marketplace's inspect, shown before anything is added. */
+  const handleMarketLook = useCallback(
+    (entryId: string) => {
+      setMarketError(undefined)
+      setMarketBusy(true)
+      void request("market.inspect", { entryId }).then((replied) => {
+        setMarketBusy(false)
+        if (!replied.ok) {
+          setMarketError(replied.error.message)
+          return
+        }
+        if (replied.payload.spec === undefined) {
+          setMarketError(`${replied.payload.name} came back without its definition`)
+          return
+        }
+        setLook({ entryId, name: replied.payload.name, spec: replied.payload.spec })
+      })
+    },
+    [request],
+  )
+
   const handleMarketInstall = useCallback(
     (target: MarketTarget) => {
       setMarketError(undefined)
@@ -925,6 +964,9 @@ export function App() {
       }
     })
 
+  // The thread docks in the channel's fourth column, so it only exists while the channel is shown.
+  const threadOpen = threadRoot !== undefined && section === "channels" && room !== undefined
+
   const files = watched.map((path) => ({
     path,
     dir: shortPath(dirOf(path), home),
@@ -951,6 +993,12 @@ export function App() {
         tabTypes={registeredTabs}
         providers={pickable}
         versions={versions}
+        memories={memoriesOf(store, sheet.duckId)}
+        onMemories={(entries) => {
+          void request("duck.memory.set", { duckId: sheet.duckId, entries }).then((set) => {
+            if (!set.ok) setNotice(set.error.message)
+          })
+        }}
         busy={busy}
         onChange={(patch) =>
           setSheet((current) =>
@@ -967,7 +1015,11 @@ export function App() {
   return (
     <View
       display="grid"
-      gridTemplateColumns="48px 244px minmax(0,1fr)"
+      gridTemplateColumns={
+        threadOpen
+          ? `48px 244px minmax(0,1fr) ${THREAD_PANEL_WIDTH}px`
+          : "48px 244px minmax(0,1fr)"
+      }
       minHeight="100vh"
       backgroundColor={palette.paper}
     >
@@ -979,10 +1031,13 @@ export function App() {
         ducks={sidebarDucks}
         activeRoomId={roomId}
         onOpenRoom={openRoom}
-        onCreateRoom={createRoom}
+        onCreateRoom={() => setCreating(true)}
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
         onToggleDuck={toggleEnabled}
+        marketKind={marketKind}
+        marketCounts={marketCountsOf(marketEntries)}
+        onMarketKind={setMarketKind}
       />
 
       <View
@@ -995,6 +1050,14 @@ export function App() {
         paddingBottom={0}
         paddingHorizontal={30}
       >
+        {/* One notice for every screen: settings and the library set it too, so it cannot live in
+            the room branch alone (§F18). */}
+        {notice === undefined ? null : (
+          <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color={palette.dangerFg}>
+            {notice}
+          </Text>
+        )}
+
         {section === "library" && sheet !== undefined ? (
           duckEditor("page")
         ) : section === "library" ? (
@@ -1053,6 +1116,7 @@ export function App() {
         ) : section === "market" ? (
           <MarketPane
             entries={marketEntries}
+            kind={marketKind}
             installedDuckIds={allDucks.map((d) => d.id)}
             skills={skillsOf(store)}
             busy={marketBusy}
@@ -1060,6 +1124,7 @@ export function App() {
             inspection={marketInspection}
             onList={handleMarketList}
             onInspect={handleMarketInspect}
+            onLook={handleMarketLook}
             onInstall={handleMarketInstall}
             onUninstall={handleMarketUninstall}
             onUpdate={handleMarketUpdate}
@@ -1092,17 +1157,6 @@ export function App() {
               />
               </View>
 
-              {notice === undefined ? null : (
-                <Text
-                  marginTop={10}
-                  fontFamily="mono"
-                  fontSize={10}
-                  lineHeight="14px"
-                  color={palette.dangerFg}
-                >
-                  {notice}
-                </Text>
-              )}
 
               {tab === "chat" ? (
                 <View flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
@@ -1341,22 +1395,24 @@ export function App() {
                 })()
               )}
             </View>
-            <ChannelDucks
-              members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
-              available={channelDucks.filter(
-                (duck) => !duck.system && !room.duckIds.includes(duck.id),
-              )}
-              onAdd={(duckId) => void setInChannel(duckId, true)}
-              onRemove={(duckId) => void setInChannel(duckId, false)}
-              onOpen={openDuck}
-              pageTop={PAGE_TOP}
-            />
+            {threadOpen ? null : (
+              <ChannelDucks
+                members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
+                available={channelDucks.filter(
+                  (duck) => !duck.system && !room.duckIds.includes(duck.id),
+                )}
+                onAdd={(duckId) => void setInChannel(duckId, true)}
+                onRemove={(duckId) => void setInChannel(duckId, false)}
+                onOpen={openDuck}
+                pageTop={PAGE_TOP}
+              />
+            )}
           </View>
         )}
       </View>
 
       <ThreadPanel
-        open={threadRoot !== undefined}
+        open={threadOpen}
         parent={
           threadRoot === undefined
             ? undefined
@@ -1384,6 +1440,27 @@ export function App() {
 
       {sheet === undefined || section === "library" ? null : duckEditor("sheet")}
 
+      {/* A look at a catalog duck (§9): the sheet's own sections, showing what the source sent.
+          It offers the same pickers an edit does, so the things it shows are the ones an edit
+          would offer (§3). */}
+      {look === undefined ? null : (
+        <DuckSheet
+          readOnly
+          layout="dialog"
+          draft={draftOf(look.spec)}
+          capabilities={capabilities}
+          skills={skills}
+          tabTypes={registeredTabs}
+          providers={pickable}
+          busy={marketBusy}
+          onCancel={() => setLook(undefined)}
+          onAdd={() => {
+            setLook(undefined)
+            handleMarketInstall({ entryId: look.entryId })
+          }}
+        />
+      )}
+
       {/* A custom agent is a settings entry, so the dialog only emits it; the write is here (§3, §11). */}
       {agent === undefined ? null : (
         <CustomAgentDialog
@@ -1407,6 +1484,17 @@ export function App() {
           onClose={handleWorkshopClose}
         />
       )}
+
+      {creating ? (
+        <CreateChannel
+          ducks={channelDucks}
+          initialDuckIds={sidebarDucks
+            .filter((duck) => !duck.system && duck.enabled)
+            .map((duck) => duck.id)}
+          onCreate={createRoom}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
 
       {/* No core is behind this page: it runs on sample data that lives in memory, so nothing a
           person does here is kept. It is said where it cannot be missed, in the page's own top

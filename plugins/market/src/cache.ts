@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   cpSync,
@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { join, resolve, sep } from "node:path"
 
-import type { MarketEntrySource } from "@duck/contracts"
+import { GIT_FETCH_TIMEOUT_MS, type MarketEntrySource } from "@duck/contracts"
 
 /**
  * Where a fetched source lands (§9): the tree at one commit, and the commit it
@@ -30,6 +30,12 @@ export interface FetchOptions {
    * that is the only place an update can appear (§9).
    */
   refresh?: boolean
+
+  /**
+   * How long one `git` call may take before it is killed, in ms. The contract's limit
+   * is the default; a test names its own so the bound is reached in a blink (§9).
+   */
+  timeoutMs?: number
 }
 
 const CACHE_DIR = "src"
@@ -73,9 +79,10 @@ export async function fetchTree(
 
   rmSync(cache, { recursive: true, force: true })
   mkdirSync(cache, { recursive: true })
-  run(["clone", "--quiet", "--no-tags", "--", source.git, repo])
-  run(["checkout", "--quiet", source.ref], repo)
-  const commit = run(["rev-parse", "HEAD"], repo)
+  const limit = options.timeoutMs ?? GIT_FETCH_TIMEOUT_MS
+  await run(["clone", "--quiet", "--no-tags", "--", source.git, repo], undefined, limit)
+  await run(["checkout", "--quiet", source.ref], repo, limit)
+  const commit = await run(["rev-parse", "HEAD"], repo, limit)
   writeFileSync(stamp, commit)
   return { root: repo, commit }
 }
@@ -171,16 +178,60 @@ export function insideTree(repo: string, path: string | undefined): string {
   return dir
 }
 
-function run(args: readonly string[], cwd?: string): string {
-  const result = spawnSync("git", [...args], {
+/**
+ * One `git` run, waited on rather than blocked on: the core keeps answering while a source
+ * clones, and one that stops answering is killed at the fetch limit instead of holding the
+ * install open forever (§9). The run stays in the app's own process group, so an interrupt
+ * reaches the clone the way it reaches the core, and the limit settles the wait even while a
+ * helper git started outlives it holding the pipes (§9).
+ */
+async function run(
+  args: readonly string[],
+  cwd: string | undefined,
+  limitMs: number,
+): Promise<string> {
+  // Not `detached`: a group of its own would put the clone out of reach of the interrupt that
+  // stops the app, and this call has no shutdown hook of its own to kill it with (§9).
+  const child = spawn("git", [...args], {
     cwd,
-    encoding: "utf8",
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    stdio: ["ignore", "pipe", "pipe"],
   })
-  if (result.error !== undefined) throw result.error
-  if (result.status !== 0) {
-    const reason = (result.stderr ?? "").trim().split("\n").at(-1) ?? `git exited ${result.status}`
+  let stdout = ""
+  let stderr = ""
+  // Decoded by the stream, so a character split across two reads arrives whole (§9).
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk
+  })
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk
+  })
+
+  // The end of the run as one value: an exit code, a spawn that never started, or the limit.
+  const ended = Promise.withResolvers<{ code: number | null } | { error: Error }>()
+  child.on("close", (code) => ended.resolve({ code }))
+  child.on("error", (error) => ended.resolve({ error }))
+
+  const deadline = Promise.withResolvers<"timeout">()
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL")
+    // A helper git started can hold the pipes open past git's own death, and the pipes are
+    // ours to end: ending them is what lets the wait stop waiting on a run already given up (§9).
+    child.stdout?.destroy()
+    child.stderr?.destroy()
+    deadline.resolve("timeout")
+  }, limitMs)
+
+  // A timer that outlived its call would signal a pid the OS has since given to someone else,
+  // so it is cleared on every way out of the wait, not only the happy one.
+  const end = await Promise.race([ended.promise, deadline.promise]).finally(() =>
+    clearTimeout(timer),
+  )
+  if (end === "timeout") throw new Error(`git ${args[0]} failed: no answer within ${limitMs} ms`)
+  if ("error" in end) throw new Error(`git ${args[0]} failed: ${end.error.message}`)
+  if (end.code !== 0) {
+    const reason = stderr.trim().split("\n").at(-1) ?? `git exited ${end.code}`
     throw new Error(`git ${args[0]} failed: ${reason}`)
   }
-  return (result.stdout ?? "").trim()
+  return stdout.trim()
 }

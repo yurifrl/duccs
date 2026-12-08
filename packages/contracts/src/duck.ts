@@ -241,11 +241,17 @@ export function capabilityPrompt(capability: Capability, config: unknown): strin
     : capability.promptSection
 }
 
+/** Who wrote a memory: the person, in the duck's sheet, or the duck, with its `memory` tools. */
+export const MemorySourceSchema = z.enum(["manual", "learned"])
+export type MemorySource = z.infer<typeof MemorySourceSchema>
+
 /** One short fact a duck keeps, in `duck-memory/<duckId>` (§3, §12). */
 export const MemoryEntrySchema = z.object({
   id: z.string().min(1),
   text: z.string().min(1),
+  /** When it was written, or last rewritten. */
   at: z.number().int().nonnegative(),
+  source: MemorySourceSchema,
 })
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 

@@ -1,4 +1,4 @@
-import type { DocumentEnvelope, MessagePart } from "@duck/contracts"
+import type { DocumentEnvelope, EventPayloads, MessagePart } from "@duck/contracts"
 
 /**
  * The parts a turn is writing, kept out of the documents (§11): the core sends
@@ -32,21 +32,9 @@ export function liveTurnsIn(live: Live, roomId: string): LiveTurn[] {
   return [...live.values()].filter((turn) => turn.roomId === roomId)
 }
 
-export type ProgressPayload = {
-  roomId: string
-  duckId: string
-  turnId: string
-  /** The slot the part will keep; a core that names none appends it. */
-  slot?: number
-  part: MessagePart
-}
+export type ProgressPayload = EventPayloads["progress"]
 
-export type TurnEdgePayload = {
-  roomId: string
-  duckId: string
-  turnId: string
-  state: "started" | "settled"
-}
+export type TurnEdgePayload = EventPayloads["turn"]
 
 /**
  * A turn's two edges (§4, §11): `started` opens the row before the duck's first
@@ -81,7 +69,7 @@ export function addPart(live: Live, payload: ProgressPayload, at: number): Live 
   const current = live.get(key)
   const same = current !== undefined && current.turnId === payload.turnId
   const parts: Array<MessagePart | undefined> = same ? current.parts.slice() : []
-  const slot = payload.slot ?? parts.length
+  const slot = payload.slot
   while (parts.length <= slot) parts.push(undefined)
   parts[slot] = payload.part
   const next = new Map(live)

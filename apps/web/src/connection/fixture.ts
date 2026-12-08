@@ -2,6 +2,8 @@ import type {
   CustomAgent,
   DocumentEnvelope,
   FoundProvider,
+  DuckSpec,
+  MarketEntry,
   Message,
   Provider,
   ProviderSourceInfo,
@@ -799,6 +801,38 @@ const CATALOG_MESSAGES: Message[] = [
 
 const ROSTER = ["duck", "syntax", "structures", "canvas", "watch", "docs", "explainer", "html"]
 
+/**
+ * The documentation duck's whole definition. It is named once because two things read it: the
+ * document the mock core starts with, and the row a marketplace look derives a duck from (§9).
+ */
+const DOCS_DUCK: DuckSpec = {
+  id: "docs",
+  name: "Docs Duck",
+  title: "documentation",
+  description:
+    "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
+  color: "#2f5d7c",
+  origin: "custom",
+  instructions:
+    "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
+  replyStyle: "Quoted the passage, URL kept as the source.",
+  model: MODEL,
+  blind: false,
+  skills: [],
+  capabilities: [
+    {
+      id: "docs",
+      config: {
+        sources: ["https://go.dev/ref/spec#For_statements", "https://pkg.go.dev/bufio#Scanner"],
+      },
+    },
+  ],
+  caresAbout: [],
+  routines: [],
+  tabs: { names: {} },
+  limits: DUCK_LIMITS,
+}
+
 /** Every document the mock core starts with. */
 export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   {
@@ -836,6 +870,23 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       routines: [],
       tabs: { names: {} },
       limits: DUCK_LIMITS,
+    },
+  },
+  {
+    kind: "duck-memory",
+    id: "duck",
+    version: 1,
+    body: {
+      duckId: "duck",
+      entries: [
+        { id: "m-bun", text: "Use Bun for package scripts.", at: Date.UTC(2026, 11, 6, 12), source: "manual" },
+        {
+          id: "m-updates",
+          text: "The user prefers short progress updates with the result first.",
+          at: Date.UTC(2026, 11, 5, 12),
+          source: "learned",
+        },
+      ],
     },
   },
   {
@@ -940,33 +991,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "duck-spec",
     id: "duck-spec/docs",
     version: 1,
-    body: {
-      id: "docs",
-      name: "Docs Duck",
-      title: "documentation",
-      description:
-        "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
-      color: "#2f5d7c",
-      origin: "custom",
-      instructions:
-        "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
-      replyStyle: "Quoted the passage, URL kept as the source.",
-      model: MODEL,
-      blind: false,
-      skills: [],
-      capabilities: [
-        {
-          id: "docs",
-          config: {
-            sources: ["https://go.dev/ref/spec#For_statements", "https://pkg.go.dev/bufio#Scanner"],
-          },
-        },
-      ],
-      caresAbout: [],
-      routines: [],
-      tabs: { names: {} },
-      limits: DUCK_LIMITS,
-    },
+    body: DOCS_DUCK,
   },
   {
     kind: "duck-spec",
@@ -1423,4 +1448,172 @@ export const MOCK_SETTINGS: Settings = {
   definitionFolders: [],
   customAgents: MOCK_CUSTOM_AGENTS,
   localDetection: true,
+}
+
+/**
+ * A catalog the marketplace screen can list without a source (§9). It is the
+ * demo's own shelf: two kinds, the tiers the contract knows, and nothing that
+ * pretends an install happened.
+ */
+export const MOCK_MARKET_ENTRIES: MarketEntry[] = [
+  {
+    id: "research-desk",
+    kind: "duck",
+    name: "Research Desk",
+    tagline: "Reads the sources, keeps the notes.",
+    description:
+      "A duck that reads what you point it at and writes one page of findings, with every claim tied to the file it came from.",
+    author: "duck-labs",
+    license: "MIT",
+    tags: ["research", "notes"],
+    source: { git: "github.com/duck-labs/market", ref: "4f1c9a2", path: "ducks/research-desk" },
+    tier: "featured",
+    featured: {
+      rank: 0,
+      blurb: "One page of findings, each claim tied to a file.",
+      preview: { source: "image", path: "preview/research-desk.png", caption: "a morning brief" },
+    },
+  },
+  {
+    id: "launch-coordinator",
+    kind: "duck",
+    name: "Launch Coordinator",
+    tagline: "Turns merged work into release notes.",
+    description:
+      "Watches what landed and drafts the release note before anyone asks, naming every change and who it was for.",
+    author: "openbot",
+    license: "Apache-2.0",
+    tags: ["release", "notes"],
+    source: { git: "github.com/openbot/ducks", ref: "9b2e7d1", path: "launch-coordinator" },
+    tier: "featured",
+    featured: {
+      rank: 1,
+      blurb: "Release notes from merged work, written before the ask.",
+      preview: { source: "page", path: "preview/launch.html" },
+    },
+  },
+  {
+    id: "scope-writer",
+    kind: "duck",
+    name: "Scope Writer",
+    tagline: "A dated scope, in and out.",
+    description:
+      "Writes the scope a project starts with: what is in, what is out, and the date the two were agreed.",
+    author: "openbot",
+    license: "Apache-2.0",
+    tags: ["planning", "scope"],
+    source: { git: "github.com/openbot/ducks", ref: "9b2e7d1", path: "scope-writer" },
+    tier: "featured",
+    featured: {
+      rank: 2,
+      blurb: "A dated scope with what is in, what is out, and why.",
+      preview: { source: "page", path: "preview/scope.html" },
+    },
+  },
+  {
+    id: "release-notes",
+    kind: "duck",
+    name: "Release Notes",
+    tagline: "Groups a changelog for the people who read it.",
+    description: "Rewrites a raw changelog into sections a reader can scan, without dropping a fix.",
+    author: "duck-labs",
+    license: "MIT",
+    tags: ["release"],
+    source: { git: "github.com/duck-labs/market", ref: "4f1c9a2", path: "ducks/release-notes" },
+    tier: "verified",
+  },
+  {
+    id: "support-triage",
+    kind: "duck",
+    name: "Support Triage",
+    tagline: "Sorts a queue before anyone opens it.",
+    description: "Reads an inbox and puts each message where it belongs, with the reason it went there.",
+    author: "marta",
+    license: "MIT",
+    tags: ["support", "inbox"],
+    source: { git: "github.com/marta/ducks", ref: "1c4f08b", path: "support-triage" },
+    tier: "community",
+  },
+  {
+    id: "voice-edit",
+    kind: "skill",
+    name: "Voice Edit",
+    tagline: "Edits a draft so it sounds human.",
+    description:
+      "Teaches a duck to tighten a draft without flattening it: the same argument, the writer's own register.",
+    author: "duck-labs",
+    license: "MIT",
+    tags: ["writing", "editing"],
+    source: { git: "github.com/duck-labs/market", ref: "4f1c9a2", path: "skills/voice-edit" },
+    tier: "featured",
+    featured: {
+      rank: 0,
+      blurb: "The same argument, kept in the writer's register.",
+      preview: { source: "page", path: "preview/voice-edit.html" },
+    },
+  },
+  {
+    id: "content-brief",
+    kind: "skill",
+    name: "Search Content Brief",
+    tagline: "A brief built from what people search.",
+    description: "Reads queries and turns them into an outline with the questions each section answers.",
+    author: "openbot",
+    license: "Apache-2.0",
+    tags: ["writing", "search"],
+    source: { git: "github.com/openbot/skills", ref: "3a77e50", path: "content-brief" },
+    tier: "community",
+  },
+  {
+    id: "launch-notes",
+    kind: "skill",
+    name: "Launch Notes",
+    tagline: "Release notes from merged work.",
+    description: "Groups merged changes by who they serve and writes the note a reader can scan.",
+    author: "openbot",
+    license: "Apache-2.0",
+    tags: ["release", "writing"],
+    source: { git: "github.com/openbot/skills", ref: "3a77e50", path: "launch-notes" },
+    tier: "community",
+  },
+  {
+    id: "outreach-draft",
+    kind: "skill",
+    name: "Outreach Draft",
+    tagline: "A first message built from what the person did.",
+    description: "Drafts a first business message that names the recipient's own work instead of flattering them.",
+    author: "marta",
+    license: "MIT",
+    tags: ["writing", "sales"],
+    source: { git: "github.com/marta/skills", ref: "0d18c93", path: "outreach-draft" },
+    tier: "community",
+  },
+  {
+    id: "support-reply",
+    kind: "skill",
+    name: "Support Reply",
+    tagline: "Answers a support mail in one read.",
+    description: "Teaches a duck the three-part support answer: what happened, what you did, what they do next.",
+    author: "duck-labs",
+    license: "MIT",
+    tags: ["support", "writing"],
+    source: { git: "github.com/duck-labs/market", ref: "4f1c9a2", path: "skills/support-reply" },
+    tier: "verified",
+  },
+]
+
+/**
+ * The document a look at a sample row shows (§9). No core is behind this page, so the row supplies
+ * the duck's identity and the fixture's own documentation duck lends the shape around it.
+ */
+export function mockDuckSpec(entry: MarketEntry): DuckSpec {
+  return {
+    ...DOCS_DUCK,
+    id: entry.id,
+    name: entry.name,
+    title: entry.tagline,
+    description: entry.description,
+    origin: "installed",
+    instructions: `You are ${entry.name}. ${entry.description}\n\n${DOCS_DUCK.instructions}`,
+  }
 }

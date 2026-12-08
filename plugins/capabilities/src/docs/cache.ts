@@ -1,4 +1,6 @@
-import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, DOC_FETCH_TIMEOUT_MS, type StatePort } from "@duck/contracts"
+import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, type StatePort } from "@duck/contracts"
+
+import { fetchPage } from "../page-fetch"
 
 import { htmlToText } from "./html-to-text"
 
@@ -45,15 +47,12 @@ function keyOf(url: string): string {
 }
 
 /**
- * The real network: one GET, and a non-2xx answer is a failure rather than a page (§5). Redirects
- * are followed, so a source that moved a page still answers; the address the duck asked for stays
- * the one the read reports, because that is the address it will cite.
+ * The real network: one GET under the page policy every read tool shares, and a non-2xx answer is
+ * a failure rather than a page (§5). The address the duck asked for stays the one the read
+ * reports, because that is the address it will cite.
  */
 export const fetchHtml: DocsFetch = async (url) => {
-  const response = await globalThis.fetch(url, {
-    redirect: "follow",
-    signal: AbortSignal.timeout(DOC_FETCH_TIMEOUT_MS),
-  })
+  const response = await fetchPage(url)
   if (!response.ok) throw new Error(`${response.status} ${response.statusText}`.trim())
   return await response.text()
 }

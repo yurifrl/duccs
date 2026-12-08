@@ -1,8 +1,9 @@
-import { useState } from "react"
-import { Text, TextArea, View } from "tamagui"
+import { Text, View } from "tamagui"
 
 import { palette, marks } from "../theme"
-import { Avatar, type Tint } from "./Avatar"
+import type { Tint } from "./Avatar"
+import { DuckRow } from "./DuckRow"
+import { MARKET_LIST_KINDS, type MarketListKind } from "./market"
 import { pressable } from "./pressable"
 import type { RailSection } from "./Rail"
 
@@ -29,7 +30,8 @@ export type SidebarDuck = {
   enabled: boolean
 }
 
-function Kicker({ children }: { children: string }) {
+/** The small uppercase label that opens a sidebar panel; `marks.kicker` in the panel's sans. */
+function PanelKicker({ children }: { children: string }) {
   return (
     <Text {...marks.kicker} margin={0} fontFamily="sans" fontWeight="700" color={palette.faint}>
       {children}
@@ -46,17 +48,8 @@ function Chats({
   rooms: readonly SidebarRoom[]
   activeRoomId?: string
   onOpenRoom: (roomId: string) => void
-  onCreateRoom: (name: string) => void
+  onCreateRoom: () => void
 }) {
-  const [draft, setDraft] = useState<string>()
-
-  function create() {
-    const name = draft?.trim() ?? ""
-    if (name.length === 0) return
-    onCreateRoom(name)
-    setDraft(undefined)
-  }
-
   return (
     <View marginTop={18}>
       <View
@@ -66,7 +59,7 @@ function Chats({
         paddingHorizontal={8}
         marginBottom={8}
       >
-        <Kicker>channels</Kicker>
+        <PanelKicker>channels</PanelKicker>
         <View
           width={22}
           height={22}
@@ -76,64 +69,13 @@ function Chats({
           backgroundColor={palette.card}
           alignItems="center"
           justifyContent="center"
-          {...pressable(
-            () => setDraft(draft === undefined ? "" : undefined),
-            draft === undefined ? "create a channel" : "cancel the new channel",
-            draft !== undefined,
-          )}
+          {...pressable(onCreateRoom, "create a channel")}
         >
           <Text fontFamily="mono" fontSize={13} lineHeight="15px" fontWeight="600" color={palette.faint}>
             +
           </Text>
         </View>
       </View>
-      {draft === undefined ? null : (
-        <View flexDirection="row" alignItems="center" gap={5} paddingHorizontal={8} paddingBottom={7}>
-          <TextArea
-            aria-label="new channel name"
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="channel name"
-            rows={1}
-            flex={1}
-            minHeight={24}
-            fontFamily="sans"
-            fontSize={11.5}
-            lineHeight="17px"
-            paddingVertical={3}
-            paddingHorizontal={7}
-            backgroundColor={palette.railBg}
-            borderWidth={1}
-            borderColor={palette.line2}
-            borderRadius={6}
-            color={palette.ink}
-            onKeyDown={(event: { key: string; shiftKey: boolean; preventDefault: () => void }) => {
-              if (event.key !== "Enter" || event.shiftKey) return
-              event.preventDefault()
-              create()
-            }}
-          />
-          <View
-            paddingVertical={4}
-            paddingHorizontal={7}
-            borderRadius={6}
-            backgroundColor={palette.accent}
-            {...pressable(create, "create the channel")}
-          >
-            <Text
-              fontFamily="mono"
-              fontSize={8.5}
-              lineHeight="8.5px"
-              fontWeight="600"
-              letterSpacing={0.5}
-              textTransform="uppercase"
-              color={palette.sendOn}
-            >
-              create
-            </Text>
-          </View>
-        </View>
-      )}
       <View role="navigation" aria-label="channels" gap={2}>
         {rooms.length === 0 ? (
           <Text fontFamily="mono" fontSize={10.5} color={palette.faint} paddingHorizontal={8}>
@@ -207,79 +149,6 @@ function Chats({
   )
 }
 
-function DuckRow({
-  duck,
-  onOpen,
-  onToggle,
-}: {
-  duck: SidebarDuck
-  onOpen: (duckId: string) => void
-  /** Left out for a system duck, which has no switch: it is always on. */
-  onToggle?: (duckId: string) => void
-}) {
-  return (
-    <View
-      role="listitem"
-      flexDirection="row"
-      alignItems="center"
-      gap={8}
-      paddingVertical={5}
-      paddingHorizontal={8}
-      borderRadius={8}
-      backgroundColor={{ default: "transparent", hover: palette.hoverRow }}
-    >
-      <View
-        flexDirection="row"
-        alignItems="center"
-        gap={8}
-        flex={1}
-        minWidth={0}
-        {...pressable(() => onOpen(duck.id), `open ${duck.name} settings`)}
-      >
-        <Avatar name={duck.name} tint={duck.tint} />
-        <View minWidth={0}>
-          <Text display="block" fontSize={11.5} lineHeight="15px" fontWeight="600" color={palette.ink}>
-            {duck.name}
-          </Text>
-          <Text
-            display="block"
-            fontSize={10}
-            lineHeight="14px"
-            color={palette.faint}
-            whiteSpace="nowrap"
-            overflow="hidden"
-            textOverflow="ellipsis"
-          >
-            {duck.title}
-          </Text>
-        </View>
-      </View>
-      {onToggle === undefined ? null : (
-        <View
-          width={26}
-          height={15}
-          borderRadius={8}
-          borderWidth={1}
-          borderColor={duck.enabled ? palette.accent : palette.line2}
-          backgroundColor={duck.enabled ? palette.accentSoft : palette.card}
-          justifyContent="center"
-          alignItems={duck.enabled ? "flex-end" : "flex-start"}
-          paddingHorizontal={2}
-          {...pressable(
-            () => onToggle(duck.id),
-            duck.enabled
-              ? `${duck.name} is on: it joins new channels. Switch it off`
-              : `${duck.name} is off: it does not join new channels. Switch it on`,
-            duck.enabled,
-          )}
-        >
-          <View width={9} height={9} borderRadius={5} backgroundColor={duck.enabled ? palette.accent : palette.faint} />
-        </View>
-      )}
-    </View>
-  )
-}
-
 function Library({
   ducks,
   onOpenDuck,
@@ -294,7 +163,7 @@ function Library({
   return (
     <View flexDirection="column" flex={1} minHeight={0}>
       <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={8} paddingHorizontal={8} paddingBottom={6}>
-        <Kicker>ducks</Kicker>
+        <PanelKicker>ducks</PanelKicker>
         <View
           width={22}
           height={22}
@@ -318,13 +187,25 @@ function Library({
         {ducks
           .filter((duck) => !duck.system)
           .map((duck) => (
-            <DuckRow key={duck.id} duck={duck} onOpen={onOpenDuck} onToggle={onToggleDuck} />
+            <DuckRow
+              key={duck.id}
+              duck={duck}
+              onPress={() => onOpenDuck(duck.id)}
+              pressLabel={`open ${duck.name} settings`}
+              toggle={{
+                on: duck.enabled,
+                label: duck.enabled
+                  ? `${duck.name} is on: it joins new channels. Switch it off`
+                  : `${duck.name} is off: it does not join new channels. Switch it on`,
+                onToggle: () => onToggleDuck(duck.id),
+              }}
+            />
           ))}
       </View>
       {ducks.some((duck) => duck.system) ? (
         <>
           <View paddingHorizontal={8} paddingTop={18} paddingBottom={6}>
-            <Kicker>system</Kicker>
+            <PanelKicker>system</PanelKicker>
           </View>
           <Text marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
             Part of the app. Always on and in every channel.
@@ -333,7 +214,12 @@ function Library({
             {ducks
               .filter((duck) => duck.system)
               .map((duck) => (
-                <DuckRow key={duck.id} duck={duck} onOpen={onOpenDuck} />
+                <DuckRow
+                  key={duck.id}
+                  duck={duck}
+                  onPress={() => onOpenDuck(duck.id)}
+                  pressLabel={`open ${duck.name} settings`}
+                />
               ))}
           </View>
         </>
@@ -342,15 +228,50 @@ function Library({
   )
 }
 
-function Market() {
+function Market({
+  kind,
+  counts,
+  onKind,
+}: {
+  kind: MarketListKind
+  counts: Record<MarketListKind, number>
+  onKind: (kind: MarketListKind) => void
+}) {
   return (
     <View flexDirection="column" flex={1} minHeight={0}>
       <View paddingHorizontal={8} paddingBottom={6}>
-        <Kicker>marketplace</Kicker>
+        <PanelKicker>marketplace</PanelKicker>
       </View>
       <Text marginHorizontal={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
         Ducks and skills publish from a marketplace source; entries install into this project.
       </Text>
+      <View role="group" aria-label="what the marketplace lists" flexDirection="column" gap={1} marginTop={16}>
+        {MARKET_LIST_KINDS.map((next) => {
+          const on = next === kind
+          const label = next === "duck" ? "ducks" : "skills"
+          return (
+            <View
+              key={next}
+              {...pressable(() => onKind(next), `list ${label}`, on)}
+              flexDirection="row"
+              alignItems="center"
+              gap={8}
+              paddingVertical={5}
+              paddingHorizontal={8}
+              borderRadius={8}
+              backgroundColor={{ default: on ? palette.card : "transparent", hover: on ? palette.card : palette.hoverRow }}
+            >
+              <View width={5} height={5} borderRadius={2.5} backgroundColor={on ? palette.accent : palette.faint} />
+              <Text flex={1} fontFamily="mono" fontSize={10} lineHeight="14px" fontWeight="500" letterSpacing={0.6} color={on ? palette.ink : palette.muted}>
+                {label}
+              </Text>
+              <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" color={palette.faint}>
+                {counts[next]}
+              </Text>
+            </View>
+          )
+        })}
+      </View>
     </View>
   )
 }
@@ -366,16 +287,22 @@ export function Sidebar({
   onOpenDuck,
   onCreateDuck,
   onToggleDuck,
+  marketKind,
+  marketCounts,
+  onMarketKind,
 }: {
   section: RailSection
   rooms: readonly SidebarRoom[]
   ducks: readonly SidebarDuck[]
   activeRoomId?: string
   onOpenRoom: (roomId: string) => void
-  onCreateRoom: (name: string) => void
+  onCreateRoom: () => void
   onOpenDuck: (duckId: string) => void
   onCreateDuck: () => void
   onToggleDuck: (duckId: string) => void
+  marketKind: MarketListKind
+  marketCounts: Record<MarketListKind, number>
+  onMarketKind: (kind: MarketListKind) => void
 }) {
   return (
     <View
@@ -414,7 +341,7 @@ export function Sidebar({
         ) : section === "library" ? (
           <Library ducks={ducks} onOpenDuck={onOpenDuck} onCreateDuck={onCreateDuck} onToggleDuck={onToggleDuck} />
         ) : section === "market" ? (
-          <Market />
+          <Market kind={marketKind} counts={marketCounts} onKind={onMarketKind} />
         ) : undefined}
         <View
           flexDirection="row"

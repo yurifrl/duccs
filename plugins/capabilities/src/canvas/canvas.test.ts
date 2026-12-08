@@ -6,9 +6,9 @@ import {
   type Tool,
   type ToolContext,
 } from "@duck/contracts"
+import { jsonRenderCore } from "@duck/plugin-render-json-render/core"
+import { openuiRenderer } from "@duck/plugin-render-openui/core"
 
-import { jsonRenderCore } from "../../../render-json-render/src/core"
-import { openuiRenderer } from "../../../render-openui/src/core"
 import { fakeCore, type FakeCore } from "../test-support"
 import { asRendererInput } from "./renderer"
 import { createCanvasCapability } from "./index"

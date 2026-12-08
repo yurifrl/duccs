@@ -37,17 +37,17 @@ describe("SettingsSchema", () => {
 describe("ProjectPathsSchema", () => {
   test("names every folder the app derives at start (§7)", () => {
     const paths = ProjectPathsSchema.parse({
-      dataDir: "/home/u/Library/Application Support/Duck Legion",
-      database: "/home/u/Library/Application Support/Duck Legion/duck.db",
-      lock: "/home/u/Library/Application Support/Duck Legion/duck.lock",
-      skills: "/home/u/Library/Application Support/Duck Legion/skills",
-      plugins: "/home/u/Library/Application Support/Duck Legion/plugins",
-      ducks: "/home/u/Library/Application Support/Duck Legion/ducks",
-      rooms: "/home/u/Library/Application Support/Duck Legion/rooms",
-      market: "/home/u/Library/Application Support/Duck Legion/market",
-      pub: "/home/u/Library/Application Support/Duck Legion/pub",
-      configDir: "/home/u/Library/Application Support/Duck Legion",
-      settingsFile: "/home/u/Library/Application Support/Duck Legion/settings.json",
+      dataDir: "/home/u/Library/Application Support/DUCC",
+      database: "/home/u/Library/Application Support/DUCC/duck.db",
+      lock: "/home/u/Library/Application Support/DUCC/duck.lock",
+      skills: "/home/u/Library/Application Support/DUCC/skills",
+      plugins: "/home/u/Library/Application Support/DUCC/plugins",
+      ducks: "/home/u/Library/Application Support/DUCC/ducks",
+      rooms: "/home/u/Library/Application Support/DUCC/rooms",
+      market: "/home/u/Library/Application Support/DUCC/market",
+      pub: "/home/u/Library/Application Support/DUCC/pub",
+      configDir: "/home/u/Library/Application Support/DUCC",
+      settingsFile: "/home/u/Library/Application Support/DUCC/settings.json",
     })
     expect(paths.database.startsWith(paths.dataDir)).toBe(true)
   })

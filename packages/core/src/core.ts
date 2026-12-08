@@ -173,8 +173,8 @@ export interface Core {
   readonly plugins: PluginHost
   readonly clients: ClientHub
   readonly commands: CommandTable
-  /** What the host hands a plugin, before it adds `ids` and `unload` (§2). */
-  readonly services: Omit<CoreServices, "ids" | "unload">
+  /** What the host hands a plugin, before it adds `ids`, `unload` and the parts it scopes (§2). */
+  readonly services: Omit<CoreServices, "ids" | "unload" | "log">
   /** Fires one event: routes it, runs the ducks it wakes, and follows their wakes (§4). */
   wake(event: WakeEvent, requested?: readonly WakeRequest[]): Promise<void>
   /** Answers a parked call by its conversation and call id (§5). */
@@ -362,7 +362,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     const commands = createCommandTable()
 
-    const services: Omit<CoreServices, "ids" | "unload"> = {
+    const services: Omit<CoreServices, "ids" | "unload" | "log"> = {
       engine,
       pages: options.pages,
       watch,
@@ -852,7 +852,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       // The marketplace is every source the plugins registered, behind one list (§9).
       commands.on("market.list", async (payload) => ({ entries: await market.list(payload) }))
-      commands.on("market.inspect", async (payload) => market.inspect({ source: payload.source }))
+      commands.on("market.inspect", async (payload) => market.inspect(payload))
       commands.on("market.install", async (payload) => market.install(payload))
       commands.on("market.uninstall", async (payload) => {
         await market.uninstall(payload.entryId)

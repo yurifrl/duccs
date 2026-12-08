@@ -12,7 +12,7 @@ import {
   type StatePort,
 } from "@duck/contracts"
 
-import { inspectEntry, readSpec, specOf } from "./inspect"
+import { inspectEntry } from "./inspect"
 import { linkIdentity } from "./link"
 import { createRecords } from "./records"
 
@@ -97,7 +97,10 @@ export async function installEntry(
       break
     }
     case "duck": {
-      const spec = readSpec(specOf(dir))
+      // The inspection read the tree's spec; installing writes that same document, so a duck
+      // entry is never parsed twice.
+      const spec = inspection.spec
+      if (spec === undefined) throw new Error(`${entry.id} has no spec to install`)
       await host.ducks.save(spec)
       duckId = spec.id
       await records.save({

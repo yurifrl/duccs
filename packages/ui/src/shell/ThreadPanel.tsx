@@ -5,6 +5,9 @@ import { palette } from "../theme"
 import { Avatar, type Tint } from "./Avatar"
 import { pressable } from "./pressable"
 
+/** The width the thread takes from the stage while it is open. */
+export const THREAD_PANEL_WIDTH = 392
+
 export type ThreadReply = {
   author: { name: string; tint: Tint } | undefined
   text: string
@@ -30,7 +33,7 @@ const KICKER = {
   color: palette.faint,
 } as const
 
-/** The right-hand thread drawer: one message, its replies, and a reply box. */
+/** The thread's column at the right of the channel: one message, its replies, and a reply box. */
 export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose }: ThreadPanelProps) {
   const [text, setText] = useState("")
 
@@ -45,18 +48,12 @@ export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose 
 
   return (
     <View
-      position="fixed"
-      top={0}
-      right={0}
-      bottom={0}
-      width={392}
-      maxWidth="100vw"
-      zIndex={44}
+      height="100vh"
+      minHeight={0}
       flexDirection="column"
       backgroundColor={palette.paper}
       borderLeftWidth={1}
       borderLeftColor={palette.line2}
-      boxShadow="-40px 0 70px -50px rgba(0,0,0,0.6)"
     >
       <View
         flexDirection="row"

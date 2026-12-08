@@ -217,6 +217,8 @@ describe("duck sheet model row", () => {
       tabTypes: [],
       providers,
       versions: [],
+      memories: [],
+      onMemories: () => {},
       busy: false,
       onChange: () => {},
       onSave: () => {},

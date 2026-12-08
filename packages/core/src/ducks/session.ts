@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  DRIVE_POLL_MS,
+  PROVIDER_RETRIES,
+  PROVIDER_RETRY_PAUSE_MS,
   type DuckInput,
   type DuckMemory,
   type DuckSpec,
@@ -39,15 +42,6 @@ import type { ToolPipeline } from "./tool-pipeline"
  * A turn is offered to the conversation's queue, so a second wake while it runs
  * takes the one coalescing slot instead of starting a second turn.
  */
-
-/**
- * How long the turn loop sleeps between looks at the parked calls, in ms (§5).
- * The engine pushes no event when a call parks, so the loop has to look.
- */
-const DRIVE_POLL_MS = 50
-/** How many times a turn the provider refused in passing is offered again, and the pause before each. */
-const PROVIDER_RETRIES = 2
-const PROVIDER_RETRY_PAUSE_MS = 400
 
 export interface TurnRequest {
   roomId: string

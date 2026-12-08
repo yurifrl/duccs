@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import type { DocumentEnvelope } from "@duck/contracts"
 
 import {
@@ -146,5 +146,81 @@ describe("store", () => {
 
     expect([...unreadOfRoom(store, "one-pass").keys()]).toEqual(["one-pass-files"])
     expect(unreadOfRoom(store, "other").size).toBe(0)
+  })
+
+  test("one body nobody can read leaves the readable rows beside it alone", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // Whatever the store does with a body it cannot use — drop it, keep it, tell
+    // someone — the documents beside it stay readable and in their order.
+    expect(rooms(store).map((entry) => entry.name)).toEqual(["one-pass"])
+    expect(findRoom(store, "one-pass")?.name).toBe("one-pass")
+  })
+
+  test("a body nobody can read is named in the log, so the gap is not silent", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // The row is left off the screen, so the log is the only place that can say why: the kind
+    // and the id are what a reader needs to find the document that sent it (§11).
+    const warned = spyOn(console, "warn")
+    try {
+      expect(rooms(store)).toHaveLength(1)
+      const said = warned.mock.calls.map((call) => call.join(" ")).join("\n")
+      expect(said).toContain("room")
+      expect(said).toContain("broken")
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  test("a body nobody can read is named once per version, not once per read", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // A selector runs on every render, and the roster reads the same documents once per duck, so
+    // the log has to say a version was dropped once — not once per read (§11).
+    const warned = spyOn(console, "warn")
+    try {
+      for (let read = 0; read < 12; read++) expect(rooms(store)).toHaveLength(1)
+      expect(warned).toHaveBeenCalledTimes(1)
+
+      // A new version is a new arrival, so the log names it too.
+      const newer = applyPatch(store, [
+        { kind: "room", id: "broken", version: 2, body: { id: "x" } },
+      ])
+      expect(rooms(newer)).toHaveLength(1)
+      expect(warned).toHaveBeenCalledTimes(2)
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
+  test("a body nobody can read is named with the version that was refused", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // Two refusals of one document differ only by version, so the version is what tells the
+    // second line from the first when both say the same kind and id (§11).
+    const warned = spyOn(console, "warn")
+    try {
+      expect(rooms(store)).toHaveLength(1)
+      const newer = applyPatch(store, [
+        { kind: "room", id: "broken", version: 2, body: { id: "x" } },
+      ])
+      expect(rooms(newer)).toHaveLength(1)
+
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said).toHaveLength(2)
+      expect(said[0]).toContain("broken@1")
+      expect(said[1]).toContain("broken@2")
+    } finally {
+      warned.mockRestore()
+    }
   })
 })

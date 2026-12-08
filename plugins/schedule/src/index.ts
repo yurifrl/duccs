@@ -1,11 +1,12 @@
 import type { CoreServices, HookSubscription, PluginRegistrations } from "@duck/contracts"
 
-import { dueSince } from "./schedule"
+import { lastDue } from "./schedule"
 import {
+  createFiredClaims,
   createScheduleTask,
-  lastFired,
   recordFired,
   scheduledRoutines,
+  type FiredClaims,
   type ScheduledRoutine,
 } from "./task"
 import { scheduleTrigger } from "./trigger"
@@ -16,10 +17,13 @@ import { scheduleTrigger } from "./trigger"
  * turns the windows a closed app slept through into one wake.
  */
 export default function register(services: CoreServices): PluginRegistrations {
+  // One claim map per registration, so each core owns its own windows and the task
+  // and the hook cannot both fire the same one (§5).
+  const claims = createFiredClaims()
   return {
     triggers: [scheduleTrigger],
-    tasks: [createScheduleTask({ now: Date.now })],
-    hooks: [appOpenedHook(services)],
+    tasks: [createScheduleTask({ now: Date.now, claims })],
+    hooks: [appOpenedHook(services, Date.now, claims)],
   }
 }
 
@@ -35,29 +39,46 @@ export type AppOpenedHook = Extract<HookSubscription, { hook: "app.opened" }>
  * duck rather than one per window — the duck needs to know work went by, not to
  * count the windows it missed.
  *
- * It stamps `lastFired` for what it wakes: the task armed on load is about to
- * fire the same window, and the map is how the two branches tell each other the
- * window is covered (§5).
+ * It claims the window it wakes in the registration's claim map, which the armed
+ * task reads too: the window the task is about to fire is then fired once, by
+ * whichever branch came due first (§5).
  */
 export function appOpenedHook(
   services: CoreServices,
-  now: () => number = Date.now,
+  now: () => number,
+  claims: FiredClaims,
 ): AppOpenedHook {
   return {
     hook: "app.opened",
     async handler(payload, _draft) {
       const at = now()
-      // The windows that may have gone by are the ones after both the last turn
-      // and the moment the app was last open, whichever came later (§3).
+      // A window went by unobserved when one came due after the app was last open,
+      // counted from the last window this core covered — or from the closure for a
+      // core that never covered one. That boundary is the grid the armed task counts
+      // from, so the claim is a boundary of the same grid and the windows after it
+      // stay where the timer put them (§3, §5).
       const closedFrom = at - payload.awayMs
       const missed = new Map<string, ScheduledRoutine[]>()
 
-      for (const plan of await scheduledRoutines(services)) {
-        const covered = lastFired.get(plan.key)
-        const from = covered === undefined ? closedFrom : Math.max(covered, closedFrom)
-        if (!dueSince(plan.every, from, at)) continue
+      const plans = await scheduledRoutines(services)
+      await claims.load(services.state, plans)
+      for (const plan of plans) {
+        const window = lastDue(plan.every, claims.covered(plan.key) ?? closedFrom, at)
+        if (window === undefined) continue
+        if (!claims.take(plan, window)) continue
 
-        await recordFired(services.state, plan.key, at)
+        // A refused write costs durability only — the wake is owed whether or not
+        // the store kept the window — but the loss is the plugin's to report (§3, §11).
+        try {
+          await recordFired(services.state, plan.key, window)
+        } catch (error) {
+          // Claimed in memory, so the task does not fire it again in this run.
+          services.log.warn("the store refused a missed window's stamp", {
+            key: plan.key,
+            window,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
         const routines = missed.get(plan.duck.id)
         if (routines === undefined) missed.set(plan.duck.id, [plan])
         else routines.push(plan)
