@@ -92,14 +92,24 @@ function normalize(name: string, payload: unknown): unknown {
   return { views: [], capabilities: [], tabTypes: [], renderers: [], ...(payload as Record<string, unknown>) }
 }
 
+/** Names a frame the client would not read, and answers what a refusal is (§11). */
+type Refuse = (reason: string) => undefined
+
 /**
  * Names a frame the client would not read (§11). Nothing on screen shows one, so the log is the
- * only place a producer sending the wrong shape can be found. The name goes in it, never the
- * payload: a payload can be large, and can hold what a duck wrote.
+ * only place a producer sending the wrong shape can be found — and a running turn sends one
+ * frame per part, so the same refusal would be written once per part. One line per kind is
+ * enough to find the producer; the name goes in it, never the payload, which can be large and
+ * can hold what a duck wrote.
  */
-function dropped(reason: string): undefined {
-  console.warn(`dropped a frame the wire contract will not read: ${reason}`)
-  return undefined
+function refusals(): Refuse {
+  const named = new Set<string>()
+  return (reason) => {
+    if (named.has(reason)) return undefined
+    named.add(reason)
+    console.warn(`dropped a frame the wire contract will not read: ${reason}`)
+    return undefined
+  }
 }
 
 /** The type a frame claims, for a frame too malformed to read: how a broken producer is found. */
@@ -109,13 +119,13 @@ function claimedType(value: unknown): string {
   return typeof type === "string" ? `a "${type}" frame` : "a frame with no type"
 }
 
-function decode(raw: unknown): Inbound | undefined {
-  if (typeof raw !== "string") return dropped("a frame that is not text")
+function decode(raw: unknown, refuse: Refuse): Inbound | undefined {
+  if (typeof raw !== "string") return refuse("a frame that is not text")
   let value: unknown
   try {
     value = JSON.parse(raw)
   } catch {
-    return dropped("a frame that is not JSON")
+    return refuse("a frame that is not JSON")
   }
 
   const reply = ReplyFrameSchema.safeParse(value)
@@ -127,12 +137,12 @@ function decode(raw: unknown): Inbound | undefined {
   }
 
   const frame = WireFrameSchema.safeParse(value)
-  if (!frame.success) return dropped(claimedType(value))
+  if (!frame.success) return refuse(claimedType(value))
   const name = frame.data.type
-  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return dropped(`an event type the contract has no payload for: "${name}"`)
+  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return refuse(`an event type the contract has no payload for: "${name}"`)
   const schema = EVENT_PAYLOAD_SCHEMAS[name as EventName]
   const payload = schema.safeParse(normalize(name, frame.data.payload))
-  if (!payload.success) return dropped(`a "${name}" payload the contract will not carry`)
+  if (!payload.success) return refuse(`a "${name}" payload the contract will not carry`)
   return {
     kind: "event",
     event: { v: WIRE_VERSION, type: name, id: frame.data.id, payload: payload.data } as WireEvent,
@@ -151,6 +161,9 @@ export function openLink(options: LinkOptions): Link {
   let closed = false
   let cancelRetry: (() => void) | undefined
   let authed = false
+  // One link's own log once per kind: a producer that streams refusals is named by the
+  // connection it broke, and a fresh link starts its own account of what it has said (§11).
+  const refuse = refusals()
   const pending = new Map<string, (settled: Settled) => void>()
 
   let nextId = 0
@@ -189,7 +202,7 @@ export function openLink(options: LinkOptions): Link {
       )
     }
     next.onmessage = (message) => {
-      const inbound = decode(message.data)
+      const inbound = decode(message.data, refuse)
       if (inbound === undefined) return
       if (inbound.kind === "event") {
         options.onEvent(inbound.event)
