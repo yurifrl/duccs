@@ -1,0 +1,14 @@
+kind: duck
+id: docs
+name: Docs Duck
+title: documentation
+description: Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.
+color: "#2f5d7c"
+instructions: "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line."
+replyStyle: "Quoted the passage, URL kept as the source."
+capabilities:
+  - id: docs
+    config:
+      sources:
+        - "https://go.dev/ref/spec#For_statements"
+        - "https://pkg.go.dev/bufio#Scanner"

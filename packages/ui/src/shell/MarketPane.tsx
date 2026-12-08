@@ -1,8 +1,9 @@
 import type { InstalledSkill, MarketEntry, MarketInspection, MarketQuery, MarketTarget } from "@duck/contracts"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
+import { Avatar } from "./Avatar"
 import { pressable } from "./pressable"
 
 export type MarketPaneProps = {
@@ -26,23 +27,6 @@ const KICKER = {
   fontWeight: "600",
   letterSpacing: 1.4,
   textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const SEGMENT = {
-  fontFamily: "mono",
-  fontSize: 11,
-  lineHeight: "15px",
-  fontWeight: "600",
-  letterSpacing: 0.44,
-  textTransform: "lowercase",
-} as const
-
-const COUNT = {
-  fontFamily: "mono",
-  fontSize: 9,
-  lineHeight: "12px",
-  fontWeight: "500",
   color: palette.faint,
 } as const
 
@@ -177,10 +161,59 @@ function Verb({
   )
 }
 
-function Row({ children }: { children: ReactNode }) {
+/** The pill a row ends with: `+ add`, or the dashed word that says it is already yours. */
+function AddButton({
+  name,
+  added,
+  busy,
+  onAdd,
+}: {
+  name: string
+  added: boolean
+  busy: boolean
+  onAdd: () => void
+}) {
+  if (added) {
+    return (
+      <View flexShrink={0} borderWidth={1} borderStyle="dashed" borderColor={palette.line2} borderRadius={7} paddingVertical={6} paddingHorizontal={8}>
+        <Text {...CHIP} fontSize={9} color={palette.faint}>
+          added
+        </Text>
+      </View>
+    )
+  }
   return (
-    <View role="listitem" flexDirection="column" gap={5} paddingVertical={10} borderTopWidth={1} borderTopColor={palette.line}>
-      {children}
+    <View
+      {...pressable(() => {
+        if (!busy) onAdd()
+      }, `add ${name}`)}
+      aria-disabled={busy}
+      flexShrink={0}
+      borderWidth={1}
+      borderColor={{ default: palette.line2, hover: palette.accent }}
+      borderRadius={7}
+      backgroundColor={{ default: palette.card, hover: palette.accentSoft }}
+      paddingVertical={6}
+      paddingHorizontal={8}
+      opacity={busy ? 0.5 : 1}
+    >
+      <Text {...CHIP} fontSize={9} color={palette.accentDark}>
+        + add
+      </Text>
+    </View>
+  )
+}
+
+/** A section's heading line: what the rows under it are, and how many. */
+function SectionHead({ title, note }: { title: string; note: string }) {
+  return (
+    <View flexDirection="row" alignItems="baseline" justifyContent="space-between" gap={16} marginTop={26} marginBottom={11}>
+      <Text {...KICKER} fontSize={10.5} letterSpacing={1.26} fontWeight="500">
+        {title}
+      </Text>
+      <Text fontFamily="mono" fontSize={10.5} lineHeight="12px" color={palette.faint}>
+        {note}
+      </Text>
     </View>
   )
 }
@@ -219,11 +252,12 @@ export function MarketPane({
 
   useEffect(() => {
     const timer = setTimeout(() => {
+      // Every kind is asked for at once: the two lists and their counts are one answer.
       const text = query.trim()
-      list.current(text === "" ? { kind } : { kind, query: text })
+      list.current(text === "" ? {} : { query: text })
     }, 200)
     return () => clearTimeout(timer)
-  }, [kind, query])
+  }, [query])
 
   const ducks = entries.filter((entry) => entry.kind === "duck")
   const listedSkills = entries.filter((entry) => entry.kind === "skill")
@@ -239,86 +273,138 @@ export function MarketPane({
     onInspect(target)
   }
 
-  const segment = (next: "duck" | "skill", label: string, count: number) => {
+  const added = (entry: MarketEntry): boolean =>
+    entry.kind === "duck"
+      ? installedDuckIds.includes(entry.id)
+      : entry.kind === "skill"
+        ? skills.some((skill) => skill.name === entry.id || skill.name === entry.name)
+        : false
+
+  const shown = kind === "duck" ? ducks : listedSkills
+  const featured = shown.filter((entry) => entry.tier === "featured" && !added(entry))
+  const yours = shown.filter(added)
+  const available = shown.filter((entry) => !added(entry) && entry.tier !== "featured")
+  /** A pasted address is inspected, not searched for: it names something no row lists yet. */
+  const link = /^[\w.-]+\/[\w.-]+$|:\/\/|^git@/.test(query.trim())
+
+  const tab = (next: "duck" | "skill", label: string, count: number) => {
     const on = kind === next
     return (
       <View
         {...pressable(() => setKind(next), `list ${label}`, on)}
         flexDirection="row"
         alignItems="center"
-        gap={9}
-        width="100%"
-        paddingVertical={7}
+        gap={6}
+        borderRadius={6}
+        paddingVertical={6}
         paddingHorizontal={8}
-        borderRadius={8}
-        backgroundColor={on ? palette.card : { hover: palette.hoverRow }}
-        boxShadow={on ? `inset 0 0 0 1px ${palette.line}` : undefined}
+        backgroundColor={on ? palette.ink : "transparent"}
       >
-        <Text {...SEGMENT} color={on ? palette.ink : palette.muted}>
+        <Text {...CHIP} fontSize={9} color={on ? palette.paper : palette.faint}>
           {label}
         </Text>
-        <Text {...COUNT} marginLeft="auto" color={on ? palette.muted : palette.faint}>
+        <Text {...CHIP} fontSize={9} color={on ? palette.paper : palette.faint} opacity={0.7}>
           {count}
         </Text>
       </View>
     )
   }
 
-  return (
-    <View flexDirection="column" flex={1} minHeight={0}>
-      <View paddingHorizontal={8} paddingBottom={8}>
-        <Text {...KICKER}>marketplace</Text>
+  const row = (entry: MarketEntry) => (
+    <View
+      key={entry.id}
+      role="listitem"
+      flexDirection="row"
+      alignItems="center"
+      gap={12}
+      paddingVertical={12}
+      paddingHorizontal={2}
+      borderBottomWidth={1}
+      borderBottomColor={palette.line}
+    >
+      {entry.kind === "duck" ? <Avatar name={entry.name} tint="duck" /> : null}
+      <View flex={1} minWidth={0}>
+        <View flexDirection="row" alignItems="center" gap={6}>
+          <Text {...NAME} {...ELLIPSIS} flexShrink={1}>
+            {entry.name}
+          </Text>
+          {entry.tier === "verified" ? (
+            <Chip label="verified" color={palette.infoFg} background={palette.infoBg} border={palette.infoLine} />
+          ) : null}
+        </View>
+        <Text {...DIM} {...ELLIPSIS} marginTop={2}>
+          {entry.description === "" ? entry.tagline : entry.description}
+        </Text>
       </View>
+      {added(entry) ? (
+        <Verb text="update" label={`update ${entry.name}`} onPress={() => onUpdate(entry.id)} disabled={busy} />
+      ) : null}
+      {added(entry) && entry.kind !== "duck" ? (
+        <Verb
+          text="remove"
+          label={`uninstall ${entry.name}`}
+          onPress={() => onUninstall(entry.id)}
+          disabled={busy}
+          danger
+        />
+      ) : null}
+      <AddButton name={entry.name} added={added(entry)} busy={busy} onAdd={() => onInstall({ entryId: entry.id })} />
+    </View>
+  )
 
-      {error === undefined ? null : (
-        <View
-          marginTop={10}
-          marginHorizontal={8}
-          borderWidth={1}
-          borderColor={palette.warnLine}
-          borderRadius={8}
-          backgroundColor={palette.warnBg}
-          paddingVertical={8}
-          paddingHorizontal={9}
-        >
-          <Text fontSize={11} lineHeight="15.5px" color={palette.warnFg}>
-            {error}
+  return (
+    <View flexDirection="column" maxWidth={940} width="100%" paddingBottom={80}>
+      <View
+        flexDirection="row"
+        alignItems="flex-start"
+        justifyContent="space-between"
+        gap={24}
+        borderBottomWidth={1}
+        borderBottomColor={palette.line}
+        paddingBottom={16}
+      >
+        <View flex={1} minWidth={0}>
+          <Text {...KICKER}>marketplace · {kind === "duck" ? "ducks" : "skills"}</Text>
+          <Text role="heading" aria-level={1} display="block" marginTop={7} fontFamily="sans" fontSize={30} lineHeight="33px" fontWeight="600" letterSpacing={-0.45} color={palette.ink}>
+            {kind === "duck" ? "Ducks, ready to join." : "Skills teach one thing."}
+          </Text>
+          <Text display="block" maxWidth="62ch" marginTop={8} fontSize={12.5} lineHeight="20px" color={palette.muted}>
+            {kind === "duck"
+              ? "A duck is a name, a title, one instruction and what it may do. Adding one puts it in your library; you choose the channels it joins. A duck can also be a YAML file in your duck files folder, which settings names."
+              : "A skill is a small instruction a duck carries: how to read a diff, how to rebuild a canvas. Ducks start empty; a skill is the first thing they know."}
           </Text>
         </View>
-      )}
+        <View flexDirection="row" gap={4} padding={3} borderWidth={1} borderColor={palette.line} borderRadius={9} backgroundColor={palette.card} flexShrink={0} role="group" aria-label="what to list">
+          {tab("duck", "ducks", ducks.length)}
+          {tab("skill", "skills", listedSkills.length)}
+        </View>
+      </View>
 
-      <View flexDirection="row" alignItems="center" gap={6} paddingHorizontal={8}>
+      <View flexDirection="row" alignItems="center" gap={8} marginTop={16}>
         <TextArea
           {...FIELD}
-          aria-label="marketplace source"
-          placeholder="owner/repo or a source url"
-          value={source}
-          onChangeText={setSource}
+          aria-label="search the marketplace"
+          placeholder={`search ${kind === "duck" ? "ducks" : "skills"} — or paste a link`}
+          value={query}
+          onChangeText={(text) => {
+            setQuery(text.replace(/\n/g, ""))
+            setSource(text.replace(/\n/g, ""))
+          }}
           rows={1}
           flex={1}
           minWidth={0}
           disabled={busy}
         />
-        <Verb text="inspect" label="inspect the source" onPress={inspect} disabled={busy || target === ""} />
+        {link ? <Verb text="open link" label="inspect the source" onPress={inspect} disabled={busy} /> : null}
       </View>
 
-      <View flexDirection="column" gap={2} marginTop={12}>
-        {segment("duck", "ducks", ducks.length)}
-        {segment("skill", "skills", listedSkills.length)}
-      </View>
-
-      <View marginTop={10} paddingHorizontal={8}>
-        <TextArea
-          {...FIELD}
-          aria-label="search the marketplace"
-          placeholder={`search ${kind === "duck" ? "ducks" : "skills"}`}
-          value={query}
-          onChangeText={setQuery}
-          rows={1}
-          width="100%"
-          disabled={busy}
-        />
-      </View>
+      {error === undefined ? null : (
+        <View marginTop={10} borderWidth={1} borderColor={palette.warnLine} borderRadius={8} backgroundColor={palette.warnBg} paddingVertical={8} paddingHorizontal={9}>
+          <Text fontSize={11} lineHeight="15.5px" color={palette.warnFg}>
+            {error}
+          </Text>
+        </View>
+      )}
 
       {visible === undefined ? null : (
         <View
@@ -400,68 +486,74 @@ export function MarketPane({
         </View>
       )}
 
-      <View role="list" aria-label="catalog entries" marginTop={12} paddingHorizontal={8}>
-        {entries.length === 0 ? (
-          <Text {...EMPTY}>nothing in this catalog yet</Text>
-        ) : (
-          entries.map((entry) => {
-            const installed =
-              entry.kind === "duck"
-                ? installedDuckIds.includes(entry.name)
-                : entry.kind === "skill"
-                  ? skills.some((skill) => skill.name === entry.name)
-                  : false
-            return (
-              <Row key={entry.id}>
-                <View flexDirection="row" alignItems="center" gap={5}>
-                  <Text {...NAME} {...ELLIPSIS} flexShrink={1}>
-                    {entry.name}
-                  </Text>
-                  {entry.tier === "featured" ? (
-                    <Chip
-                      label="featured"
-                      color={palette.accentDark}
-                      background={palette.accentSoft}
-                      border={palette.accentLineSoft}
-                    />
-                  ) : entry.tier === "verified" ? (
-                    <Chip label="verified" color={palette.infoFg} background={palette.infoBg} border={palette.infoLine} />
-                  ) : (
-                    <Chip label="community" color={palette.faint} background={palette.card} border={palette.line2} />
-                  )}
-                  {installed ? <Chip label="installed" color={palette.faint} /> : null}
+      {featured.length === 0 ? null : (
+        <>
+          <SectionHead title="featured" note="picked for you" />
+          <View display="grid" gridTemplateColumns="1fr 1fr" gap={12} role="list" aria-label="featured">
+            {featured.map((entry) => (
+              <View
+                key={entry.id}
+                role="listitem"
+                position="relative"
+                flexDirection="column"
+                gap={6}
+                borderWidth={1}
+                borderColor={palette.line}
+                borderRadius={13}
+                backgroundColor={palette.card}
+                paddingTop={14}
+                paddingHorizontal={15}
+                paddingBottom={13}
+              >
+                <View flexDirection="row" alignItems="flex-start" justifyContent="space-between" gap={8}>
+                  {entry.kind === "duck" ? <Avatar name={entry.name} tint="duck" /> : <View />}
+                  <AddButton name={entry.name} added={false} busy={busy} onAdd={() => onInstall({ entryId: entry.id })} />
                 </View>
-
-                <Text {...DIM} {...ELLIPSIS}>
-                  {entry.tagline}
+                <Text {...NAME} fontSize={13.5} marginTop={3}>
+                  {entry.name}
                 </Text>
-                <Text {...MONO} {...ELLIPSIS}>
-                  {entry.author} · {entry.license}
+                {entry.author === "" ? null : (
+                  <Text fontSize={10.5} lineHeight="14px" color={palette.faint}>
+                    by {entry.author}
+                  </Text>
+                )}
+                <Text fontSize={12} lineHeight="18.6px" color={palette.muted} marginTop={4}>
+                  {entry.featured?.blurb ?? entry.description}
                 </Text>
-
                 {entry.tags.length === 0 ? null : (
-                  <View flexDirection="row" flexWrap="wrap" gap={4}>
+                  <View flexDirection="row" flexWrap="wrap" gap={6} paddingTop={9}>
                     {entry.tags.map((tag) => (
                       <Chip key={tag} label={tag} color={palette.faint} />
                     ))}
                   </View>
                 )}
+              </View>
+            ))}
+          </View>
+        </>
+      )}
 
-                <View flexDirection="row" alignItems="center" gap={8}>
-                  <Verb text="update" label={`update ${entry.name}`} onPress={() => onUpdate(entry.id)} disabled={busy} />
-                  <Verb
-                    text="uninstall"
-                    label={`uninstall ${entry.name}`}
-                    onPress={() => onUninstall(entry.id)}
-                    disabled={busy}
-                    danger
-                  />
-                </View>
-              </Row>
-            )
-          })
-        )}
-      </View>
+      {yours.length === 0 ? null : (
+        <>
+          <SectionHead title={kind === "duck" ? "in your library" : "your skills"} note={String(yours.length)} />
+          <View role="list" aria-label="already added" borderTopWidth={1} borderTopColor={palette.line}>
+            {yours.map(row)}
+          </View>
+        </>
+      )}
+
+      {available.length === 0 ? null : (
+        <>
+          <SectionHead title="available" note={String(available.length)} />
+          <View role="list" aria-label="available to add" borderTopWidth={1} borderTopColor={palette.line}>
+            {available.map(row)}
+          </View>
+        </>
+      )}
+
+      {shown.length === 0 ? (
+        <Text {...EMPTY}>{query.trim() === "" ? "nothing here yet" : "nothing matches that search"}</Text>
+      ) : null}
     </View>
   )
 }

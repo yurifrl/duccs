@@ -66,6 +66,13 @@ import { createTableSet, type RegistrationTables } from "./plugins/registrations
 import { openRoomLog, type RoomLog } from "./rooms/log"
 import { openReactionStore, type ReactionStore } from "./rooms/reactions"
 import { openRoomStore, type RoomStore } from "./rooms/rooms"
+import {
+  ownDefinitionFolder,
+  readSettingsFile,
+  writeSettingsFile,
+} from "@duck/contracts/settings-file"
+
+import { openMarket } from "./market/dispatch"
 import { openSurfaceStore } from "./rooms/surfaces"
 import { openWatchStore, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
@@ -223,6 +230,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const clock: TurnClock = createTurnClock()
     const reactions = openReactionStore({ host, now })
     const tables: RegistrationTables = createTableSet()
+    const market = openMarket({
+      sources: () => Object.values(tables.marketSources),
+      report: (sourceId, error) =>
+        log.warn("market", "a marketplace source could not list", { sourceId, error: String(error) }),
+    })
     const systemDucks = openSystemDucks({
       registry,
       rooms,
@@ -594,6 +606,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         renderers: Object.keys(tables.renderers).sort(),
         // Where the app shows `~/…`: only the core knows the folder it runs in (§7, §11).
         home: homedir(),
+        definitionFolder: ownDefinitionFolder(paths),
       }
     }
 
@@ -793,18 +806,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return null
       })
 
-      commands.on("market.install", async (payload) => {
-        const target = "source" in payload ? payload.source : payload.entryId
-        const sources = Object.keys(plugins.registrations().marketSources)
-        if (sources.length === 0) {
-          throw new CommandUnavailableError(
-            "market.install is not available yet: no market source is loaded",
-          )
-        }
-        throw new CommandUnavailableError(
-          `market.install is not available yet: no source resolves "${target}"`,
-        )
+      // The marketplace is every source the plugins registered, behind one list (§9).
+      commands.on("market.list", async (payload) => ({ entries: await market.list(payload) }))
+      commands.on("market.inspect", async (payload) => market.inspect({ source: payload.source }))
+      commands.on("market.install", async (payload) => market.install(payload))
+      commands.on("market.uninstall", async (payload) => {
+        await market.uninstall(payload.entryId)
+        return null
       })
+      commands.on("market.update", async (payload) => market.update(payload.entryId))
 
       commands.on("surface.read", async (payload) => {
         const stored = await surfaces.read(payload.surfaceId, payload.version)
@@ -907,14 +917,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return { records: mapped }
       })
 
-      commands.on("settings.get", async () => {
-        const document = await documents.read("settings", "settings")
-        if (document === undefined) return {} as Settings
-        return document.body as Settings
-      })
+      // The settings have one home, the file in the config folder (§11): a read answers what
+      // the file holds, and a write lands in it, so the interface and an editor change one thing.
+      commands.on("settings.get", async () => readSettingsFile(paths.settingsFile))
 
       commands.on("settings.set", async (payload) => {
-        await documents.write([{ kind: "settings", id: "settings", body: payload.settings }])
+        writeSettingsFile(paths.settingsFile, payload.settings)
+        await documents.write([
+          { kind: "settings", id: "settings", body: readSettingsFile(paths.settingsFile) },
+        ])
         return null
       })
 

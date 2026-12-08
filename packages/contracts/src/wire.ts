@@ -395,6 +395,11 @@ export interface EventPayloads {
      * page where it runs (§7, §11).
      */
     home: string
+    /**
+     * The person's own folder of definition files, in the config folder (§9, §11): the settings
+     * page names it, so a person knows where a file goes without being told a path by hand.
+     */
+    definitionFolder?: string
   }
   patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[] }
   /**
@@ -434,6 +439,7 @@ export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[
     tabTypes: z.array(RegisteredTabTypeSchema),
     renderers: z.array(z.string().min(1)),
     home: z.string().min(1),
+    definitionFolder: z.string().min(1).optional(),
   }),
   patch: z.object({ changes: z.array(DocumentEnvelopeSchema) }),
   progress: z.object({

@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs"
+import { basename, extname } from "node:path"
+
+import type { MarketEntry, MarketEntryKind } from "@duck/contracts"
+import { z } from "zod"
+
+import type { InstallHost } from "../install"
+import { duckReader } from "./duck"
+import { issue } from "./issue"
+
+/**
+ * A definition file (§9): one YAML file that describes one thing a person can add to the app.
+ * The file says what it is with `kind` (a duck when it says nothing) and may carry a `market`
+ * block with what its marketplace card shows; everything else is the thing itself, and is read
+ * by the reader of its kind.
+ *
+ * Readers are the extension point. A new kind of definition — a skill, a channel template — is
+ * one reader added to `READERS`; the folder source, the marketplace and the settings page learn
+ * nothing new.
+ */
+
+/** What a reader makes of one file: the row the marketplace lists, and how it is installed. */
+export interface Definition {
+  entry: MarketEntry
+  /** The name the host knows the installed thing by: a duck's id, a skill's folder. */
+  installs: string
+  install(host: InstallHost): Promise<void>
+}
+
+/** What a reader is handed: the file's own fields, and what the folder source knows about it. */
+export interface DefinitionFile {
+  /** The absolute path, so a refusal can name the file. */
+  path: string
+  /** The file's name without its extension: the id of a definition that names none. */
+  stem: string
+  /** The fields of the thing itself, with `kind` and `market` already taken off. */
+  body: Record<string, unknown>
+  /** The row fields every kind shares, filled from the `market` block and the file. */
+  row: Pick<MarketEntry, "tagline" | "author" | "license" | "tags" | "source" | "tier">
+}
+
+export interface DefinitionReader {
+  kind: MarketEntryKind
+  read(file: DefinitionFile): Definition
+}
+
+/** Every kind of definition this build reads, by the `kind` a file states. */
+export const READERS: Readonly<Record<string, DefinitionReader>> = {
+  [duckReader.kind]: duckReader,
+}
+
+/** The kind a file is when it states none. */
+const DEFAULT_KIND = duckReader.kind
+
+/** What a file's `market` block may say about its card; all of it optional. */
+const MarketBlockSchema = z
+  .object({
+    tagline: z.string(),
+    author: z.string(),
+    license: z.string(),
+    tags: z.array(z.string()),
+  })
+  .partial()
+  .strict()
+
+/** The extensions a definition file may have. */
+export const DEFINITION_GLOB = "**/*.{yaml,yml}"
+
+/** Reads one definition file, or throws the one line that says what is wrong with it. */
+export function readDefinition(path: string): Definition {
+  const text = readFileSync(path, "utf8")
+  let parsed: unknown
+  try {
+    parsed = Bun.YAML.parse(text)
+  } catch (error) {
+    throw new Error(`${path} is not YAML: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${path} does not describe one thing: its top level is not a set of fields`)
+  }
+  const { kind = DEFAULT_KIND, market, ...body } = parsed as Record<string, unknown>
+  const reader = typeof kind === "string" ? READERS[kind] : undefined
+  if (reader === undefined) {
+    throw new Error(
+      `${path} is a "${String(kind)}", which this build cannot read; it reads ${Object.keys(READERS).join(", ")}`,
+    )
+  }
+  const card = MarketBlockSchema.safeParse(market ?? {})
+  if (!card.success) {
+    throw new Error(`${path}: market.${issue(card.error)}`)
+  }
+  return reader.read({
+    path,
+    stem: basename(path, extname(path)),
+    body,
+    row: {
+      tagline: card.data.tagline ?? "",
+      author: card.data.author ?? "",
+      license: card.data.license ?? "",
+      tags: card.data.tags ?? [],
+      // A file is its own source: the path, pinned by the hash of what it says now.
+      source: { git: path, ref: new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 12) },
+      tier: "community",
+    },
+  })
+}

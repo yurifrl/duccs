@@ -12,13 +12,15 @@ import { join } from "node:path"
 
 import { AIHUB } from "@duck/engine-pi"
 
-import { DEFAULT_THINKING, readSettings } from "../src/compose"
+import { readSettingsFile } from "@duck/contracts/settings-file"
+
+import { DEFAULT_THINKING } from "../src/compose"
 import { resolveDataDir } from "../src/data-dir"
 
 const dataDir = process.argv[2] ?? resolveDataDir()
 const systemChars = Number(process.argv[3] ?? 2_827)
 
-const settings = readSettings(join(dataDir, "settings.json"))
+const settings = readSettingsFile(join(dataDir, "settings.json"))
 const key = process.env[AIHUB.apiKeys?.[0] ?? ""] ?? keyFile(dataDir)
 const first = AIHUB.models[0]
 if (first === undefined) throw new Error("the AIHub catalog names no model")

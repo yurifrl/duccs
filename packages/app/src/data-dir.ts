@@ -29,3 +29,20 @@ export function resolveDataDir(
     "duck-legion",
   )
 }
+
+/**
+ * The folder a person may edit by hand (§11): the settings file and the definition folders.
+ * `DUCK_CONFIG_DIR` names it when a caller does; a caller that names only a data folder keeps
+ * its config in `config/` inside it, so a test or a second install stays in one place. Otherwise it is
+ * `~/.config/ducc`, or the same under `XDG_CONFIG_HOME`.
+ */
+export function resolveConfigDir(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const named = env.DUCK_CONFIG_DIR
+  if (named !== undefined && named !== "") return named
+  const data = env.DUCK_DATA_DIR
+  if (data !== undefined && data !== "") return join(data, "config")
+  const xdg = env.XDG_CONFIG_HOME
+  return join(xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".config"), "ducc")
+}

@@ -30,6 +30,8 @@ export interface Fixtures {
     paths: ProjectPaths
     options: CatalogSourceOptions
   }
+  /** A host that keeps what an install saved, for a source no catalog is built for. */
+  host(): { host: InstallHost; savedDucks: DuckSpec[]; state: StatePort }
   /** A repository at the commit its files were written into. */
   repo(files: Record<string, string>): { dir: string; commit: string }
   /** A folder that is not a repository, with the files given. */
@@ -68,6 +70,7 @@ export function fixtures(): Fixtures {
       rooms: join(dataDir, "rooms"),
       market: join(dataDir, "market"),
       pub: join(dataDir, "pub"),
+      configDir: dataDir,
       settingsFile: join(dataDir, "settings.json"),
     }
     const stateMap = new Map<string, unknown>()
@@ -153,6 +156,10 @@ export function fixtures(): Fixtures {
         paths: host.paths,
         options: { host, entries: [...entries], marketDir: host.paths.market },
       }
+    },
+
+    host() {
+      return mockHost(temp("host"))
     },
 
     repo(files) {

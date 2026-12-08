@@ -432,6 +432,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       skills: "/tmp/duck-legion/skills",
       market: "/tmp/duck-legion/market",
       pub: "/tmp/duck-legion/pub",
+      configDir: "/tmp/duck-legion",
       settingsFile: "/tmp/duck-legion/settings.json",
     },
     state: {

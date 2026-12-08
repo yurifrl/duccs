@@ -107,6 +107,68 @@ export const DuckSpecSchema = z.object({
 })
 export type DuckSpec = z.infer<typeof DuckSpecSchema>
 
+/** The loop bounds a duck gets when nothing says otherwise (§3). */
+export const DEFAULT_DUCK_LIMITS: DuckLimits = {
+  maxTurns: 12,
+  duckCallDepth: 1,
+  turnTimeoutMs: 120_000,
+  budgetUsd: 1.5,
+  compaction: { reserveTokens: 8_000, keepRecentTokens: 24_000 },
+}
+
+/**
+ * A duck as a person writes it in a definition file (§3, §9): the spec, with everything that has
+ * a sensible default left out. Only a name and its instructions are required, so a file is a few
+ * lines; whatever is written is the spec's own field under the spec's own name, and nothing else
+ * is accepted. A capability may be written as its id alone.
+ */
+export const DuckDefinitionSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    name: z.string().min(1),
+    title: z.string().default(""),
+    description: z.string().default(""),
+    color: z.string().default("#6b7a8f"),
+    enabled: z.boolean().optional(),
+    driver: z.string().min(1).default("model"),
+    instructions: z.string(),
+    replyStyle: z.string().optional(),
+    model: ModelRefSchema.optional(),
+    blind: z.boolean().default(false),
+    skills: z.array(z.string()).default([]),
+    capabilities: z
+      .array(z.union([z.string().min(1), GrantedCapabilitySchema.partial({ config: true })]))
+      .default([]),
+    caresAbout: z.array(z.string()).default([]),
+    routines: z.array(RoutineSchema).default([]),
+    tabs: DuckTabsSchema.default({ names: {} }),
+    limits: DuckLimitsSchema.partial().default({}),
+  })
+  .strict()
+export type DuckDefinition = z.infer<typeof DuckDefinitionSchema>
+
+/** The spec a definition stands for; `id` is the one the definition names, else the caller's (§3). */
+export function duckFromDefinition(
+  definition: DuckDefinition,
+  fallbackId: string,
+  origin: DuckSpec["origin"],
+): DuckSpec {
+  const { id, capabilities, limits, ...rest } = definition
+  return DuckSpecSchema.parse({
+    ...rest,
+    id: id ?? fallbackId,
+    origin,
+    capabilities: capabilities.map((grant) =>
+      typeof grant === "string" ? { id: grant, config: {} } : { id: grant.id, config: grant.config ?? {} },
+    ),
+    limits: {
+      ...DEFAULT_DUCK_LIMITS,
+      ...limits,
+      compaction: { ...DEFAULT_DUCK_LIMITS.compaction, ...limits.compaction },
+    },
+  })
+}
+
 /**
  * What a driver receives. A code duck receives the same input a model duck
  * would and returns parts; it calls no model and spends no tokens (§3).

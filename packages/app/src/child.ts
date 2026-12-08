@@ -31,6 +31,7 @@ const running = await start({
     capabilityDefaults: {},
     mcp: { servers: {} },
     saveFolders: {},
+    definitionFolders: [],
     defaultModel: model,
   },
 })

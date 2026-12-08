@@ -5,6 +5,7 @@ import type {
   CommandReplies,
   DuckSpec,
   FileMatch,
+  MarketEntry,
   MarketInspection,
   MarketQuery,
   MarketTarget,
@@ -76,7 +77,6 @@ import {
   findDuck,
   findSurface,
   isUnread,
-  marketCatalogOf,
   messagesOfRoom,
   pluginsOf,
   rooms,
@@ -353,6 +353,7 @@ export function App() {
   const [versions, setVersions] = useState<readonly number[]>([])
   const [busy, setBusy] = useState(false)
   const [marketBusy, setMarketBusy] = useState(false)
+  const [marketEntries, setMarketEntries] = useState<readonly MarketEntry[]>([])
   const [marketError, setMarketError] = useState<string | undefined>(undefined)
   const [marketInspection, setMarketInspection] = useState<MarketInspection | undefined>(undefined)
   const [workshop, setWorkshop] = useState<{ duckId: string } | undefined>(undefined)
@@ -628,7 +629,9 @@ export function App() {
       setMarketBusy(true)
       void request("market.list", query).then((replied) => {
         setMarketBusy(false)
-        if (!replied.ok) setMarketError(replied.error.message)
+        // The marketplace is what the sources answer now, so the rows are the reply's (§9).
+        if (replied.ok) setMarketEntries(replied.payload.entries)
+        else setMarketError(replied.error.message)
       })
     },
     [request],
@@ -900,6 +903,8 @@ export function App() {
             models={models}
             capabilities={capabilities}
             targets={saveTargets}
+            home={store.header.home}
+            definitionFolder={store.header.definitionFolder}
             busy={busy}
             onLoad={() => {
               void request("settings.get", {}).then((replied) => {
@@ -921,7 +926,7 @@ export function App() {
           />
         ) : section === "market" ? (
           <MarketPane
-            entries={marketCatalogOf(store)?.entries ?? []}
+            entries={marketEntries}
             installedDuckIds={allDucks.map((d) => d.id)}
             skills={skillsOf(store)}
             busy={marketBusy}

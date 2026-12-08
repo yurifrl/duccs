@@ -1,5 +1,5 @@
 import { start } from "./compose"
-import { resolveDataDir } from "./data-dir"
+import { resolveConfigDir, resolveDataDir } from "./data-dir"
 
 /**
  * The command the app is started with (§1): `bun run dev`. It starts the core on
@@ -7,7 +7,7 @@ import { resolveDataDir } from "./data-dir"
  * where the app is. Everything else the app does happens behind that line.
  */
 
-const running = await start({ dataDir: resolveDataDir() })
+const running = await start({ dataDir: resolveDataDir(), configDir: resolveConfigDir() })
 const report = running.core.plugins.report()
 
 process.stdout.write(`duck legion: ${running.url}\n`)

@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 
 import {
   type ChangeCursor,
   ChangeCursorSchema,
   type Settings,
-  SettingsSchema,
 } from "@duck/contracts"
+import { readSettingsFile } from "@duck/contracts/settings-file"
 import { type Core, createCore, createLogger, type Logger, resolvePaths } from "@duck/core"
 import {
   createEngine,
@@ -38,22 +38,16 @@ export function repoRoot(): string {
   return resolve(import.meta.dir, "../../..")
 }
 
-/** The settings a fresh data folder starts with, so the app runs before one is written (§11). */
-function emptySettings(): Settings {
-  return { providers: [], capabilityDefaults: {}, mcp: { servers: {} }, saveFolders: {} }
-}
-
-/** The settings document, merged over the defaults so a partial file is still a file (§11). */
-export function readSettings(file: string): Settings {
-  if (!existsSync(file)) return emptySettings()
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(readFileSync(file, "utf8"))
-  } catch {
-    return emptySettings()
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return emptySettings()
-  return SettingsSchema.parse({ ...emptySettings(), ...(parsed as Record<string, unknown>) })
+/**
+ * Settings written before the config folder existed sat in the data folder. They move once, the
+ * first time the app starts with a config folder that has none, and are never read from the old
+ * place again (§11).
+ */
+function adoptOldSettings(dataDir: string, settingsFile: string): void {
+  const old = join(dataDir, "settings.json")
+  if (old === settingsFile || existsSync(settingsFile) || !existsSync(old)) return
+  mkdirSync(dirname(settingsFile), { recursive: true })
+  renameSync(old, settingsFile)
 }
 
 /**
@@ -82,6 +76,8 @@ export async function defaultModel(
 export interface StartOptions {
   /** The data folder the app runs on, as `resolveDataDir` decided it (§12). */
   dataDir: string
+  /** The config folder, as `resolveConfigDir` decided it; the data folder when left out (§11). */
+  configDir?: string
   /** A catalog the caller built; the tests hand in the engine's scripted provider (§5). */
   models?: EngineModels
   /** Settings to use instead of the data folder's file (§11). */
@@ -116,8 +112,9 @@ function lastOpen(dataDir: string): { file: string; at: number | undefined } {
  */
 export async function start(options: StartOptions): Promise<Running> {
   const log = options.log ?? createLogger()
-  const paths = resolvePaths(options.dataDir)
-  const settings = options.settings ?? readSettings(paths.settingsFile)
+  const paths = resolvePaths(options.dataDir, options.configDir)
+  adoptOldSettings(paths.dataDir, paths.settingsFile)
+  const settings = options.settings ?? readSettingsFile(paths.settingsFile)
   const models = options.models ?? createModelCatalog()
 
   const token = randomBytes(24).toString("hex")

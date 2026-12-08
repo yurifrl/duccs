@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { COMMAND_NAMES, type Message, type Settings } from "@duck/contracts"
@@ -68,6 +68,7 @@ const SETTINGS: Settings = {
   capabilityDefaults: {},
   mcp: { servers: {} },
   saveFolders: {},
+  definitionFolders: [],
 }
 
 async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
@@ -241,6 +242,56 @@ describe("core", () => {
     const room = (await core.rooms.list())[0]
     if (room === undefined) throw new Error("room.create made no room")
     expect(await core.rooms.tabs(room.id)).toEqual([])
+  })
+
+  test("the marketplace is every source as one list, and the shipped ducks are installed once", async () => {
+    const folder = project()
+    const core = await coreFor(folder, { bundled: true })
+    await core.load()
+    const paths = resolvePaths(join(folder.root, ".data"))
+
+    // A file a person drops in their own folder is a row, without a restart.
+    writeFileSync(
+      join(paths.configDir, "ducks", "mine.yaml"),
+      "name: Mine\ninstructions: Ask one question.\n",
+    )
+    const listed = await core.commands.handle("market.list", {}, STUB_CLIENT)
+    const rows = (listed.payload as { entries: { id: string }[] }).entries
+    const ids = rows.map((row) => row.id)
+    expect(ids).toContain("mine")
+    expect(ids).toContain("canvas")
+    expect(ids).toContain("critic")
+    expect(new Set(ids).size).toBe(ids.length)
+
+    let shipped = false
+    const poll = setInterval(() => {
+      void core.registry.get("html").then((spec) => {
+        shipped ||= spec !== undefined
+      })
+    }, 10)
+    await waitFor(() => shipped, "the shipped ducks", 5000).finally(() => clearInterval(poll))
+    expect((await core.registry.get("syntax"))?.origin).toBe("installed")
+    expect(await core.registry.get("mine")).toBeUndefined()
+
+    await core.commands.handle("market.install", { entryId: "mine" }, STUB_CLIENT)
+    expect((await core.registry.get("mine"))?.name).toBe("Mine")
+  })
+
+  test("settings are the file in the config folder: a write lands there and a read answers it", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const paths = resolvePaths(join(folder.root, ".data"))
+
+    await core.commands.handle(
+      "settings.set",
+      { settings: { ...SETTINGS, definitionFolders: ["~/team-ducks"] } },
+      STUB_CLIENT,
+    )
+
+    const file = JSON.parse(readFileSync(paths.settingsFile, "utf8")) as { definitionFolders: string[] }
+    expect(file.definitionFolders).toEqual(["~/team-ducks"])
+    const read = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+    expect(read).toMatchObject({ payload: { definitionFolders: ["~/team-ducks"] } })
   })
 
   test("a system duck is in every channel with its tab, and cannot leave or be switched off", async () => {
@@ -681,6 +732,7 @@ describe("core", () => {
         capabilityDefaults: {},
         mcp: { servers: {} },
         saveFolders: {},
+        definitionFolders: [],
       }
 
       const setResult = await core.commands.handle(

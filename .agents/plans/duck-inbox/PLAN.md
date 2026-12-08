@@ -121,6 +121,11 @@ rendered elements, and I can chat with them there.
 - **No horizontal scrolling.** Words fit the screen; a long path is shortened or wrapped.
 - **A channel's name and tabs stay at the top while the log scrolls**, and the ducks column beside it
   is opaque.
+- **Settings live in `~/.config/ducc`** (2026-12-08). By default nobody needs to open it: everything
+  in it can be done in the interface.
+- **A duck can be defined as a YAML file.** The ducks the app starts with are YAML files in the
+  repository. A person adds their own in a folder inside the config folder, and can add more
+  folders on the settings page. A folder of these files is a marketplace.
 - **A duck can have as many capabilities as it wants**, including more than one canvas renderer. This
   replaces the earlier "one canvas renderer per duck".
 - **Debug controls live in one small round floating button** that is clearly not part of the layout,

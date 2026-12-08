@@ -60,6 +60,8 @@ export type SnapshotHeader = {
    * it, and every path the app shows is absolute (§7, §11).
    */
   readonly home?: string
+  /** The person's own folder of definition files, as the core names it (§9). */
+  readonly definitionFolder?: string
 }
 
 export const EMPTY_HEADER: SnapshotHeader = {
@@ -95,6 +97,7 @@ export function applySnapshot(
     tabTypes?: readonly RegisteredTabType[]
     renderers?: readonly string[]
     home?: string
+    definitionFolder?: string
   },
   previous: Store = EMPTY_STORE,
   scope: SnapshotScope = "all",
@@ -117,6 +120,9 @@ export function applySnapshot(
           tabTypes: snapshot.tabTypes ?? [],
           renderers: snapshot.renderers ?? [],
           ...(snapshot.home === undefined ? {} : { home: snapshot.home }),
+          ...(snapshot.definitionFolder === undefined
+            ? {}
+            : { definitionFolder: snapshot.definitionFolder }),
         }
       : previous.header
   return { documents, header }

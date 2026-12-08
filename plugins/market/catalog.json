@@ -163,7 +163,7 @@
         "blurb": "One concern per message, quoted from the change itself. Asks the question that makes the author see it, instead of a score.",
         "preview": {
           "source": "page",
-          "path": "previews/critic/index.html",
+          "path": "previews/critic",
           "caption": "a concern, quoted from the change"
         }
       }
@@ -184,7 +184,7 @@
         "blurb": "The paragraph a next session needs: what holds, what was ruled out, the next concrete step. Twenty seconds to read.",
         "preview": {
           "source": "page",
-          "path": "previews/narrator/index.html",
+          "path": "previews/narrator",
           "caption": "the paragraph a next session needs"
         }
       }

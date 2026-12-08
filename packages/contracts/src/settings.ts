@@ -42,6 +42,11 @@ export const SettingsSchema = z.object({
   mcp: z.object({ servers: z.record(z.string(), McpServerConfigSchema) }),
   /** Save target id to the folder it writes into (§10, §11). */
   saveFolders: z.record(z.string(), z.string()),
+  /**
+   * Extra folders of definition files (§9), beside the one the config folder always has. Each is
+   * a marketplace: every definition file in it is listed there. `~/` is the home folder.
+   */
+  definitionFolders: z.array(z.string().min(1)).default([]),
 })
 export type Settings = z.infer<typeof SettingsSchema>
 
@@ -82,7 +87,12 @@ export const ProjectPathsSchema = z.object({
   market: z.string().min(1),
   /** `<dataDir>/pub/`, where a published page version lands (§6). */
   pub: z.string().min(1),
-  /** The settings document; the layout names it so no plugin rebuilds it (§7, §9). */
+  /**
+   * The folder a person may edit by hand (§11): the settings file and the definition folders.
+   * Nothing the app needs lives only here; everything in it can also be done in the interface.
+   */
+  configDir: z.string().min(1),
+  /** The settings document, in the config folder; the layout names it so no plugin rebuilds it. */
   settingsFile: z.string().min(1),
 })
 export type ProjectPaths = z.infer<typeof ProjectPathsSchema>

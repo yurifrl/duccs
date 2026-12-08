@@ -114,6 +114,7 @@ export function openMock(
         tabTypes: MOCK_TAB_TYPES,
         renderers: [],
         home: MOCK_HOME,
+        definitionFolder: `${MOCK_HOME}/.config/ducc/ducks`,
       },
     })
   }

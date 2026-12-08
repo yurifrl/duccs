@@ -11,12 +11,17 @@ import { Input, Text, TextArea, View } from "tamagui"
 import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
 import { pressable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
+import { shortPath } from "./short-path"
 
 export type SettingsPaneProps = {
   settings: Settings | undefined
   models: readonly { provider: string; models: string[] }[]
   capabilities: readonly RegisteredCapability[]
   targets: readonly SaveTargetInfo[]
+  /** The home folder, so a path reads as `~/…` (§7). */
+  home: string | undefined
+  /** The person's own folder of duck files, which is always read (§9). */
+  definitionFolder: string | undefined
   busy: boolean
   onLoad: () => void
   onSave: (write: SettingsWrite) => void
@@ -259,7 +264,17 @@ function LookSection() {
  * the one thing the document never carries, so it travels beside it, and the
  * draft is thrown away whenever a fresh document arrives.
  */
-export function SettingsPane({ settings, models, capabilities, targets, busy, onLoad, onSave }: SettingsPaneProps) {
+export function SettingsPane({
+  settings,
+  models,
+  capabilities,
+  targets,
+  home,
+  definitionFolder,
+  busy,
+  onLoad,
+  onSave,
+}: SettingsPaneProps) {
   const [draft, setDraft] = useState<Settings | undefined>(settings)
   const [key, setKey] = useState<{ provider: string; value: string } | undefined>(undefined)
   const [expanded, setExpanded] = useState<readonly string[]>([])
@@ -267,6 +282,7 @@ export function SettingsPane({ settings, models, capabilities, targets, busy, on
   const [newProvider, setNewProvider] = useState("")
   const [addingServer, setAddingServer] = useState(false)
   const [newServer, setNewServer] = useState("")
+  const [newFolder, setNewFolder] = useState("")
 
   /** A reload wins: a new document identity replaces the draft and forgets a typed key. */
   useEffect(() => {
@@ -285,6 +301,13 @@ export function SettingsPane({ settings, models, capabilities, targets, busy, on
         <LookSection />
       </View>
     )
+  }
+
+  const addFolder = () => {
+    const folder = newFolder.trim()
+    if (folder === "" || draft.definitionFolders.includes(folder)) return
+    setDraft({ ...draft, definitionFolders: [...draft.definitionFolders, folder] })
+    setNewFolder("")
   }
 
   const setProvider = (index: number, patch: { baseUrl?: string }) => {
@@ -668,6 +691,58 @@ export function SettingsPane({ settings, models, capabilities, targets, busy, on
             <Text {...LINK}>+ server</Text>
           </View>
         )}
+      </Section>
+
+      <Section
+        kicker="duck files"
+        note="Optional. A duck can be written as a YAML file instead of in the interface: every file in these folders is listed in the marketplace, where you add it like any other duck."
+      >
+        <View flexDirection="row" alignItems="center" gap={8} paddingVertical={8}>
+          <Text fontFamily="mono" fontSize={11.5} lineHeight="16px" color={palette.ink} flexShrink={1} wordBreak="break-all">
+            {shortPath(definitionFolder ?? "", home) || "the ducks folder in the config folder"}
+          </Text>
+          <Text {...META}>yours, always read</Text>
+        </View>
+        {draft.definitionFolders.map((folder, index) => (
+          <View
+            key={folder}
+            flexDirection="row"
+            alignItems="center"
+            gap={8}
+            paddingVertical={8}
+            borderTopWidth={1}
+            borderTopColor={palette.line}
+          >
+            <Text fontFamily="mono" fontSize={11.5} lineHeight="16px" color={palette.ink} flexShrink={1} wordBreak="break-all">
+              {shortPath(folder, home)}
+            </Text>
+            <View marginLeft="auto">
+              <Verb
+                label="remove"
+                disabled={busy}
+                onPress={() =>
+                  setDraft({
+                    ...draft,
+                    definitionFolders: draft.definitionFolders.filter((_, at) => at !== index),
+                  })
+                }
+              />
+            </View>
+          </View>
+        ))}
+        <View flexDirection="row" alignItems="center" gap={8} paddingTop={8}>
+          <TextArea
+            {...FIELD}
+            aria-label="a folder of duck files to add"
+            placeholder="another folder, as a full path or ~/…"
+            value={newFolder}
+            onChangeText={(text) => setNewFolder(text.replace(/\n/g, ""))}
+            rows={1}
+            flex={1}
+            disabled={busy}
+          />
+          <Verb label="add folder" disabled={busy || newFolder.trim() === ""} onPress={addFolder} />
+        </View>
       </Section>
 
       <Section kicker="save folders" note="Where a save target writes. Empty leaves the folder to the target's own default.">

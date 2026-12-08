@@ -47,6 +47,7 @@ describe("ProjectPathsSchema", () => {
       rooms: "/home/u/Library/Application Support/Duck Legion/rooms",
       market: "/home/u/Library/Application Support/Duck Legion/market",
       pub: "/home/u/Library/Application Support/Duck Legion/pub",
+      configDir: "/home/u/Library/Application Support/Duck Legion",
       settingsFile: "/home/u/Library/Application Support/Duck Legion/settings.json",
     })
     expect(paths.database.startsWith(paths.dataDir)).toBe(true)
