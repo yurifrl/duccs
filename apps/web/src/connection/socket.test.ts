@@ -163,6 +163,19 @@ describe("openLink", () => {
     expect(await waiting).toMatchObject({ ok: false, error: { code: "offline" } })
   })
 
+  test("a command nothing answers is given up on rather than waited on forever", async () => {
+    const { link, sockets, pending } = harness()
+    sockets[0]!.open()
+
+    const waiting = link.request("settings.get", {})
+    // Every command in flight carries a deadline, so a lost reply cannot strand the caller.
+    expect(pending).toHaveLength(1)
+    pending[0]!.callback()
+
+    expect(await waiting).toMatchObject({ ok: false, error: { code: "timeout" } })
+    link.close()
+  })
+
   test("a live part reaches the listener at the slot the frame names", () => {
     const { link, sockets, events } = harness()
     const socket = sockets[0]!

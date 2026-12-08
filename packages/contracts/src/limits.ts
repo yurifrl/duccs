@@ -124,6 +124,14 @@ export const GIT_FETCH_TIMEOUT_MS = 120_000
 /** One connection waits this long on a busy database, in ms (§12). */
 export const SQLITE_BUSY_TIMEOUT_MS = 5000
 
+/**
+ * A command the client is still waiting on after this long, in ms, is given up on: a reply lost
+ * on a live socket would otherwise leave the caller waiting on a promise nothing settles. Above
+ * the file dialog's own deadline and a tool's limit, because a command that runs a whole turn
+ * legitimately waits that long (§11).
+ */
+export const COMMAND_TIMEOUT_MS = 1_200_000
+
 /** The wire contract's version, matched by both ends (§11). */
 export const WIRE_VERSION = 1
 

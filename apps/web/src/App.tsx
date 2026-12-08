@@ -911,6 +911,14 @@ export function App() {
         paddingBottom={0}
         paddingHorizontal={30}
       >
+        {/* One notice for every screen: settings and the library set it too, so it cannot live in
+            the room branch alone (§F18). */}
+        {notice === undefined ? null : (
+          <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color={palette.dangerFg}>
+            {notice}
+          </Text>
+        )}
+
         {section === "library" && sheet !== undefined ? (
           duckEditor("page")
         ) : section === "library" ? (
@@ -992,17 +1000,6 @@ export function App() {
               />
               </View>
 
-              {notice === undefined ? null : (
-                <Text
-                  marginTop={10}
-                  fontFamily="mono"
-                  fontSize={10}
-                  lineHeight="14px"
-                  color={palette.dangerFg}
-                >
-                  {notice}
-                </Text>
-              )}
 
               {tab === "chat" ? (
                 <View flexDirection="column" flexGrow={1} flexShrink={0} width="100%">

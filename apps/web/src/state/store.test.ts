@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import type { DocumentEnvelope } from "@duck/contracts"
 
 import {
@@ -158,5 +158,23 @@ describe("store", () => {
     // someone — the documents beside it stay readable and in their order.
     expect(rooms(store).map((entry) => entry.name)).toEqual(["one-pass"])
     expect(findRoom(store, "one-pass")?.name).toBe("one-pass")
+  })
+
+  test("a body nobody can read is named in the log, so the gap is not silent", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // The row is left off the screen, so the log is the only place that can say why: the kind
+    // and the id are what a reader needs to find the document that sent it (§11).
+    const warned = spyOn(console, "warn")
+    try {
+      expect(rooms(store)).toHaveLength(1)
+      const said = warned.mock.calls.map((call) => call.join(" ")).join("\n")
+      expect(said).toContain("room")
+      expect(said).toContain("broken")
+    } finally {
+      warned.mockRestore()
+    }
   })
 })

@@ -159,7 +159,13 @@ function bodiesOfIn<K extends DocumentKind>(
     const parsed = schema.safeParse(document.body) as z.ZodSafeParseResult<
       z.infer<(typeof DOCUMENT_BODY_SCHEMAS)[K]>
     >
-    if (parsed.success) bodies.push(parsed.data)
+    if (parsed.success) {
+      bodies.push(parsed.data)
+      continue
+    }
+    // A row the contract will not read is left off the screen, so the log is the one place that
+    // can say a document arrived and was dropped; the kind and the id are what finds it (§11).
+    console.warn(`dropped a ${document.kind} the contract will not read: ${document.id}`)
   }
   return bodies
 }
@@ -308,13 +314,5 @@ export function pluginsOf(store: Store): InstalledPlugin[] {
  * which is what `duck.rollback` reads (§3, §8).
  */
 export function duckVersions(store: Store, duckId: string): DuckSpec[] {
-  const versions: DuckSpec[] = []
-  for (const document of store.documents.values()) {
-    if (document.kind !== "duck-spec") continue
-    const prefix = `${duckId}@`
-    if (!document.id.startsWith(prefix)) continue
-    const parsed = DOCUMENT_BODY_SCHEMAS["duck-spec"].safeParse(document.body)
-    if (parsed.success) versions.push(parsed.data)
-  }
-  return versions
+  return bodiesOfIn(store, "duck-spec", (id) => id.startsWith(`${duckId}@`))
 }

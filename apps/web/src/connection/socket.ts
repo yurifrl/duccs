@@ -1,5 +1,6 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
+  COMMAND_TIMEOUT_MS,
   EVENT_PAYLOAD_SCHEMAS,
   ReplyFrameSchema,
   WIRE_VERSION,
@@ -54,6 +55,9 @@ type Settled = { payload?: unknown; error?: ReplyError }
 
 /** A command that never reached a live socket fails instead of hanging (§11). */
 const OFFLINE: ReplyError = { code: "offline", message: "the core is not connected" }
+
+/** A command whose reply never came is given up on rather than waited on forever (§11). */
+const TIMED_OUT: ReplyError = { code: "timeout", message: "the core did not answer in time" }
 
 export interface LinkOptions {
   url: string
@@ -207,7 +211,14 @@ export function openLink(options: LinkOptions): Link {
       nextId += 1
       const id = `${command}-${nextId}`
       const waiting = Promise.withResolvers<Reply<K>>()
+      // The wait ends on a reply, on a close, or here: a reply lost on a live socket is a failure
+      // the caller can see, not a promise nothing ever settles (§11).
+      const deadline = timer.after(COMMAND_TIMEOUT_MS, () => {
+        pending.delete(id)
+        waiting.resolve({ ok: false, error: TIMED_OUT })
+      })
       pending.set(id, (settled) => {
+        deadline()
         if (settled.error) {
           waiting.resolve({ ok: false, error: settled.error })
           return
