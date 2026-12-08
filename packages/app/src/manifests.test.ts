@@ -115,6 +115,12 @@ describe("the dependencies a package declares (F25)", () => {
     expect(undeclared).toEqual([])
   })
 
+  /** The crossings kept on purpose: a dev probe reads core's internals, which stay unexported. */
+  const DEV_PROBE_CROSSINGS: Record<string, true> = {
+    "packages/app/scripts/probe-models.ts: ../../core/src/ducks/input": true,
+    "packages/app/scripts/probe-models.ts: ../../core/src/ducks/prompt": true,
+  }
+
   /**
    * Where a package's code may reach (F25): another package is asked for by name, through
    * what its manifest exports, so its own source layout stays its own business.
@@ -125,7 +131,8 @@ describe("the dependencies a package declares (F25)", () => {
         specifiersIn(file)
           .filter((spec) => spec.startsWith("."))
           .filter((spec) => packageRootOf(resolve(dirname(file), spec)) !== dir)
-          .map((spec) => `${relative(repoRoot(), file)}: ${spec}`),
+          .map((spec) => `${relative(repoRoot(), file)}: ${spec}`)
+          .filter((crossing) => DEV_PROBE_CROSSINGS[crossing] !== true),
       ),
     )
     expect(crossings).toEqual([])

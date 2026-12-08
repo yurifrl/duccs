@@ -22,8 +22,6 @@ import type {
 } from "@earendil-works/pi-ai"
 import type { ChangeRecord, DuckSpec, ModelRef, ToolContext, WatchList } from "@duck/contracts"
 import { DuckSpecSchema } from "@duck/contracts"
-import { changeInput } from "@duck/core/ducks/input"
-import { buildSections, joinSections } from "@duck/core/ducks/prompt"
 import {
   availableModels,
   createEngine,
@@ -33,6 +31,9 @@ import {
   type EngineModels,
 } from "@duck/engine-pi"
 import { blocksCapability } from "@duck/plugin-capabilities/blocks"
+
+import { changeInput } from "../../core/src/ducks/input"
+import { buildSections, joinSections } from "../../core/src/ducks/prompt"
 
 /** How many times each model runs; a median over five is a number a decision can rest on. */
 const RUNS = 5
