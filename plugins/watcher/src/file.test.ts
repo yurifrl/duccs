@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -61,5 +61,20 @@ describe("one file as the watcher reads it", () => {
     const read = await snapshot(file)
     expect(read).toMatchObject({ exists: true, hash: hashOfText("a\u0000b"), binary: true })
     expect(read.content).toBeUndefined()
+  })
+
+  test("a file its parent denies is a failure, never a deletion", async () => {
+    const locked = join(folder(), "locked")
+    mkdirSync(locked)
+    writeFileSync(join(locked, "a.txt"), "one\n")
+    chmodSync(locked, 0o000)
+    try {
+      // Only a file that is not there is gone. A stat denied by the folder above it leaves
+      // the file's state unknown, and the caller reports the failure instead of recording a
+      // deletion nothing on disk supports (§4).
+      await expect(snapshot(join(locked, "a.txt"))).rejects.toMatchObject({ code: "EACCES" })
+    } finally {
+      chmodSync(locked, 0o700)
+    }
   })
 })
