@@ -501,4 +501,63 @@ describe("the app.opened hook", () => {
       disarm()
     }
   })
+
+  test("a wake one second before a window leaves that window and the grid alone", async () => {
+    const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
+    const host = fakeHost(seed([tidyRoutine("5m")]))
+    const claims = createFiredClaims()
+    const ran: number[] = []
+    host.services.turns.run = async (input: DuckInput) => {
+      ran.push(clock.now())
+      host.turns.push(input)
+      return []
+    }
+
+    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers, claims }).start(
+      host.services,
+      host.state,
+    )
+    try {
+      // The check for 09:05 is armed, and the app is opened one second short of it.
+      await clock.advance(0)
+      clock.sleep(4 * MINUTE + 59_000)
+      const answer = await appOpenedHook(host.services, clock.now, claims).handler(
+        { cursor: { roomId: "room-1", files: {}, at: 0 }, awayMs: 10 * MINUTE },
+        emptyDraft("app.opened"),
+      )
+      expect(answer?.wake).toHaveLength(1)
+
+      // The window the wake came just before still fires, and the next one is on its own
+      // grid: 09:10, not a whole period counted from the wake (§3, §5).
+      await clock.advance(10 * MINUTE)
+      const nine = new Date(2026, 0, 5, 9, 5, 0).getTime()
+      expect(ran).toEqual([nine, nine + 5 * MINUTE])
+    } finally {
+      disarm()
+    }
+  })
+
+  test("a store that refuses the stamp keeps the windows coming", async () => {
+    const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
+    const host = fakeHost(seed([tidyRoutine("5m")]), {
+      ...fakeState(),
+      async set() {
+        throw new Error("the store refused the stamp")
+      },
+    })
+
+    const disarm = createScheduleTask({
+      now: clock.now,
+      timers: clock.timers,
+      claims: createFiredClaims(),
+    }).start(host.services, host.state)
+    try {
+      // Two windows, two turns: a stamp that cannot be written is not a window given up,
+      // and no rejection is left for nobody to handle (§5).
+      await clock.advance(10 * MINUTE)
+      expect(host.turns).toHaveLength(2)
+    } finally {
+      disarm()
+    }
+  })
 })

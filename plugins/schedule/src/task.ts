@@ -8,15 +8,14 @@ import {
   type TaskDefinition,
 } from "@duck/contracts"
 
-import { dueSince, nextDue, parseEvery, type Every } from "./schedule"
+import { nextDue, parseEvery, type Every } from "./schedule"
 
 /** The store prefix every stamp lives under, so the plugin lists its own family (§5). */
 const STAMP_PREFIX = "fired/"
 
 /**
- * The instant one routine last fired, read from the store. The store is the durable
- * copy of the fact; the claim map in front of it is what the two branches read and
- * write while the process runs (§5).
+ * The window one routine last covered, read from the store: the map's copy outlives
+ * the map only as far as the store does, and the store is one core's own (§5).
  */
 export async function lastFiredAt(state: StatePort, key: string): Promise<number | undefined> {
   const stored = await state.get<number>(`${STAMP_PREFIX}${key}`)
@@ -31,15 +30,11 @@ export function routineKey(roomId: string, duckId: string, routineIndex: number)
 /**
  * Records one firing in the store before the turn runs, so a slow turn cannot
  * make the next check fire the same window twice, and a restart does not forget
- * it. A store that refuses the write costs durability, not the turn — the same
- * trade a failed turn makes below (§5).
+ * it. A store that refuses the write costs durability, not the window: the
+ * caller catches it, because the window did fire (§5).
  */
 export async function recordFired(state: StatePort, key: string, at: number): Promise<void> {
-  try {
-    await state.set(`${STAMP_PREFIX}${key}`, at)
-  } catch {
-    // The plugin has no report channel, so a lost stamp is silent by design (§5).
-  }
+  await state.set(`${STAMP_PREFIX}${key}`, at)
 }
 
 /**
@@ -129,8 +124,9 @@ function conversationFor(roomId: string, duckId: string): string {
  * The one owner of a window claim (§3, §5): the map the task and the `app.opened`
  * hook both read and write, created once per plugin registration so each core has
  * its own windows. A claim is taken in one synchronous step, so two branches that
- * come due for the same window cannot both win it. The store is the durable copy of
- * the same fact — read once to fill the map, written after a claim.
+ * come due for the same window cannot both win it. The store is the copy that
+ * outlives the process once plugin state is persisted; today it is an in-memory
+ * map per core, so the map is read from it once and written after a claim.
  */
 export interface FiredClaims {
   /**
@@ -140,15 +136,17 @@ export interface FiredClaims {
    */
   load(state: StatePort, plans: readonly ScheduledRoutine[]): Promise<void>
 
-  /** The instant a routine last fired, as this core knows it; `undefined` for never. */
+  /** The window a routine last covered, as this core knows it; `undefined` for never. */
   covered(key: string): number | undefined
 
   /**
-   * Claims the window `from` is due into, at `at`: `true` when this branch won it,
-   * `false` when a branch already covered it. The check and the stamp happen before
-   * any await, so no second branch can slip between them (§3, §5).
+   * Claims the window whose boundary is `window`: `true` when this branch won it,
+   * `false` when a branch already covered it. The claim is the boundary rather than
+   * the instant it was taken, so the next check counts from the window's own grid
+   * (§3, §5), and the check and the stamp happen before any await, so no second
+   * branch can slip between them.
    */
-  take(plan: ScheduledRoutine, from: number, at: number): boolean
+  take(plan: ScheduledRoutine, window: number): boolean
 }
 
 /** One claim map per registration, so one core's firing never covers another's (§5). */
@@ -175,11 +173,10 @@ export function createFiredClaims(): FiredClaims {
     covered(key) {
       return fired.get(key)
     },
-    take(plan, from, at) {
+    take(plan, window) {
       const covered = fired.get(plan.key)
-      const seen = covered === undefined ? from : Math.max(covered, from)
-      if (!dueSince(plan.every, seen, at)) return false
-      fired.set(plan.key, at)
+      if (covered !== undefined && covered >= window) return false
+      fired.set(plan.key, window)
       return true
     },
   }
@@ -249,15 +246,23 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
         // The claim is taken before anything is awaited, so a window the
         // `app.opened` hook came due for at this instant is fired by one branch
         // rather than both (§3, §5).
-        if (!claims.take(plan, from, now)) {
+        if (!claims.take(plan, due)) {
           // A branch already covered it; the next check counts from its claim.
-          arm(plan, claims.covered(plan.key) ?? now)
+          arm(plan, claims.covered(plan.key) ?? due)
           return
         }
 
-        // The instant is recorded before the turn runs, so a slow turn cannot
-        // make the next check fire the same window a second time (§5).
-        await recordFired(state, plan.key, now)
+        // The window is recorded before the turn runs, so a slow turn cannot make
+        // the next check fire the same window a second time, and what is stamped
+        // is the boundary rather than the moment the check came back (§5). A store
+        // that refuses the write is not reported: a plugin has no log route yet,
+        // and the loss is durability only — the window did fire, and the next one
+        // is still armed.
+        try {
+          await recordFired(state, plan.key, due)
+        } catch {
+          // Stamped nowhere but claimed in memory, which is enough to keep the grid.
+        }
         try {
           await services.turns.run({
             spec: plan.duck,
@@ -271,7 +276,7 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
           // The engine records the failed turn; the timer still owes the next
           // window, and this task has no report channel of its own (§5).
         }
-        arm(plan, now)
+        arm(plan, due)
       }
 
       const armAll = async (): Promise<void> => {

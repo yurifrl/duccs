@@ -1,5 +1,6 @@
 import type { CoreServices, HookSubscription, PluginRegistrations } from "@duck/contracts"
 
+import { lastDue } from "./schedule"
 import {
   createFiredClaims,
   createScheduleTask,
@@ -38,9 +39,9 @@ export type AppOpenedHook = Extract<HookSubscription, { hook: "app.opened" }>
  * duck rather than one per window — the duck needs to know work went by, not to
  * count the windows it missed.
  *
- * It claims the windows it wakes in the registration's claim map, which the armed
+ * It claims the window it wakes in the registration's claim map, which the armed
  * task reads too: the window the task is about to fire is then fired once, by
- * whichever branch came due first, and the store keeps the claim across a restart (§5).
+ * whichever branch came due first (§5).
  */
 export function appOpenedHook(
   services: CoreServices,
@@ -51,17 +52,28 @@ export function appOpenedHook(
     hook: "app.opened",
     async handler(payload, _draft) {
       const at = now()
-      // The windows that may have gone by are the ones after both the last turn
-      // and the moment the app was last open, whichever came later (§3).
+      // A window went by unobserved when one came due after the app was last open,
+      // counted from the last window this core covered — or from the closure for a
+      // core that never covered one. That boundary is the grid the armed task counts
+      // from, so the claim is a boundary of the same grid and the windows after it
+      // stay where the timer put them (§3, §5).
       const closedFrom = at - payload.awayMs
       const missed = new Map<string, ScheduledRoutine[]>()
 
       const plans = await scheduledRoutines(services)
       await claims.load(services.state, plans)
       for (const plan of plans) {
-        if (!claims.take(plan, closedFrom, at)) continue
+        const window = lastDue(plan.every, claims.covered(plan.key) ?? closedFrom, at)
+        if (window === undefined) continue
+        if (!claims.take(plan, window)) continue
 
-        await recordFired(services.state, plan.key, at)
+        // A failed write is not reported: a plugin has no log route yet, and the
+        // wake is owed whether or not the store kept the window (§3).
+        try {
+          await recordFired(services.state, plan.key, window)
+        } catch {
+          // Claimed in memory, so the task does not fire it again in this run.
+        }
         const routines = missed.get(plan.duck.id)
         if (routines === undefined) missed.set(plan.duck.id, [plan])
         else routines.push(plan)
