@@ -19,5 +19,8 @@
     "@duck/engine-pi": "0.0.0",
     "@duck/plugin-web-host": "0.0.0",
     "@earendil-works/pi-ai": "1.8.0"
+  },
+  "devDependencies": {
+    "@duck/plugin-capabilities": "0.0.0"
   }
 }

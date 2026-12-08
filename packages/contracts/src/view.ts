@@ -64,3 +64,19 @@ export const PluginViewRefSchema = z.object({
   tabTypes: z.array(z.string().min(1)),
 })
 export type PluginViewRef = z.infer<typeof PluginViewRefSchema>
+
+/**
+ * The modules a plugin's view leaves unresolved because the app answers them (§2, §6): the app's
+ * own React, its component set and the wire contract, so a view draws with one copy of each
+ * instead of bundling a second. The client's import map names exactly these, which is why a
+ * plugin's manifest declares none of them for the file that draws.
+ */
+export const SHARED_MODULE_NAMES = [
+  "react",
+  "react/jsx-runtime",
+  "react-dom",
+  "react-dom/client",
+  "@duck/ui",
+  "@duck/contracts",
+  "zod/v4",
+] as const

@@ -101,7 +101,7 @@ describe("fetchText", () => {
 
   test("asks within the policy both read tools share: redirects followed, and a wait that ends", async () => {
     const real = globalThis.fetch
-    let asked: { redirect?: RequestRedirect; signal?: AbortSignal | null } | undefined
+    let asked: { redirect?: RequestInit["redirect"]; signal?: AbortSignal | null } | undefined
     globalThis.fetch = ((_url: string, init: RequestInit) => {
       asked = { redirect: init.redirect, signal: init.signal }
       return Promise.resolve(new Response("page", { status: 200 }))

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ducks/input": "./src/ducks/input.ts",
+    "./ducks/prompt": "./src/ducks/prompt.ts"
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
