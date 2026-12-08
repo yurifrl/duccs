@@ -31,13 +31,13 @@ export const FRAME_LOAD_TIMEOUT_MS = 4000
 /** The height a page takes inside a message, so a figure does not own the column (§6). */
 export const INLINE_HEIGHT_PX = 360
 
-/** The mock's chrome: the paper palette, kept local so the module ships no theme. */
+/** The frame's chrome, in the app's palette variables so the module ships no theme of its own. */
 const CHROME = {
-  bar: "#efece3",
-  line: "#e1dbce",
-  ink: "#4d483f",
-  faint: "#a1988a",
-  card: "#fffdf8",
+  bar: "var(--duck-paper2)",
+  line: "var(--duck-line)",
+  ink: "var(--duck-slate)",
+  faint: "var(--duck-faint)",
+  card: "var(--duck-card)",
 } as const
 
 export interface HtmlChromeProps {

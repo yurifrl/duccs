@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Text, View, type TamaguiElement } from "tamagui"
 
-import { FAMILY, palette } from "../theme"
+import { currentMode, FAMILY, type Mode, modes, palette } from "../theme"
 import { pressable } from "../shell/pressable"
 import { Block } from "./common"
 import type { MermaidProps } from "./types"
@@ -10,23 +10,26 @@ import type { MermaidProps } from "./types"
  * The mermaid theme, drawn from the one palette: every diagram the room shows
  * reads as the same paper as the text around it (§6).
  */
-const THEME = {
-  background: palette.codeBg,
-  primaryColor: palette.accentSoft,
-  primaryTextColor: palette.ink,
-  primaryBorderColor: palette.accentLine,
-  secondaryColor: palette.youSoft,
-  tertiaryColor: palette.card,
-  lineColor: palette.muted,
-  textColor: palette.slate,
-  mainBkg: palette.accentSoft,
-  nodeBorder: palette.accentLine,
-  clusterBkg: palette.paper2,
-  clusterBorder: palette.line2,
-  edgeLabelBackground: palette.codeBg,
-  fontFamily: FAMILY.sans,
-  fontSize: "13px",
-} as const
+const themeFor = (mode: Mode) => {
+  const colors = modes[mode]
+  return {
+    background: colors.codeBg,
+    primaryColor: colors.accentSoft,
+    primaryTextColor: colors.ink,
+    primaryBorderColor: colors.accentLine,
+    secondaryColor: colors.youSoft,
+    tertiaryColor: colors.card,
+    lineColor: colors.muted,
+    textColor: colors.slate,
+    mainBkg: colors.accentSoft,
+    nodeBorder: colors.accentLine,
+    clusterBkg: colors.paper2,
+    clusterBorder: colors.line2,
+    edgeLabelBackground: colors.codeBg,
+    fontFamily: FAMILY.sans,
+    fontSize: "13px",
+  } as const
+}
 
 /**
  * One parser and one renderer for the whole app: `mermaid` is a lazy chunk (§6).
@@ -44,7 +47,7 @@ function mermaidOnce() {
       securityLevel: "strict",
       suppressErrorRendering: true,
       theme: "base",
-      themeVariables: THEME,
+      themeVariables: themeFor(currentMode()),
       flowchart: { htmlLabels: false, curve: "basis" },
       sequence: { mirrorActors: false },
     })

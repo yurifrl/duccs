@@ -76,7 +76,7 @@ function Container({
     case "section":
       return (
         <div data-layout="section" style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-          <Text fontFamily="serif" fontSize={15} lineHeight="20px" color={palette.ink}>
+          <Text fontFamily="sans" fontSize={15} fontWeight="700" lineHeight="20px" color={palette.ink}>
             {String(props.title ?? "")}
           </Text>
           {children.map((child, index) => draw(child, index))}
@@ -159,7 +159,7 @@ function Container({
           }}
         >
           {typeof props.title === "string" ? (
-            <Text fontFamily="serif" fontSize={13} color={palette.ink}>
+            <Text fontFamily="sans" fontSize={13} fontWeight="700" color={palette.ink}>
               {props.title}
             </Text>
           ) : null}
@@ -311,7 +311,7 @@ function Note({ line }: { line: string }) {
       >
         canvas
       </Text>
-      <Text fontFamily="serif" fontSize={14} color={palette.ink}>
+      <Text fontFamily="sans" fontSize={14} fontWeight="700" color={palette.ink}>
         {line}
       </Text>
     </div>
@@ -336,7 +336,7 @@ function Sheet({ surface, read }: { surface: Surface; read: Read }) {
         >
           canvas
         </Text>
-        <Text fontFamily="serif" fontSize={13} color={palette.ink}>
+        <Text fontFamily="sans" fontSize={13} fontWeight="700" color={palette.ink}>
           {surface.title}
         </Text>
         <Text fontFamily="mono" fontSize={9.5} color={palette.faint}>

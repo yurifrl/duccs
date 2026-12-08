@@ -250,7 +250,7 @@ function Note({ line }: { line: string }) {
       >
         canvas
       </Text>
-      <Text fontFamily="serif" fontSize={14} color={palette.ink}>
+      <Text fontFamily="sans" fontSize={14} fontWeight="700" color={palette.ink}>
         {line}
       </Text>
     </View>
@@ -293,7 +293,7 @@ function Sheet({ surface, read, send }: { surface: Surface; read: Read; send: Su
         >
           canvas
         </Text>
-        <Text fontFamily="serif" fontSize={13} color={palette.ink}>
+        <Text fontFamily="sans" fontSize={13} fontWeight="700" color={palette.ink}>
           {surface.title}
         </Text>
         <Text fontFamily="mono" fontSize={9.5} color={palette.faint}>

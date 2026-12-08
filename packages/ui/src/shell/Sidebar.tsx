@@ -401,9 +401,6 @@ export function Sidebar({
             .
           </Text>
         </View>
-        <Text marginTop={7} fontSize={11.5} lineHeight="16px" color={palette.faint}>
-          pair-programming, kept in pages
-        </Text>
       </View>
 
       <View flexDirection="column" flex={1} minHeight={0}>

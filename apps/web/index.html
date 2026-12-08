@@ -3,17 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>duck</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%2357d28f'/%3E%3C/svg%3E" />
     <style>
-      html {
-        color-scheme: dark;
-      }
       body {
         margin: 0;
-        background: #313338;
-        color: #f2f3f5;
+        background: var(--duck-paper, #313338);
+        color: var(--duck-ink, #f2f3f5);
         font: 14px/1.55 ui-sans-serif, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
         -webkit-font-smoothing: antialiased;
       }
@@ -22,7 +19,7 @@
       }
       /* Tamagui's TextArea carries no placeholder style; the page owns it. */
       textarea::placeholder {
-        color: #949ba4;
+        color: var(--duck-faint, #949ba4);
       }
     </style>
     <!-- What a plugin's view module shares with the app (see src/shared.ts): one React, one component set. -->

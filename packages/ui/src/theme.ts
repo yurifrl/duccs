@@ -1,7 +1,7 @@
 import { createFont, createTamagui, createTokens } from "tamagui"
 
-/** The palette: dark greys with one blue-violet accent. Every surface in the app is one of these. */
-export const palette = {
+/** The dark palette: dark greys with one blue-violet accent. Its keys are the palette's keys. */
+const dark = {
   paper: "#313338",
   paper2: "#2b2d31",
   card: "#383a40",
@@ -69,6 +69,112 @@ export const palette = {
   sendOffFg: "#949ba4",
   hoverRow: "rgba(78,80,88,0.3)",
 } as const
+
+export type PaletteKey = keyof typeof dark
+
+/** The light palette: the same roles on white. */
+const light: Record<PaletteKey, string> = {
+  paper: "#ffffff",
+  paper2: "#f2f3f5",
+  card: "#ebedef",
+  ink: "#060607",
+  slate: "#313338",
+  muted: "#4e5058",
+  faint: "#6d6f78",
+  line: "#e1e2e4",
+  line2: "#c4c9ce",
+  accent: "#5865f2",
+  accentDark: "#3c45a5",
+  accentSoft: "rgba(88,101,242,0.15)",
+  duck: "#1a7f4b",
+  duckSoft: "rgba(26,127,75,0.12)",
+  syn: "#946200",
+  synSoft: "rgba(148,98,0,0.12)",
+  dat: "#1c6e9c",
+  datSoft: "rgba(28,110,156,0.12)",
+  can: "#7b46b8",
+  canSoft: "rgba(123,70,184,0.12)",
+  tra: "#b8383b",
+  traSoft: "rgba(184,56,59,0.12)",
+  edg: "#5f6b1c",
+  edgSoft: "rgba(95,107,28,0.12)",
+  wat: "#7d6a12",
+  watSoft: "rgba(125,106,18,0.12)",
+  arc: "#99601f",
+  arcSoft: "rgba(153,96,31,0.12)",
+  htm: "#b03a78",
+  htmSoft: "rgba(176,58,120,0.12)",
+  railBg: "#e3e5e8",
+  railInk: "#313338",
+  railLogo: "#ffffff",
+  railFg: "#4e5058",
+  railOn: "#5865f2",
+  railOnFg: "#ffffff",
+  railHover: "#d4d7dc",
+  codeBg: "#f2f3f5",
+  addBg: "rgba(35,165,89,0.15)",
+  addFg: "#1a7f4b",
+  delBg: "rgba(242,63,67,0.12)",
+  delFg: "#b8383b",
+  hunkFg: "#6d6f78",
+  warnBg: "rgba(240,178,50,0.14)",
+  warnLine: "rgba(148,98,0,0.4)",
+  warnFg: "#6b4700",
+  infoBg: "rgba(0,168,252,0.1)",
+  infoLine: "rgba(28,110,156,0.4)",
+  infoFg: "#1c5478",
+  dangerFg: "#b8383b",
+  bubble: "#f2f3f5",
+  youSoft: "#e3e5e8",
+  youFg: "#313338",
+  youLine: "#c4c9ce",
+  accentLine: "rgba(88,101,242,0.6)",
+  accentLineSoft: "rgba(88,101,242,0.35)",
+  placeholder: "#6d6f78",
+  dockShadow: "rgba(0,0,0,0.2)",
+  rowShadow: "rgba(0,0,0,0.08)",
+  dotOn: "#23a559",
+  dotOff: "#80848e",
+  railHoverFg: "#060607",
+  sendOff: "#e3e5e8",
+  sendOn: "#ffffff",
+  sendOffFg: "#6d6f78",
+  hoverRow: "rgba(116,127,141,0.12)",
+}
+
+/** The two modes the app draws in. */
+export type Mode = "dark" | "light"
+
+/** Each mode's real colors, for the few readers that cannot take a CSS variable (mermaid). */
+export const modes: Record<Mode, Record<PaletteKey, string>> = { dark, light }
+
+const keys = Object.keys(dark) as PaletteKey[]
+const cssName = (key: PaletteKey): string => `--duck-${key}`
+const declarations = (mode: Mode): string => keys.map((key) => `${cssName(key)}:${modes[mode][key]};`).join("")
+
+/**
+ * The palette. Every surface in the app is one of these. Each value is a CSS variable, so one
+ * stylesheet (`paletteCss`) decides what every surface looks like in each mode and no component
+ * knows which mode is on.
+ */
+export const palette = Object.fromEntries(keys.map((key) => [key, `var(${cssName(key)})`])) as Record<PaletteKey, string>
+
+/**
+ * The stylesheet behind `palette`: dark by default, light when the system asks for it.
+ * `data-mode` on the root element overrides the system either way.
+ */
+export const paletteCss =
+  `:root{color-scheme:dark;${declarations("dark")}}` +
+  `@media (prefers-color-scheme: light){:root:not([data-mode="dark"]){color-scheme:light;${declarations("light")}}}` +
+  `:root[data-mode="light"]{color-scheme:light;${declarations("light")}}`
+
+/** The mode on screen right now, as the stylesheet above resolves it. */
+export function currentMode(): Mode {
+  if (typeof document === "undefined") return "dark"
+  const forced = document.documentElement.dataset.mode
+  if (forced === "dark" || forced === "light") return forced
+  return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"
+}
 
 export const FAMILY = {
   sans: '"gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif',
@@ -232,7 +338,7 @@ export const tamaguiConfig = createTamagui({
   tokens,
   fonts: { body: sans, heading: sans, sans, serif, mono },
   themes: {
-    light: {
+    app: {
       background: palette.paper,
       color: palette.ink,
       borderColor: palette.line2,
@@ -242,7 +348,7 @@ export const tamaguiConfig = createTamagui({
       placeholderColor: palette.faint,
     },
   },
-  defaultTheme: "light",
+  defaultTheme: "app",
   settings: {
     allowedStyleValues: false,
     autocompleteSpecificTokens: false,

@@ -5,7 +5,19 @@
  * state; a later task adds a component by adding a file and a line here.
  */
 export { Text, View, TextArea } from "tamagui"
-export { palette, FAMILY, marks, tokens, tamaguiConfig, type AppConfig } from "./theme"
+export {
+  palette,
+  paletteCss,
+  modes,
+  currentMode,
+  FAMILY,
+  marks,
+  tokens,
+  tamaguiConfig,
+  type AppConfig,
+  type Mode,
+  type PaletteKey,
+} from "./theme"
 export { UiProvider } from "./provider"
 export { markedText, Markdown } from "./marks"
 
