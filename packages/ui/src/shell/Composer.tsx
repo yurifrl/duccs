@@ -184,7 +184,7 @@ export function Composer({
       paddingTop={14}
       paddingBottom={18}
       style={{
-        background: "linear-gradient(to top, #f6f3ed 78%, rgba(246,243,237,0))",
+        background: palette.paper,
       }}
     >
       {dock ?? null}
@@ -192,21 +192,14 @@ export function Composer({
       <View
         display="grid"
         gridTemplateColumns="25px minmax(0,1fr) auto"
-        gap={10}
+        gap={12}
         alignItems="start"
         backgroundColor={palette.card}
-        borderWidth={1}
-        borderColor={palette.line2}
-        borderRadius={dock === undefined ? 13 : 0}
-        borderTopWidth={dock === undefined ? 1 : 0}
-        paddingTop={10}
-        paddingBottom={9}
+        borderRadius={dock === undefined ? 8 : 0}
+        paddingTop={12}
+        paddingBottom={12}
         paddingLeft={12}
-        paddingRight={10}
-        style={{
-          boxShadow:
-            "0 1px 2px rgba(33,29,22,.04), 0 14px 30px -24px rgba(33,29,22,.35)",
-        }}
+        paddingRight={12}
       >
         <View marginTop={2}>
           <Avatar tint="you" name="you" />
@@ -224,8 +217,8 @@ export function Composer({
                   paddingVertical={3}
                   paddingHorizontal={7}
                   borderWidth={1}
-                  borderColor={ref.kind === "duck" ? "#e4d9c7" : palette.line}
-                  backgroundColor={ref.kind === "duck" ? "#fbf6ec" : "#fff"}
+                  borderColor={palette.line}
+                  backgroundColor={palette.paper2}
                   borderRadius={6}
                 >
                   <Text
@@ -235,7 +228,7 @@ export function Composer({
                     fontWeight="600"
                     letterSpacing={0.6}
                     textTransform="uppercase"
-                    color={ref.kind === "duck" ? "#b09472" : palette.faint}
+                    color={ref.kind === "duck" ? palette.syn : palette.faint}
                   >
                     {ref.kind === "duck" ? "@" : "file"}
                   </Text>
@@ -325,7 +318,7 @@ export function Composer({
               left={0}
               bottom="calc(100% + 10px)"
               width="min(360px, 90vw)"
-              backgroundColor={palette.card}
+              backgroundColor={palette.railBg}
               borderWidth={1}
               borderColor={palette.line2}
               borderRadius={12}
@@ -333,7 +326,7 @@ export function Composer({
               zIndex={35}
               maxHeight={280}
               overflow="auto"
-              style={{ boxShadow: "0 22px 45px -22px rgba(33,29,22,.5)" }}
+              style={{ boxShadow: "0 22px 45px -22px rgba(0,0,0,0.5)" }}
             >
               <Text
                 marginTop={6}
@@ -359,7 +352,7 @@ export function Composer({
                   paddingVertical={6}
                   paddingHorizontal={7}
                   borderRadius={7}
-                  backgroundColor={index === at ? "#f3efe6" : "transparent"}
+                  backgroundColor={index === at ? palette.sendOff : "transparent"}
                   cursor="pointer"
                 >
                   <View
@@ -370,7 +363,7 @@ export function Composer({
                     borderWidth={1}
                     borderColor={palette.line}
                     borderRadius={4}
-                    backgroundColor="#fff"
+                    backgroundColor={palette.card}
                     paddingHorizontal={3}
                   >
                     <Text
@@ -443,7 +436,7 @@ export function Composer({
             fontFamily="mono"
             fontSize={11}
             lineHeight="11px"
-            color={canSend ? "#f7f4ea" : "#8b8373"}
+            color={canSend ? palette.sendOn : palette.sendOffFg}
             opacity={0.8}
           >
             ↵

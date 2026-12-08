@@ -17,10 +17,8 @@ export function GridBlock({ layout, items }: GridProps) {
         {items.map((item, index) => (
           <View
             key={index}
-            borderWidth={1}
-            borderColor={palette.line}
             borderRadius={8}
-            backgroundColor={palette.card}
+            backgroundColor={palette.paper2}
             paddingVertical={four ? 10 : 9}
             paddingHorizontal={four ? 8 : 10}
             alignItems={four ? "center" : "stretch"}

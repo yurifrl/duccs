@@ -200,10 +200,10 @@ export function SurfaceFrame({
         <Text
           flexShrink={1}
           numberOfLines={1}
-          fontFamily="serif"
+          fontFamily="sans"
           fontSize={14}
           lineHeight="18px"
-          fontWeight="500"
+          fontWeight="700"
           color={palette.ink}
         >
           {surface.title}
@@ -282,7 +282,7 @@ export function SurfaceFrame({
               borderWidth={1}
               borderColor={palette.line}
               borderRadius={8}
-              boxShadow="0 14px 30px -16px rgba(20,18,14,0.6)"
+              boxShadow="0 14px 30px -16px rgba(0,0,0,0.6)"
             >
               {choices.length === 0 ? (
                 <Text {...CHIP} color={palette.faint} paddingVertical={4} paddingHorizontal={7}>
@@ -484,7 +484,7 @@ export function SurfaceFrame({
               {selected.map((text, at) => (
                 <Text
                   key={`${element}-${at}`}
-                  fontFamily="serif"
+                  fontFamily="sans"
                   fontSize={11.5}
                   lineHeight="16px"
                   color={palette.slate}

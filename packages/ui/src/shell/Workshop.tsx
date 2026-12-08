@@ -238,7 +238,7 @@ export function Workshop({
       backgroundColor={palette.paper}
       borderLeftWidth={1}
       borderLeftColor={palette.line2}
-      boxShadow="-42px 0 72px -52px rgba(33,29,22,0.6)"
+      boxShadow="-42px 0 72px -52px rgba(0,0,0,0.6)"
       role="region"
       aria-label={`prompt workshop for ${duckName}`}
     >
@@ -277,10 +277,10 @@ export function Workshop({
         <View flexDirection="row" alignItems="flex-end" gap={12} marginTop={8}>
           <View flex={1} minWidth={0}>
             <Text
-              fontFamily="serif"
+              fontFamily="sans"
               fontSize={24}
               lineHeight="27.6px"
-              fontWeight="500"
+              fontWeight="700"
               letterSpacing={-0.36}
               color={palette.ink}
             >

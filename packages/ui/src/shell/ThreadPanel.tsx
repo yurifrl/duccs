@@ -56,7 +56,7 @@ export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose 
       backgroundColor={palette.paper}
       borderLeftWidth={1}
       borderLeftColor={palette.line2}
-      boxShadow="-40px 0 70px -50px rgba(33,29,22,.6)"
+      boxShadow="-40px 0 70px -50px rgba(0,0,0,0.6)"
     >
       <View
         flexDirection="row"
@@ -87,7 +87,7 @@ export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose 
           borderRadius={5}
           paddingVertical={5}
           paddingHorizontal={6}
-          backgroundColor="#fff"
+          backgroundColor={palette.card}
         >
           <Text
             fontFamily="mono"
@@ -158,7 +158,7 @@ export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose 
             borderRadius={20}
             paddingVertical={4}
             paddingHorizontal={10}
-            backgroundColor="rgba(0,0,0,.045)"
+            backgroundColor={palette.card}
           >
             <Text
               fontFamily="mono"
@@ -199,7 +199,7 @@ export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose 
                     {reply.when}
                   </Text>
                 </View>
-                <Text marginTop={3} fontSize={12} lineHeight="18.6px" color="#3f3a32">
+                <Text marginTop={3} fontSize={12} lineHeight="18.6px" color={palette.slate}>
                   {reply.text}
                 </Text>
               </View>

@@ -1,5 +1,6 @@
 import { Text, View } from "tamagui"
 
+import { palette } from "../theme"
 import { Block } from "./common"
 import type { SlidesProps } from "./types"
 
@@ -8,8 +9,8 @@ export function SlidesBlock({ deck, slide, total, title, kicker, foot }: SlidesP
   return (
     <Block kind={`slides · ${slide}/${total}`} note={deck}>
       <View
-        backgroundColor="#23201b"
-        borderRadius={9}
+        backgroundColor={palette.railBg}
+        borderRadius={8}
         paddingTop={15}
         paddingBottom={13}
         paddingHorizontal={17}
@@ -25,17 +26,18 @@ export function SlidesBlock({ deck, slide, total, title, kicker, foot }: SlidesP
             fontWeight="600"
             letterSpacing={1.2}
             textTransform="uppercase"
-            color="#a9a190"
+            color={palette.faint}
           >
             {kicker}
           </Text>
           <Text
             marginTop={1}
-            fontFamily="serif"
+            fontFamily="sans"
+            fontWeight="700"
             fontSize={19}
             lineHeight="23.75px"
             letterSpacing={-0.19}
-            color="#f4f0e7"
+            color={palette.ink}
           >
             {title}
           </Text>
@@ -47,7 +49,7 @@ export function SlidesBlock({ deck, slide, total, title, kicker, foot }: SlidesP
             lineHeight="11.2px"
             letterSpacing={0.64}
             fontWeight="500"
-            color="#8d8676"
+            color={palette.faint}
           >
             {slide} / {total}
           </Text>
@@ -57,7 +59,7 @@ export function SlidesBlock({ deck, slide, total, title, kicker, foot }: SlidesP
             lineHeight="11.2px"
             letterSpacing={0.64}
             fontWeight="500"
-            color="#8d8676"
+            color={palette.faint}
           >
             {foot}
           </Text>

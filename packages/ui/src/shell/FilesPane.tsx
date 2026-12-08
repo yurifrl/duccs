@@ -151,7 +151,7 @@ export function FilesPane({
                   width={12}
                   height={12}
                   borderRadius={6}
-                  backgroundColor="#fff"
+                  backgroundColor={palette.sendOn}
                   borderWidth={1}
                   borderColor={palette.line2}
                 />
@@ -196,7 +196,7 @@ export function FilesPane({
           lineHeight="17px"
           paddingVertical={6}
           paddingHorizontal={9}
-          backgroundColor="#fff"
+          backgroundColor={palette.railBg}
           borderWidth={1}
           borderColor={palette.line2}
           borderRadius={7}

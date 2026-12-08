@@ -5,25 +5,25 @@ import { palette } from "../theme"
 /** The tints of the mock's avatars: you, then one per duck family. */
 export type Tint = "you" | "duck" | "syn" | "dat" | "wat" | "can" | "htm" | "tra" | "edg" | "arc"
 
-type TintColors = { background: string; color: string; borderColor: string }
+type TintColors = { color: string }
 
 /** The tint table of §11; a duck's own color names its row. */
 export const TINT_COLORS: Record<Tint, TintColors> = {
-  you: { background: palette.youSoft, color: palette.youFg, borderColor: palette.youLine },
-  duck: { background: palette.duckSoft, color: palette.duck, borderColor: "#cddfd4" },
-  syn: { background: palette.synSoft, color: palette.syn, borderColor: "#eadcc5" },
-  dat: { background: palette.datSoft, color: palette.dat, borderColor: "#d3e0e9" },
-  wat: { background: palette.watSoft, color: palette.wat, borderColor: "#ecdfc2" },
-  can: { background: palette.canSoft, color: palette.can, borderColor: "#e0d3ea" },
-  htm: { background: palette.htmSoft, color: palette.htm, borderColor: "#ead3e0" },
-  tra: { background: palette.traSoft, color: palette.tra, borderColor: "#ecd4ce" },
-  edg: { background: palette.edgSoft, color: palette.edg, borderColor: "#dfe2cd" },
-  arc: { background: palette.arcSoft, color: palette.arc, borderColor: "#eadfc9" },
+  you: { color: palette.youFg },
+  duck: { color: palette.duck },
+  syn: { color: palette.syn },
+  dat: { color: palette.dat },
+  wat: { color: palette.wat },
+  can: { color: palette.can },
+  htm: { color: palette.htm },
+  tra: { color: palette.tra },
+  edg: { color: palette.edg },
+  arc: { color: palette.arc },
 }
 
 const SIZES = {
   md: { size: 25, fontSize: 9.5, radius: 12.5 },
-  sm: { size: 24, fontSize: 9, radius: 8 },
+  sm: { size: 24, fontSize: 9, radius: 12 },
   bub: { size: 18, fontSize: 7.5, radius: 9 },
 } as const
 
@@ -49,9 +49,7 @@ export function Avatar({ name, tint, size = "md" }: { name: string; tint: Tint; 
       width={box.size}
       height={box.size}
       borderRadius={box.radius}
-      backgroundColor={colors.background}
-      borderWidth={1}
-      borderColor={colors.borderColor}
+      backgroundColor={palette.sendOff}
       aria-hidden
     >
       <Text

@@ -8,16 +8,16 @@ import type { DiffProps } from "./types"
 
 const LINE_COLOR = {
   hunk: palette.faint,
-  ctx: "#5a5449",
-  add: "#245b3c",
-  del: "#8d3f33",
+  ctx: palette.muted,
+  add: palette.addFg,
+  del: palette.delFg,
 } as const
 
 const LINE_BACKGROUND = {
   hunk: undefined,
   ctx: undefined,
-  add: "#e9f2ea",
-  del: "#f8ece9",
+  add: palette.addBg,
+  del: palette.delBg,
 } as const
 
 /**
@@ -33,10 +33,10 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
     <>
       <Text
         marginTop={7}
-        fontFamily="serif"
+        fontFamily="sans"
         fontSize={18}
         lineHeight="23.4px"
-        fontWeight="500"
+        fontWeight="700"
         letterSpacing={-0.09}
         color={palette.ink}
       >
@@ -66,10 +66,10 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
             {data.file}
           </Text>
           <View flexDirection="row" gap={6}>
-            <Text fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="700" color="#2b6b45">
+            <Text fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="700" color={palette.addFg}>
               {added}
             </Text>
-            <Text fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="700" color="#9a4437">
+            <Text fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="700" color={palette.delFg}>
               {removed}
             </Text>
           </View>
@@ -103,9 +103,7 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
           marginTop={10}
           marginBottom={2}
           paddingVertical={8}
-          backgroundColor="#fbf9f3"
-          borderWidth={1}
-          borderColor={palette.line}
+          backgroundColor={palette.railBg}
           borderRadius={8}
           overflow="hidden"
         >
@@ -135,14 +133,12 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
     </Block>
   ) : (
     <View
-      backgroundColor={palette.card}
-      borderWidth={1}
-      borderColor={palette.line}
-      borderRadius={13}
+      backgroundColor={palette.paper2}
+      borderRadius={8}
       paddingTop={14}
       paddingBottom={12}
       paddingHorizontal={16}
-      boxShadow="0 1px 0 rgba(33,29,22,0.02)"
+      boxShadow={`0 1px 0 ${palette.rowShadow}`}
     >
       {content}
     </View>

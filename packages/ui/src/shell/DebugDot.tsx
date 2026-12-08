@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Text, View } from "tamagui"
 
+import { palette } from "../theme"
 import { pressable } from "./pressable"
 
 /** One thing the debug menu can do. */
@@ -43,7 +44,7 @@ export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; 
           borderStyle="dashed"
           borderColor={DEBUG}
           borderRadius={10}
-          backgroundColor="#fff8fd"
+          backgroundColor={palette.paper2}
           padding={5}
           gap={1}
         >
@@ -56,14 +57,14 @@ export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; 
               borderRadius={7}
               paddingHorizontal={7}
               paddingVertical={5}
-              backgroundColor={{ default: "transparent", hover: "#f9e6f3" }}
+              backgroundColor={{ default: "transparent", hover: palette.card }}
               {...pressable(action.run, action.label)}
             >
-              <Text display="block" fontFamily="mono" fontSize={10.5} lineHeight="14px" fontWeight="600" color="#5c1848">
+              <Text display="block" fontFamily="mono" fontSize={10.5} lineHeight="14px" fontWeight="600" color={palette.ink}>
                 {action.label}
               </Text>
               {action.note === undefined ? null : (
-                <Text display="block" fontSize={10} lineHeight="14px" color="#8a5c7c">
+                <Text display="block" fontSize={10} lineHeight="14px" color={palette.muted}>
                   {action.note}
                 </Text>
               )}
@@ -78,7 +79,7 @@ export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; 
         borderWidth={1}
         borderStyle="dashed"
         borderColor={DEBUG}
-        backgroundColor="#fff8fd"
+        backgroundColor={palette.paper2}
         alignItems="center"
         justifyContent="center"
         opacity={open ? 1 : 0.55}

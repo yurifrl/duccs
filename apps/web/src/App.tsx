@@ -960,7 +960,7 @@ export function App() {
                   fontFamily="mono"
                   fontSize={10}
                   lineHeight="14px"
-                  color="#8d3f33"
+                  color={palette.dangerFg}
                 >
                   {notice}
                 </Text>

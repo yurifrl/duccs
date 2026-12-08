@@ -106,10 +106,8 @@ export function ColumnsBlock({ weights, children, renderChild }: ColumnsProps & 
 export function CardBlock({ title, detail, children, renderChild }: CardProps & { renderChild: LayoutSlot }) {
   return (
     <View
-      borderWidth={1}
-      borderColor={palette.line}
-      borderRadius={11}
-      backgroundColor={palette.card}
+      borderRadius={8}
+      backgroundColor={palette.paper2}
       padding={13}
     >
       {title === undefined ? null : (

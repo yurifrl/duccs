@@ -7,10 +7,10 @@ import { pressable } from "./pressable"
 
 /** The dashed metadata box that opens every generated page (mock `.pg-hero`). */
 const META = {
-  soft: "#eef3f8",
-  line: "#b7c9d8",
-  ink: "#2c4459",
-  text: "#3f5d75",
+  soft: palette.paper2,
+  line: palette.line,
+  ink: palette.ink,
+  text: palette.muted,
 } as const
 
 const KICKER = {
@@ -105,7 +105,7 @@ export function PageHero({
             borderRadius={4}
             paddingVertical={3}
             paddingHorizontal={5}
-            backgroundColor="#fff"
+            backgroundColor={palette.card}
           >
             meta
           </Text>
@@ -118,7 +118,7 @@ export function PageHero({
             borderRadius={5}
             paddingVertical={4}
             paddingHorizontal={6}
-            backgroundColor="#fff"
+            backgroundColor={palette.card}
           >
             <Text
               fontFamily="mono"
@@ -179,7 +179,7 @@ export function PageHero({
           fontSize={8.5}
           fontWeight="600"
           color={META.ink}
-          backgroundColor="#fff"
+          backgroundColor={palette.card}
           borderWidth={1}
           borderStyle="dashed"
           borderColor={META.line}
@@ -199,10 +199,10 @@ export function PageHero({
         <Text
           marginTop={9}
           maxWidth="26ch"
-          fontFamily="serif"
+          fontFamily="sans"
           fontSize={26}
           lineHeight="30.2px"
-          fontWeight="500"
+          fontWeight="700"
           letterSpacing={-0.39}
           color={palette.ink}
         >

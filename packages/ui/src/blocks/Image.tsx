@@ -11,10 +11,8 @@ export function ImageBlock(props: ImageProps) {
       {props.kind === "inline-svg" ? (
         props.svg ? (
           <View
-            borderRadius={9}
-            borderWidth={1}
-            borderColor={palette.line}
-            backgroundColor={palette.card}
+            borderRadius={8}
+            backgroundColor={palette.paper2}
             padding={8}
           >
             <View

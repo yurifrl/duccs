@@ -9,10 +9,8 @@ export function DiagramBlock({ kind, svg }: DiagramProps) {
   return (
     <Block kind={kind} note="nodes + arrows">
       <View
-        borderRadius={9}
-        borderWidth={1}
-        borderColor={palette.line}
-        backgroundColor={palette.card}
+        borderRadius={8}
+        backgroundColor={palette.paper2}
         padding={8}
       >
         <View

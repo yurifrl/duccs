@@ -1,5 +1,6 @@
 import { Text, View } from "tamagui"
 
+import { palette } from "../theme"
 import { Block } from "./common"
 import type { VideoProps } from "./types"
 
@@ -13,9 +14,9 @@ export function VideoBlock({ provider, title, duration }: VideoProps) {
       <View
         height={190}
         maxHeight={190}
-        borderRadius={9}
+        borderRadius={8}
         overflow="hidden"
-        backgroundColor="#22302b"
+        backgroundColor={palette.railBg}
         alignItems="center"
         justifyContent="center"
         position="relative"
@@ -26,9 +27,9 @@ export function VideoBlock({ provider, title, duration }: VideoProps) {
           borderRadius={20}
           alignItems="center"
           justifyContent="center"
-          backgroundColor="rgba(247,244,234,0.94)"
+          backgroundColor={palette.ink}
         >
-          <Text fontSize={12} color="#23201b">
+          <Text fontSize={12} color={palette.paper}>
             ▶
           </Text>
         </View>
@@ -36,7 +37,7 @@ export function VideoBlock({ provider, title, duration }: VideoProps) {
           position="absolute"
           bottom={8}
           right={9}
-          backgroundColor="rgba(20,18,14,0.55)"
+          backgroundColor={palette.dockShadow}
           borderRadius={4}
           paddingVertical={3}
           paddingHorizontal={5}
@@ -47,7 +48,7 @@ export function VideoBlock({ provider, title, duration }: VideoProps) {
             lineHeight="8.5px"
             letterSpacing={0.51}
             fontWeight="600"
-            color="#f4f0e7"
+            color={palette.ink}
           >
             {clock}
           </Text>

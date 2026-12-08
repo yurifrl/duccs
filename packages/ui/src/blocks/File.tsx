@@ -28,7 +28,7 @@ export function FileBlock({ filename, mediaType, url }: FileProps) {
         >
           {filename}
         </Text>
-        <Text fontFamily="mono" fontSize={9} lineHeight="11.7px" color={palette.faint}>
+        <Text fontFamily="mono" fontSize={9} lineHeight="11.7px" color={palette.muted}>
           {mediaType}
         </Text>
         <Text

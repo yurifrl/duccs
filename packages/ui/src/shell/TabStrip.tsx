@@ -98,7 +98,7 @@ export function TabStrip({
                 lineHeight="9px"
                 fontWeight="500"
                 color={palette.faint}
-                backgroundColor="rgba(0,0,0,0.045)"
+                backgroundColor={palette.card}
                 borderRadius={4}
                 paddingVertical={2}
                 paddingHorizontal={5}
@@ -117,7 +117,7 @@ export function TabStrip({
                 color={palette.accentDark}
                 backgroundColor={palette.accentSoft}
                 borderWidth={1}
-                borderColor="#d3e3d7"
+                borderColor={palette.accentLine}
                 borderRadius={4}
                 paddingVertical={2}
                 paddingHorizontal={4}

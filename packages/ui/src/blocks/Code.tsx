@@ -11,10 +11,8 @@ export function CodeBlock({ lang, file, lines, notes }: CodeProps) {
   return (
     <Block kind={label || "code"}>
       <View
-        background="#fbf9f3"
-        borderWidth={1}
-        borderColor={palette.line}
-        borderRadius={9}
+        backgroundColor={palette.railBg}
+        borderRadius={8}
         paddingVertical={8}
         overflow="hidden"
       >
@@ -28,7 +26,7 @@ export function CodeBlock({ lang, file, lines, notes }: CodeProps) {
                 fontFamily="mono"
                 fontSize={11.5}
                 lineHeight="19.5px"
-                color="#b9b09e"
+                color={palette.faint}
               >
                 {index + 1}
               </Text>
@@ -37,7 +35,7 @@ export function CodeBlock({ lang, file, lines, notes }: CodeProps) {
                 fontFamily="mono"
                 fontSize={11.5}
                 lineHeight="19.5px"
-                color="#3f3a31"
+                color={palette.slate}
                 whiteSpace="pre"
               >
                 {line}

@@ -9,11 +9,9 @@ export function SourceBlock({ domain, path, url, head, quote, code, foot }: Sour
   return (
     <Block kind="source">
       <View
-        borderWidth={1}
-        borderColor={palette.line}
-        borderRadius={10}
+        borderRadius={8}
         overflow="hidden"
-        backgroundColor={palette.codeBg}
+        backgroundColor={palette.paper2}
       >
         <View
           flexDirection="row"
@@ -23,7 +21,7 @@ export function SourceBlock({ domain, path, url, head, quote, code, foot }: Sour
           paddingHorizontal={12}
           borderBottomWidth={1}
           borderBottomColor={palette.line}
-          backgroundColor={palette.card}
+          backgroundColor={palette.paper2}
         >
           <View
             width={20}
@@ -76,8 +74,6 @@ export function SourceBlock({ domain, path, url, head, quote, code, foot }: Sour
             textTransform="uppercase"
             color={palette.accentDark}
             backgroundColor={palette.accentSoft}
-            borderWidth={1}
-            borderColor={palette.accentLine}
             borderRadius={4}
             paddingVertical={3}
             paddingHorizontal={5}
@@ -91,7 +87,7 @@ export function SourceBlock({ domain, path, url, head, quote, code, foot }: Sour
           paddingHorizontal={14}
           borderLeftWidth={2}
           borderLeftColor={palette.accentLine}
-          backgroundColor={palette.card}
+          backgroundColor={palette.paper2}
         >
           {head ? (
             <Text
@@ -107,20 +103,18 @@ export function SourceBlock({ domain, path, url, head, quote, code, foot }: Sour
             </Text>
           ) : null}
           <Text
-            fontFamily="serif"
+            fontFamily="sans"
             fontSize={14.5}
             lineHeight="23.49px"
-            color="#3f3a32"
+            color={palette.slate}
           >
             {quote}
           </Text>
           {code ? (
             <View
               marginTop={11}
-              backgroundColor="#f5f2ea"
-              borderWidth={1}
-              borderColor={palette.line}
-              borderRadius={7}
+              backgroundColor={palette.railBg}
+              borderRadius={8}
               paddingVertical={9}
               paddingHorizontal={11}
               overflow="hidden"
@@ -145,7 +139,7 @@ export function SourceBlock({ domain, path, url, head, quote, code, foot }: Sour
           paddingHorizontal={12}
           borderTopWidth={1}
           borderTopColor={palette.line}
-          backgroundColor={palette.card}
+          backgroundColor={palette.paper2}
         >
           {foot ? (
             <Text

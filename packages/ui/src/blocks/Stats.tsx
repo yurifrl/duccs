@@ -18,7 +18,7 @@ export function StatsBlock({ items }: StatsProps) {
             borderLeftWidth={index === 0 ? 0 : 1}
             borderLeftColor={palette.line}
           >
-            <Text fontFamily="serif" fontSize={27} lineHeight="30px" color={palette.ink}>
+            <Text fontFamily="sans" fontSize={27} lineHeight="30px" fontWeight="700" color={palette.ink}>
               {item.value}
             </Text>
             <Text
