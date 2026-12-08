@@ -27,7 +27,13 @@ export interface FolderSourceOptions {
   report?: (message: string) => void
 }
 
-export function createFolderSource(options: FolderSourceOptions): MarketSource {
+/** A folder marketplace, and the rows whose files ask to be added without being asked for. */
+export interface FolderSource extends MarketSource {
+  /** The ids of the rows whose definition says `addOnFirstStart` (§9). */
+  addedOnFirstStart(): string[]
+}
+
+export function createFolderSource(options: FolderSourceOptions): FolderSource {
   const report = options.report ?? ((message) => process.stderr.write(`market: ${message}\n`))
 
   /** Every definition the folders hold now, each id once. */
@@ -88,6 +94,10 @@ export function createFolderSource(options: FolderSourceOptions): MarketSource {
 
   return {
     id: options.id,
+    addedOnFirstStart: () =>
+      definitions()
+        .filter((definition) => definition.addOnFirstStart)
+        .map((definition) => definition.entry.id),
     list: async (query) => filterCatalog(definitions().map((definition) => definition.entry), query),
     inspect: async (target) => inspection(named(target)),
     install: async (target) => install(named(target)),

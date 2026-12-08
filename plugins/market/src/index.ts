@@ -15,12 +15,14 @@ const SHIPPED_DEFINITIONS = join(import.meta.dir, "..", "definitions")
 /**
  * The market plugin (§9). It registers three marketplace sources, and the core lists them as one:
  *
- * - `shipped`: the definition files in this plugin's own folder, which are also installed once
- *   on a fresh start, so the app opens with ducks in it;
+ * - `shipped`: the definition files in this plugin's own folder;
  * - `folders`: the person's own definition folders — the one in the config folder, and any the
  *   settings name;
  * - `bundled`: the catalog of skills and ducks this build ships as git trees, and the address a
  *   person pastes.
+ *
+ * A definition file that says `addOnFirstStart` is added for the person once, from either folder
+ * source, which is how the app opens with ducks in it.
  *
  * What an install needs is a seam the core fills; a host that fills none gets a refusal naming
  * what is missing rather than a document written behind its back.
@@ -49,6 +51,6 @@ export default function register(services: CoreServices): PluginRegistrations {
   return {
     // A person's own file wins over a shipped one of the same id.
     marketSources: [folders, shipped, catalog],
-    tasks: [createPreinstallTask(shipped)],
+    tasks: [createPreinstallTask([folders, shipped])],
   }
 }

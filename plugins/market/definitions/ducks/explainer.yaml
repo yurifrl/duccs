@@ -1,4 +1,5 @@
 kind: duck
+addOnFirstStart: true
 id: explainer
 name: Explainer Duck
 title: markdown explainer

@@ -10,9 +10,9 @@ import { issue } from "./issue"
 
 /**
  * A definition file (§9): one YAML file that describes one thing a person can add to the app.
- * The file says what it is with `kind` (a duck when it says nothing) and may carry a `market`
- * block with what its marketplace card shows; everything else is the thing itself, and is read
- * by the reader of its kind.
+ * The file says what it is with `kind` (a duck when it says nothing), may say `addOnFirstStart`,
+ * and may carry a `market` block with what its marketplace card shows; everything else is the
+ * thing itself, and is read by the reader of its kind.
  *
  * Readers are the extension point. A new kind of definition — a skill, a channel template — is
  * one reader added to `READERS`; the folder source, the marketplace and the settings page learn
@@ -22,6 +22,11 @@ import { issue } from "./issue"
 /** What a reader makes of one file: the row the marketplace lists, and how it is installed. */
 export interface Definition {
   entry: MarketEntry
+  /**
+   * Whether the file asks to be added for the person the first time the app sees it, instead of
+   * waiting in the marketplace for them to add it (§9). The file says so with `addOnFirstStart`.
+   */
+  addOnFirstStart: boolean
   /** The name the host knows the installed thing by: a duck's id, a skill's folder. */
   installs: string
   install(host: InstallHost): Promise<void>
@@ -41,7 +46,7 @@ export interface DefinitionFile {
 
 export interface DefinitionReader {
   kind: MarketEntryKind
-  read(file: DefinitionFile): Definition
+  read(file: DefinitionFile): Omit<Definition, "addOnFirstStart">
 }
 
 /** Every kind of definition this build reads, by the `kind` a file states. */
@@ -78,7 +83,15 @@ export function readDefinition(path: string): Definition {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error(`${path} does not describe one thing: its top level is not a set of fields`)
   }
-  const { kind = DEFAULT_KIND, market, ...body } = parsed as Record<string, unknown>
+  const {
+    kind = DEFAULT_KIND,
+    market,
+    addOnFirstStart = false,
+    ...body
+  } = parsed as Record<string, unknown>
+  if (typeof addOnFirstStart !== "boolean") {
+    throw new Error(`${path}: addOnFirstStart is true or false`)
+  }
   const reader = typeof kind === "string" ? READERS[kind] : undefined
   if (reader === undefined) {
     throw new Error(
@@ -89,7 +102,7 @@ export function readDefinition(path: string): Definition {
   if (!card.success) {
     throw new Error(`${path}: market.${issue(card.error)}`)
   }
-  return reader.read({
+  const definition = reader.read({
     path,
     stem: basename(path, extname(path)),
     body,
@@ -103,4 +116,5 @@ export function readDefinition(path: string): Definition {
       tier: "community",
     },
   })
+  return { ...definition, addOnFirstStart }
 }

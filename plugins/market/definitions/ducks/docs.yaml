@@ -1,4 +1,5 @@
 kind: duck
+addOnFirstStart: true
 id: docs
 name: Docs Duck
 title: documentation

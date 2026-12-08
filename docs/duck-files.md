@@ -32,6 +32,7 @@ shows:
 
 ```yaml
 kind: duck                # optional; a file is a duck unless it says otherwise
+addOnFirstStart: false    # optional; true adds it to the library by itself, once
 id: rubber-critic         # optional; the file's name when left out
 name: Rubber Critic
 title: review
@@ -74,9 +75,12 @@ app ships.
 
 ## The ducks the app starts with
 
-The files in `plugins/market/definitions/ducks/` are ordinary marketplace rows that are also added
-for you once, the first time the app runs. A later change to one of those files does not overwrite
-your duck; **update** on its marketplace row does.
+A file that says `addOnFirstStart: true` is added to the library by itself, once, the first time
+the app sees it. That is the only thing that decides it: the seven files in
+`plugins/market/definitions/ducks/` say so, and a file of yours can say so too. A file that says
+nothing waits in the marketplace until you add it.
+
+A later change to a file does not overwrite your duck; **update** on its marketplace row does.
 
 ## Adding a new kind of file
 

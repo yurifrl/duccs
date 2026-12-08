@@ -56,6 +56,19 @@ describe("a definition file (§9)", () => {
     expect(() => readDefinition(join(dir, "other.yaml"))).toThrow('"spaceship"')
   })
 
+  test("a file says whether it is added on first start; one that says nothing waits to be added", () => {
+    const dir = made.folder({
+      "starter.yaml": "addOnFirstStart: true\nname: Starter\ninstructions: x\n",
+      "later.yaml": "name: Later\ninstructions: x\n",
+      "wrong.yaml": "addOnFirstStart: yes please\nname: Wrong\ninstructions: x\n",
+    })
+    const { host } = made.host()
+    const source = createFolderSource({ id: "folders", folders: () => [dir], host, report: () => {} })
+
+    expect(source.addedOnFirstStart()).toEqual(["starter"])
+    expect(() => readDefinition(join(dir, "wrong.yaml"))).toThrow("addOnFirstStart")
+  })
+
   test("every definition this build ships reads, and is a whole duck", () => {
     const files = [...new Bun.Glob(DEFINITION_GLOB).scanSync({ cwd: SHIPPED })]
     expect(files.length).toBeGreaterThanOrEqual(7)

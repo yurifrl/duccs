@@ -1,4 +1,5 @@
 kind: duck
+addOnFirstStart: true
 id: canvas
 name: Canvas Duck
 title: canvas keeper

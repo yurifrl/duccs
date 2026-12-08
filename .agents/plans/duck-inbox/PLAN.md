@@ -126,6 +126,8 @@ rendered elements, and I can chat with them there.
 - **A duck can be defined as a YAML file.** The ducks the app starts with are YAML files in the
   repository. A person adds their own in a folder inside the config folder, and can add more
   folders on the settings page. A folder of these files is a marketplace.
+- **Whether a duck is added on first start is a setting in its own definition** (2026-12-08), not a
+  property of where the file lives.
 - **A duck can have as many capabilities as it wants**, including more than one canvas renderer. This
   replaces the earlier "one canvas renderer per duck".
 - **Debug controls live in one small round floating button** that is clearly not part of the layout,
