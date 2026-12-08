@@ -105,6 +105,16 @@
         "zod": "4.6.7",
       },
     },
+    "plugins/driver-acp": {
+      "name": "@duck/plugin-driver-acp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentclientprotocol/sdk": "2.13.2",
+        "@duck/contracts": "0.0.0",
+        "@modelcontextprotocol/sdk": "1.32.2",
+        "zod": "4.6.7",
+      },
+    },
     "plugins/driver-claude": {
       "name": "@duck/plugin-driver-claude",
       "version": "0.0.0",
@@ -228,6 +238,8 @@
     },
   },
   "packages": {
+    "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.13.2", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@agentclientprotocol/sdk/-/sdk-2.13.2.tgz", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-In+QiV+B2u5O4vC1TVTxRojsy+aFI8wdFJOUC7x9n2MdUzpRv6G2mR1O8kxAYhoIChVyTrrfTbi/cCcumWgqSQ=="],
+
     "@antfu/install-pkg": ["@antfu/install-pkg@2.1.0", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@antfu/install-pkg/-/install-pkg-2.1.0.tgz", { "dependencies": { "package-manager-detector": "^1.8.0", "tinyexec": "^1.3.1" } }, "sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw=="],
 
     "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@0.3.337", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.337.tgz", { "optionalDependencies": { "@anthropic-ai/claude-agent-sdk-darwin-arm64": "0.3.337", "@anthropic-ai/claude-agent-sdk-darwin-x64": "0.3.337", "@anthropic-ai/claude-agent-sdk-linux-arm64": "0.3.337", "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "0.3.337", "@anthropic-ai/claude-agent-sdk-linux-x64": "0.3.337", "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "0.3.337", "@anthropic-ai/claude-agent-sdk-win32-arm64": "0.3.337", "@anthropic-ai/claude-agent-sdk-win32-x64": "0.3.337" }, "peerDependencies": { "@anthropic-ai/sdk": ">=0.93.0", "@modelcontextprotocol/sdk": "^1.29.0", "zod": "^4.0.0" } }, "sha512-hYyN5haRBmiYwIoGeOfpZ7NiboSXBk7rK1rUwzIMagiLXqJEiCjIw5ifZzg1OwhFwdSEcPnDJbX5vTuUq7QIyQ=="],
@@ -345,6 +357,8 @@
     "@duck/engine-pi": ["@duck/engine-pi@workspace:packages/engine-pi"],
 
     "@duck/plugin-capabilities": ["@duck/plugin-capabilities@workspace:plugins/capabilities"],
+
+    "@duck/plugin-driver-acp": ["@duck/plugin-driver-acp@workspace:plugins/driver-acp"],
 
     "@duck/plugin-driver-claude": ["@duck/plugin-driver-claude@workspace:plugins/driver-claude"],
 
