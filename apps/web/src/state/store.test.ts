@@ -177,4 +177,27 @@ describe("store", () => {
       warned.mockRestore()
     }
   })
+
+  test("a body nobody can read is named once per version, not once per read", () => {
+    const store = applySnapshot(
+      snap(room(1, "one-pass"), { kind: "room", id: "broken", version: 1, body: { id: "x" } }),
+    )
+
+    // A selector runs on every render, and the roster reads the same documents once per duck, so
+    // the log has to say a version was dropped once — not once per read (§11).
+    const warned = spyOn(console, "warn")
+    try {
+      for (let read = 0; read < 12; read++) expect(rooms(store)).toHaveLength(1)
+      expect(warned).toHaveBeenCalledTimes(1)
+
+      // A new version is a new arrival, so the log names it too.
+      const newer = applyPatch(store, [
+        { kind: "room", id: "broken", version: 2, body: { id: "x" } },
+      ])
+      expect(rooms(newer)).toHaveLength(1)
+      expect(warned).toHaveBeenCalledTimes(2)
+    } finally {
+      warned.mockRestore()
+    }
+  })
 })

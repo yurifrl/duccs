@@ -74,13 +74,19 @@ export const EMPTY_HEADER: SnapshotHeader = {
 export type Store = {
   readonly documents: ReadonlyMap<DocumentKey, DocumentEnvelope>
   readonly header: SnapshotHeader
+  /**
+   * The document versions already named in the log, as `kind/id@version` (§11). A selector runs on
+   * every render, so a document the contract refuses is reported once here rather than once per
+   * read; it travels with the store because it records what was said, not what is shown.
+   */
+  readonly reported: Set<string>
 }
 
 export function keyOf(kind: DocumentKind, id: string): DocumentKey {
   return `${kind}/${id}`
 }
 
-export const EMPTY_STORE: Store = { documents: new Map(), header: EMPTY_HEADER }
+export const EMPTY_STORE: Store = { documents: new Map(), header: EMPTY_HEADER, reported: new Set() }
 
 /**
  * A snapshot replaces the store: the core just told us everything it holds. A
@@ -125,7 +131,9 @@ export function applySnapshot(
             : { definitionFolder: snapshot.definitionFolder }),
         }
       : previous.header
-  return { documents, header }
+  // A copy, so the store owns the record: `EMPTY_STORE` is the default a first snapshot replaces,
+  // and a shared set would carry one store's reports into another's log.
+  return { documents, header, reported: new Set(previous.reported) }
 }
 
 /** A patch merges, and a change older than what we hold is dropped (§11). */
@@ -137,7 +145,7 @@ export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): 
     if (held && held.version >= change.version) continue
     documents.set(key, change)
   }
-  return { documents, header: store.header }
+  return { documents, header: store.header, reported: new Set(store.reported) }
 }
 
 /**
@@ -165,6 +173,10 @@ function bodiesOfIn<K extends DocumentKind>(
     }
     // A row the contract will not read is left off the screen, so the log is the one place that
     // can say a document arrived and was dropped; the kind and the id are what finds it (§11).
+    // A selector runs on every render, so the same version is named once rather than once per read.
+    const version = `${document.kind}/${document.id}@${document.version}`
+    if (store.reported.has(version)) continue
+    store.reported.add(version)
     console.warn(`dropped a ${document.kind} the contract will not read: ${document.id}`)
   }
   return bodies
