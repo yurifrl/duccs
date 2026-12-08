@@ -36,6 +36,8 @@ import { parseConversation } from "./resolve"
 export interface ToolOwner {
   spec: DuckSpec
   mounts: Record<string, string>
+  /** The tool names this duck holds, as its own grants resolved them (§3, §5). */
+  holds: ReadonlySet<string>
   /**
    * The config of the capability that granted a tool: the duck's own grant, not
    * the app's defaults, so a tool reads what this duck configured (§3, §5).
@@ -142,6 +144,15 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     if (tool === undefined) {
       return { kind: "failed", output: `There is no tool named "${call.name}" in this build.` }
     }
+    // The tool table holds every tool the build registered; a duck answers only for the
+    // ones its own capabilities granted it, so a name it never held reaches nothing (§3, §5).
+    if (!owner.holds.has(call.name)) {
+      return {
+        kind: "failed",
+        output: `The duck does not hold a tool named "${call.name}": none of its capabilities grants it.`,
+      }
+    }
+
 
     const before = await hooks.emit("tool.before", {
       name: call.name,

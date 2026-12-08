@@ -690,6 +690,110 @@ describe("core", () => {
     ])
   })
 
+  describe("a tool call is answered only for a tool the duck holds (§5)", () => {
+    /** The folder a room's `/work` mount points at, where a test sees what a command wrote. */
+    function workOf(folder: TempProject, roomId: string): string {
+      return join(resolvePaths(join(folder.root, ".data")).rooms, roomId, "work")
+    }
+
+    /** A duck with one grant, a turn of its own, and the call the engine parks for it. */
+    async function parkFor(
+      folder: TempProject,
+      capabilities: { id: string; config: unknown }[],
+      name: string,
+      args: unknown,
+    ): Promise<{ engine: ScriptedEngine; conversation: string; roomId: string }> {
+      const engine = scriptedEngine()
+      const core = await coreFor(folder, { engine, bundled: true })
+      await core.load()
+      const duck = await core.registry.save(
+        duckSpec({ id: "loop", name: "Loop Duck", driver: "model", capabilities }),
+      )
+      const room = await core.rooms.create({ name: "Hall", duckIds: [duck.spec.id] })
+      const conversation = conversationFor(room.id, duck.spec.id)
+      engine.say(conversation, "Done.")
+      engine.park({ conversationId: conversation, callId: "call_1", name, args })
+
+      await core.wake({
+        kind: "call",
+        id: "wake_1",
+        roomId: room.id,
+        duckId: duck.spec.id,
+        input: "go",
+      })
+      return { engine, conversation, roomId: room.id }
+    }
+
+    /** What the turn was told about the call: the words the model would read back. */
+    async function answerFor(engine: ScriptedEngine, conversation: string): Promise<string> {
+      const entries = await engine.reader.entries(conversation)
+      return entries
+        .filter((entry) => entry.kind === "tool-result" && entry.callId === "call_1")
+        .map((entry) => entry.content)
+        .join("\n")
+    }
+
+    test("a duck that holds only the workspace is refused bash, and nothing runs", async () => {
+      const folder = project()
+      const { engine, conversation, roomId } = await parkFor(
+        folder,
+        [{ id: "workspace", config: {} }],
+        "bash",
+        { command: "touch ran.txt" },
+      )
+
+      expect(await answerFor(engine, conversation)).toContain(
+        'does not hold a tool named "bash"',
+      )
+      expect(existsSync(join(workOf(folder, roomId), "ran.txt"))).toBe(false)
+    })
+
+    test("the same duck calling a tool its capability grants writes its file", async () => {
+      const folder = project()
+      const { engine, conversation, roomId } = await parkFor(
+        folder,
+        [{ id: "workspace", config: {} }],
+        "write",
+        { path: "/work/notes.md", content: "held" },
+      )
+
+      expect(await answerFor(engine, conversation)).not.toContain("does not hold")
+      expect(readFileSync(join(workOf(folder, roomId), "notes.md"), "utf8")).toBe("held")
+    })
+
+    test("a duck granted the shell capability is answered by bash itself, not refused", async () => {
+      const folder = project()
+      const { engine, conversation } = await parkFor(
+        folder,
+        [{ id: "shell", config: {} }],
+        "bash",
+        { command: "touch ran.txt" },
+      )
+
+      // A duck granted only `shell` has no `/work` to run in, so bash answers in its own words:
+      // the gate let the call through, and the tool decides what it can do.
+      expect(await answerFor(engine, conversation)).toBe(
+        "This duck does not have /work mounted, so that call cannot run.",
+      )
+    })
+
+    test("a duck granted shell and workspace runs the command it calls", async () => {
+      const folder = project()
+      const { engine, conversation, roomId } = await parkFor(
+        folder,
+        [
+          { id: "workspace", config: {} },
+          { id: "shell", config: {} },
+        ],
+        "bash",
+        { command: "touch ran.txt" },
+      )
+
+      expect(await answerFor(engine, conversation)).not.toContain("does not hold")
+      expect(existsSync(join(workOf(folder, roomId), "ran.txt"))).toBe(true)
+    })
+  })
+
   test("a turn announces itself before it produces anything, and settles after", async () => {
     const engine = scriptedEngine()
     const core = await coreFor(project(), { engine })

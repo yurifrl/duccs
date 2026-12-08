@@ -70,10 +70,7 @@ export function conversationFor(roomId: string, duckId: string): string {
 }
 
 export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Promise<ResolvedDuck> {
-  const grants = spec.capabilities.flatMap((grant) => {
-    const capability = options.catalog.capabilities[grant.id]
-    return capability === undefined ? [] : [{ capability, config: grant.config }]
-  })
+  const grants = grantsFor(spec, options.catalog)
 
   const sections = buildSections({
     spec,
@@ -93,7 +90,7 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
     spec,
     sections: finalSections.map(resolvedSection),
     system: joinSections(finalSections),
-    tools: toolsOf(grants.map((grant) => grant.capability)),
+    tools: toolsOf(grants),
     toolSources: sourcesOf(grants),
     model,
     driver: await driverFor(spec, model, options.catalog),
@@ -116,16 +113,40 @@ function resolvedSection(section: PromptSection): ResolvedSection {
   }
 }
 
-function toolsOf(capabilities: readonly Capability[]): Tool[] {
+/** One capability a duck's spec grants, resolved against what this build registered (§3). */
+export interface DuckGrant {
+  capability: Capability
+  config: unknown
+}
+
+/**
+ * The capabilities a duck's spec grants, in the order the spec names them, skipping any this
+ * build does not have. The one place a grant becomes a capability, so the tools a duck holds
+ * and the config each was granted to it are read from the same resolution (§3, §5).
+ */
+export function grantsFor(spec: DuckSpec, catalog: DuckCatalog): DuckGrant[] {
+  return spec.capabilities.flatMap((grant) => {
+    const capability = catalog.capabilities[grant.id]
+    return capability === undefined ? [] : [{ capability, config: grant.config }]
+  })
+}
+
+/** The tools a duck holds through its grants, each name once, first grant winning (§3, §5). */
+export function toolsOf(grants: readonly DuckGrant[]): Tool[] {
   const byName = new Map<string, Tool>()
-  for (const capability of capabilities) {
+  for (const { capability } of grants) {
     for (const tool of capability.tools) if (!byName.has(tool.name)) byName.set(tool.name, tool)
   }
   return [...byName.values()]
 }
 
+/** The grant that put a tool in a duck's hands, or `undefined` when none did (§3, §5). */
+export function grantOf(grants: readonly DuckGrant[], toolName: string): DuckGrant | undefined {
+  return grants.find((grant) => grant.capability.tools.some((tool) => tool.name === toolName))
+}
+
 /** The capability that granted each tool, first grant winning, as `toolsOf` does (§8). */
-function sourcesOf(grants: readonly { capability: Capability }[]): Record<string, string> {
+function sourcesOf(grants: readonly DuckGrant[]): Record<string, string> {
   const sources: Record<string, string> = {}
   for (const { capability } of grants) {
     for (const tool of capability.tools) {

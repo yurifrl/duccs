@@ -51,9 +51,12 @@ import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
 import {
   conversationFor,
   type DuckCatalog,
+  grantOf,
+  grantsFor,
   mountsFor,
   parseConversation,
   resolveDuck,
+  toolsOf,
 } from "./ducks/resolve"
 import { type RoutedWake, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
 import { createDuckSession, type DuckSession } from "./ducks/session"
@@ -300,18 +303,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const { roomId, duckId } = parseConversation(conversationId)
         const spec = await registry.get(duckId)
         if (spec === undefined) return undefined
+        const grants = grantsFor(spec, catalog)
         return {
           spec,
           mounts: mountsFor(spec, { roomId, paths }),
-          config: (toolName) => {
-            for (const cap of Object.values(catalog.capabilities)) {
-              if (cap.tools.some((t) => t.name === toolName)) {
-                const grant = spec.capabilities?.find((g) => g.id === cap.id)
-                return grant?.config
-              }
-            }
-            return undefined
-          },
+          holds: new Set(toolsOf(grants).map((tool) => tool.name)),
+          config: (toolName) => grantOf(grants, toolName)?.config,
         }
       },
       // A call that drafted a surface publishes it with the call's own result, so a
