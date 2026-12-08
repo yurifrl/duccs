@@ -187,4 +187,33 @@ describe("openLink", () => {
     expect(delivered.part).toEqual({ type: "text", text: "half written" })
     link.close()
   })
+
+  test("a progress payload the contract would not carry is dropped", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    // The older shape, keyed by the duck's conversation instead of by room and duck.
+    socket.deliver({
+      v: WIRE_VERSION,
+      type: "progress",
+      id: "p1",
+      payload: { conversationId: "room_1#loop", part: { type: "text", text: "half written" } },
+    })
+    // The contract names the slot a part will keep; a frame that names none is not one.
+    socket.deliver({
+      v: WIRE_VERSION,
+      type: "progress",
+      id: "p2",
+      payload: {
+        roomId: "room_1",
+        duckId: "loop",
+        turnId: "turn_1",
+        part: { type: "text", text: "half written" },
+      },
+    })
+
+    expect(events).toHaveLength(0)
+    link.close()
+  })
 })
