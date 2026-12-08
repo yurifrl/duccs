@@ -84,6 +84,18 @@ interface CoreForOptions {
   providers?: readonly ProviderSource[]
 }
 
+/** The version this checkout calls its own (§2): the bundled plugins name a range of it. */
+function buildVersion(): string {
+  const file = join(import.meta.dir, "..", "..", "..", "package.json")
+  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
+  const version =
+    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined
+  if (typeof version !== "string") throw new Error(`${file} declares no version`)
+  return version
+}
+
+const BUILD_VERSION = buildVersion()
+
 /** The settings a test runs with: one default model, so a model duck resolves (§3, §11). */
 const SETTINGS: Settings = {
   providers: {},
@@ -127,7 +139,7 @@ async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
     pages: fakePages(),
     settings: SETTINGS,
     providers: options.providers ?? [engineSource(["faux"])],
-    appVersion: "0.0.0",
+    appVersion: BUILD_VERSION,
     ...(options.bundled === true
       ? { bundledPluginsDir: join(import.meta.dir, "..", "..", "..", "plugins") }
       : {}),

@@ -67,6 +67,11 @@ if (!existsSync(join(web, "index.html"))) {
 step("copying the web build")
 cpSync(web, join(out, "apps", "web", "dist"), { recursive: true })
 
+// The core reads its own version from the root `package.json` at run time, and the bundle is that
+// root: `DUCK_CORE_ROOT` three levels below it, so copying the file keeps the version off the wire.
+step("copying the root manifest")
+cpSync(join(repo, "package.json"), join(out, "package.json"))
+
 step("copying the bundled plugins")
 mkdirSync(join(out, "plugins"), { recursive: true })
 let packed = 0

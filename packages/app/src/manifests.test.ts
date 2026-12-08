@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 
-import { repoRoot } from "./compose"
+import { PluginManifestSchema } from "@duck/contracts"
+import { satisfiesBuildVersion } from "@duck/core"
+
+import { APP_VERSION, repoRoot } from "./compose"
 
 /**
  * Where the app believes it is (F25): the root it derives must answer the
@@ -136,5 +139,52 @@ describe("the dependencies a package declares (F25)", () => {
       ),
     )
     expect(crossings).toEqual([])
+  })
+})
+
+/** The version the root `package.json` declares, read the way a person opening the file would. */
+function declaredVersion(): string {
+  const file = join(repoRoot(), "package.json")
+  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
+  const version =
+    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined
+  if (typeof version !== "string" || version.length === 0) {
+    throw new Error(`${relative(repoRoot(), file)} declares no version`)
+  }
+  return version
+}
+
+/** Every manifest the build ships: one `plugin.json` per folder beside the app (§2). */
+function bundledManifests(): string[] {
+  const root = join(repoRoot(), "plugins")
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(root, entry.name, "plugin.json"))
+    .filter((file) => existsSync(file))
+}
+
+/**
+ * The versions the build declares (§2): the app's own is the root `package.json`'s, and every plugin
+ * the build ships asks for a version this build meets. A gate that compares a version nobody bumps
+ * refuses nothing, and a manifest this build does not satisfy would be refused by its own release.
+ */
+describe("the versions the app and its plugins declare (§2)", () => {
+  test("the build's version is the one the root package.json declares", () => {
+    expect(APP_VERSION).toBe(declaredVersion())
+  })
+
+  test("every plugin the build ships asks for a version this build meets", () => {
+    const files = bundledManifests()
+    expect(files.length).toBeGreaterThan(0)
+
+    const refused = files
+      .map((file) => ({
+        file,
+        manifest: PluginManifestSchema.parse(JSON.parse(readFileSync(file, "utf8"))),
+      }))
+      .filter(({ manifest }) => !satisfiesBuildVersion(APP_VERSION, manifest.appVersion))
+      .map(({ file, manifest }) => `${relative(repoRoot(), file)}: needs ${manifest.appVersion}`)
+
+    expect(refused).toEqual([])
   })
 })

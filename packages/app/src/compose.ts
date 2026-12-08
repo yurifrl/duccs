@@ -28,16 +28,33 @@ import { createWebHost, type WebHost } from "@duck/plugin-web-host"
  * environment, settings — is decided here.
  */
 
-/** The build's version; a plugin whose `appVersion` this does not satisfy is refused (§2). */
-export const APP_VERSION = "0.0.0"
-
-/** How hard the default model thinks when neither the settings nor the duck say (§3). */
-export const DEFAULT_THINKING = "medium" as const
-
 /** The repo this build was started from, where the bundled plugins and the web build live. */
 export function repoRoot(): string {
   return resolve(import.meta.dir, "../../..")
 }
+
+/**
+ * The build's version (§2): the one the root `package.json` declares, read once here — in the
+ * checkout, and in the bundle the desktop shell carries, which is laid out the same way — so a
+ * plugin's `appVersion` is compared against a version someone actually bumped. A plugin whose
+ * `appVersion` this does not satisfy is refused.
+ */
+export const APP_VERSION = versionAt(repoRoot())
+
+/** The version one `package.json` declares; a version is the app's own name for itself, so it must say one. */
+function versionAt(root: string): string {
+  const file = join(root, "package.json")
+  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
+  const version =
+    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined
+  if (typeof version !== "string" || version.length === 0) {
+    throw new Error(`${file} declares no version, and the plugin gate compares against it`)
+  }
+  return version
+}
+
+/** How hard the default model thinks when neither the settings nor the duck say (§3). */
+export const DEFAULT_THINKING = "medium" as const
 
 /**
  * Settings written before the config folder existed sat in the data folder. They move once, the

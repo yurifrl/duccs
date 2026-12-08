@@ -40,6 +40,8 @@ export {
   type PluginOrigin,
 } from "./plugins/host"
 export { createTableSet, type RegistrationIds, type RegistrationTables } from "./plugins/registrations"
+/** The gate the composition root checks its own bundled manifests against before shipping (§2). */
+export { satisfiesBuildVersion } from "./plugins/manifest"
 
 export {
   type ClientConnection,
