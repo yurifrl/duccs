@@ -181,24 +181,30 @@ export function insideTree(repo: string, path: string | undefined): string {
 /**
  * One `git` run, waited on rather than blocked on: the core keeps answering while a source
  * clones, and one that stops answering is killed at the fetch limit instead of holding the
- * install open forever (§9). The run gets a process group of its own so the kill reaches what
- * git started as well as git, and the limit settles the wait even if a killed helper's pipes
- * stay open (§9).
+ * install open forever (§9). The run stays in the app's own process group, so an interrupt
+ * reaches the clone the way it reaches the core, and the limit settles the wait even while a
+ * helper git started outlives it holding the pipes (§9).
  */
-async function run(args: readonly string[], cwd: string | undefined, limitMs: number): Promise<string> {
+async function run(
+  args: readonly string[],
+  cwd: string | undefined,
+  limitMs: number,
+): Promise<string> {
+  // Not `detached`: a group of its own would put the clone out of reach of the interrupt that
+  // stops the app, and this call has no shutdown hook of its own to kill it with (§9).
   const child = spawn("git", [...args], {
     cwd,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
   })
   let stdout = ""
   let stderr = ""
-  child.stdout?.on("data", (chunk: Buffer) => {
-    stdout += chunk.toString()
+  // Decoded by the stream, so a character split across two reads arrives whole (§9).
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk
   })
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString()
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk
   })
 
   // The end of the run as one value: an exit code, a spawn that never started, or the limit.
@@ -208,18 +214,19 @@ async function run(args: readonly string[], cwd: string | undefined, limitMs: nu
 
   const deadline = Promise.withResolvers<"timeout">()
   const timer = setTimeout(() => {
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL")
-    } catch {
-      // Its group is already gone, so signal git itself and let the wait end.
-      child.kill("SIGKILL")
-    }
+    child.kill("SIGKILL")
+    // A helper git started can hold the pipes open past git's own death, and the pipes are
+    // ours to end: ending them is what lets the wait stop waiting on a run already given up (§9).
+    child.stdout?.destroy()
+    child.stderr?.destroy()
     deadline.resolve("timeout")
   }, limitMs)
 
   // A timer that outlived its call would signal a pid the OS has since given to someone else,
   // so it is cleared on every way out of the wait, not only the happy one.
-  const end = await Promise.race([ended.promise, deadline.promise]).finally(() => clearTimeout(timer))
+  const end = await Promise.race([ended.promise, deadline.promise]).finally(() =>
+    clearTimeout(timer),
+  )
   if (end === "timeout") throw new Error(`git ${args[0]} failed: no answer within ${limitMs} ms`)
   if ("error" in end) throw new Error(`git ${args[0]} failed: ${end.error.message}`)
   if (end.code !== 0) {
