@@ -9,4 +9,5 @@ blind: true
 instructions: Explain one grammar move per message; at most three variants; no code dumps.
 replyStyle: "Point taken. I'll keep the variants short."
 capabilities:
+  - memory
   - blocks

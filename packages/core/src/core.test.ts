@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { COMMAND_NAMES, type Message, type Settings } from "@duck/contracts"
 import { createCore } from "./core"
+import { SILENT_REPLY } from "./ducks/prompt"
 import { conversationFor } from "./ducks/resolve"
 import { StorageLockError } from "./storage/lock"
 import { resolvePaths } from "./storage/paths"
@@ -459,6 +460,33 @@ describe("core", () => {
     await expect(
       core.commands.handle("files.pick", { roomId: room.id }, STUB_CLIENT),
     ).rejects.toThrow("a file dialog is already open")
+  })
+
+  test("every duck reads a message, and the one that stays silent posts nothing", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+
+    const loop = await core.registry.save(duckSpec({ id: "loop", name: "Loop Duck" }))
+    const quiet = await core.registry.save(duckSpec({ id: "quiet", name: "Quiet Duck" }))
+    const room = await core.rooms.create({ name: "Hall", duckIds: [loop.spec.id, quiet.spec.id] })
+    engine.say(conversationFor(room.id, "loop"), "That one is mine: look at the loop.")
+    engine.say(conversationFor(room.id, "quiet"), `${SILENT_REPLY}\n`)
+    const message = await core.roomLog.append({
+      roomId: room.id,
+      author: "you",
+      parts: [{ type: "text", text: "why does this loop twice?" }],
+      unreadTabs: [],
+    })
+
+    await core.wake({ kind: "message", id: "wake_m", roomId: room.id, message })
+
+    // Neither duck was named, and both were offered the message.
+    expect(engine.turns.map((turn) => turn.conversation).sort()).toEqual(
+      [conversationFor(room.id, "loop"), conversationFor(room.id, "quiet")].sort(),
+    )
+    const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
+    expect(authors).toEqual(["you", "loop"])
   })
 
   test("a model duck's turn answers the call it parked, and the room gets its part", async () => {

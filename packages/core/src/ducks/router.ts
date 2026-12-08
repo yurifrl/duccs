@@ -14,8 +14,9 @@ import { partText } from "./parts"
 
 /**
  * From an event to the ducks that answer it (§4). The router reads the event and
- * the roster and nothing else: a mention names a duck, a file change reaches the
- * ducks whose `caresAbout` patterns cover it, a routine fires on its own trigger,
+ * the roster and nothing else: a message reaches every duck that sees the channel,
+ * and each decides for itself whether to reply (the prompt's reply rules say how);
+ * a file change reaches the ducks whose `caresAbout` patterns cover it, a routine fires on its own trigger,
  * and a call names its duck. It decides *who* answers; what each duck is told is
  * the input builder's job (`input.ts`), so there is one place for that rule.
  */
@@ -43,7 +44,11 @@ export function routeEvent(input: RouteInput): RoutedWake[] {
 
   const visited = new Set<string>()
   const candidates = candidatesFor(input).filter((spec) => !visited.has(spec.id))
-  const cap = Math.max(1, Math.min(input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE, MAX_WAKES_PER_CAUSALITY))
+  // The room's fan-out bounds a save. A message is read by every duck, inside the causality cap.
+  const cap =
+    input.event.kind === "message"
+      ? MAX_WAKES_PER_CAUSALITY
+      : Math.max(1, Math.min(input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE, MAX_WAKES_PER_CAUSALITY))
 
   return candidates.slice(0, cap).map((spec) => ({ duckId: spec.id, why: whyCause(input.event, spec) }))
 }
@@ -86,11 +91,12 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
   const { event, specs, watch } = input
 
   switch (event.kind) {
-    // A mention names a duck by what it is called: `@Loop Duck` and `@loop` are
-    // the same duck, and a name may hold spaces, so it is found in the text
-    // rather than tokenized (§4).
+    // Every duck that sees the channel reads the message and decides for itself. A blind
+    // duck does not see the channel, so it hears a message only when the message names it:
+    // `@Loop Duck` and `@loop` are the same duck, and a name may hold spaces, so it is
+    // found in the text rather than tokenized (§4).
     case "message":
-      return specs.filter((spec) => mentions(event.message, spec))
+      return specs.filter((spec) => !spec.blind || mentions(event.message, spec))
     case "file": {
       // The watcher only reports watched paths, so an event with a watch list
       // is one this room asked for (§4). The duck that draws the card for a
@@ -131,8 +137,12 @@ export function drawsFileCards(spec: DuckSpec): boolean {
 /** Why the router chose one duck, in the words the reaction record shows (§8). */
 function whyCause(event: WakeEvent, spec: DuckSpec): string {
   switch (event.kind) {
-    case "message":
-      return `the message names ${mentionOf(event.message, spec) ?? spec.name}`
+    case "message": {
+      const mention = mentionOf(event.message, spec)
+      return mention === undefined
+        ? "it reads every message in the channel"
+        : `the message names ${mention}`
+    }
     case "file":
       return `caresAbout covers ${event.change.path}`
     case "call":

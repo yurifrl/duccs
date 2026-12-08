@@ -1,11 +1,11 @@
-# Duck Legion
+# DUCC: Ducks Under Central Command
 
 * **Author:** Yuri
 * **Date:** 2026-12-06
 
 ## Overview
 
-Duck Legion is an app whose interface is the product. It runs as a Tauri desktop app and as a web app
+DUCC is an app whose interface is the product. It runs as a Tauri desktop app and as a web app
 served by the same core process. Ducks (agents) react to the user's file changes within seconds. They
 use tools that render rich elements and canvases (json-render, OpenUI, HTML) into chat rooms. Each duck
 is defined in the interface by its prompt, skills and capabilities. A marketplace lists ducks and

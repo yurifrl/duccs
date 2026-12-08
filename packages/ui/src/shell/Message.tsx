@@ -389,7 +389,7 @@ export function Message({
               textTransform="uppercase"
               color={palette.faint}
             >
-              {message.parts.length === 0 ? "thinking…" : "writing…"}
+              writing…
             </Text>
           ) : null}
           <View

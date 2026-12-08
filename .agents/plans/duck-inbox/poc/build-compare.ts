@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Builds compare.html — a single self-contained page comparing the same
- * duck screen as printed by four builds, plus the mock they all read:
+ * duck screen as printed by five builds, plus the mock they all read:
  *
  *   ink        120x40 frames from poc/ink/scripts/frames.tsx (ANSI, SGR)
  *   opentui    120x40 spans from poc/open-tui/scripts/frames.ts (JSON)
@@ -245,9 +245,9 @@ function imgUri(rel: string): string {
 /* ---------------- surfaces ---------------- */
 
 type TermKind = "ink" | "ot" | "rat";
-type ShotKind = "gpui" | "mock";
+type ShotKind = "gpui" | "tauri" | "mock";
 type Surface = { kind: TermKind | ShotKind; key: string; label: string; meta: string };
-type Case = { n: string; title: string; deck: string; terminals: Surface[]; native: { a: Surface; b: Surface } };
+type Case = { n: string; title: string; deck: string; terminals: Surface[]; native: { picks: Surface[]; ref: Surface } };
 
 const DEFAULT_TERM: TermKind = "rat";
 
@@ -260,13 +260,16 @@ function stacks(key: string): Surface[] {
 }
 
 const shot = (kind: ShotKind, key: string, label: string, meta: string): Surface => ({ kind, key, label, meta });
-const gpui = (claim: string) => shot("gpui", claim, "GPUI", "gpui-kit 0.12 · native window");
+const gpui = (claim: string) => shot("gpui", claim, "GPUI", "gpui-kit 0.12 · 1350×900");
+const tauri = (claim: string) => shot("tauri", claim, "Tauri", "tauri 2 · solid · tailwind");
 const mock = (claim: string) => shot("mock", claim, "HTML mock", "single file · 1280×853");
 
 function surfaceUi(s: Surface): string {
-  if (s.kind === "gpui" || s.kind === "mock") {
-    const rel = s.kind === "gpui" ? `gpui/${s.key}.png` : `html/${s.key}.jpg`;
-    const what = s.kind === "gpui" ? "GPUI window capture" : "HTML reference still";
+  if (s.kind === "gpui" || s.kind === "tauri" || s.kind === "mock") {
+    const rel =
+      s.kind === "gpui" ? `gpui/${s.key}.png` : s.kind === "tauri" ? `tauri/${s.key}.png` : `html/${s.key}.jpg`;
+    const what =
+      s.kind === "gpui" ? "GPUI window capture" : s.kind === "tauri" ? "Tauri window capture" : "HTML reference still";
     return `<figure class="shot" data-shot="${s.kind}"><img src="${imgUri(rel)}" alt="${esc(`${s.label} — ${what}, ${s.key}`)}" loading="eager" decoding="async"></figure>`;
   }
   const lines = s.kind === "ink" ? ink(s.key) : s.kind === "ot" ? ot(s.key) : rat(s.key);
@@ -277,37 +280,37 @@ const CASES: Case[] = [
   {
     n: "01",
     title: "Thread — top",
-    deck: "First paint of #one-pass: rail, chat list, the eight-message thread, composer. Three terminals print it on a 120×40 grid; the two native windows — 1350×900 and 1280×853 — carry the same view.",
+    deck: "First paint of #one-pass: rail, chat list, the eight-message thread, composer. Three terminals print it on a 120×40 grid; the native windows and the HTML page carry the same view under one wipe.",
     terminals: stacks("thread-top"),
-    native: { a: gpui("thread-top"), b: mock("thread-top") },
+    native: { picks: [gpui("thread-top"), tauri("thread-top")], ref: mock("thread-top") },
   },
   {
     n: "02",
     title: "Thread — bottom",
-    deck: "Scrolled to the end: the guard edit, the hidden strip, <code>/files</code> watching 2. Ink: G. OpenTUI: shift+G. Ratatui clamps to the last line. The wipe compares both native windows at the same scroll.",
+    deck: "Scrolled to the end: the guard edit, the hidden strip, <code>/files</code> watching 2. Ink: G. OpenTUI: shift+G. Ratatui clamps to the last line. The wipe compares the native window and the mock at the same scroll.",
     terminals: stacks("thread-bottom"),
-    native: { a: gpui("thread-bottom"), b: mock("thread-bottom") },
+    native: { picks: [gpui("thread-bottom"), tauri("thread-bottom")], ref: mock("thread-bottom") },
   },
   {
     n: "03",
     title: "Canvas",
     deck: "The duck-owned canvas: the idea, the shape, the code, and what the alternative quietly costs — one page in every print; the mock adds its component strip.",
     terminals: stacks("canvas"),
-    native: { a: gpui("canvas"), b: mock("canvas") },
+    native: { picks: [gpui("canvas"), tauri("canvas")], ref: mock("canvas") },
   },
   {
     n: "04",
     title: "Messages catalog",
     deck: "One message per block type — video, deck, image, table, diagram, code — the vocabulary a duck answers with, all in one room.",
     terminals: stacks("catalog"),
-    native: { a: gpui("catalog"), b: mock("catalog") },
+    native: { picks: [gpui("catalog"), tauri("catalog")], ref: mock("catalog") },
   },
   {
     n: "05",
     title: "Page tab",
     deck: "The HTML Duck’s page: hero, method and path, params table, response block, rate note. Generated page content, printed natively.",
     terminals: stacks("page"),
-    native: { a: gpui("page"), b: mock("page") },
+    native: { picks: [gpui("page"), tauri("page")], ref: mock("page") },
   },
 ];
 
@@ -327,14 +330,25 @@ function termBlock(c: Case): string {
 }
 
 function nativeBlock(c: Case): string {
-  const { a, b } = c.native;
-  return `<div class="wipe-legend"><span class="w-chip w-chip-a">${esc(a.label)} <em>${esc(a.meta)}</em></span><span class="w-chip w-chip-b">${esc(b.label)} <em>${esc(b.meta)}</em></span></div>
-<div class="wipe" style="--pos:50%" data-label-a="${esc(a.label)}" data-label-b="${esc(b.label)}">
-  <div class="w-a">${surfaceUi(a)}</div>
-  <div class="w-b" aria-hidden="true">${surfaceUi(b)}</div>
+  const { picks, ref } = c.native;
+  const radios = picks
+    .map((s, i) => {
+      const id = `n-${c.n}-${s.kind}`;
+      const checked = i === 0 ? " checked" : "";
+      return `<input type="radio" name="n-${c.n}" id="${id}"${checked}><label for="${id}">${esc(s.label)}<em>${esc(s.meta)}</em></label>`;
+    })
+    .join("");
+  const layers = picks
+    .map((s, i) => `<div class="n-a${i === 0 ? " is-default" : ""}">${surfaceUi(s)}</div>`)
+    .join("\n");
+  return `<div class="t-pick n-pick" role="group" aria-label="native window">${radios}</div>
+<div class="wipe-legend"><span class="w-chip w-chip-b">${esc(ref.label)} <em>${esc(ref.meta)}</em></span></div>
+<div class="wipe" style="--pos:50%" data-label-a="${esc(picks[0].label)}" data-label-b="${esc(ref.label)}">
+${layers}
+  <div class="w-b" aria-hidden="true">${surfaceUi(ref)}</div>
   <div class="w-line" aria-hidden="true"><span class="w-knob">⇆</span></div>
   <input class="w-range" type="range" min="0" max="100" value="50" step="1"
-         aria-label="Compare ${esc(a.label)} and ${esc(b.label)}: drag to reveal each print">
+         aria-label="Compare the native window and the HTML mock: drag to reveal each print">
 </div>
 <p class="w-hint">drag the handle — or focus it and use ← →</p>`;
 }
@@ -350,7 +364,7 @@ const caseHtml = CASES.map((c) => `<section class="case" id="case-${c.n}">
   </header>
   <div class="block-h"><span>terminal · 120×40</span><span>one stack at a time — switch the print</span></div>
   ${termBlock(c)}
-  <div class="block-h"><span>native · window captures</span><span>${esc(c.native.a.label)} ↔ ${esc(c.native.b.label)}</span></div>
+  <div class="block-h"><span>native · window captures</span><span>GPUI / Tauri ↔ HTML mock</span></div>
   ${nativeBlock(c)}
 </section>`).join("\n");
 
@@ -361,7 +375,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>duck — one inbox, five prints</title>
+<title>duck — one inbox, six prints</title>
 <style>
   :root{
     --paper:#f7f3ea; --card:#fdfaf2; --ink:#1c1915; --muted:#5d5648; --faint:#8b8374;
@@ -388,7 +402,7 @@ const html = `<!doctype html>
   .deck{max-width:60ch;margin:16px 0 0;font-size:16px;line-height:1.6;color:var(--muted)}
   .deck code{font:600 12.5px/1 var(--mono);color:var(--accent-dark);background:var(--accent-soft);border-radius:4px;padding:1px 5px}
 
-  .surfaces{display:grid;grid-template-columns:repeat(5,1fr);margin:30px 0 0;border:1px solid var(--line-2);border-radius:12px;overflow:hidden;background:var(--card)}
+  .surfaces{display:grid;grid-template-columns:repeat(6,1fr);margin:30px 0 0;border:1px solid var(--line-2);border-radius:12px;overflow:hidden;background:var(--card)}
   .surf{padding:13px 14px 14px;border-left:1px solid var(--line)}
   .surf:first-child{border-left:0}
   .surf p{margin:0}
@@ -396,7 +410,7 @@ const html = `<!doctype html>
   .surf .s-t{margin-top:7px;font:400 18px/1.15 var(--serif);letter-spacing:-.01em}
   .surf .s-m{margin-top:6px;font:500 9px/1.5 var(--mono);color:var(--muted)}
   .surf .s-dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
-  .s-ink .s-dot{background:#8a5a2b}.s-ot .s-dot{background:#3f5d75}.s-rat .s-dot{background:#6b4f8a}.s-gpui .s-dot{background:var(--accent)}.s-mock .s-dot{background:var(--faint)}
+  .s-ink .s-dot{background:#8a5a2b}.s-ot .s-dot{background:#3f5d75}.s-rat .s-dot{background:#6b4f8a}.s-tauri .s-dot{background:#a8562f}.s-gpui .s-dot{background:var(--accent)}.s-mock .s-dot{background:var(--faint)}
 
   .method{display:flex;gap:14px;align-items:flex-start;margin:14px 0 0;padding:12px 2px 0;font:500 10px/1.6 var(--mono);color:var(--faint)}
   .method b{color:var(--muted);font-weight:600}
@@ -423,6 +437,12 @@ const html = `<!doctype html>
   .wipe .w-a,.wipe .w-b{position:absolute;inset:0}
   .wipe .w-b{clip-path:inset(0 0 0 var(--pos))}
   .wipe .frame,.wipe .shot{height:100%;aspect-ratio:auto}
+  .wipe .n-a{position:absolute;inset:0;display:none}
+  .wipe .n-a.is-default{display:block}
+  .n-pick{margin:0 0 9px}
+  .n-pick:has(input:checked) ~ .wipe .n-a{display:none}
+  .n-pick:has(input:nth-of-type(1):checked) ~ .wipe .n-a:nth-of-type(1){display:block}
+  .n-pick:has(input:nth-of-type(2):checked) ~ .wipe .n-a:nth-of-type(2){display:block}
   .wipe-legend{display:flex;align-items:center;gap:9px;margin:0 0 8px}
   .w-chip{display:inline-flex;align-items:baseline;gap:7px;padding:4px 8px;border-radius:6px;background:color-mix(in srgb,var(--paper) 92%,transparent);border:1px solid var(--line-2);font:600 8.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
   .w-chip em{font:500 8.5px/1 var(--mono);font-style:normal;letter-spacing:.01em;text-transform:none;color:var(--faint)}
@@ -473,20 +493,21 @@ const html = `<!doctype html>
 <body>
 <div class="wrap">
 
-  <div class="topline"><span>duck · <b>poc prints</b></span><span>2026-12-05 · 5 builds · 5 cases</span></div>
+  <div class="topline"><span>duck · <b>poc prints</b></span><span>2026-12-05 · 6 builds · 5 cases</span></div>
 
-  <h1>One inbox, <em>five prints.</em></h1>
-  <p class="deck">The same screen, printed by five builds: three terminal frames on a 120×40 grid — Ink, a reworked OpenTUI, Ratatui — plus a native GPUI window and the HTML page they all reproduce. Switch the terminal stack to see each design whole; drag the handle where the two native windows are overlaid.</p>
+  <h1>One inbox, <em>six prints.</em></h1>
+  <p class="deck">The same screen, printed by six builds: three terminal frames on a 120×40 grid — Ink, a reworked OpenTUI, Ratatui — plus two native windows, GPUI and a Tauri + Solid + Tailwind port, over the HTML page they all reproduce. Switch the terminal stack or the native one to see each design whole; drag the handle where the native window and the mock are overlaid.</p>
 
   <div class="surfaces">
     <div class="surf s-ink"><p class="s-k"><span class="s-dot"></span>terminal</p><p class="s-t">Ink</p><p class="s-m">ink 6 · react 19<br>frames via ink-testing-library</p></div>
     <div class="surf s-ot"><p class="s-k"><span class="s-dot"></span>terminal</p><p class="s-t">OpenTUI</p><p class="s-m">@opentui/core 0.9.9<br>spans via createTestRenderer</p></div>
     <div class="surf s-rat"><p class="s-k"><span class="s-dot"></span>terminal</p><p class="s-t">Ratatui</p><p class="s-m">ratatui 0.29 · crossterm<br>spans from the render buffer</p></div>
     <div class="surf s-gpui"><p class="s-k"><span class="s-dot"></span>native</p><p class="s-t">GPUI</p><p class="s-m">gpui-kit 0.12 · 1350×900<br>render_to_image captures</p></div>
+    <div class="surf s-tauri"><p class="s-k"><span class="s-dot"></span>native</p><p class="s-t">Tauri</p><p class="s-m">tauri 2 · solid · tailwind<br>window capture at 1280×853</p></div>
     <div class="surf s-mock"><p class="s-k"><span class="s-dot"></span>reference</p><p class="s-t">HTML mock</p><p class="s-m">single file · no scripts<br>stills at 1280×853</p></div>
   </div>
 
-  <p class="method"><span class="m-i"><b>How these were taken:</b> the terminal prints are not screenshots. Ink emits an SGR frame parsed into spans; OpenTUI and Ratatui hand over per-cell span JSON; all three lay out at 120×40 in the same monospace box. GPUI is a 2700×1800 render of the window scene (<code>render_to_image</code>, no traffic lights or shadow); the mock is a Chromium still at 1280×853. Deterministic — rerun the capture scripts and this page rebuilds byte for byte.</span><span>no live terminal</span></p>
+  <p class="method"><span class="m-i"><b>How these were taken:</b> the terminal prints are not screenshots. Ink emits an SGR frame parsed into spans; OpenTUI and Ratatui hand over per-cell span JSON; all three lay out at 120×40 in the same monospace box. GPUI is a 2700×1800 render of the window scene (<code>render_to_image</code>, no traffic lights or shadow); Tauri runs the same fixture in a native WKWebView at 1280×853 (capture method in <code>poc/tauri/README</code>); the mock is a Chromium still at 1280×853. Deterministic — rerun the capture scripts and this page rebuilds byte for byte.</span><span>no live terminal</span></p>
 
 ${caseHtml}
 
@@ -497,15 +518,16 @@ ${caseHtml}
       <p><code>poc/open-tui/scripts/frames.ts</code> → span JSON</p>
       <p><code>poc/ratatui</code> → <code>cargo run -- --state all</code></p>
       <p><code>poc/gpui-kit/capture.sh</code> → window PNGs</p>
+      <p><code>poc/tauri/capture.sh</code> → window PNGs</p>
       <p><code>mock.html</code> → Chromium stills</p>
       <p><code>poc/build-compare.ts</code> → this page</p>
     </div>
     <div>
       <h3>differences worth naming</h3>
       <p>The terminal prints are translations, not transcriptions: boxed browser regions became rules, gutters and weight where a terminal has cheaper idioms.</p>
-      <p>Ratatui and the GPUI window settled independently on a dark ink rail against paper — the native app idiom; Ink and the reworked OpenTUI keep the mock's pale rail.</p>
+      <p>Ratatui and the GPUI window settled independently on a dark ink rail against paper — the native app idiom; Ink and the reworked OpenTUI keep the mock's pale rail. The Tauri port keeps the mock's HTML/CSS design in a native webview, so it tracks the mock closely; GPUI's dark rail is the one deliberate departure.</p>
       <p>Pointer-only surfaces — pins, reactions, the agent sheet, the marketplace, Slack threads — exist in the mock and are omitted from every print.</p>
-      <p>Frames are fixtures at 120×40; the native windows are 1350×900 and 1280×853 with their own responsive rules.</p>
+      <p>Frames are fixtures at 120×40; the native surfaces are 1350×900 (GPUI) and 1280×853 (Tauri, mock) with their own responsive rules.</p>
     </div>
     <p class="f-note">Prints are of the same fixtures: chats, ducks, tabs, blocks and page copy come from the mocks’ own data files, not from the mock’s DOM.</p>
   </footer>

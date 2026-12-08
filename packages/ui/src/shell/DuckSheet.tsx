@@ -13,6 +13,7 @@ import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { initials, TINT_COLORS, type Tint } from "./Avatar"
+import { Markdown } from "../marks"
 import { PromptEditor } from "./PromptEditor"
 import { pressable, switchable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
@@ -666,9 +667,7 @@ function MemoriesView({
               borderBottomColor={palette.line}
             >
               <View flex={1} minWidth={0}>
-                <Text fontFamily="sans" fontSize={13.5} lineHeight="19px" color={palette.ink}>
-                  {entry.text}
-                </Text>
+                <Markdown text={entry.text} />
                 <Text marginTop={3} {...NOTE}>
                   {memoryNote(entry)}
                 </Text>
@@ -741,14 +740,13 @@ function MemoriesView({
               </View>
             ) : (
               <View marginTop={16} width="100%" gap={8}>
-                <TextArea
-                  aria-label="new memory"
+                <PromptEditor
+                  label="new memory"
                   value={adding}
-                  onChangeText={(next: string) => setAdding(singleLine(next))}
-                  placeholder="One fact, in one line"
-                  rows={2}
+                  onChange={setAdding}
+                  placeholder="One fact the duck should keep"
+                  minHeight={72}
                   autoFocus
-                  {...AREA}
                 />
                 <View flexDirection="row" gap={8}>
                   <Button label="save" primary disabled={text.length === 0} onPress={add} />

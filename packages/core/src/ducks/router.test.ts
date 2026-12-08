@@ -23,7 +23,7 @@ function change(path: string): ChangeRecord {
 }
 
 describe("routing an event", () => {
-  test("a mention names its ducks and nobody else", () => {
+  test("a message reaches every duck that sees the channel, named or not", () => {
     const specs = [
       duckSpec({ id: "quack", name: "quack" }),
       duckSpec({ id: "splash", name: "splash" }),
@@ -35,13 +35,29 @@ describe("routing an event", () => {
       specs,
     })
 
-    expect(wakes.map((wake) => wake.duckId)).toEqual(["splash"])
+    expect(wakes).toEqual([
+      { duckId: "quack", why: "it reads every message in the channel" },
+      { duckId: "splash", why: "the message names @splash" },
+    ])
   })
 
-  test("a mention of a name with spaces reaches the duck it names", () => {
+  test("a message is not bounded by the room's fan-out per save", () => {
+    const specs = Array.from({ length: 6 }, (_, index) => duckSpec({ id: `d${index}`, name: `d${index}` }))
+
+    const wakes = routeEvent({
+      event: { kind: "message", id: "e1", roomId: ROOM.id, message: message("you", "hello") },
+      room: ROOM,
+      specs,
+      fanOutPerSave: 2,
+    })
+
+    expect(wakes).toHaveLength(6)
+  })
+
+  test("a blind duck hears a message only when it is named, spaces in the name and all", () => {
     const specs = [
-      duckSpec({ id: "loop", name: "Loop Duck" }),
-      duckSpec({ id: "quack", name: "quack" }),
+      duckSpec({ id: "loop", name: "Loop Duck", blind: true }),
+      duckSpec({ id: "quack", name: "quack", blind: true }),
     ]
 
     const wakes = routeEvent({
@@ -118,20 +134,16 @@ describe("routing an event", () => {
     expect(wakes[0]?.why).toContain("@quiet")
   })
 
-  test("one event starts no more ducks than the room allows", () => {
+  test("one save starts no more ducks than the room allows", () => {
     const specs = Array.from({ length: 6 }, (_, index) =>
-      duckSpec({ id: `d${index}`, name: `d${index}` }),
+      duckSpec({ id: `d${index}`, name: `d${index}`, caresAbout: ["src/**"] }),
     )
 
     const wakes = routeEvent({
-      event: {
-        kind: "message",
-        id: "e1",
-        roomId: ROOM.id,
-        message: message("you", "@d0 @d1 @d2 @d3 @d4 @d5"),
-      },
+      event: { kind: "file", id: "e1", roomId: ROOM.id, change: change("src/a.ts") },
       room: ROOM,
       specs,
+      watch: WATCH,
       fanOutPerSave: 2,
     })
 

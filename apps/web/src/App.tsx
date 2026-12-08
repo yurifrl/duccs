@@ -60,6 +60,7 @@ import {
   SurfaceFrame,
   type TabStatus,
   TabStrip,
+  ThinkingLine,
   Text,
   THREAD_PANEL_WIDTH,
   ThreadPanel,
@@ -107,7 +108,8 @@ const BLANK: DuckDraft = {
   blind: false,
   model: undefined,
   skills: [],
-  capabilities: [],
+  // A new duck keeps memories; the sheet can switch that off.
+  capabilities: [{ id: "memory", config: {} }],
   tabNames: {},
   // A new duck answers the file changes of the channels it is in; the sheet can switch that off.
   caresAbout: ["**/*"],
@@ -402,6 +404,13 @@ export function App() {
   const room = allRooms.find((item) => item.id === roomId)
   const messages = messagesOfRoom(store, roomId)
   const turns = roomId === undefined ? [] : liveTurnsIn(live, roomId)
+  // A turn with nothing written yet is a duck thinking: it is named in the line over the
+  // composer, and gets a row of its own only once it writes, so a duck that stays silent
+  // never opens one.
+  const writing = turns.filter((turn) => partsOf(turn).length > 0)
+  const thinking = turns
+    .filter((turn) => partsOf(turn).length === 0)
+    .map((turn) => authorOfId(store, turn.duckId))
   const roomDucks = useMemo(
     () => (room?.duckIds ?? []).map((id) => ({ id, spec: findDuck(store, id) })),
     [room, store],
@@ -1041,7 +1050,7 @@ export function App() {
                     maxWidth={900}
                     width="100%"
                   >
-                    {messages.length === 0 && turns.length === 0 ? (
+                    {messages.length === 0 && writing.length === 0 ? (
                       <Text
                         fontSize={12}
                         lineHeight="18px"
@@ -1080,7 +1089,7 @@ export function App() {
                             )}
                           />
                         ))}
-                        {turns.map((turn) => (
+                        {writing.map((turn) => (
                           <MessageRow
                             key={`live-${turn.turnId}`}
                             message={liveMessageOf(turn)}
@@ -1112,6 +1121,7 @@ export function App() {
                   </View>
 
                   <Composer
+                    status={<ThinkingLine ducks={thinking} />}
                     value={draft}
                     onChange={setDraft}
                     onSend={() => void send()}

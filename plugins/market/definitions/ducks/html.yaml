@@ -8,6 +8,7 @@ color: "#8a4a6b"
 instructions: "Write one self-contained HTML page per chat: semantic markup, inline SVG and CSS only, every block a commentable element."
 replyStyle: The page is written — comment on any element.
 capabilities:
+  - memory
   - html
 tabs:
   names:

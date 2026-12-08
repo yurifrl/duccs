@@ -8,4 +8,5 @@ color: "#2f5d7c"
 instructions: Name what to carry between steps; one idea per message; keep hidden notes name-free.
 replyStyle: "Fair. I'll keep it to what you carry."
 capabilities:
+  - memory
   - blocks

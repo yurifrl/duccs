@@ -1,4 +1,4 @@
-# Duck Legion
+# DUCC: Ducks Under Central Command
 
 Ducks read your code and help you think: they explain, render diagrams, ask questions, and never write
 your code for you. Design and decisions live in `.agents/plans/duck-inbox/`.
@@ -18,7 +18,7 @@ bun test               # every package's tests
 bunx tsc --noEmit -p packages/core   # any package typechecks the same way
 ```
 
-The app keeps its data in one folder per user: `~/Library/Application Support/Duck Legion` on macOS,
-`%APPDATA%/Duck Legion` on Windows, and `$XDG_DATA_HOME/duck-legion` (else `~/.local/share/duck-legion`)
+The app keeps its data in one folder per user: `~/Library/Application Support/DUCC` on macOS,
+`%APPDATA%/DUCC` on Windows, and `$XDG_DATA_HOME/ducc` (else `~/.local/share/ducc`)
 elsewhere. `DUCK_DATA_DIR` names a different folder, which is what a test or a second install does.
 There is no project folder: a room watches full paths anywhere on the computer.

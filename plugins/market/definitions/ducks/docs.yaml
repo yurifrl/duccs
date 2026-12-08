@@ -8,6 +8,7 @@ color: "#2f5d7c"
 instructions: "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line."
 replyStyle: "Quoted the passage, URL kept as the source."
 capabilities:
+  - memory
   - id: docs
     config:
       sources:

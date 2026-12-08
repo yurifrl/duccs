@@ -2,6 +2,7 @@ import {
   capabilityPrompt,
   type Capability,
   type DuckSpec,
+  type MessagePart,
   type PromptSection,
   type PromptSectionSource,
 } from "@duck/contracts"
@@ -25,6 +26,24 @@ export const BASE_RULES = [
   "Say what you are unsure about instead of filling the gap with a guess.",
 ].join(" ")
 
+/** What a duck answers when it has nothing to say; the session posts nothing for it. */
+export const SILENT_REPLY = "[silent]"
+
+/** How a duck decides whether a message is its to answer: the one home of that rule (§4). */
+export const REPLY_RULES = [
+  "Every duck in the channel reads every message the person sends, and each decides for itself whether to reply.",
+  "Decide from your instructions, your memories and your skills.",
+  "Reply when the message names you or is clearly meant for you.",
+  "Reply too when you have something useful to add that nobody has said; do not repeat another duck.",
+  `Otherwise stay silent: answer with exactly ${SILENT_REPLY} and nothing else, and no message is posted for you.`,
+  "Reading a message is not a task: start work only when someone asks you to.",
+].join(" ")
+
+/** The parts a turn posts: what it wrote, without the reply that only says it stays silent. */
+export function spokenParts(parts: readonly MessagePart[]): MessagePart[] {
+  return parts.filter((part) => !(part.type === "text" && part.text.trim() === SILENT_REPLY))
+}
+
 export interface PromptInput {
   spec: DuckSpec
   /** What the duck remembers, outside the conversation (§3). */
@@ -47,7 +66,7 @@ export function buildSections(input: PromptInput): BuiltSection[] {
     {
       id: "base",
       order: 10,
-      text: `${BASE_RULES}\n\nYou are ${spec.name}: ${spec.title}.`,
+      text: `${BASE_RULES}\n\n${REPLY_RULES}\n\nYou are ${spec.name}: ${spec.title}.`,
       source: "base",
     },
   ]

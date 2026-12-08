@@ -626,7 +626,7 @@ duck can call. A tool is registered by the plugin's manifest inside the capabili
 | `fetch_doc` | `docs` | fetch a configured address and return a quote with its URL and title | rerun |
 | `ask_user` | `ask` | park until you answer | interrupt |
 | `list_ducks`, `ask_duck` | `ducks` | read the roster; call a duck in an owned conversation and park | interrupt |
-| `add_memory`, `remove_memory` | `memory` | write `duck-memory/<duckId>` | rerun |
+| `remember`, `list_memories`, `edit_memory`, `forget` | `memory` | read and write `duck-memory/<duckId>` | rerun |
 | `save_surface`, `save_message` | `save` | write through a save target | interrupt |
 | each of the server's tools | `mcp:<server>` | wrapped with the server's own schema | interrupt |
 
@@ -1560,7 +1560,7 @@ the page server's path resolution — is the exception: those stay.
 - `src/docs/` — `fetch_doc`, which returns a quote with its URL and title for citing; it is the one place a page's text is kept rather than framed, which is why it is not `show_html`.
 - `src/ask/` — `ask_user` parks on a wait key; an answer resumes the call.
 - `src/ducks/` — `list_ducks` and `ask_duck` with an owned conversation, depth and timeout.
-- `src/memory/` — `add_memory` and `remove_memory`, which write the duck's memory document.
+- `src/memory/` — `remember`, `list_memories`, `edit_memory` and `forget`, which read and write the duck's memory document.
 - `src/save/` — `save_surface` and `save_message` through a chosen target.
 - `src/mcp/` — one capability per connected server as `mcp:<server>`, its tools wrapped with their schemas.
 - Each module has one test beside it: the tools it registers, the prompt section it adds, and the one behavior it owns.

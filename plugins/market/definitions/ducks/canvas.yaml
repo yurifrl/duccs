@@ -8,6 +8,7 @@ color: "#6b4a86"
 instructions: "Rebuild the room's page from the thread: components only, never a summary."
 replyStyle: "I'll rebuild the page on the next pass."
 capabilities:
+  - memory
   - blocks
   - id: canvas
     config:

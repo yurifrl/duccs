@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 
 import { openDocumentStore } from "../storage/documents"
 import { duckSpec, scriptedEngine } from "../testing"
-import { buildSections, joinSections } from "./prompt"
+import { buildSections, joinSections, REPLY_RULES, SILENT_REPLY, spokenParts } from "./prompt"
 import { openDuckRegistry, type DuckRegistry } from "./registry"
 import { conversationFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
 import { isPassingProviderError } from "./session"
@@ -121,6 +121,26 @@ describe("prompt assembly", () => {
     const text = joinSections([...sections].reverse())
     expect(text.indexOf("Second.")).toBeLessThan(text.indexOf("Third."))
     expect(text.indexOf("Third.")).toBeGreaterThan(0)
+  })
+})
+
+describe("deciding whether to reply", () => {
+  test("every duck is told the reply rules and the reply that means silence", () => {
+    const [base] = buildSections({ spec: duckSpec(), memories: [], capabilities: [], skills: [] })
+
+    expect(base?.text).toContain(REPLY_RULES)
+    expect(REPLY_RULES).toContain(SILENT_REPLY)
+  })
+
+  test("the silent reply is dropped, and anything else the turn wrote is kept", () => {
+    expect(spokenParts([{ type: "text", text: ` ${SILENT_REPLY}\n` }])).toEqual([])
+    expect(spokenParts([{ type: "text", text: `I will stay ${SILENT_REPLY} on this` }])).toHaveLength(1)
+    expect(
+      spokenParts([
+        { type: "text", text: "Here." },
+        { type: "text", text: SILENT_REPLY },
+      ]),
+    ).toEqual([{ type: "text", text: "Here." }])
   })
 })
 

@@ -51,6 +51,7 @@ export function Composer({
   /** The home folder the core named, so a file ref reads as `~/…` (§7). */
   home,
   dock,
+  status,
 }: {
   /** The text as the caller holds it. */
   value: string
@@ -67,6 +68,8 @@ export function Composer({
   home?: string
   /** The watch list, docked above the input (§6). */
   dock?: ReactNode
+  /** What is happening in the channel right now, kept in view over the input: who is thinking. */
+  status?: ReactNode
 }) {
   const area = useRef<TamaguiElement | null>(null)
   const [caret, setCaret] = useState(0)
@@ -181,12 +184,13 @@ export function Composer({
       width="100%"
       maxWidth={900}
       marginHorizontal="auto"
-      paddingTop={14}
+      paddingTop={status === undefined ? 14 : 4}
       paddingBottom={18}
       style={{
         background: palette.paper,
       }}
     >
+      {status ?? null}
       {dock ?? null}
 
       <View

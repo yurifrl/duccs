@@ -287,6 +287,37 @@ export function openMock(
     commitMessage(message(roomId, duckId, parts), true)
   }
 
+  /** Runs something a breath later, unless the transport closed first. */
+  const later = (ms: number, run: () => void): void => {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      if (!closed) run()
+    }, ms)
+    timers.add(timer)
+  }
+
+  /**
+   * A message's path (§4): every duck that sees the channel reads it and thinks at once; the
+   * first answers and the rest stay silent, each leaving a little after the one before.
+   */
+  const simulateRead = (roomId: string): void => {
+    const readers = ducks().filter(
+      (duck) => roomBody(roomId)?.duckIds.includes(duck.id) === true && !duck.blind,
+    )
+    readers.forEach((duck, index) => {
+      const turnId = `turn-${++counter}`
+      const edge = (state: "started" | "settled"): void =>
+        onEvent({ v: WIRE_VERSION, type: "turn", payload: { roomId, duckId: duck.id, turnId, state } })
+      edge("started")
+      later(900 + index * 700, () => {
+        edge("settled")
+        if (index === 0) {
+          commitMessage(message(roomId, duck.id, [{ type: "text", text: "That one is mine. What did you expect it to do?" }]), true)
+        }
+      })
+    })
+  }
+
   /**
    * The watcher's path (§4): an edit card now, the marks each tab's cursor
    * moves to, and the duck's answer — stats, then code — a breath later.
@@ -458,6 +489,7 @@ export function openMock(
       if (post.refs !== undefined) posted.refs = post.refs
       // The post lands with the marks it raises, in the same patch (§4).
       commitMessage(posted, true)
+      if (post.threadRoot === undefined) simulateRead(room.id)
       return { ok: true, payload: null }
     },
     "duck.save": (save) => {

@@ -29,6 +29,7 @@ import type { TurnRef } from "./parts"
 import type { TurnQueue } from "./queue"
 import type { DuckRegistry } from "./registry"
 import { type DuckCatalog, parseConversation, type ResolvedDuck, resolveDuck } from "./resolve"
+import { spokenParts } from "./prompt"
 import type { ToolPipeline } from "./tool-pipeline"
 
 /**
@@ -207,7 +208,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       })
     }
     try {
-      const parts =
+      const written =
         resolved.driver === "model"
           ? await runModelTurn(request, resolved, (id) => {
               open = id
@@ -217,7 +218,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
               open = id
               edge("started")
             })
-      if (!scratch) await postParts(request, spec, parts, resolved.conversationId)
+      // A duck that read the message and chose to stay silent posts nothing, and that is not
+      // a turn that failed to answer: the room is told nothing either way.
+      const parts = spokenParts(written)
+      const silent = written.length > 0 && parts.length === 0
+      if (!scratch && !silent) await postParts(request, spec, parts, resolved.conversationId)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
