@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, type Capability, type Tool } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
-import { type DocsFetch, createDocCache } from "./cache"
+import { type DocsFetch, createDocCache, fetchHtml } from "./cache"
 import { createDocsCapability } from "./index"
 
 const PAGE =
@@ -207,5 +207,36 @@ describe("the docs prompt", () => {
       typeof capability.promptSection === "function" ? capability.promptSection({}) : capability.promptSection
 
     expect(text).toContain("no documentation sources")
+  })
+})
+
+/**
+ * The docs tools' real network call (F14): `fetchHtml` is the sibling that does
+ * pass a policy — redirects followed, a ten-second timeout on the signal — and a
+ * non-2xx answer fails instead of becoming a page.
+ */
+describe("fetchHtml (F14)", () => {
+  test("hands the platform a redirect policy and a timeout, and refuses a non-2xx answer", async () => {
+    const real = globalThis.fetch
+    const inits: Array<RequestInit | undefined> = []
+    globalThis.fetch = ((_url: string, init?: RequestInit) => {
+      inits.push(init)
+      return Promise.resolve(new Response(PAGE, { status: 200 }))
+    }) as typeof fetch
+    try {
+      expect(await fetchHtml("https://docs.example.com/page")).toContain("Configure a source")
+      expect(inits[0]?.redirect).toBe("follow")
+      expect(inits[0]?.signal).toBeInstanceOf(AbortSignal)
+    } finally {
+      globalThis.fetch = real
+    }
+
+    const gone = () => Promise.resolve(new Response("gone", { status: 500 }))
+    globalThis.fetch = gone as unknown as typeof fetch
+    try {
+      await expect(fetchHtml("https://docs.example.com/page")).rejects.toThrow("500")
+    } finally {
+      globalThis.fetch = real
+    }
   })
 })

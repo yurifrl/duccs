@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { EVENT_PAYLOAD_SCHEMAS } from "@duck/contracts"
 
 import { EMPTY_LIVE, addPart, liveTurnOf, liveTurnsIn, partsOf, settle, turnEdge } from "./live"
 
@@ -63,5 +64,24 @@ describe("live turns", () => {
     ])
 
     expect(liveTurnOf(landed, ROOM, DUCK)).toBeUndefined()
+  })
+})
+
+/**
+ * F15: the progress payload is declared twice on this side — here with an
+ * optional `slot`, and in the socket's `LIVE_PART` — while the contract requires
+ * one. This pins the drift: a slot-less part is accepted and appended, and the
+ * contract's own schema refuses the same object.
+ */
+describe("the progress shape (F15)", () => {
+  test("accepts a part the contract refuses, and appends it when no slot is named", () => {
+    const payload = { roomId: ROOM, duckId: DUCK, turnId: TURN, part: text("half written") }
+
+    expect(EVENT_PAYLOAD_SCHEMAS.progress.safeParse(payload).success).toBe(false)
+
+    const live = addPart(EMPTY_LIVE, payload, 10)
+    const turn = liveTurnOf(live, ROOM, DUCK)
+    expect(turn?.parts).toHaveLength(1)
+    expect(partsOf(turn!)).toEqual([text("half written")])
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { WIRE_VERSION, type WireEvent } from "@duck/contracts"
+import { EVENT_PAYLOAD_SCHEMAS, WIRE_VERSION, type WireEvent } from "@duck/contracts"
 
 import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
 
@@ -149,6 +149,81 @@ describe("openLink", () => {
 
     expect(await waiting).toEqual({ ok: true, payload: { matches: [] } })
     expect(pending).toHaveLength(0)
+    link.close()
+  })
+
+  test("a command whose reply never comes keeps waiting, and nothing arms a deadline (F18)", async () => {
+    const { link, sockets, pending } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    let settled: unknown = "still waiting"
+    void link
+      .request("files.search", { roomId: "one-pass", query: "ma" })
+      .then((answer) => (settled = answer))
+
+    // A deadline would be a timer on the link's own seam; with the socket open
+    // the only thing that arms one is a lost connection, so nothing is pending.
+    expect(pending).toHaveLength(0)
+    await Promise.resolve()
+    expect(settled).toBe("still waiting")
+
+    link.close()
+    expect(await link.request("files.search", { roomId: "one-pass", query: "ma" })).toMatchObject({
+      ok: false,
+      error: { code: "offline" },
+    })
+  })
+
+  test("a live part with no slot is delivered, though the contract requires one (F15)", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    const payload = {
+      roomId: "room_1",
+      duckId: "loop",
+      turnId: "turn_1",
+      part: { type: "text", text: "half written" },
+    }
+    socket.deliver({ v: WIRE_VERSION, type: "progress", id: "p1", payload })
+
+    expect(EVENT_PAYLOAD_SCHEMAS.progress.safeParse(payload).success).toBe(false)
+    expect(events).toHaveLength(1)
+    expect(events[0]?.type).toBe("progress")
+    expect((events[0]?.payload as { slot?: number }).slot).toBeUndefined()
+    link.close()
+  })
+
+  test("a live part keyed by the duck's conversation id is re-mapped to room and duck (F15)", () => {
+    const { link, sockets, events } = harness()
+    const socket = sockets[0]!
+    socket.open()
+
+    socket.deliver({
+      v: WIRE_VERSION,
+      type: "progress",
+      id: "p2",
+      payload: {
+        conversationId: "room_1#loop",
+        slot: 0,
+        part: { type: "text", text: "half written" },
+      },
+    })
+
+    expect(events).toHaveLength(1)
+    // The old shape is rebuilt from the conversation id alone, so whatever slot
+    // the frame carried is dropped and the part appends.
+    const delivered = events[0]?.payload as {
+      roomId?: string
+      duckId?: string
+      turnId?: string
+      slot?: number
+    }
+    expect(delivered.roomId).toBe("room_1")
+    expect(delivered.duckId).toBe("loop")
+    expect(delivered.turnId).toBe("room_1#loop")
+    expect(delivered.slot).toBeUndefined()
     link.close()
   })
 })

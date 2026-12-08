@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { fakePageCore } from "../html/testing"
+import { fetchText } from "./site"
 import { createSitePages } from "./site-pages"
 import { siteCore } from "./testing"
 
@@ -68,5 +69,28 @@ describe("site_pages", () => {
     await expect(createSitePages(async () => "").execute({}, core.context())).rejects.toThrow(
       "no website capability",
     )
+  })
+})
+
+/**
+ * The website tools' real network call (F14): `fetchText` hands the platform a
+ * bare `fetch(url)` — no timeout, no redirect policy — while the docs tools'
+ * sibling passes both. Pinning the call shape is what a fix has to change.
+ */
+describe("fetchText (F14)", () => {
+  test("asks the network with no timeout and no redirect policy", async () => {
+    const real = globalThis.fetch
+    const inits: Array<RequestInit | undefined> = []
+    globalThis.fetch = ((_url: string, init?: RequestInit) => {
+      inits.push(init)
+      return Promise.resolve(new Response("page", { status: 200 }))
+    }) as typeof fetch
+    try {
+      expect(await fetchText("https://walk.example/docs/walk")).toBe("page")
+      // A bare call: nothing to abort it, and no word on how a redirect is treated.
+      expect(inits).toEqual([undefined])
+    } finally {
+      globalThis.fetch = real
+    }
   })
 })

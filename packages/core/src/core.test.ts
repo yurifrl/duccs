@@ -833,3 +833,48 @@ describe("core", () => {
     })
   })
 })
+
+/**
+ * The limits a duck's sheet carries (F12): most of them are read by nobody. The
+ * turn's timeout is enforced by the code driver alone, and the budget and the
+ * compaction budget have no consumer at all. These cases pin what a model turn
+ * actually does with them, so a fix that starts enforcing one has to change them.
+ */
+describe("a duck's limits (F12)", () => {
+  test("a model turn outlives turnTimeoutMs and runs with no budget, and still settles", async () => {
+    const base = scriptedEngine()
+    const engine: ScriptedEngine = {
+      ...base,
+      async submit(conversationId, input, ref) {
+        // A turn that takes 150 ms against a 10 ms limit: nothing cuts it short.
+        await Bun.sleep(150)
+        await base.submit(conversationId, input, ref)
+      },
+    }
+    const core = await coreFor(project(), { engine })
+    const limits = duckSpec().limits
+    const spec = await core.registry.save(
+      duckSpec({
+        id: "slow",
+        name: "Slow Duck",
+        driver: "model",
+        limits: { ...limits, turnTimeoutMs: 10, budgetUsd: 0 },
+      }),
+    )
+    const room = await core.rooms.create({ name: "Hall", duckIds: [spec.spec.id] })
+
+    await core.wake({
+      kind: "call",
+      id: "wake_1",
+      roomId: room.id,
+      duckId: spec.spec.id,
+      input: "take your time",
+    })
+
+    expect(engine.turns).toHaveLength(1)
+    const messages: Message[] = await core.roomLog.messages(room.id)
+    expect(messages.find((message) => message.author === spec.spec.id)?.parts).toEqual([
+      { type: "text", text: "ok" },
+    ])
+  })
+})

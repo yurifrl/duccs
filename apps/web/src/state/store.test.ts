@@ -148,4 +148,14 @@ describe("store", () => {
     expect([...unreadOfRoom(store, "one-pass").keys()]).toEqual(["one-pass-files"])
     expect(unreadOfRoom(store, "other").size).toBe(0)
   })
+
+  test("an invalid body is still held in the store, and only skipped when read (F18)", () => {
+    const broken: DocumentEnvelope = { kind: "room", id: "broken", version: 1, body: { id: "x" } }
+    const store = applySnapshot(snap(broken))
+
+    // Nothing is dropped and nothing is reported: the document stays, every
+    // reader steps over it, and no caller learns a body it could not use arrived.
+    expect(store.documents.get(keyOf("room", "broken"))).toBe(broken)
+    expect(rooms(store)).toHaveLength(0)
+  })
 })
