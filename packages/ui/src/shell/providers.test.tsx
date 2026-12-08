@@ -201,6 +201,8 @@ describe("duck sheet model row", () => {
       capabilities: [],
       tabNames: {},
       caresAbout: [],
+      wakesOnDucks: false,
+      wakesDucks: false,
       routines: [],
       limits: {
         maxTurns: 8,

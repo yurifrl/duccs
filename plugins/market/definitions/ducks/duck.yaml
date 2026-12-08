@@ -15,5 +15,6 @@ capabilities:
   - memory
   - blocks
   - workspace
+wakesOnDucks: true
 caresAbout:
   - "**/*"

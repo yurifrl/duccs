@@ -22,6 +22,8 @@ const draft: DuckDraft = {
   capabilities: [],
   tabNames: {},
   caresAbout: [],
+  wakesOnDucks: false,
+  wakesDucks: false,
   routines: [],
   limits: {
     maxTurns: 12,

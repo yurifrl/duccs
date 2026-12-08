@@ -92,6 +92,16 @@ export const DuckSpecSchema = z.object({
    */
   enabled: z.boolean().optional(),
   /**
+   * Whether the duck wakes when another duck speaks in the channel (§3, §4). Left out means no: a
+   * duck answers the person, and hears the other ducks only once it is told to.
+   */
+  wakesOnDucks: z.boolean().optional(),
+  /**
+   * Whether what this duck posts may wake the ducks that listen for others (§3, §4). Left out means
+   * no. The file duck sets it, which is how a save reaches the ducks that listen.
+   */
+  wakesDucks: z.boolean().optional(),
+  /**
    * The driver that runs this duck, for a duck that is code rather than a model: the file watcher
    * names its own. A duck without one runs on the driver its model's provider names (§3).
    */
@@ -133,6 +143,8 @@ export const DuckDefinitionSchema = z
     description: z.string().default(""),
     color: z.string().default("#6b7a8f"),
     enabled: z.boolean().optional(),
+    wakesOnDucks: z.boolean().optional(),
+    wakesDucks: z.boolean().optional(),
     driver: z.string().min(1).optional(),
     instructions: z.string(),
     replyStyle: z.string().optional(),
@@ -287,4 +299,16 @@ export function isSystem(spec: Pick<DuckSpec, "origin">): boolean {
  */
 export function isEnabled(spec: Pick<DuckSpec, "enabled" | "origin">): boolean {
   return isSystem(spec) || spec.enabled !== false
+}
+
+/**
+ * Whether one duck wakes on what another posts (§3, §4): the listener asked to hear other ducks,
+ * and the speaker lets its messages wake them. Both are off until set, so ducks do not answer each
+ * other by default. This is the one rule; a save is the file duck speaking.
+ */
+export function hearsDuck(
+  listener: Pick<DuckSpec, "id" | "wakesOnDucks">,
+  speaker: Pick<DuckSpec, "id" | "wakesDucks">,
+): boolean {
+  return listener.id !== speaker.id && listener.wakesOnDucks === true && speaker.wakesDucks === true
 }

@@ -47,6 +47,9 @@ export type DuckDraft = {
   /** What the duck calls the tabs it opens, by tab type; an empty name is left to the duck (§6). */
   tabNames: Record<string, string>
   caresAbout: string[]
+  /** Whether it wakes on other ducks' messages, and whether its own may wake them (§4); both off unless set. */
+  wakesOnDucks: boolean
+  wakesDucks: boolean
   routines: Routine[]
   limits: DuckLimits
 }
@@ -229,11 +232,6 @@ function Section({ kicker, children }: { kicker: string; children: ReactNode }) 
 
 /** The pattern that means "any file a channel watches". */
 const ANY_FILE = "**/*"
-
-/** Whether a duck answers a file change at all (§4): it does when it names any pattern. */
-export function reactsToFiles(caresAbout: readonly string[]): boolean {
-  return caresAbout.length > 0
-}
 
 /** The file types a duck is narrowed to, read back from its patterns; none means every type. */
 export function fileTypesOf(caresAbout: readonly string[]): string[] {
@@ -1407,14 +1405,21 @@ export function DuckSheet(props: DuckSheetProps) {
       body: (
         <>
           <Check
-            label="reacts to file changes"
-            note="when a file a channel watches is saved, this duck answers in that channel; which files are watched is set in the channel, not here"
-            on={reactsToFiles(draft.caresAbout)}
+            label="wakes on other ducks' messages"
+            note="when another duck that allows it posts in the channel, this duck answers too; the file duck's card for a saved file is one such message. Off, it answers only you"
+            on={draft.wakesOnDucks === true}
             disabled={busy}
-            onToggle={() => onChange({ caresAbout: reactsToFiles(draft.caresAbout) ? [] : [ANY_FILE] })}
+            onToggle={() => onChange({ wakesOnDucks: draft.wakesOnDucks !== true })}
           />
-          {reactsToFiles(draft.caresAbout) ? (
-            <Field label="only these file types" hint="extensions, separated by spaces or commas — leave empty for every type">
+          <Check
+            label="its messages may wake other ducks"
+            note="the ducks that wake on other ducks' messages answer what this duck posts"
+            on={draft.wakesDucks === true}
+            disabled={busy}
+            onToggle={() => onChange({ wakesDucks: draft.wakesDucks !== true })}
+          />
+          {draft.wakesOnDucks === true ? (
+            <Field label="only these file types" hint="for saved files: extensions, separated by spaces or commas — leave empty for every type">
               <TextArea
                 aria-label="file types this duck reacts to"
                 value={typesText ?? fileTypesOf(draft.caresAbout).join(", ")}

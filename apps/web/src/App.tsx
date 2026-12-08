@@ -126,8 +126,10 @@ const BLANK: DuckDraft = {
   // A new duck keeps memories; the sheet can switch that off.
   capabilities: [{ id: "memory", config: {} }],
   tabNames: {},
-  // A new duck answers the file changes of the channels it is in; the sheet can switch that off.
-  caresAbout: ["**/*"],
+  caresAbout: [],
+  // A new duck answers you and no other duck; the sheet can switch either on.
+  wakesOnDucks: false,
+  wakesDucks: false,
   routines: [],
   limits: {
     maxTurns: 8,
@@ -291,6 +293,8 @@ function draftOf(spec: DuckSpec | undefined): DuckDraft {
     })),
     tabNames: { ...spec.tabs.names },
     caresAbout: [...spec.caresAbout],
+    wakesOnDucks: spec.wakesOnDucks === true,
+    wakesDucks: spec.wakesDucks === true,
     routines: spec.routines.map((routine) => ({ ...routine })),
     limits: { ...spec.limits, compaction: { ...spec.limits.compaction } },
   }
@@ -327,6 +331,8 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
       config: capability.config,
     })),
     caresAbout: [...draft.caresAbout],
+    ...(draft.wakesOnDucks ? { wakesOnDucks: true } : {}),
+    ...(draft.wakesDucks ? { wakesDucks: true } : {}),
     routines: draft.routines.map((routine) => ({ ...routine })),
     tabs: {
       names: Object.fromEntries(

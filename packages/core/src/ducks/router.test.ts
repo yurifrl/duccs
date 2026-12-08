@@ -9,10 +9,19 @@ import { describe, expect, test } from "bun:test"
 
 import { duckSpec } from "../testing"
 import { createTurnQueue } from "./queue"
-import { matches, routeEvent, routeWakes } from "./router"
+import { matches, routeEvent, routeSpoken, routeWakes } from "./router"
 
 const ROOM: Room = { id: "room_1", name: "Hall", duckIds: [], fanOutPerSave: 4 }
 const WATCH = { roomId: "room_1", paths: ["src/**"] }
+
+/** The duck that draws the card for a save; its messages may wake the ducks that listen. */
+const FILE_DUCK = duckSpec({
+  id: "watcher",
+  name: "watcher",
+  driver: "watcher",
+  wakesDucks: true,
+  capabilities: [{ id: "files.watch", config: {} }],
+})
 
 function message(author: string, text: string): Message {
   return { id: `msg_${author}`, roomId: ROOM.id, author, at: 1, parts: [{ type: "text", text }] }
@@ -82,10 +91,14 @@ describe("routing an event", () => {
     ).toEqual([])
   })
 
-  test("a file change reaches only the ducks whose patterns cover it", () => {
+  test("a save reaches the ducks that listen for other ducks, narrowed by the files they name", () => {
     const specs = [
-      duckSpec({ id: "srcs", caresAbout: ["src/**"] }),
-      duckSpec({ id: "docs", caresAbout: ["docs/*.md"] }),
+      FILE_DUCK,
+      duckSpec({ id: "srcs", wakesOnDucks: true, caresAbout: ["src/**"] }),
+      duckSpec({ id: "docs", wakesOnDucks: true, caresAbout: ["docs/*.md"] }),
+      duckSpec({ id: "any", wakesOnDucks: true }),
+      // It names the file but never asked to hear other ducks: the default is no.
+      duckSpec({ id: "deaf", caresAbout: ["src/**"] }),
     ]
 
     const wakes = routeEvent({
@@ -95,7 +108,39 @@ describe("routing an event", () => {
       watch: WATCH,
     })
 
-    expect(wakes.map((wake) => wake.duckId)).toEqual(["srcs"])
+    expect(wakes.map((wake) => wake.duckId)).toEqual(["srcs", "any"])
+  })
+
+  test("a save wakes nobody when the file duck does not let its messages wake others", () => {
+    const wakes = routeEvent({
+      event: { kind: "file", id: "e1", roomId: ROOM.id, change: change("src/a.ts") },
+      room: ROOM,
+      specs: [{ ...FILE_DUCK, wakesDucks: false }, duckSpec({ id: "srcs", wakesOnDucks: true })],
+      watch: WATCH,
+    })
+
+    expect(wakes).toEqual([])
+  })
+
+  test("what a duck says wakes the ducks that listen, when the speaker allows it, and tells them what was said", () => {
+    const speaker = duckSpec({ id: "a", name: "Ada", wakesDucks: true })
+    const specs = [
+      speaker,
+      duckSpec({ id: "b", name: "Bo", wakesOnDucks: true }),
+      duckSpec({ id: "c", name: "Cy" }),
+    ]
+
+    const heard = routeSpoken({ speaker, text: "the loop is fine", specs, chain: ["a"] })
+
+    expect(heard.map((wake) => wake.duckId)).toEqual(["b"])
+    expect(heard[0]?.input).toBe("Ada said:\n\nthe loop is fine")
+    // A speaker that does not allow it wakes nobody, and neither does a chain at its depth.
+    expect(routeSpoken({ speaker: { ...speaker, wakesDucks: false }, text: "x", specs, chain: ["a"] })).toEqual([])
+    expect(
+      routeSpoken({ speaker, text: "x", specs, chain: Array.from({ length: MAX_WAKE_DEPTH }, () => "a") }),
+    ).toEqual([])
+    // A duck already in the chain is not woken again, so two ducks cannot answer each other forever.
+    expect(routeSpoken({ speaker, text: "x", specs, chain: ["b", "a"] })).toEqual([])
   })
 
   test("a watched file the room never listed does not reach a duck", () => {
@@ -113,8 +158,10 @@ describe("routing an event", () => {
       event: { kind: "file", id: "e1", roomId: ROOM.id, change: change("src/b.ts") },
       room: ROOM,
       specs: [
+        FILE_DUCK,
         duckSpec({
           id: "routine-duck",
+          wakesOnDucks: true,
           routines: [{ id: "r1", name: "watch src", on: { kind: "file", pattern: "src/**" }, instruction: "look" }],
         }),
       ],
@@ -135,9 +182,12 @@ describe("routing an event", () => {
   })
 
   test("one save starts no more ducks than the room allows", () => {
-    const specs = Array.from({ length: 6 }, (_, index) =>
-      duckSpec({ id: `d${index}`, name: `d${index}`, caresAbout: ["src/**"] }),
-    )
+    const specs = [
+      FILE_DUCK,
+      ...Array.from({ length: 6 }, (_, index) =>
+        duckSpec({ id: `d${index}`, name: `d${index}`, wakesOnDucks: true, caresAbout: ["src/**"] }),
+      ),
+    ]
 
     const wakes = routeEvent({
       event: { kind: "file", id: "e1", roomId: ROOM.id, change: change("src/a.ts") },

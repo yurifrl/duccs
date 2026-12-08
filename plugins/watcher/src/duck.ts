@@ -61,6 +61,8 @@ export const watcherDuck: DuckSpec = {
     "Turn the change record you are given into its edit card. Post nothing else; you are a code duck " +
     "and you spend no tokens.",
   blind: true,
+  // A save reaches the ducks that listen for others because this duck lets its cards wake them (§4).
+  wakesDucks: true,
   skills: [],
   capabilities: [{ id: "files.watch", config: {} }],
   caresAbout: ["**/*"],

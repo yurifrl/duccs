@@ -217,6 +217,7 @@ const SPEC = {
   blind: false,
   skills: [],
   capabilities: [],
+  wakesOnDucks: true,
   caresAbout: ["**/*"],
   routines: [],
   tabs: { names: {} },

@@ -43,7 +43,7 @@ import { type ClientHub, createClientHub, type SnapshotPayload } from "./client/
 import { createTurnClock, type TurnClock } from "./ducks/clock"
 import { type ChangeContext, turnInput } from "./ducks/input"
 
-import { messageText } from "./ducks/parts"
+import { messageText, partText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
 import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
@@ -54,7 +54,7 @@ import {
   parseConversation,
   resolveDuck,
 } from "./ducks/resolve"
-import { type RoutedWake, routeEvent, routeWakes } from "./ducks/router"
+import { type RoutedWake, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
 import { createDuckSession, type DuckSession } from "./ducks/session"
 import { openSystemDucks } from "./ducks/system"
 import { createToolPipeline } from "./ducks/tool-pipeline"
@@ -583,6 +583,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           ...report.timings,
         })
         for (const extra of report.wakes) await fire(event, room, specs, next, extra, startedAt)
+        // What the duck said reaches the ducks that listen for others, when it allows that (§4).
+        const said = report.parts.map(partText).filter((text) => text !== "").join("\n")
+        if (said !== "") {
+          const heard = routeSpoken({ speaker: spec, text: said, specs, chain: next })
+          for (const listener of heard) await fire(event, room, specs, next, listener, startedAt)
+        }
       }
     }
 
@@ -1129,7 +1135,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
 /** The text a hook asked its target to carry, when the target came from a hook (§2). */
 function askedText(target: RoutedWake | WakeRequest): string | undefined {
-  return "why" in target ? undefined : target.input
+  return target.input
 }
 
 /** What a `duck.wake` handler answered, as the reaction record keeps it (§2, §8). */
