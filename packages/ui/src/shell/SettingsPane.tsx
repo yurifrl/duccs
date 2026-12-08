@@ -8,7 +8,7 @@ import type {
 import { useEffect, useState, type ReactNode } from "react"
 import { Input, Text, TextArea, View } from "tamagui"
 
-import { palette } from "../theme"
+import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
 import { pressable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
 
@@ -231,6 +231,29 @@ function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: (
   )
 }
 
+/** How the app looks on this device: it follows the system unless told otherwise. Applies at once. */
+function LookSection() {
+  const [choice, setChoice] = useState<ModeChoice>(readModeChoice)
+  return (
+    <Section kicker="look" note="Light or dark, on this device. System follows what the computer is set to.">
+      <View flexDirection="row" gap={6} role="group" aria-label="look">
+        {MODE_CHOICES.map((option) => (
+          <ChipButton
+            key={option}
+            label={option}
+            on={option === choice}
+            onPress={() => {
+              applyModeChoice(option)
+              setChoice(option)
+            }}
+            disabled={false}
+          />
+        ))}
+      </View>
+    </Section>
+  )
+}
+
 /**
  * The settings page (§11): the whole settings document, written whole. A key is
  * the one thing the document never carries, so it travels beside it, and the
@@ -259,6 +282,7 @@ export function SettingsPane({ settings, models, capabilities, targets, busy, on
           settings have not been read yet
         </Text>
         <PrimaryButton label="load settings" onPress={onLoad} disabled={busy} />
+        <LookSection />
       </View>
     )
   }
@@ -334,6 +358,8 @@ export function SettingsPane({ settings, models, capabilities, targets, busy, on
         What every duck inherits: providers, the default model, capability defaults, MCP servers and the folders a save
         writes into.
       </Text>
+
+      <LookSection />
 
       <Section
         kicker="providers"

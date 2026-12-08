@@ -10,12 +10,16 @@ export {
   paletteCss,
   modes,
   currentMode,
+  readModeChoice,
+  applyModeChoice,
+  MODE_CHOICES,
   FAMILY,
   marks,
   tokens,
   tamaguiConfig,
   type AppConfig,
   type Mode,
+  type ModeChoice,
   type PaletteKey,
 } from "./theme"
 export { UiProvider } from "./provider"

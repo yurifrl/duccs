@@ -1,7 +1,10 @@
 import type { ReactNode } from "react"
 import { TamaguiProvider } from "tamagui"
 
-import { paletteCss, tamaguiConfig } from "./theme"
+import { applyModeChoice, paletteCss, readModeChoice, tamaguiConfig } from "./theme"
+
+/** The stored look goes on before the first paint, so the page never flashes the other mode. */
+applyModeChoice(readModeChoice())
 
 /** Mounts the one configuration; every app that shows a component mounts this once. */
 export function UiProvider({ children }: { children: ReactNode }) {

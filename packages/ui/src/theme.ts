@@ -168,6 +168,38 @@ export const paletteCss =
   `@media (prefers-color-scheme: light){:root:not([data-mode="dark"]){color-scheme:light;${declarations("light")}}}` +
   `:root[data-mode="light"]{color-scheme:light;${declarations("light")}}`
 
+/** What the person asked for: a mode, or whatever the system is in. */
+export type ModeChoice = "system" | Mode
+
+export const MODE_CHOICES: readonly ModeChoice[] = ["system", "light", "dark"]
+
+/** Where the choice is kept: on this device, since a look belongs to a screen and not to a project. */
+const MODE_STORE = "duck.mode"
+
+/** The stored choice; `system` when nothing was chosen or nothing can be read. */
+export function readModeChoice(): ModeChoice {
+  try {
+    const stored = globalThis.localStorage?.getItem(MODE_STORE)
+    return stored === "light" || stored === "dark" ? stored : "system"
+  } catch {
+    return "system"
+  }
+}
+
+/** Puts a choice on screen and remembers it: `data-mode` on the root is what `paletteCss` reads. */
+export function applyModeChoice(choice: ModeChoice): void {
+  if (typeof document !== "undefined") {
+    if (choice === "system") delete document.documentElement.dataset.mode
+    else document.documentElement.dataset.mode = choice
+  }
+  try {
+    if (choice === "system") globalThis.localStorage?.removeItem(MODE_STORE)
+    else globalThis.localStorage?.setItem(MODE_STORE, choice)
+  } catch {
+    // A device that refuses storage still shows the choice until the page closes.
+  }
+}
+
 /** The mode on screen right now, as the stylesheet above resolves it. */
 export function currentMode(): Mode {
   if (typeof document === "undefined") return "dark"
