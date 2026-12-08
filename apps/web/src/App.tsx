@@ -39,6 +39,8 @@ import {
   type FindSurfaceFn,
   InlineSurface,
   LibraryPane,
+  marketCountsOf,
+  type MarketListKind,
   MarketPane,
   type MessageAuthorView,
   Message as MessageRow,
@@ -59,6 +61,7 @@ import {
   type TabStatus,
   TabStrip,
   Text,
+  THREAD_PANEL_WIDTH,
   ThreadPanel,
   type ThreadReply,
   type Tint,
@@ -358,6 +361,7 @@ export function App() {
   const [marketEntries, setMarketEntries] = useState<readonly MarketEntry[]>([])
   const [marketError, setMarketError] = useState<string | undefined>(undefined)
   const [marketInspection, setMarketInspection] = useState<MarketInspection | undefined>(undefined)
+  const [marketKind, setMarketKind] = useState<MarketListKind>("duck")
   const [workshop, setWorkshop] = useState<{ duckId: string } | undefined>(undefined)
   const [workshopResolved, setWorkshopResolved] = useState<ResolvedPrompt | undefined>(undefined)
   const [workshopChanges, setWorkshopChanges] = useState<ChangeRecord[]>([])
@@ -821,6 +825,9 @@ export function App() {
       }
     })
 
+  // The thread docks in the channel's fourth column, so it only exists while the channel is shown.
+  const threadOpen = threadRoot !== undefined && section === "channels" && room !== undefined
+
   const files = watched.map((path) => ({
     path,
     dir: shortPath(dirOf(path), home),
@@ -869,7 +876,11 @@ export function App() {
   return (
     <View
       display="grid"
-      gridTemplateColumns="48px 244px minmax(0,1fr)"
+      gridTemplateColumns={
+        threadOpen
+          ? `48px 244px minmax(0,1fr) ${THREAD_PANEL_WIDTH}px`
+          : "48px 244px minmax(0,1fr)"
+      }
       minHeight="100vh"
       backgroundColor={palette.paper}
     >
@@ -885,6 +896,9 @@ export function App() {
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
         onToggleDuck={toggleEnabled}
+        marketKind={marketKind}
+        marketCounts={marketCountsOf(marketEntries)}
+        onMarketKind={setMarketKind}
       />
 
       <View
@@ -938,6 +952,7 @@ export function App() {
         ) : section === "market" ? (
           <MarketPane
             entries={marketEntries}
+            kind={marketKind}
             installedDuckIds={allDucks.map((d) => d.id)}
             skills={skillsOf(store)}
             busy={marketBusy}
@@ -1226,22 +1241,24 @@ export function App() {
                 })()
               )}
             </View>
-            <ChannelDucks
-              members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
-              available={channelDucks.filter(
-                (duck) => !duck.system && !room.duckIds.includes(duck.id),
-              )}
-              onAdd={(duckId) => void setInChannel(duckId, true)}
-              onRemove={(duckId) => void setInChannel(duckId, false)}
-              onOpen={openDuck}
-              pageTop={PAGE_TOP}
-            />
+            {threadOpen ? null : (
+              <ChannelDucks
+                members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
+                available={channelDucks.filter(
+                  (duck) => !duck.system && !room.duckIds.includes(duck.id),
+                )}
+                onAdd={(duckId) => void setInChannel(duckId, true)}
+                onRemove={(duckId) => void setInChannel(duckId, false)}
+                onOpen={openDuck}
+                pageTop={PAGE_TOP}
+              />
+            )}
           </View>
         )}
       </View>
 
       <ThreadPanel
-        open={threadRoot !== undefined}
+        open={threadOpen}
         parent={
           threadRoot === undefined
             ? undefined

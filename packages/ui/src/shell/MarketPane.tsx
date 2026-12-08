@@ -1,13 +1,20 @@
 import type { InstalledSkill, MarketEntry, MarketInspection, MarketQuery, MarketTarget } from "@duck/contracts"
+import type { ReactNode } from "react"
 import { useEffect, useRef, useState } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { Avatar } from "./Avatar"
+import { MARKET_FILTER_TIERS, type MarketListKind, type MarketTierFilter } from "./market"
 import { pressable } from "./pressable"
+import { Segmented } from "./Segmented"
 
 export type MarketPaneProps = {
   entries: readonly MarketEntry[]
+  /** The kind the sidebar picked: this pane lists one kind at a time (§9). */
+  kind: MarketListKind
+  /** The tier the filter starts on; the pane owns the choice from then on. */
+  initialTier?: MarketTierFilter
   installedDuckIds: readonly string[]
   skills: readonly InstalledSkill[]
   busy: boolean
@@ -204,6 +211,23 @@ function AddButton({
   )
 }
 
+/** The rows under a section head: two columns, each row keeping its own bottom rule. */
+function Rows({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View
+      role="list"
+      aria-label={label}
+      display="grid"
+      gridTemplateColumns="repeat(2, minmax(0, 1fr))"
+      columnGap={24}
+      borderTopWidth={1}
+      borderTopColor={palette.line}
+    >
+      {children}
+    </View>
+  )
+}
+
 /** A section's heading line: what the rows under it are, and how many. */
 function SectionHead({ title, note }: { title: string; note: string }) {
   return (
@@ -225,6 +249,8 @@ function SectionHead({ title, note }: { title: string; note: string }) {
  */
 export function MarketPane({
   entries,
+  kind,
+  initialTier = "all",
   installedDuckIds,
   skills,
   busy,
@@ -236,10 +262,11 @@ export function MarketPane({
   onUninstall,
   onUpdate,
 }: MarketPaneProps) {
-  const [kind, setKind] = useState<"duck" | "skill">("duck")
   const [query, setQuery] = useState("")
   /** The link the person pasted into the source row. */
   const [source, setSource] = useState("")
+  /** The tier the available list is narrowed to; featured entries have their own shelf. */
+  const [tier, setTier] = useState<MarketTierFilter>(initialTier)
   /** The source string the sheet last asked to inspect, so the install knows it. */
   const [inspected, setInspected] = useState("")
   const [dismissed, setDismissed] = useState<string>("")
@@ -259,8 +286,7 @@ export function MarketPane({
     return () => clearTimeout(timer)
   }, [query])
 
-  const ducks = entries.filter((entry) => entry.kind === "duck")
-  const listedSkills = entries.filter((entry) => entry.kind === "skill")
+  const listed = entries.filter((entry) => entry.kind === kind)
 
   const inspectionKey =
     inspection === undefined ? "" : `${inspection.kind}:${inspection.entryId ?? inspection.name}:${inspection.commit}`
@@ -280,35 +306,13 @@ export function MarketPane({
         ? skills.some((skill) => skill.name === entry.id || skill.name === entry.name)
         : false
 
-  const shown = kind === "duck" ? ducks : listedSkills
-  const featured = shown.filter((entry) => entry.tier === "featured" && !added(entry))
-  const yours = shown.filter(added)
-  const available = shown.filter((entry) => !added(entry) && entry.tier !== "featured")
+  const featured = listed.filter((entry) => entry.tier === "featured" && !added(entry))
+  const yours = listed.filter(added)
+  const available = listed.filter(
+    (entry) => !added(entry) && entry.tier !== "featured" && (tier === "all" || entry.tier === tier),
+  )
   /** A pasted address is inspected, not searched for: it names something no row lists yet. */
   const link = /^[\w.-]+\/[\w.-]+$|:\/\/|^git@/.test(query.trim())
-
-  const tab = (next: "duck" | "skill", label: string, count: number) => {
-    const on = kind === next
-    return (
-      <View
-        {...pressable(() => setKind(next), `list ${label}`, on)}
-        flexDirection="row"
-        alignItems="center"
-        gap={6}
-        borderRadius={6}
-        paddingVertical={6}
-        paddingHorizontal={8}
-        backgroundColor={on ? palette.ink : "transparent"}
-      >
-        <Text {...CHIP} fontSize={9} color={on ? palette.paper : palette.faint}>
-          {label}
-        </Text>
-        <Text {...CHIP} fontSize={9} color={on ? palette.paper : palette.faint} opacity={0.7}>
-          {count}
-        </Text>
-      </View>
-    )
-  }
 
   const row = (entry: MarketEntry) => (
     <View
@@ -319,6 +323,7 @@ export function MarketPane({
       gap={12}
       paddingVertical={12}
       paddingHorizontal={2}
+      minWidth={0}
       borderBottomWidth={1}
       borderBottomColor={palette.line}
     >
@@ -354,30 +359,29 @@ export function MarketPane({
 
   return (
     <View flexDirection="column" maxWidth={940} width="100%" paddingBottom={80}>
-      <View
-        flexDirection="row"
-        alignItems="flex-start"
-        justifyContent="space-between"
-        gap={24}
-        borderBottomWidth={1}
-        borderBottomColor={palette.line}
-        paddingBottom={16}
-      >
-        <View flex={1} minWidth={0}>
-          <Text {...KICKER}>marketplace · {kind === "duck" ? "ducks" : "skills"}</Text>
-          <Text role="heading" aria-level={1} display="block" marginTop={7} fontFamily="sans" fontSize={30} lineHeight="33px" fontWeight="600" letterSpacing={-0.45} color={palette.ink}>
+      <View borderBottomWidth={1} borderBottomColor={palette.line} paddingBottom={16}>
+        <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={16}>
+          <Text
+            role="heading"
+            aria-level={1}
+            display="block"
+            flexShrink={1}
+            fontFamily="sans"
+            fontSize={30}
+            lineHeight="33px"
+            fontWeight="600"
+            letterSpacing={-0.45}
+            color={palette.ink}
+          >
             {kind === "duck" ? "Ducks, ready to join." : "Skills teach one thing."}
           </Text>
-          <Text display="block" maxWidth="62ch" marginTop={8} fontSize={12.5} lineHeight="20px" color={palette.muted}>
-            {kind === "duck"
-              ? "A duck is a name, a title, one instruction and what it may do. Adding one puts it in your library; you choose the channels it joins. A duck can also be a YAML file in your duck files folder, which settings names."
-              : "A skill is a small instruction a duck carries: how to read a diff, how to rebuild a canvas. Ducks start empty; a skill is the first thing they know."}
-          </Text>
+          <Segmented label="filter by tier" options={MARKET_FILTER_TIERS} value={tier} onChange={setTier} />
         </View>
-        <View flexDirection="row" gap={4} padding={3} borderWidth={1} borderColor={palette.line} borderRadius={9} backgroundColor={palette.card} flexShrink={0} role="group" aria-label="what to list">
-          {tab("duck", "ducks", ducks.length)}
-          {tab("skill", "skills", listedSkills.length)}
-        </View>
+        <Text display="block" maxWidth="62ch" marginTop={8} fontSize={12.5} lineHeight="20px" color={palette.muted}>
+          {kind === "duck"
+            ? "A duck is a name, a title, one instruction and what it may do. Adding one puts it in your library; you choose the channels it joins. A duck can also be a YAML file in your duck files folder, which settings names."
+            : "A skill is a small instruction a duck carries: how to read a diff, how to rebuild a canvas. Ducks start empty; a skill is the first thing they know."}
+        </Text>
       </View>
 
       <View flexDirection="row" alignItems="center" gap={8} marginTop={16}>
@@ -489,7 +493,7 @@ export function MarketPane({
       {featured.length === 0 ? null : (
         <>
           <SectionHead title="featured" note="picked for you" />
-          <View display="grid" gridTemplateColumns="1fr 1fr" gap={12} role="list" aria-label="featured">
+          <View display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={12} role="list" aria-label="featured">
             {featured.map((entry) => (
               <View
                 key={entry.id}
@@ -536,22 +540,18 @@ export function MarketPane({
       {yours.length === 0 ? null : (
         <>
           <SectionHead title={kind === "duck" ? "in your library" : "your skills"} note={String(yours.length)} />
-          <View role="list" aria-label="already added" borderTopWidth={1} borderTopColor={palette.line}>
-            {yours.map(row)}
-          </View>
+          <Rows label="already added">{yours.map(row)}</Rows>
         </>
       )}
 
       {available.length === 0 ? null : (
         <>
           <SectionHead title="available" note={String(available.length)} />
-          <View role="list" aria-label="available to add" borderTopWidth={1} borderTopColor={palette.line}>
-            {available.map(row)}
-          </View>
+          <Rows label="available to add">{available.map(row)}</Rows>
         </>
       )}
 
-      {shown.length === 0 ? (
+      {listed.length === 0 ? (
         <Text {...EMPTY}>{query.trim() === "" ? "nothing here yet" : "nothing matches that search"}</Text>
       ) : null}
     </View>
