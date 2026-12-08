@@ -164,6 +164,10 @@
         "react": "19.3.1",
         "react-dom": "19.3.1",
       },
+      "peerDependencies": {
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
     },
     "plugins/render-openui": {
       "name": "@duck/plugin-render-openui",
@@ -181,6 +185,9 @@
         "@types/react-dom": "19.3.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
+      },
+      "peerDependencies": {
+        "react": "19.3.1",
       },
     },
     "plugins/save-markdown": {

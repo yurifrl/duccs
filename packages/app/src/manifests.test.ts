@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 
-import { SHARED_MODULE_NAMES } from "@duck/contracts"
 import { repoRoot } from "./compose"
 
 /**
@@ -91,13 +90,10 @@ function specifiersIn(file: string): string[] {
  * What a package runs on (F25): a module it imports at runtime has to be a
  * dependency of its own manifest, because an install that keeps only those is
  * how the package is deployed. A test or a script may name a devDependency,
- * since neither ships. The one exception is a module the web app's import map
- * answers for every plugin view (`SHARED_MODULE_NAMES`): nothing installs it,
- * so nothing may declare it either.
+ * since neither ships.
  */
 describe("the dependencies a package declares (F25)", () => {
   test("every module a package imports is one it declares", () => {
-    const shared = new Set<string>(SHARED_MODULE_NAMES)
     const undeclared = workspacePackages().flatMap((dir) => {
       const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
       const shipped = new Set([
@@ -110,7 +106,7 @@ describe("the dependencies a package declares (F25)", () => {
           .filter((spec) => {
             const name = packageOf(spec)
             if (name.length === 0) return false
-            if (shipped.has(name) || shared.has(spec)) return false
+            if (shipped.has(name)) return false
             return !(development && devDependencies.has(name))
           })
           .map((spec) => `${relative(repoRoot(), file)}: ${spec}`),
