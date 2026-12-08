@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { CoreServices, DuckInput, HarnessTurn, MessagePart } from "@duck/contracts"
 import { z } from "zod"
 
-import { CLAUDE_DRIVER_ID, createClaudeDriver, type RunQuery } from "./driver"
+import { CLAUDE_DRIVER_ID, CLAUDE_MODELS_KEY, createClaudeDriver, type RunQuery } from "./driver"
 
 const INPUT = {
   spec: { id: "loop", limits: { maxTurns: 4, turnTimeoutMs: 5_000 } },
@@ -48,12 +48,20 @@ function fakes(overrides: Partial<HarnessTurn> = {}) {
   return { services, said, calls, state }
 }
 
-/** A run that yields scripted SDK messages and, when asked, calls the duck's first tool. */
-function scripted(seen: Scripted, callTool: boolean, end: Record<string, unknown> = { type: "result", subtype: "success" }): RunQuery {
+/**
+ * A run that yields scripted SDK messages and, when asked, calls the duck's first tool. The session
+ * also answers `supportedModels`, which the driver reads after the turn to learn what the account runs.
+ */
+function scripted(
+  seen: Scripted,
+  callTool: boolean,
+  end: Record<string, unknown> = { type: "result", subtype: "success" },
+  models: { value: string; displayName: string }[] = [],
+): RunQuery {
   return ((params: { prompt: unknown; options: Record<string, unknown> }) => {
     seen.options = params.options
     seen.prompt = params.prompt
-    return (async function* () {
+    const stream = (async function* () {
       yield { type: "system", subtype: "init", session_id: "sess_1" }
       if (callTool) {
         const servers = params.options["mcpServers"] as Record<string, { instance: { _registeredTools: Record<string, { handler: (args: unknown, extra: unknown) => Promise<unknown> }> } }>
@@ -62,6 +70,7 @@ function scripted(seen: Scripted, callTool: boolean, end: Record<string, unknown
       yield { type: "assistant", message: { content: [{ type: "text", text: "What does the loop read first?" }] } }
       yield end
     })()
+    return Object.assign(stream, { supportedModels: async () => models })
   }) as unknown as RunQuery
 }
 
@@ -115,13 +124,24 @@ describe("the Claude agent driver", () => {
     expect(createClaudeDriver(services, run).run(INPUT)).rejects.toThrow("error_max_turns")
   })
 
-  test("names a model only when the duck's spec names a Claude one", async () => {
+  test("names the model the core resolved for the duck", async () => {
     const claude: Scripted = {}
-    await createClaudeDriver(fakes({ model: { provider: "anthropic", model: "claude-haiku-5-5" } }).services, scripted(claude, false)).run(INPUT)
+    await createClaudeDriver(fakes({ model: { provider: "claude", model: "claude-haiku-5-5" } }).services, scripted(claude, false)).run(INPUT)
     expect(claude.options?.["model"]).toBe("claude-haiku-5-5")
+  })
 
+  test("leaves the agent's own default when the duck resolved no model", async () => {
     const other: Scripted = {}
-    await createClaudeDriver(fakes({ model: { provider: "aihub", model: "deepseek" } }).services, scripted(other, false)).run(INPUT)
+    await createClaudeDriver(fakes().services, scripted(other, false)).run(INPUT)
     expect(other.options?.["model"]).toBeUndefined()
+  })
+
+  test("leaves the models the account answered with for the provider list (§3)", async () => {
+    const { services, state } = fakes()
+    const models = [{ value: "claude-opus-5-5", displayName: "Opus 5.5" }]
+
+    await createClaudeDriver(services, scripted({}, false, { type: "result", subtype: "success" }, models)).run(INPUT)
+
+    expect(state.get(CLAUDE_MODELS_KEY)).toEqual([{ id: "claude-opus-5-5", name: "Opus 5.5" }])
   })
 })

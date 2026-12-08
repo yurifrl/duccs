@@ -1,20 +1,23 @@
 import { randomUUID } from "node:crypto"
 
-import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk"
+import { createSdkMcpServer, query, type Query, tool } from "@anthropic-ai/claude-agent-sdk"
 import type { CoreServices, DuckDriver, DuckInput, HarnessTool, HarnessTurn, MessagePart } from "@duck/contracts"
 import type { z } from "zod"
 
-/** The id a duck's `driver` names to run on the Claude agent (§3). */
+/** The id a plugin driver carries for the Claude agent; the `claude` provider names it (§3). */
 export const CLAUDE_DRIVER_ID = "claude-agent"
+
+/**
+ * Where the driver leaves the models the account answered with, so the provider list shows them
+ * without opening a session (§3).
+ */
+export const CLAUDE_MODELS_KEY = "models"
 
 /** The name of the in-process tool server; the SDK exposes each tool as `mcp__<server>__<tool>`. */
 const SERVER = "duck"
 
 /** The SDK's entry point, as a parameter so a test drives the driver with a scripted run. */
 export type RunQuery = typeof query
-
-/** The provider names under which a duck's model id is one the Claude agent takes. */
-const CLAUDE_PROVIDERS: Record<string, true> = { anthropic: true, claude: true }
 
 /**
  * A duck's turn on the Claude Agent SDK (§3, §5).
@@ -56,7 +59,8 @@ export function createClaudeDriver(services: CoreServices, run: RunQuery = query
             abortController: abort,
             ...(work === undefined ? {} : { cwd: work }),
             ...(resume === undefined ? {} : { resume }),
-            ...(modelOf(turn) === undefined ? {} : { model: modelOf(turn) }),
+            // The provider that chose this driver also chose the model; without one the agent's default.
+            ...(turn.model === undefined ? {} : { model: turn.model.model }),
           },
         })
         for await (const message of stream) {
@@ -73,6 +77,7 @@ export function createClaudeDriver(services: CoreServices, run: RunQuery = query
             throw new Error(`the Claude agent ended the turn without an answer (${message.subtype})`)
           }
         }
+        await rememberModels(services, stream)
       } finally {
         clearTimeout(deadline)
       }
@@ -86,9 +91,17 @@ function promptOf(input: DuckInput): string {
   return input.blind || input.digest === "" ? input.instruction : `${input.digest}\n\n${input.instruction}`
 }
 
-/** The duck's model, when its spec names one the Claude agent takes; otherwise the agent's own default. */
-function modelOf(turn: HarnessTurn): string | undefined {
-  return turn.model !== undefined && CLAUDE_PROVIDERS[turn.model.provider] === true ? turn.model.model : undefined
+/**
+ * Leaves the models the account answered with for the provider list, once per turn: what the agent
+ * says it can run is the only honest list, and the next turn costs nothing to read (§3).
+ */
+async function rememberModels(services: CoreServices, session: Query): Promise<void> {
+  const models = await session.supportedModels().catch(() => [])
+  if (models.length === 0) return
+  await services.state.set(
+    CLAUDE_MODELS_KEY,
+    models.map((model) => ({ id: model.value, name: model.displayName })),
+  )
 }
 
 /**
