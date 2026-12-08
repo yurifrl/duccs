@@ -1,24 +1,24 @@
-import { join } from "node:path"
-
-import { COMMAND_NAMES, type Message, type Settings } from "@duck/contracts"
 import { afterEach, describe, expect, test } from "bun:test"
-
+import { existsSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { COMMAND_NAMES, type Message, type Settings } from "@duck/contracts"
+import { createCore } from "./core"
+import { conversationFor } from "./ducks/resolve"
+import { StorageLockError } from "./storage/lock"
+import { resolvePaths } from "./storage/paths"
 import {
+  duckSpec,
   fakePages,
   quietLogger,
-  duckSpec,
+  type ScriptedEngine,
   scriptedEngine,
+  type TempProject,
   tempProject,
   testHost,
   testSocket,
   waitFor,
-  type ScriptedEngine,
-  type TempProject,
 } from "./testing"
-import { createCore } from "./core"
-import { conversationFor } from "./ducks/resolve"
-import { resolvePaths } from "./storage/paths"
-import { StorageLockError } from "./storage/lock"
 
 /** What a command handler is handed; these tests ask the table directly. */
 const STUB_CLIENT = { id: "test", send: () => {}, snapshot: async () => {} }
@@ -38,6 +38,22 @@ function project(): TempProject {
   return folder
 }
 
+/** The kinds of change every patch frame carried, in send order; a frame that is not a patch contributes none. */
+function changeKinds(frames: readonly { type: string; payload?: unknown }[]): string[] {
+  const kinds: string[] = []
+  for (const frame of frames) {
+    if (frame.type !== "patch") continue
+    const payload = frame.payload
+    if (typeof payload !== "object" || payload === null) continue
+    if (!("changes" in payload) || !Array.isArray(payload.changes)) continue
+    for (const change of payload.changes) {
+      if (typeof change !== "object" || change === null) continue
+      if ("kind" in change && typeof change.kind === "string") kinds.push(change.kind)
+    }
+  }
+  return kinds
+}
+
 interface CoreForOptions {
   /** A scripted engine the test keeps, so it can park a call or fail a commit. */
   engine?: ScriptedEngine
@@ -55,13 +71,14 @@ const SETTINGS: Settings = {
 }
 
 async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
-  const paths = resolvePaths(folder.root)
+  // The data folder is a subfolder, as it is for a real install: a watch list inside the
+  // project is then a watch list outside the app's own folder, which no list may name (§12).
+  const paths = resolvePaths(join(folder.root, ".data"))
   const host = testHost()
   const core = await createCore({
     storage: { host },
     engine: options.engine ?? scriptedEngine(),
     paths,
-    project: { name: "rubber-duck", root: paths.root },
     token: "minted-at-launch",
     pages: fakePages(),
     settings: SETTINGS,
@@ -76,7 +93,7 @@ async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
 }
 
 describe("core", () => {
-  test("a second core on the same project folder is refused", async () => {
+  test("a second core on the same data folder is refused", async () => {
     const folder = project()
     await coreFor(folder)
 
@@ -92,10 +109,7 @@ describe("core", () => {
 
     await waitFor(() => socket.frames.length === 1, "the snapshot")
     expect(socket.frames[0]?.type).toBe("snapshot")
-    expect(socket.frames[0]?.payload).toMatchObject({
-      project: { name: "rubber-duck" },
-      documents: [],
-    })
+    expect(socket.frames[0]?.payload).toMatchObject({ documents: [] })
 
     const room = await core.rooms.create({ name: "the room" })
 
@@ -137,9 +151,9 @@ describe("core", () => {
         ),
     )
     expect(posted).toBeDefined()
-    const unread = (
-      posted?.payload as { changes: { kind: string; id: string }[] }
-    ).changes.filter((change) => change.kind === "unread")
+    const unread = (posted?.payload as { changes: { kind: string; id: string }[] }).changes.filter(
+      (change) => change.kind === "unread",
+    )
     expect(unread).toEqual([])
   })
 
@@ -175,7 +189,7 @@ describe("core", () => {
     cores.length = 0
 
     const second = await coreFor(folder)
-    expect(second.paths.root).toBe(first.paths.root)
+    expect(second.paths.dataDir).toBe(first.paths.dataDir)
   })
 
   test("every command in the wire contract has a handler, and auth is the connection's", async () => {
@@ -196,7 +210,7 @@ describe("core", () => {
     await waitFor(() => socket.frames.length === 1, "the snapshot")
 
     client.receive(
-JSON.stringify({
+      JSON.stringify({
         v: 1,
         id: "req_i",
         type: "market.install",
@@ -246,7 +260,11 @@ JSON.stringify({
     ])
 
     await expect(
-      core.commands.handle("room.roster.remove", { roomId: room.id, duckId: "watcher" }, STUB_CLIENT),
+      core.commands.handle(
+        "room.roster.remove",
+        { roomId: room.id, duckId: "watcher" },
+        STUB_CLIENT,
+      ),
     ).rejects.toThrow("system duck")
     expect((await core.rooms.get(room.id))?.duckIds).toContain("watcher")
 
@@ -290,27 +308,88 @@ JSON.stringify({
     expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "drawings" }])
   })
 
-  test("the watch list is a room-watch document, and lists() reads it back", async () => {
-    const core = await coreFor(project())
+  test("watch.set keeps full paths, drops duplicates, and refuses a relative one (§7)", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
     const room = await core.rooms.create({ name: "the room" })
     const socket = testSocket()
     const client = core.clients.attach(socket)
     client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
     await waitFor(() => socket.frames.length === 1, "the snapshot")
 
-    await core.commands.handle("watch.set", { roomId: room.id, paths: ["src/**"] }, STUB_CLIENT)
+    const entries = [
+      "/outside/notes/",
+      "/outside/notes/",
+      "~/scratch.txt",
+      join(folder.root, "src/**"),
+    ]
+    await core.commands.handle("watch.set", { roomId: room.id, paths: entries }, STUB_CLIENT)
 
     expect(await core.watch.lists()).toMatchObject([
-      { roomId: room.id, watch: { roomId: room.id, paths: ["src/**"] } },
+      {
+        roomId: room.id,
+        watch: {
+          roomId: room.id,
+          paths: ["/outside/notes", join(homedir(), "scratch.txt"), join(folder.root, "src/**")],
+        },
+      },
     ])
-    const patch = socket.frames.find(
-      (frame) =>
-        frame.type === "patch" &&
-        (frame.payload as { changes: { kind: string }[] }).changes.some(
-          (change) => change.kind === "room-watch",
-        ),
+    expect(changeKinds(socket.frames)).toContain("room-watch")
+
+    await expect(
+      core.commands.handle("watch.set", { roomId: room.id, paths: ["src/**"] }, STUB_CLIENT),
+    ).rejects.toThrow('give the full path: "src/**" is not absolute and does not start with ~/')
+
+    // The app's own data folder is refused however the entry is spelled, tested on the
+    // normalized path the store would keep (§12).
+    await expect(
+      core.commands.handle(
+        "watch.set",
+        { roomId: room.id, paths: [join(folder.root, ".data", "duck.db")] },
+        STUB_CLIENT,
+      ),
+    ).rejects.toThrow("is inside the app's own data folder, which no watch may name")
+    // The refused list is not written, so the room keeps the one it had.
+    expect((await core.watch.get(room.id)).paths).toEqual([
+      "/outside/notes",
+      join(homedir(), "scratch.txt"),
+      join(folder.root, "src/**"),
+    ])
+  })
+
+  test("files.pick forwards to the hook and answers its paths, and refuses when no dialog ran (§7)", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const room = await core.rooms.create({ name: "the room" })
+    // The hook the watcher registers, stood in for here: the core only forwards (§2, §7).
+    core.hooks.register(
+      {
+        hook: "files.pick",
+        handler: () => ({
+          paths: [join(folder.root, "src/main.go"), join(folder.root, "notes.md")],
+        }),
+      },
+      "test-picker",
     )
-    expect(patch).toBeDefined()
+
+    expect(await core.commands.handle("files.pick", { roomId: room.id }, STUB_CLIENT)).toEqual({
+      handled: true,
+      payload: { paths: [join(folder.root, "src/main.go"), join(folder.root, "notes.md")] },
+    })
+
+    // A cancel is an empty list, and a dialog that never opened is a refusal with its reason.
+    core.hooks.unregister("test-picker")
+    expect(await core.commands.handle("files.pick", { roomId: room.id }, STUB_CLIENT)).toEqual({
+      handled: true,
+      payload: { paths: [] },
+    })
+    core.hooks.register(
+      { hook: "files.pick", handler: () => ({ error: "a file dialog is already open" }) },
+      "test-picker",
+    )
+    await expect(
+      core.commands.handle("files.pick", { roomId: room.id }, STUB_CLIENT),
+    ).rejects.toThrow("a file dialog is already open")
   })
 
   test("a model duck's turn answers the call it parked, and the room gets its part", async () => {
@@ -411,7 +490,11 @@ JSON.stringify({
         STUB_CLIENT,
       )
       expect(answer.handled).toBe(true)
-      const result = answer.payload as { surface: { id: string; version: number }; source: unknown; elementIds: string[] }
+      const result = answer.payload as {
+        surface: { id: string; version: number }
+        source: unknown
+        elementIds: string[]
+      }
       expect(result.surface).toMatchObject({ id: stored.surface.id, version: 1 })
       expect(result.source).toEqual({ content: "hello", id: "elem_1" })
       expect(result.elementIds).toEqual(["elem_1"])
@@ -492,11 +575,7 @@ JSON.stringify({
         part: { type: "text", text: "watched change" },
       })
 
-      const answer = await core.commands.handle(
-        "replay.list",
-        { roomId: room.id },
-        STUB_CLIENT,
-      )
+      const answer = await core.commands.handle("replay.list", { roomId: room.id }, STUB_CLIENT)
       expect(answer.handled).toBe(true)
       const result = answer.payload as { changes: unknown[] }
       expect(result.changes.length).toBeGreaterThanOrEqual(1)
@@ -530,7 +609,13 @@ JSON.stringify({
         STUB_CLIENT,
       )
       expect(answer.handled).toBe(true)
-      const result = answer.payload as { conversationId: string; parts: unknown[]; timings: Record<string, number>; tokens: number; costUsd: number }
+      const result = answer.payload as {
+        conversationId: string
+        parts: unknown[]
+        timings: Record<string, number>
+        tokens: number
+        costUsd: number
+      }
       expect(typeof result.conversationId).toBe("string")
       expect(result.conversationId).toMatch(/^scratch-replay-/)
       expect(Array.isArray(result.parts)).toBe(true)
@@ -555,11 +640,7 @@ JSON.stringify({
         timings: { firstToken: 100, settled: 200 },
       })
 
-      const answer = await core.commands.handle(
-        "reactions.list",
-        { roomId: room.id },
-        STUB_CLIENT,
-      )
+      const answer = await core.commands.handle("reactions.list", { roomId: room.id }, STUB_CLIENT)
       expect(answer.handled).toBe(true)
       const result = answer.payload as { records: unknown[] }
       expect(result.records.length).toBeGreaterThanOrEqual(1)
@@ -607,24 +688,42 @@ JSON.stringify({
       expect(result.providers[0]).toMatchObject({ id: "faux", models: [] })
     })
 
-    test("file.write and file.read round-trip file contents", async () => {
-      const core = await coreFor(project())
+    test("file.write and file.read round-trip a file the room watches (§10)", async () => {
+      const folder = project()
+      const core = await coreFor(folder)
+      const room = await core.rooms.create({ name: "the room" })
+      await core.watch.setList({ roomId: room.id, paths: [folder.root] })
+      const file = join(folder.root, "hello.txt")
 
       const writeResult = await core.commands.handle(
         "file.write",
-        { path: "hello.txt", text: "Hello World" },
+        { path: file, text: "Hello World" },
         STUB_CLIENT,
       )
       expect(writeResult.handled).toBe(true)
-      expect(writeResult.payload).toMatchObject({ path: "hello.txt", bytes: 11 })
+      expect(writeResult.payload).toMatchObject({ path: file, bytes: 11 })
 
-      const readResult = await core.commands.handle(
-        "file.read",
-        { path: "hello.txt" },
-        STUB_CLIENT,
-      )
+      const readResult = await core.commands.handle("file.read", { path: file }, STUB_CLIENT)
       expect(readResult.handled).toBe(true)
-      expect(readResult.payload).toMatchObject({ path: "hello.txt", text: "Hello World", truncated: false })
+      expect(readResult.payload).toMatchObject({
+        path: file,
+        text: "Hello World",
+        truncated: false,
+      })
+    })
+
+    test("file.write refuses a path the room does not watch (§10)", async () => {
+      const folder = project()
+      const core = await coreFor(folder)
+
+      await expect(
+        core.commands.handle(
+          "file.write",
+          { path: join(folder.root, "outside.txt"), text: "no" },
+          STUB_CLIENT,
+        ),
+      ).rejects.toThrow("is not watched here, so nothing reads or saves it")
+      expect(existsSync(join(folder.root, "outside.txt"))).toBe(false)
     })
 
     test("routine.run executes a routine for a duck", async () => {
@@ -633,7 +732,9 @@ JSON.stringify({
         duckSpec({
           id: "rout",
           name: "Routine Duck",
-          routines: [{ id: "greet", name: "Greet", instruction: "Say hello", on: { kind: "message" } }],
+          routines: [
+            { id: "greet", name: "Greet", instruction: "Say hello", on: { kind: "message" } },
+          ],
         }),
       )
       await core.rooms.create({ name: "Rout", duckIds: [spec.spec.id] })

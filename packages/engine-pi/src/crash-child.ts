@@ -8,7 +8,7 @@ import { callStarted, config, echo, open, parkedCalls, scripted } from "./test-s
  * warning. Nothing here answers a call; that is the next process's job.
  */
 const folder = process.argv[2]
-if (folder === undefined) throw new Error("crash-child: pass the project folder")
+if (folder === undefined) throw new Error("crash-child: pass the data folder")
 
 const { faux, models, model } = scripted()
 faux.setResponses([

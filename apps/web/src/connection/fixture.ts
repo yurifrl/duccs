@@ -1,30 +1,30 @@
 import type {
   DocumentEnvelope,
   Message,
-  Project,
   RegisteredCapability,
   RegisteredTabType,
   RoomLogSegmentHeader,
 } from "@duck/contracts"
 
-export const MOCK_PROJECT: Project = { name: "rubber-duck", root: "/Users/yuri/src/rubber-duck" }
+/** The demo's home folder, so every path the fixture names is absolute (§7). */
+export const MOCK_HOME = "/Users/you"
 
-/** Absolute-ish repo paths `files.search` answers from. */
+/** Absolute repo paths `files.search` answers from, under one demo home. */
 export const MOCK_PATHS: string[] = [
-  "main.go",
-  "notes/loop.md",
-  "docs/catalog.md",
-  "internal/limits.go",
-  "internal/limits_test.go",
-  "cmd/duck/main.go",
-  "cmd/duck/stdin.go",
-  "README.md",
+  `${MOCK_HOME}/src/duck/main.go`,
+  `${MOCK_HOME}/src/duck/notes/loop.md`,
+  `${MOCK_HOME}/src/duck/docs/catalog.md`,
+  `${MOCK_HOME}/src/duck/internal/limits.go`,
+  `${MOCK_HOME}/src/duck/internal/limits_test.go`,
+  `${MOCK_HOME}/src/duck/cmd/duck/main.go`,
+  `${MOCK_HOME}/src/duck/cmd/duck/stdin.go`,
+  `${MOCK_HOME}/src/duck/README.md`,
 ]
 
 /** The watch list each room opens with, as the mock's watcher holds it. */
 export const MOCK_WATCHES: Record<string, string[]> = {
-  "one-pass": ["main.go", "notes/loop.md"],
-  "messages-catalog": ["docs/catalog.md"],
+  "one-pass": [`${MOCK_HOME}/src/duck/main.go`, `${MOCK_HOME}/src/duck/notes/loop.md`],
+  "messages-catalog": [`${MOCK_HOME}/src/duck/docs/catalog.md`],
 }
 
 const BASE = 1765000000000
@@ -185,11 +185,7 @@ const ONEPASS_MESSAGES: Message[] = [
         type: "data-code",
         data: {
           lang: "go",
-          lines: [
-            "for i := range items",
-            "for _, v := range items",
-            "for range items",
-          ],
+          lines: ["for i := range items", "for _, v := range items", "for range items"],
           notes: [
             { line: 1, text: "position only; reach back with items[i] when you must write" },
             { line: 2, text: "value only; the blank throws the position away" },
@@ -208,9 +204,14 @@ const ONEPASS_MESSAGES: Message[] = [
     roomId: "one-pass",
     author: "you",
     at: at(4),
-    parts: [{ type: "text", text: "this is the loop I meant. keeping the value around so I don't index back in." }],
+    parts: [
+      {
+        type: "text",
+        text: "this is the loop I meant. keeping the value around so I don't index back in.",
+      },
+    ],
     refs: [
-      { kind: "file", id: "main.go" },
+      { kind: "file", id: `${MOCK_HOME}/src/duck/main.go` },
       { kind: "duck", id: "syntax" },
     ],
   },
@@ -310,7 +311,8 @@ const ONEPASS_MESSAGES: Message[] = [
           file: "main.go",
           stat: "+4 −1",
           title: "Guard the walk first",
-          blurb: "Two items or fewer and there is nothing to pair. Return at the door instead of after the loop.",
+          blurb:
+            "Two items or fewer and there is nothing to pair. Return at the door instead of after the loop.",
           hunks: [
             { kind: "hunk", text: "@@ -1,3 +1,7 @@" },
             { kind: "ctx", text: " func TwoNumberSum(array []int, target int) []int {" },
@@ -443,7 +445,8 @@ const CATALOG_MESSAGES: Message[] = [
         data: {
           provider: "youtube",
           title: "Walking the shelf, once",
-          poster: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1280&h=720&fit=crop",
+          poster:
+            "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1280&h=720&fit=crop",
           duration: 192,
           url: "https://www.youtube.com/watch?v=Wq1s2T3z9xA",
         },
@@ -698,7 +701,11 @@ const CATALOG_MESSAGES: Message[] = [
           head: "Range clause",
           quote:
             "For an array, pointer to array, or slice a, the range expression is evaluated once before beginning the loop, with one exception: if at most one iteration variable is present and len(a) is constant, the range expression is not evaluated.",
-          code: ["for i, v := range items {", "    // i is the index, v is a copy of items[i]", "}"],
+          code: [
+            "for i, v := range items {",
+            "    // i is the index, v is a copy of items[i]",
+            "}",
+          ],
           foot: "quoted verbatim · one paragraph, nothing paraphrased",
         },
       },
@@ -820,7 +827,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       blind: false,
       skills: ["one-diff"],
       capabilities: [{ id: "workspace", config: {} }],
-      caresAbout: ["main.go"],
+      caresAbout: [`${MOCK_HOME}/src/duck/main.go`],
       routines: [],
       tabs: { names: {} },
       limits: DUCK_LIMITS,
@@ -864,7 +871,8 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       color: "#2f5d7c",
       origin: "installed",
       driver: "model",
-      instructions: "Name what to carry between steps; one idea per message; keep hidden notes name-free.",
+      instructions:
+        "Name what to carry between steps; one idea per message; keep hidden notes name-free.",
       replyStyle: "Fair. I'll keep it to what you carry.",
       model: MODEL,
       blind: false,
@@ -909,7 +917,8 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       id: "watch",
       name: "File Watcher Duck",
       title: "watcher",
-      description: "Owns the files tab. Publishes what the room may read; /files edits that list from the composer.",
+      description:
+        "Owns the files tab. Publishes what the room may read; /files edits that list from the composer.",
       color: "#7a5a24",
       origin: "system",
       driver: "model",
@@ -920,7 +929,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       blind: false,
       skills: [],
       capabilities: [{ id: "files.watch", config: {} }],
-      caresAbout: ["main.go", "notes/loop.md"],
+      caresAbout: [`${MOCK_HOME}/src/duck/main.go`, `${MOCK_HOME}/src/duck/notes/loop.md`],
       routines: [],
       tabs: { names: { files: "files" } },
       limits: DUCK_LIMITS,
@@ -948,7 +957,9 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       capabilities: [
         {
           id: "docs",
-          config: { sources: ["https://go.dev/ref/spec#For_statements", "https://pkg.go.dev/bufio#Scanner"] },
+          config: {
+            sources: ["https://go.dev/ref/spec#For_statements", "https://pkg.go.dev/bufio#Scanner"],
+          },
         },
       ],
       caresAbout: [],
@@ -970,7 +981,8 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       color: "#6b4a86",
       origin: "custom",
       driver: "model",
-      instructions: "Write one markdown explainer page per idea: short prose, a list, one caption. No code, no recap.",
+      instructions:
+        "Write one markdown explainer page per idea: short prose, a list, one caption. No code, no recap.",
       replyStyle: "One explainer page, in markdown, then.",
       model: MODEL,
       blind: false,
@@ -1013,25 +1025,49 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "tab",
     id: "tab/one-pass-canvas",
     version: 1,
-    body: { id: "one-pass-canvas", roomId: "one-pass", duckId: "canvas", type: "canvas.json-render", title: "walkthrough" },
+    body: {
+      id: "one-pass-canvas",
+      roomId: "one-pass",
+      duckId: "canvas",
+      type: "canvas.json-render",
+      title: "walkthrough",
+    },
   },
   {
     kind: "tab",
     id: "tab/one-pass-files",
     version: 1,
-    body: { id: "one-pass-files", roomId: "one-pass", duckId: "watch", type: "files", title: "files" },
+    body: {
+      id: "one-pass-files",
+      roomId: "one-pass",
+      duckId: "watch",
+      type: "files",
+      title: "files",
+    },
   },
   {
     kind: "tab",
     id: "tab/one-pass-explain",
     version: 1,
-    body: { id: "one-pass-explain", roomId: "one-pass", duckId: "explainer", type: "markdown", title: "notes" },
+    body: {
+      id: "one-pass-explain",
+      roomId: "one-pass",
+      duckId: "explainer",
+      type: "markdown",
+      title: "notes",
+    },
   },
   {
     kind: "tab",
     id: "tab/one-pass-page",
     version: 1,
-    body: { id: "one-pass-page", roomId: "one-pass", duckId: "html", type: "html", title: "sketch" },
+    body: {
+      id: "one-pass-page",
+      roomId: "one-pass",
+      duckId: "html",
+      type: "html",
+      title: "sketch",
+    },
   },
   {
     kind: "tab",
@@ -1049,7 +1085,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "tab",
     id: "tab/messages-catalog-files",
     version: 1,
-    body: { id: "messages-catalog-files", roomId: "messages-catalog", duckId: "watch", type: "files", title: "files" },
+    body: {
+      id: "messages-catalog-files",
+      roomId: "messages-catalog",
+      duckId: "watch",
+      type: "files",
+      title: "files",
+    },
   },
   {
     kind: "tab",
@@ -1067,7 +1109,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "tab",
     id: "tab/messages-catalog-page",
     version: 1,
-    body: { id: "messages-catalog-page", roomId: "messages-catalog", duckId: "html", type: "html", title: "sketch" },
+    body: {
+      id: "messages-catalog-page",
+      roomId: "messages-catalog",
+      duckId: "html",
+      type: "html",
+      title: "sketch",
+    },
   },
 
   {
@@ -1219,14 +1267,22 @@ export const MOCK_CAPABILITIES: RegisteredCapability[] = [
   ["ask", "Ask the person a question and wait for their answer."],
   ["ducks", "Read the roster and call another duck, inside the chain limits."],
   ["memory", "Keep short facts across compaction and restarts."],
-  ["canvas", "Build and revise the canvas tab beside the chat.", ["canvas.json-render", "canvas.openui"]],
+  [
+    "canvas",
+    "Build and revise the canvas tab beside the chat.",
+    ["canvas.json-render", "canvas.openui"],
+  ],
   ["html", "Publish a page it built, and show it in a message or its HTML tab.", ["html"]],
   ["markdown", "Write explanations into a markdown tab beside the chat.", ["markdown"]],
   ["website", "Know one website: its page list, and showing its pages."],
   ["docs", "Read and quote the documentation its config names."],
   ["workspace", "Your own folders: read, write, edit, list and search files."],
   ["files.read", "Read the room's watched files, read-only."],
-  ["files.watch", "Watch files anywhere on the computer and tell the room what changed.", ["files"]],
+  [
+    "files.watch",
+    "Watch files anywhere on the computer and tell the room what changed.",
+    ["files"],
+  ],
   ["shell", "Run shell commands in the duck's /work folder."],
   ["save", "Save a message or a surface into the person's folder through a save target."],
   ["mcp", "Call the tools an MCP server offers."],

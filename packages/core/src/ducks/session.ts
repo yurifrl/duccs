@@ -2,16 +2,16 @@ import { randomUUID } from "node:crypto"
 
 import {
   type DuckInput,
-  type HarnessTurn,
   type DuckMemory,
   type DuckSpec,
   type Engine,
   type EventPayloads,
+  type HarnessTurn,
   type MessagePart,
   type ModelRef,
-  partsOf,
   type ProjectPaths,
   type PromptSection,
+  partsOf,
   type TurnOutcome,
   type WakeRequest,
 } from "@duck/contracts"
@@ -21,12 +21,12 @@ import type { HookBus } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
 import type { RoomLog } from "../rooms/log"
 import type { DocumentStore } from "../storage/documents"
-import { type DuckCatalog, parseConversation, resolveDuck, type ResolvedDuck } from "./resolve"
-import type { DuckRegistry } from "./registry"
-import type { TurnQueue } from "./queue"
-import type { ToolPipeline } from "./tool-pipeline"
-import type { TurnRef } from "./parts"
 import type { TurnClock, TurnTimings } from "./clock"
+import type { TurnRef } from "./parts"
+import type { TurnQueue } from "./queue"
+import type { DuckRegistry } from "./registry"
+import { type DuckCatalog, parseConversation, type ResolvedDuck, resolveDuck } from "./resolve"
+import type { ToolPipeline } from "./tool-pipeline"
 
 /**
  * One duck's turn (§3, §4, §5). The session resolves the spec, assembles the
@@ -96,7 +96,7 @@ export interface SessionOptions {
   roomLog: RoomLog
   catalog: DuckCatalog
   waits: WaitTable
-  paths: Pick<ProjectPaths, "root" | "rooms" | "ducks" | "skills">
+  paths: Pick<ProjectPaths, "dataDir" | "rooms" | "ducks" | "skills">
   /** One room's tab ids, so a duck's message raises their unread marks (§1, §4). */
   tabIds: (roomId: string) => Promise<string[]>
   /** The app's default model, used by a duck that names none (§3, §11). */
@@ -146,7 +146,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       ...(input.spec.model === undefined ? {} : { model: input.spec.model }),
       mounts: resolved.mounts,
       call: (request) =>
-        pipeline.direct({ conversationId: input.conversationId, ...request }, held.turn, () => held.slot++),
+        pipeline.direct(
+          { conversationId: input.conversationId, ...request },
+          held.turn,
+          () => held.slot++,
+        ),
       say: (part) =>
         pipeline.say({ roomId, duckId, turnId: held.turn.id, slot: held.slot++, part }),
     }
@@ -403,10 +407,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       // A turn that produced nothing must not look like one that was never offered (§5).
       // The engine keeps why a run ended without an answer; the room is told, so a duck that went
       // quiet because its provider refused is not mistaken for one that had nothing to say.
-      const live =
-        spec.driver === "model"
-          ? await engine.reader.live(conversationId)
-          : undefined
+      const live = spec.driver === "model" ? await engine.reader.live(conversationId) : undefined
       log.warn("ducks", "a turn ended without a single part", {
         duckId: spec.id,
         roomId: request.roomId,
@@ -494,5 +495,7 @@ function failureLine(failure: { reason: string; detail?: string }): string {
 export function isPassingProviderError(failure: { reason: string; detail?: string }): boolean {
   if (failure.reason !== "model_error") return false
   const status = /^\s*(\d{3})\b/.exec(failure.detail ?? "")?.[1]
-  return status === "401" || status === "408" || status === "429" || (status !== undefined && status.startsWith("5"))
+  return (
+    status === "401" || status === "408" || status === "429" || status?.startsWith("5") === true
+  )
 }

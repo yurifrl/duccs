@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 
 import type {
   ConversationEntry,
@@ -25,7 +25,7 @@ import { DuckSpecSchema } from "@duck/contracts"
 import { createLogger, type Logger } from "./log"
 
 /**
- * What the tests share: a throwaway project folder, a logger that writes nothing
+ * What the tests share: a throwaway folder for one test's data, a logger that writes nothing
  * to the console, a wait for work that lands after the call that started it, a
  * database handle, and two engines — one that does nothing and one that scripts
  * its turns. Nothing here is part of the core.
@@ -47,7 +47,11 @@ export function quietLogger(): Logger {
 }
 
 /** Waits until `ready` holds; throws with `label` once `timeoutMs` passes. */
-export async function waitFor(ready: () => boolean, label: string, timeoutMs = 1000): Promise<void> {
+export async function waitFor(
+  ready: () => boolean,
+  label: string,
+  timeoutMs = 1000,
+): Promise<void> {
   const started = Date.now()
   while (!ready()) {
     if (Date.now() - started > timeoutMs) throw new Error(`timed out waiting for ${label}`)
@@ -278,7 +282,8 @@ export function scriptedEngine(): ScriptedEngine {
     reader: {
       async entries(conversationId, options = {}) {
         const list = conversationEntries(conversationId)
-        const start = options.after === undefined ? 0 : list.findIndex((e) => e.id === options.after) + 1
+        const start =
+          options.after === undefined ? 0 : list.findIndex((e) => e.id === options.after) + 1
         const slice = list.slice(start < 0 ? list.length : start)
         return options.limit === undefined ? slice : slice.slice(0, options.limit)
       },
@@ -341,7 +346,15 @@ export interface TestSocket {
   send(text: string): void
   close(code?: number, reason?: string): void
   /** The frames the core sent, parsed. */
-  frames: { v: number; type: string; id?: string; ok?: boolean; payload: unknown }[]
+  frames: {
+    v: number
+    type: string
+    id?: string
+    ok?: boolean
+    payload?: unknown
+    /** A refused command's own code and line (§11). */
+    error?: { code: string; message: string }
+  }[]
   /** Every close, in order. */
   closes: { code?: number; reason?: string }[]
 }
@@ -392,7 +405,6 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     pages: fakePages(),
     surfaces: fakeSurfaces(),
     watch: {
-      projectRoot: "/tmp/project",
       lists: async () => [],
       onListsChanged: () => () => {},
       setList: async () => {},
@@ -411,17 +423,16 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     },
     turns: { run: async () => [] },
     paths: {
-      root: "/tmp/project",
-      dataDir: "/tmp/project/.rubber-duck",
-      database: "/tmp/project/.rubber-duck/core.db",
-      lock: "/tmp/project/.rubber-duck/core.lock",
-      rooms: "/tmp/project/rooms",
-      ducks: "/tmp/project/ducks",
-      plugins: "/tmp/project/plugins",
-      skills: "/tmp/project/skills",
-      market: "/tmp/project/market",
-      pub: "/tmp/project/.rubber-duck/pub",
-      settingsFile: "/tmp/project/settings.json",
+      dataDir: "/tmp/duck-legion",
+      database: "/tmp/duck-legion/duck.db",
+      lock: "/tmp/duck-legion/duck.lock",
+      rooms: "/tmp/duck-legion/rooms",
+      ducks: "/tmp/duck-legion/ducks",
+      plugins: "/tmp/duck-legion/plugins",
+      skills: "/tmp/duck-legion/skills",
+      market: "/tmp/duck-legion/market",
+      pub: "/tmp/duck-legion/pub",
+      settingsFile: "/tmp/duck-legion/settings.json",
     },
     state: {
       get: async () => undefined,
@@ -456,7 +467,15 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       plugins: async () => [],
     },
     plugins: {
-      load: async (_dir: string) => ({ ok: false as const, failure: { dir: _dir, origin: "bundled" as const, stage: "manifest" as const, reason: "not in this test" } }),
+      load: async (_dir: string) => ({
+        ok: false as const,
+        failure: {
+          dir: _dir,
+          origin: "bundled" as const,
+          stage: "manifest" as const,
+          reason: "not in this test",
+        },
+      }),
       unload: async () => {},
       list: async () => [],
     },

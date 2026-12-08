@@ -18,6 +18,7 @@ import type { ToolCall, ToolResult, WaitKey } from "./tools"
 export const HOOK_NAMES = [
   "files.changed",
   "files.search",
+  "files.pick",
   "room.message.posted",
   "duck.wake",
   "duck.turn.settled",
@@ -36,6 +37,8 @@ export type HookName = (typeof HOOK_NAMES)[number]
 export interface HookPayloads {
   "files.changed": { change: ChangeRecord; rooms: RoomWatch[] }
   "files.search": { query: string; watch: WatchList }
+  /** Opens the machine's own file dialog for the room's watch list (§2, §7). */
+  "files.pick": { roomId: string }
   "room.message.posted": { message: Message; room: Room }
   "duck.wake": { spec: DuckSpec; event: WakeEvent; input: string }
   "duck.turn.settled": {
@@ -60,6 +63,13 @@ export interface HookPayloads {
 }
 
 /**
+ * The hooks and commands whose handler waits for a person instead of a model: the machine's file
+ * dialog stays open until it is answered or dismissed. The hook deadline and the connection's
+ * command order both step aside for these, so one can be answered minutes later (§2, §7).
+ */
+export const WAITS_FOR_PERSON: Readonly<Record<string, true>> = { "files.pick": true }
+
+/**
  * The draft each hook threads through its handlers, in the design's order (§2).
  * A handler receives the draft the previous one left and returns a partial one;
  * `undefined` leaves it unchanged. The bus merges object answers per key and
@@ -69,6 +79,12 @@ export interface HookPayloads {
 export interface HookDraft {
   "files.changed": { wake: WakeRequest[]; line?: string }
   "files.search": { matches: FileMatch[] }
+  /**
+   * The paths the dialog answered, and the reason it could not open when it did
+   * not. A failure travels in the draft because the bus skips a handler that
+   * throws, and an empty answer would then read as a cancel (§2, §7).
+   */
+  "files.pick": { paths: string[]; error?: string }
   "room.message.posted": { wake: WakeRequest[] }
   /** `drop` starts false; a handler that drops the wake never runs the turn. */
   "duck.wake": { drop: boolean; input?: string; wake: WakeRequest[] }
@@ -88,6 +104,7 @@ export interface HookDraft {
 const EMPTY_DRAFTS: { [H in HookName]: () => HookDraft[H] } = {
   "files.changed": () => ({ wake: [] }),
   "files.search": () => ({ matches: [] }),
+  "files.pick": () => ({ paths: [] }),
   "room.message.posted": () => ({ wake: [] }),
   "duck.wake": () => ({ drop: false, wake: [] }),
   "duck.turn.settled": () => ({ wake: [] }),
@@ -118,6 +135,7 @@ export interface HookReturns {
   "files.changed": { wake?: WakeRequest[] }
   "prompt.build": { sections?: PromptSection[] }
   "files.search": { matches?: FileMatch[] }
+  "files.pick": { paths?: string[]; error?: string }
   "room.message.posted": { wake?: WakeRequest[] }
   "duck.wake": { drop?: boolean; input?: string; wake?: WakeRequest[] }
   "duck.turn.settled": { wake?: WakeRequest[] }

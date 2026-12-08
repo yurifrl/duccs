@@ -2,7 +2,9 @@ import { useState } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
+import { BrowseFiles } from "./BrowseFiles"
 import { pressable, switchable } from "./pressable"
+import { namesAPath, shortPath } from "./short-path"
 
 export type FileRow = { path: string; dir: string; when: string }
 
@@ -13,9 +15,14 @@ export type FilesPaneProps = {
   files: FileRow[]
   /** What `files.search` matched for the query last typed. */
   suggestions: readonly FileSuggestion[]
+  /** The home folder the core named, so paths read as `~/…` (§7). */
+  home: string | undefined
+  /** Whether the machine's file dialog is open right now (§7). */
+  picking: boolean
   onSearch: (query: string) => void
   onAdd: (path: string) => void
   onRemove: (path: string) => void
+  onPick: () => void
 }
 
 const KICKER = {
@@ -90,9 +97,12 @@ export function FilesPane({
   roomName,
   files,
   suggestions,
+  home,
+  picking,
   onSearch,
   onAdd,
   onRemove,
+  onPick,
 }: FilesPaneProps) {
   const [query, setQuery] = useState("")
   const rows: FileRow[] = files.length
@@ -119,8 +129,8 @@ export function FilesPane({
             borderBottomColor={palette.line}
           >
             <View minWidth={0} lineHeight="21.7px">
-              <Text {...FILE}>{file.path}</Text>
-              <Text {...DIR}>{file.dir || "./"}</Text>
+              <Text {...FILE}>{shortPath(file.path, home)}</Text>
+              <Text {...DIR}>{shortPath(file.dir, home) || "./"}</Text>
             </View>
             <Text {...PILL}>{files.length ? "watching" : "idle"}</Text>
             <Text {...WHEN}>{file.when}</Text>
@@ -152,9 +162,18 @@ export function FilesPane({
       </View>
 
       <View marginTop={14}>
-        <Text {...HEADER} display="block" marginBottom={6}>
-          add a file
-        </Text>
+        <View
+          flexDirection="row"
+          alignItems="center"
+          justifyContent="space-between"
+          gap={10}
+          marginBottom={6}
+        >
+          <Text {...HEADER} display="block">
+            add a file
+          </Text>
+          <BrowseFiles busy={picking} onPick={onPick} />
+        </View>
         <TextArea
           aria-label="file to watch"
           value={query}
@@ -162,7 +181,14 @@ export function FilesPane({
             setQuery(next)
             onSearch(next)
           }}
-          placeholder="path or fragment"
+          onKeyDown={(event: { key: string; shiftKey?: boolean; preventDefault?: () => void }) => {
+            if (event.key !== "Enter" || event.shiftKey === true) return
+            if (!namesAPath(query)) return
+            event.preventDefault?.()
+            onAdd(query.trim())
+            setQuery("")
+          }}
+          placeholder="search watched files — or type a full path, ~/… or /…"
           rows={1}
           minHeight={30}
           fontFamily="mono"
@@ -190,7 +216,7 @@ export function FilesPane({
                 {...pressable(() => onAdd(match.path), `watch ${match.path}`)}
               >
                 <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.ink}>
-                  {match.path}
+                  {shortPath(match.path, home)}
                 </Text>
                 {match.note === undefined ? null : (
                   <Text marginLeft="auto" fontFamily="mono" fontSize={8.5} lineHeight="8.5px" letterSpacing={0.68} textTransform="uppercase" color={palette.accentDark}>

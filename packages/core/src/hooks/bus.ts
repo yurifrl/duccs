@@ -8,6 +8,7 @@ import {
   type HookSubscription,
   type MaybeAsync,
   type SurfaceActionOutcome,
+  WAITS_FOR_PERSON,
 } from "@duck/contracts"
 
 import type { Logger } from "../log"
@@ -55,7 +56,6 @@ export interface HookBus {
 
 /** The deadline fired; the handler's answer is not waited for. */
 const TIMED_OUT = Symbol("timed-out")
-
 type Draft = Record<string, unknown>
 
 /** A handler with its own payload and draft erased: `emit` supplies the pair its hook names. */
@@ -131,17 +131,17 @@ export function createHookBus(options: HookBusOptions): HookBus {
     for (const entry of [...table[hook]]) {
       const startedAt = Date.now()
       try {
-        const answer = await withinDeadline(
-          entry.handler(payload, draft),
-          deadlineMs,
-          () =>
-            log.warn("hooks", "handler outran its deadline and was skipped", {
-              hook,
-              owner: entry.owner,
-              elapsedMs: Date.now() - startedAt,
-              deadlineMs,
-            }),
-        )
+        const answer =
+          WAITS_FOR_PERSON[hook] === true
+            ? await entry.handler(payload, draft)
+            : await withinDeadline(entry.handler(payload, draft), deadlineMs, () =>
+                log.warn("hooks", "handler outran its deadline and was skipped", {
+                  hook,
+                  owner: entry.owner,
+                  elapsedMs: Date.now() - startedAt,
+                  deadlineMs,
+                }),
+              )
         if (answer === TIMED_OUT) continue
         draft = foldDraft(draft, answer)
       } catch (error) {

@@ -1,44 +1,24 @@
 import { existsSync, readFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { homedir } from "node:os"
+import { isAbsolute, resolve } from "node:path"
 
-/**
- * The `.rubber-duck/` folders this target reads (§1, §10). The layout function
- * lives in the core and no plugin imports the core, so the paths this plugin
- * touches are restated here and nowhere else: the day `CoreServices` carries
- * `paths` and the settings, this file goes away.
- */
-export interface SavePaths {
-  /** `.rubber-duck/`, which holds the settings the save folder is set in. */
-  dataDir: string
-  /** `<dataDir>/settings.json`, written by the app's settings sheet (§11). */
-  settingsFile: string
-  /** `<dataDir>/pub/`, where a published page version lands (§6). */
-  pub: string
-}
-
-/** The folders a save target reaches under the project root the core hands it (§1). */
-export function savePaths(projectRoot: string): SavePaths {
-  const dataDir = join(resolve(projectRoot), ".rubber-duck")
-  return {
-    dataDir,
-    settingsFile: join(dataDir, "settings.json"),
-    pub: join(dataDir, "pub"),
-  }
-}
+import type { ProjectPaths } from "@duck/contracts"
 
 /**
  * The folder a save target writes into, from `saveFolders` in the settings
- * document (§10, §11). A relative folder resolves against the project root, so
- * a setting means the same thing wherever the core was started. Absent is an
- * answer, not an error to swallow: a target with nowhere to write refuses
- * instead of inventing a folder.
+ * document (§10, §11). A relative entry, or one that starts with `~/`, resolves
+ * against the home folder, so a setting means one thing everywhere: there is no
+ * project folder for it to be relative to any more. Absent is an answer, not an
+ * error to swallow: a target with nowhere to write refuses instead of inventing
+ * a folder.
  */
-export function saveFolder(paths: SavePaths, targetId: string): string {
+export function saveFolder(paths: Pick<ProjectPaths, "settingsFile">, targetId: string): string {
   const folder = readSettings(paths.settingsFile).saveFolders?.[targetId]
   if (folder === undefined || folder === "") {
     throw new Error(`no folder is set for the ${targetId} save target`)
   }
-  return resolve(dirname(paths.dataDir), folder)
+  const expanded = folder.startsWith("~/") ? resolve(homedir(), folder.slice(2)) : folder
+  return isAbsolute(expanded) ? expanded : resolve(homedir(), expanded)
 }
 
 /** The settings as the file holds them, and only the fields this target reads (§11). */

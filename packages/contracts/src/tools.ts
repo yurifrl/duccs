@@ -48,7 +48,7 @@ export const HOME_MOUNT = "/home"
 /** The folder a duck's skills live under, one `/skills/<name>` each (§3, §7). */
 export const SKILLS_MOUNT = "/skills"
 
-/** The project folder the watcher mounts for a room (§4, §7). */
+/** The mount the watcher answers from: the room's watched files, wherever they live (§4, §7). */
 export const WATCH_MOUNT = "/watch"
 
 /** The mount one skill's folder is at (§3, §7). */

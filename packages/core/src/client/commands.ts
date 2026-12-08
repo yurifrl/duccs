@@ -7,15 +7,32 @@ import type { CommandName, CommandPayloads, WireEvent } from "@duck/contracts"
  * being answered with a guess.
  */
 /**
- * A command this build names but cannot serve yet: the reply carries the reason
- * under its own code, so the client shows why instead of a failed request (§11).
+ * A command that answers with its own code and one line the client shows as is,
+ * instead of the generic failure a thrown error becomes (§11).
  */
-export class CommandUnavailableError extends Error {
-  readonly code = "unavailable"
+export class CommandError extends Error {
+  readonly code: string
 
-  constructor(message: string) {
+  constructor(code: string, message: string) {
     super(message)
+    this.name = "CommandError"
+    this.code = code
+  }
+}
+
+/** A command this build names but cannot serve yet (§11). */
+export class CommandUnavailableError extends CommandError {
+  constructor(message: string) {
+    super("unavailable", message)
     this.name = "CommandUnavailableError"
+  }
+}
+
+/** A command that read its payload and will not run it, such as a watch entry that is no path (§7, §11). */
+export class CommandRefusedError extends CommandError {
+  constructor(message: string) {
+    super("refused", message)
+    this.name = "CommandRefusedError"
   }
 }
 

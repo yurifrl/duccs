@@ -4,6 +4,7 @@ import { Text, TextArea, View, type TamaguiElement } from "tamagui"
 import { palette } from "../theme"
 import { Avatar } from "./Avatar"
 import { pressable } from "./pressable"
+import { shortPath } from "./short-path"
 
 /** A duck the composer may mention (§6). */
 export type MentionDuck = { id: string; name: string; role: string }
@@ -47,6 +48,8 @@ export function Composer({
   refs = [],
   onRefsChange,
   onOpenFiles,
+  /** The home folder the core named, so a file ref reads as `~/…` (§7). */
+  home,
   dock,
 }: {
   /** The text as the caller holds it. */
@@ -61,6 +64,7 @@ export function Composer({
   refs?: readonly ComposerRef[]
   onRefsChange?: (next: ComposerRef[]) => void
   onOpenFiles?: () => void
+  home?: string
   /** The watch list, docked above the input (§6). */
   dock?: ReactNode
 }) {
@@ -105,7 +109,12 @@ export function Composer({
       .filter((file) => file.toLowerCase().includes(argument))
       .slice(0, 7)
       .forEach((file) => {
-        items.push({ kind: "file", id: file, label: file, desc: "attach to this message" })
+        items.push({
+          kind: "file",
+          id: file,
+          label: shortPath(file, home),
+          desc: "attach to this message",
+        })
       })
     return {
       mode: "cmd",
@@ -113,7 +122,7 @@ export function Composer({
       tokenLength: command[0].length,
       items,
     }
-  }, [value, caret, ducks, files, disabled, dismissed])
+  }, [value, caret, ducks, files, disabled, dismissed, home])
 
   const shown = menu && menu.items.length > 0 ? menu : undefined
   const at = shown ? Math.min(active, shown.items.length - 1) : 0
@@ -237,7 +246,7 @@ export function Composer({
                     fontWeight="500"
                     color={ref.kind === "duck" ? palette.syn : palette.slate}
                   >
-                    {ref.id}
+                    {ref.kind === "duck" ? ref.id : shortPath(ref.id, home)}
                   </Text>
                   <View
                     {...pressable(() => dropRef(index), `remove ${ref.id}`)}

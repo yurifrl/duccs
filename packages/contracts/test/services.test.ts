@@ -113,7 +113,6 @@ describe("WatchPort", () => {
     const settled: CardSettle[] = []
     const state: RoomState = { files: [{ path: "src/a.ts", hash: "abc", size: 3, content: "hi" }] }
     const port: WatchPort = {
-      projectRoot: "/tmp/project",
       lists: async () => [],
       onListsChanged: () => () => {},
       setList: async () => {},

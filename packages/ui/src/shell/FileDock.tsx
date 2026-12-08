@@ -1,7 +1,9 @@
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
+import { BrowseFiles } from "./BrowseFiles"
 import { pressable, switchable } from "./pressable"
+import { namesAPath, shortPath } from "./short-path"
 
 /** One watched file: its path, and the dir · when line the row carries under it. */
 export type WatchedFile = { path: string; note: string }
@@ -19,18 +21,26 @@ export function FileDock({
   watched,
   results,
   query,
+  home,
+  picking,
   onQuery,
   onAdd,
   onRemove,
+  onPick,
   onClose,
 }: {
   roomName: string
   watched: readonly WatchedFile[]
   results: readonly FileHit[]
   query: string
+  /** The home folder the core named, so paths read as `~/…` (§7). */
+  home: string | undefined
+  /** Whether the machine's file dialog is open right now (§7). */
+  picking: boolean
   onQuery: (value: string) => void
   onAdd: (path: string) => void
   onRemove: (path: string) => void
+  onPick: () => void
   onClose: () => void
 }) {
   return (
@@ -98,7 +108,7 @@ export function FileDock({
             >
               <View minWidth={0}>
                 <Text fontFamily="mono" fontSize={11.5} lineHeight="15px" fontWeight="600" color={palette.ink} numberOfLines={1}>
-                  {file.path}
+                  {shortPath(file.path, home)}
                 </Text>
                 <Text fontFamily="mono" fontSize={9.5} lineHeight="12.3px" fontWeight="500" color={palette.muted} numberOfLines={1}>
                   {file.note}
@@ -134,15 +144,33 @@ export function FileDock({
       </View>
 
       <View marginTop={14}>
-        <Text marginBottom={6} fontFamily="mono" fontSize={8.5} lineHeight="8.5px" fontWeight="600" letterSpacing={0.94} textTransform="uppercase" color={palette.faint}>
-          add a file
-        </Text>
+        <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={10}>
+          <Text
+            fontFamily="mono"
+            fontSize={8.5}
+            lineHeight="8.5px"
+            fontWeight="600"
+            letterSpacing={0.94}
+            textTransform="uppercase"
+            color={palette.faint}
+          >
+            add a file
+          </Text>
+          <BrowseFiles busy={picking} onPick={onPick} />
+        </View>
         <input
-          aria-label="search this repo for a file"
+          aria-label="search the watched files, or type a full path to add"
           autoComplete="off"
-          placeholder="search this repo — try limits_test.go"
+          placeholder="search watched files — or type a full path, ~/… or /…"
           value={query}
           onChange={(event) => onQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return
+            if (!namesAPath(query)) return
+            event.preventDefault()
+            onAdd(query.trim())
+            onQuery("")
+          }}
           style={{
             width: "100%",
             padding: "8px 10px",
@@ -168,7 +196,7 @@ export function FileDock({
                 borderRadius={7}
               >
                 <Text fontFamily="mono" fontSize={11} lineHeight="15px" fontWeight="600" color={palette.slate}>
-                  {hit.path}
+                  {shortPath(hit.path, home)}
                 </Text>
                 <Text fontFamily="mono" fontSize={9.5} lineHeight="12px" fontWeight="500" color={palette.faint}>
                   {hit.note}

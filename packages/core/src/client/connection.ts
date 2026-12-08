@@ -1,21 +1,20 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
   type CommandName,
-  type CommandPayloads,
   CommandNameSchema,
+  type CommandPayloads,
   type DocumentEnvelope,
   type EventPayloads,
-  type Project,
   type ReplyError,
   type ReplyFrame,
+  WAITS_FOR_PERSON,
   WIRE_VERSION,
-  WireFrameSchema,
   type WireEvent,
+  WireFrameSchema,
 } from "@duck/contracts"
-
-import { describeError, type Logger } from "../log"
-import { CommandUnavailableError, type CommandClient, type CommandTable } from "./commands"
 import type { LivePart } from "../ducks/parts"
+import { describeError, type Logger } from "../log"
+import { type CommandClient, CommandError, type CommandTable } from "./commands"
 
 /**
  * One connection's protocol (§11), transport-agnostic: commands in, a snapshot
@@ -34,19 +33,12 @@ export interface ClientSocket {
   close(code?: number, reason?: string): void
 }
 
-/** The snapshot's body, minus the header the hub adds (§11). */
-export type SnapshotPayload = Omit<
-  Extract<WireEvent, { type: "snapshot" }>["payload"],
-  "project"
->
-
-/** The project the snapshot header names (§11): its folder and the root. */
-export interface SnapshotProject extends Project {}
+/** The snapshot's body (§11): what the core holds, as one frame carries it. */
+export type SnapshotPayload = Extract<WireEvent, { type: "snapshot" }>["payload"]
 
 export interface ClientHubOptions {
   token: string
   log: Logger
-  project: SnapshotProject
   /**
    * What a client reads on auth, and the room-scoped set it reads on
    * `room.open`: the documents and the view modules the plugins ship (§11).
@@ -115,7 +107,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         emit({
           v: WIRE_VERSION,
           type: "snapshot",
-          payload: { project: options.project, ...snapshot },
+          payload: snapshot,
         })
       }
 
@@ -151,9 +143,9 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
             client,
           )
         } catch (error) {
-          // A command this build names but cannot serve answers under its own
-          // code, so the client can show the reason the core gave (§11).
-          if (error instanceof CommandUnavailableError) {
+          // A command that answers with its own code and line — one this build
+          // cannot serve, or one it refuses — replies with that reason (§11).
+          if (error instanceof CommandError) {
             return replyError(frame.id, { code: error.code, message: error.message })
           }
           log.error("client", "command handler failed", {
@@ -163,7 +155,10 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
           return replyError(frame.id, { code: "failed", message: `${name.data} failed` })
         }
         if (!answer.handled) {
-          return replyError(frame.id, { code: "unsupported", message: `no handler for ${name.data}` })
+          return replyError(frame.id, {
+            code: "unsupported",
+            message: `no handler for ${name.data}`,
+          })
         }
         // A command's answer is the handler's value; a command with nothing to
         // add replies with `null`, and the state itself arrives as a patch.
@@ -191,17 +186,35 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
           return
         }
 
+        // A command a person answers — the machine's file dialog — holds its reply open for as
+        // long as they browse. It leaves the ordered queue here, so the frames behind it still run
+        // while it waits (§2, §11).
+        if (WAITS_FOR_PERSON[frame.data.type] === true) {
+          void dispatch({
+            type: frame.data.type,
+            id: frame.data.id,
+            payload: frame.data.payload,
+          }).catch((error: unknown) => {
+            log.error("client", "a command answered by a person threw", {
+              command: frame.data.type,
+              error: describeError(error),
+            })
+          })
+          return
+        }
         await dispatch({ type: frame.data.type, id: frame.data.id, payload: frame.data.payload })
       }
 
       return {
         receive(text) {
-          queue = queue.then(() => onFrame(text)).catch((error: unknown) => {
-            log.error("client", "frame handling threw out of the protocol", {
-              error: describeError(error),
+          queue = queue
+            .then(() => onFrame(text))
+            .catch((error: unknown) => {
+              log.error("client", "frame handling threw out of the protocol", {
+                error: describeError(error),
+              })
+              refuse("the core could not read that frame")
             })
-            refuse("the core could not read that frame")
-          })
         },
 
         closed() {

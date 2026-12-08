@@ -3,8 +3,8 @@ import { WIRE_VERSION } from "../src/limits"
 import {
   COMMAND_NAMES,
   COMMAND_PAYLOAD_SCHEMAS,
-  type CommandReply,
   CORE_COMMAND_NAMES,
+  type CommandReply,
   EVENT_NAMES,
   EVENT_PAYLOAD_SCHEMAS,
   PLUGIN_FILE_PATH,
@@ -124,9 +124,8 @@ describe("ReplyFrameSchema", () => {
 })
 
 describe("EVENT_PAYLOAD_SCHEMAS", () => {
-  test("a snapshot names the project, ships envelopes, the views and the registries the app reads (§11, §12)", () => {
+  test("a snapshot ships envelopes, the views and the registries the app reads (§11, §12)", () => {
     const payload = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
-      project: { name: "rubber-duck", root: "/tmp/rubber-duck" },
       documents: [{ kind: "room", id: "room-1", version: 3, body: { name: "Room" } }],
       views: [{ pluginId: "watcher", path: "dist/files-tab.js", tabTypes: ["files"] }],
       capabilities: [
@@ -139,18 +138,18 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
       ],
       tabTypes: [{ id: "html", title: "Page", renderer: "html" }],
       renderers: ["json-render"],
+      home: "/Users/you",
     })
-    expect(payload.project.name).toBe("rubber-duck")
     expect(payload.documents[0]?.version).toBe(3)
     expect(payload.views[0]?.tabTypes).toEqual(["files"])
     expect(payload.capabilities[0]?.description).toBe("Posts a rendered answer.")
     expect(payload.tabTypes[0]?.renderer).toBe("html")
     expect(payload.renderers).toEqual(["json-render"])
+    expect(payload.home).toBe("/Users/you")
   })
 
   test("a tab type names its renderer by id, so a client never parses one out of a tab (§6, §11)", () => {
     const parsed = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
-      project: { name: "p", root: "/r" },
       documents: [],
       views: [],
       capabilities: [],
@@ -159,17 +158,18 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
         { id: "files", title: "Files" },
       ],
       renderers: ["html"],
+      home: "/Users/you",
     })
     expect(parsed.tabTypes[0]?.renderer).toBe("html")
     expect(parsed.tabTypes[1]?.renderer).toBeUndefined()
     expect(() =>
       EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
-        project: { name: "p", root: "/r" },
         documents: [],
         views: [],
         capabilities: [],
         tabTypes: [{ id: "t", title: "T", renderer: "svg" }],
         renderers: [],
+        home: "/Users/you",
       }),
     ).toThrow()
   })
@@ -177,24 +177,12 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
   test("a capability without its config schema is refused, so no sheet invents fields (§3, §11)", () => {
     expect(() =>
       EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
-        project: { name: "p", root: "/r" },
         documents: [],
         views: [],
         capabilities: [{ id: "blocks", description: "", tabTypes: [] }],
         tabTypes: [],
         renderers: [],
-      }),
-    ).toThrow()
-  })
-
-  test("a snapshot without a project is refused (§11)", () => {
-    expect(() =>
-      EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
-        documents: [],
-        views: [],
-        capabilities: [],
-        tabTypes: [],
-        renderers: [],
+        home: "/Users/you",
       }),
     ).toThrow()
   })

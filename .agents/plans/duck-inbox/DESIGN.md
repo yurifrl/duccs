@@ -28,13 +28,13 @@ a comment or a new message. A **plugin** is code that extends the core. The app 
 is thin, and ducks, skills and plugins attach to it.
 
 The **marketplace** lists ducks, skills and plugins. Featured skills show what rich output looks like,
-and any skill installs from its source. A duck, a skill or a code plugin installs once into the project's
-`.rubber-duck/` and is then available to every room.
+and any skill installs from its source. A duck, a skill or a code plugin installs once into the app's
+data folder and is then available to every room.
 
 The app runs as a Tauri desktop app, and as a web app served by the same core process. The core is
 detached from any interface: the React app is one client of it. Model keys come from the system
 environment or from a config page, as in omp (the terminal coding agent). The app is Duck Legion; its
-data lives under `.rubber-duck/` in the project folder the core runs on (§12).
+data lives in one folder per user, the one this platform keeps app data in (§12).
 
 **Names from outside this document.** *Bun* is the JavaScript runtime the core runs on (§13, Stage 0).
 *Tauri* is the desktop shell that hosts the app window. *pi-durable* (`@earendil-works/pi-durable`) is
@@ -203,14 +203,16 @@ One Bun process holds all state and logic. It runs on the same machine as the in
 by the desktop shell, or by hand when the app is opened in a browser. The React app is a client of it.
 The core has seven parts and nothing else.
 
-**One project folder.** The app works on one project folder: the folder the core is started in, or a
-path passed as its first argument. The Tauri shell asks for a folder on first launch and remembers recent
-ones. Everything the app stores lives in `<project>/.rubber-duck/`: the database `duck.db`, `skills/`,
-`plugins/`, `ducks/<duck>/home/`, `rooms/<room>/work/<duck>/`, `rooms/<room>/pub/`, `market/` and
-`settings.json`. The app writes a `.gitignore` holding `*` inside `.rubber-duck/` when it creates it.
-Watch-list paths, `caresAbout` patterns, `/watch` and `files.search` resolve against the project root, and
-duck mounts are specific subfolders of it, so the database sits outside every mount without being moved
-elsewhere (§12).
+**One data folder per user, and no project folder.** The app keeps everything it stores in one folder
+per user: `~/Library/Application Support/Duck Legion` on macOS, `%APPDATA%/Duck Legion` on Windows, and
+`$XDG_DATA_HOME/duck-legion` (else `~/.local/share/duck-legion`) elsewhere, with `DUCK_DATA_DIR` naming it
+instead when a caller does. Inside it live the database `duck.db`, `skills/`, `plugins/`,
+`ducks/<duck>/home/`, `rooms/<room>/work/<duck>/`, `rooms/<room>/pub/`, `market/` and `settings.json`; the
+core is handed that folder and resolves nothing else. A watch-list entry is a full path anywhere on the
+computer — a file, a folder's whole subtree, or a glob — and change records, cards, `files.read` and
+`files.search` all name files the same way. A room's list grows from the app or from the machine's own file
+dialog: the core opens it for `files.pick` and adds what the person chose, still as full paths. Duck mounts are
+subfolders of the data folder, so the database sits outside every mount without being moved elsewhere (§12).
 
 | Part | What it is |
 |---|---|
@@ -341,6 +343,7 @@ the room scope. The core commits the final draft.
 |---|---|---|---|---|
 | `files.changed` | `rooms/changes.ts` | a grouped save is committed | the change record, the rooms whose watch list holds the file | extra ducks to wake, a line for the edit card |
 | `files.search` | `client/commands.ts` | the composer sends a `files.search` command | the query, a room's watch list | matches, or nothing |
+| `files.pick` | `client/commands.ts` | the app asks for the machine's file dialog | the room | the paths the person chose, or why no dialog ran |
 | `room.message.posted` | `rooms/log.ts` | a message commits | the message, the room | ducks to wake |
 | `duck.wake` | `ducks/router.ts` | the router has a candidate duck | the spec, the event, the draft input | drop it, replace the input, add ducks |
 | `duck.turn.settled` | `engine/session.ts` | a turn ends | the duck, the outcome, tokens and cost | ducks to wake |
@@ -888,19 +891,17 @@ nothing else. Every path a tool or the shell asks for is resolved and refused if
 | `/skills/<name>` | read only | Only the skills attached to this duck. Present with or without workspace; read by the `read_file` tool. |
 | `/watch` | read only | The room's watch list, present only with the file capability. |
 
-On disk, everything the app stores lives under `.rubber-duck/` in the project folder: `duck.db`, a
-`skills/<skill>/` folder as published, `plugins/<plugin>/`, `ducks/<duck>/home/`,
-`rooms/<room>/work/<duck>/`, `rooms/<room>/pub/<surface>/vN/`, `market/` and `settings.json`. The app
-writes a `.gitignore` holding `*` inside `.rubber-duck/` when it creates it. Duck mounts are specific
-subfolders, so the database file sits outside every mount without being moved anywhere: no mount can
-reach it. Ducks cannot read each other's folders. Sharing happens by publishing, or by text through
+On disk, everything the app stores lives in the one data folder: `duck.db`, a `skills/<skill>/` folder
+as published, `plugins/<plugin>/`, `ducks/<duck>/home/`, `rooms/<room>/work/<duck>/`,
+`rooms/<room>/pub/<surface>/vN/`, `market/` and `settings.json`. Duck mounts are specific subfolders, so
+the database file sits outside every mount without being moved anywhere: no mount can reach it. Ducks cannot read each other's folders. Sharing happens by publishing, or by text through
 `ask_duck`.
 
 A **skill** is a folder in the Agent Skills format: `SKILL.md` at the root with a name and a description
 in the header and instructions in the body, plus any scripts and reference files. The one-line skills
 in the mock are the same format with only a `SKILL.md`.
 
-- **Install.** From a git URL, or a local folder, into `.rubber-duck/skills/<name>/`, at a pinned
+- **Install.** From a git URL, or a local folder, into `skills/<name>/` in the data folder, at a pinned
   commit. The layout matches what `npx skills add` produces, so an existing skill installs unchanged.
 - **Attach.** Chosen in the duck sheet. One skill, many ducks.
 - **Load on demand.** Only the name and the description go into the prompt. The duck reads `SKILL.md`
@@ -978,7 +979,7 @@ names the folder or file to install and `preview.path` resolves before install a
 market fetches the preview into the cache and frames it exactly as a published page (§6).
 
 A copy of the catalog ships in the app, so the page works offline and on first launch; the app
-refreshes it from a repository we own and caches it in `.rubber-duck/market/`. `tier` is one fact, not
+refreshes it from a repository we own and caches it in the data folder's `market/`. `tier` is one fact, not
 three: `featured` means we curated it and is exactly the entries that carry the `featured` block (a
 shelf `rank`, a `blurb`, a live preview); `verified` means the source is known and was reviewed;
 `community` means anything else. A `featured` block on a non-featured entry fails the catalog load
@@ -1045,6 +1046,7 @@ reply answers. The client sends these commands, each payload a type contracts al
 | `surface.action` | `{ surfaceId, version, elementId, name, params }` |
 | `surface.comment` | `{ surfaceId, version, elementId, text }` |
 | `files.search` | `{ roomId, query }` |
+| `files.pick` | `{ roomId }`; the reply is the chosen paths, empty when the dialog was dismissed |
 | `watch.set` | `{ roomId, paths }` |
 | `duck.save` | `{ duckId, spec }` |
 | `install` | `{ source, kind }` |
@@ -1086,16 +1088,16 @@ targets write into.
 **MCP servers.** A duck holding an `mcp:<server>` capability reaches that server through
 `@modelcontextprotocol/sdk` (checked on the installed 1.32.2: `Client` with `StdioClientTransport` and
 `StreamableHTTPClientTransport` both load on Bun). A server's config lives with every other setting, in
-`.rubber-duck/settings.json` under `mcp.servers.<name>`: either `{ transport: "stdio", command, args, env }`
+`settings.json` in the data folder under `mcp.servers.<name>`: either `{ transport: "stdio", command, args, env }`
 or `{ transport: "http", url }`. A server's client starts the first time a duck holding its capability
 needs a tool and stops with the core; a failed start is listed on the config page and leaves that
 capability's tools absent, not broken.
 
 ### 12. Storage and the one writer
 
-One SQLite file, `<project>/.rubber-duck/duck.db`, opened once by the composition root
-(`packages/app`). Duck mounts are specific subfolders of `.rubber-duck/`, so the file sits outside every
-mount and no shell or file tool has a path to it. The interface never opens it. The engine's entries
+One SQLite file, `duck.db` in the data folder, opened once by the composition root (`packages/app`).
+Duck mounts are specific subfolders of that folder, so the file sits outside every mount and no shell or
+file tool has a path to it. The interface never opens it. The engine's entries
 and documents live in the same file through the engine port, which is what lets a tool result, its room
 message and its surface version commit together.
 
@@ -1352,7 +1354,7 @@ the page server's path resolution — is the exception: those stay.
 - `docs/architecture.md` — the seven parts and the dependency rule.
 - `docs/plugin-authoring.md` — manifest, registrations and hooks for a plugin author.
 - `docs/unverified-claims.md` — Stage 0 results, with the date and the evidence of each row.
-- `docs/development.md` — ports, test commands, fixture folders and `.rubber-duck/` paths.
+- `docs/development.md` — ports, test commands, fixture folders and the data folder's paths.
 
 #### `packages/contracts`
 - `package.json` — manifest; depends on Zod only.
@@ -1370,7 +1372,7 @@ the page server's path resolution — is the exception: those stay.
 - `src/documents.ts` — document kinds, the version envelope and the schema version row.
 - `src/market.ts` — `MarketEntry`, `Preview` and the `MarketSource` interface, including install and inspect.
 - `src/save.ts` — `SaveTarget` from §10.
-- `src/settings.ts` — the settings document (model keys, default model, MCP servers, save folders) and `ProjectPaths`, the `.rubber-duck/` layout as plain data.
+- `src/settings.ts` — the settings document (model keys, default model, MCP servers, save folders) and `ProjectPaths`, the data folder's layout as plain data.
 - `src/wire.ts` — the one connection's contract: the message envelope, the commands a client sends and the events the core sends (§11).
 - `src/catalog.test.ts` — every component accepts a valid body and rejects a wrong property.
 
@@ -1406,7 +1408,7 @@ the page server's path resolution — is the exception: those stay.
 - `src/core.ts` — `createCore({ storage, engine, paths, settings })`: assembles the seven parts and the plugin host from the services it is handed; it opens no file, builds no engine and reads no environment. It returns that core, whose `opened(cursor, awayMs)` emits `app.opened` (§2).
 - `src/log.ts` — one logger; hook failures and load reports are read from it.
 - `src/plugins/host.ts` — loads a manifest and module, holds the registration tables, produces the load report.
-- `src/plugins/discover.ts` — finds bundled plugin folders under `plugins/` and installed ones under `.rubber-duck/plugins/` at start.
+- `src/plugins/discover.ts` — finds bundled plugin folders under `plugins/` and installed ones under the data folder's `plugins/` at start.
 - `src/plugins/manifest.ts` — reads and validates a plugin manifest and its app-version need.
 - `src/plugins/registrations.ts` — one table per registration kind, with lookup helpers.
 - `src/plugins/host.test.ts` — load order, a bad manifest, and an unknown hook name reported at load.
@@ -1438,7 +1440,7 @@ the page server's path resolution — is the exception: those stay.
 - `src/engine/session.test.ts` — park and resume across a restart; a wrong answer is refused.
 - `src/engine/commit.test.ts` — a crash leaves intent; the result commits atomically.
 - `src/storage/db.ts` — opens the one SQLite file with one writer and WAL.
-- `src/storage/paths.ts` — resolves the `.rubber-duck/` layout (`duck.db`, skills, ducks, rooms, pub) from the project root it is given.
+- `src/storage/paths.ts` — resolves the data folder's layout (`duck.db`, skills, ducks, rooms, pub) from the data folder it is given.
 - `src/storage/documents.ts` — the versioned document store for specs, settings, skills and notes.
 - `src/storage/migrations.ts` — schema version, copy beside, transactional migration and newer-version refusal.
 - `src/storage/migrations.test.ts` — copy, rollback on failure, and a newer document refused.
@@ -1455,9 +1457,9 @@ the page server's path resolution — is the exception: those stay.
 #### `packages/app`
 - `package.json` — manifest; depends on contracts, core and engine-pi. This is the composition root: the only package that knows both the engine and the core exist.
 - `tsconfig.json` — project config; references contracts, core and engine-pi.
-- `src/main.ts` — process entry: reads the project folder from the first argument, calls the composition root, and stops cleanly on a signal.
+- `src/main.ts` — process entry: calls the composition root on the folder `resolveDataDir` names, and stops cleanly on a signal.
 - `src/compose.ts` — builds once, in the startup order of §12 and nothing else: take the lock, open `duck.db`, run the core's migration, open `SqliteStorage` under the `pi_` prefix, build the engine, call `createCore` with that storage and engine, discover plugin folders, `resume()`, call `core.opened(cursor, awayMs)` so the watcher posts its catch-up digest, then start the socket and the page server.
-- `src/config.ts` — the project root, the port, model keys from the environment, and the settings document it reads.
+- `src/config.ts` — the data folder, the port, model keys from the environment, and the settings document it reads.
 - `src/lock.ts` — `duck.lock` beside the database: created exclusively, holding the pid and an instance id and nothing secret, with takeover of a lock whose pid is gone.
 - `src/compose.test.ts` — a second core on one database is refused before the file is opened; a missing plugin folder is reported and the rest starts.
 
@@ -1485,7 +1487,9 @@ the page server's path resolution — is the exception: those stay.
 - `plugin.json` — manifest: id `watcher`; registers the durable task, the `files.watch` capability, the `files` tab type and the watcher duck.
 - `package.json` — manifest; depends on contracts and ui.
 - `tsconfig.json` — project config; references contracts and ui.
-- `src/index.ts` — registers the task, the capability, the tab type, the system duck and the `files.search` hook.
+- `src/index.ts` — registers the task, the capability, the tab type, the system duck and the `files.search` and `files.pick` hooks.
+- `src/search.ts` — the `files.search` hook: where a string appears inside what the room watches.
+- `src/pick.ts` — the `files.pick` hook: the system dialog, one at a time, spawned with an argument array.
 - `src/task.ts` — the durable watch task: file events, the change cursor and reopen catch-up.
 - `src/group.ts` — 200 ms of quiet and a 2 s ceiling for one grouped change.
 - `src/diff.ts` — `diff`'s `structuredPatch` on a file up to 1 MB, mapped into our hunk model.
@@ -1495,6 +1499,7 @@ the page server's path resolution — is the exception: those stay.
 - `src/duck.ts` — the code driver that turns a change set into edit cards, with no model call.
 - `src/group.test.ts` — quiet window, ceiling and several editor events for one save.
 - `src/diff.test.ts` — add, delete and context hunks, stat, and the 1 MB cut.
+- `src/pick.test.ts` — the answer, a cancel, a busy refusal, and a platform with no dialog.
 - `src/task.test.ts` — cursor, catch-up after a gap, and one card per room.
 
 #### `plugins/schedule`
@@ -1570,7 +1575,7 @@ the same registration path as anyone else's.
 - `tsconfig.json` — project config; references contracts.
 - `src/index.ts` — registers the bundled catalog and the source; owns install from a link.
 - `catalog.json` — the catalog copy shipped in the app, so the page works on a fresh install.
-- `src/source.ts` — refreshes from our repository and caches in `.rubber-duck/market/`.
+- `src/source.ts` — refreshes from our repository and caches in the data folder's `market/`.
 - `src/install.ts` — installs a skill folder, a duck spec or a plugin at a pinned commit.
 - `src/inspect.ts` — reads a source before install and returns its needs.
 - `src/link.ts` — recognizes a pasted git URL and picks the entry kind.
@@ -1708,9 +1713,9 @@ Checks:
   — the migration runs in one transaction, a bad manifest and an unknown hook name are reported, the
   prefix keeps the two schemas apart, a second core is refused before the file is opened, and a
   `kill -9` turn resumes.
-- End to end: `bun run dev` from a scratch project folder; the core prints the URL with its token, the web
-  shell opens connected and shows no rooms. Observable result: the shell's header names the project and
-  the socket reports one client; a second `bun run dev` on the same folder refuses with the lock's pid.
+- End to end: `bun run dev` with `DUCK_DATA_DIR` naming a scratch folder; the core prints the URL with
+  its token, the web shell opens connected and shows no rooms. Observable result: the socket reports one
+  client; a second `bun run dev` on the same data folder refuses with the lock's pid.
 
 #### Stage 2 — Rooms, ducks and a model turn
 
@@ -1812,7 +1817,7 @@ Built: `apps/desktop`, the window, the core sidecar, the token handoff, the icon
 Checks:
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` — the unit tests beside `shell.rs`: the
   core command it builds and the token it reads.
-- End to end: `bun run build:desktop` from a scratch project folder and open the app. Observable result:
+- End to end: `bun run build:desktop` and open the app. Observable result:
   it starts the core and shows the room; a second process is refused; saving a watched file still shows
   the mark; the published page and the outside page both show in the window; the token never appears in
   a file or in `ps`.

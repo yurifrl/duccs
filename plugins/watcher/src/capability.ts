@@ -1,8 +1,8 @@
-import { z } from "zod"
 import type { Capability, Tool, ToolContext, ToolResult, WatchList } from "@duck/contracts"
+import { isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
+import { z } from "zod"
 
 import { FILES_TAB_TYPE } from "./duck"
-import { isInternal } from "./match"
 
 /**
  * The `files.watch` capability of §4: the tools a duck uses to change what its
@@ -12,7 +12,7 @@ import { isInternal } from "./match"
  */
 
 const WatchListArgs = z.object({
-  paths: z.array(z.string().min(1)).min(1).describe("Project-relative paths or globs."),
+  paths: z.array(z.string().min(1)).min(1).describe("Absolute paths or globs."),
 })
 
 const NO_PATH = z.object({})
@@ -27,20 +27,36 @@ async function listOf(roomId: string, ctx: ToolContext): Promise<WatchList | und
 export const watchTools: Tool[] = [
   {
     name: "watch_add",
-    description: "Add paths or globs to what this room watches, so a save in them wakes the room.",
+    description:
+      "Add absolute paths or globs to what this room watches, so a save in them wakes the room.",
     parameters: WatchListArgs,
     afterCrash: "interrupt",
     async execute(args, ctx): Promise<ToolResult> {
       const { paths } = WatchListArgs.parse(args)
-      const added = paths.filter((path) => !isInternal(path))
-      if (added.length === 0) {
-        return { output: "Nothing added: those paths name the app's own folder." }
-      }
       const port = ctx.services.watch
       const current = await listOf(ctx.roomId, ctx)
+      const before = current?.paths.length ?? 0
       const next = new Set(current?.paths ?? [])
-      for (const path of added) next.add(path)
-      await port.setList({ roomId: ctx.roomId, paths: [...next] })
+      for (const entry of paths) {
+        // An entry is stored as a place on this computer, so `~/` is expanded and `..` flattened
+        // before the app's own data folder is tested against it (§7, §12).
+        const path = normalizeWatchPath(entry)
+        if (path === undefined || isInternal(ctx.services.paths.dataDir, path)) continue
+        next.add(path)
+      }
+      if (next.size === before) {
+        return {
+          output: "Nothing added: no entry named a place on this computer that a room may watch.",
+        }
+      }
+      try {
+        await port.setList({ roomId: ctx.roomId, paths: [...next] })
+      } catch (error) {
+        // A refusal is a line the duck can correct from, not a turn that fails (§7).
+        const refused = error as { code?: unknown; message?: unknown }
+        if (refused.code !== "refused") throw error
+        return { output: `Nothing added: ${String(refused.message ?? "")}` }
+      }
       return { output: `Watching ${next.size} path${next.size === 1 ? "" : "s"} in this room.` }
     },
   },
@@ -53,10 +69,11 @@ export const watchTools: Tool[] = [
       const { paths } = WatchListArgs.parse(args)
       const current = await listOf(ctx.roomId, ctx)
       if (!current) return { output: "This room watches nothing." }
-      const drop = new Set(paths)
+      // An entry is compared as it is stored — absolute, `/`-separated — so `~/x` removes
+      // the same entry a pick stored as `/home/you/x` (§7).
+      const drop = new Set(paths.map((entry) => normalizeWatchPath(entry) ?? entry))
       const next = current.paths.filter((path) => !drop.has(path))
-      const port = ctx.services.watch
-      await port.setList({ roomId: ctx.roomId, paths: next })
+      await ctx.services.watch.setList({ roomId: ctx.roomId, paths: next })
       const removed = current.paths.length - next.length
       return { output: `Removed ${removed} path${removed === 1 ? "" : "s"}; ${next.length} left.` }
     },
@@ -75,17 +92,17 @@ export const watchTools: Tool[] = [
 ]
 
 /** What a duck is told it can do, in one section (§3, §5). */
-const PROMPT = `You can change what this room watches. \`watch_add\` takes project-relative paths or globs,
-\`watch_remove\` takes them away, and \`watch_list\` shows what is watched now. The change takes
-effect for the next save, not for one already recorded.`
+const PROMPT = `You can change what this room watches. \`watch_add\` takes full paths — a file, a folder
+whose whole subtree it covers, or a glob, anywhere on this computer — \`watch_remove\` takes them away,
+and \`watch_list\` shows what is watched now. The change takes effect for the next save, not for one
+already recorded.`
 
 export const filesWatch: Capability = {
   id: "files.watch",
-  description: "Watch project files and tell the room what changed.",
+  description: "Watch files anywhere on the computer and tell the room what changed.",
   configSchema: z.object({}),
   tools: watchTools,
   promptSection: PROMPT,
   tabTypes: [FILES_TAB_TYPE],
   replay: "recorded",
 }
-

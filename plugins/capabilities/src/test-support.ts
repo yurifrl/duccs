@@ -1,6 +1,6 @@
 import {
-  type CommitUnit,
   type Commands,
+  type CommitUnit,
   type ConversationId,
   type CoreServices,
   type DocumentKind,
@@ -18,11 +18,11 @@ import {
   type StoredDocument,
   type StoredSurface,
   type Surface,
-  SurfaceSchema,
   type SurfacePort,
+  SurfaceSchema,
   type SurfaceWriteInput,
-  tabTypeOf,
   type ToolContext,
+  tabTypeOf,
 } from "@duck/contracts"
 
 /**
@@ -49,19 +49,18 @@ export interface FakeCore {
 
 const documentKey = (kind: DocumentKind, id: string): string => `${kind}/${id}`
 
-/** The `.rubber-duck/` layout a test resolves against; nothing here touches the disk. */
+/** The data folder's layout a test resolves against; nothing here touches the disk. */
 const PATHS: ProjectPaths = {
-  root: "/project",
-  dataDir: "/project/.rubber-duck",
-  database: "/project/.rubber-duck/duck.db",
-  lock: "/project/.rubber-duck/duck.lock",
-  skills: "/project/.rubber-duck/skills",
-  plugins: "/project/.rubber-duck/plugins",
-  ducks: "/project/.rubber-duck/ducks",
-  rooms: "/project/.rubber-duck/rooms",
-  market: "/project/.rubber-duck/market",
-  pub: "/project/.rubber-duck/pub",
-  settingsFile: "/project/.rubber-duck/settings.json",
+  dataDir: "/home/u/Library/Application Support/Duck Legion",
+  database: "/home/u/Library/Application Support/Duck Legion/duck.db",
+  lock: "/home/u/Library/Application Support/Duck Legion/duck.lock",
+  skills: "/home/u/Library/Application Support/Duck Legion/skills",
+  plugins: "/home/u/Library/Application Support/Duck Legion/plugins",
+  ducks: "/home/u/Library/Application Support/Duck Legion/ducks",
+  rooms: "/home/u/Library/Application Support/Duck Legion/rooms",
+  market: "/home/u/Library/Application Support/Duck Legion/market",
+  pub: "/home/u/Library/Application Support/Duck Legion/pub",
+  settingsFile: "/home/u/Library/Application Support/Duck Legion/settings.json",
 }
 
 /**
@@ -319,7 +318,6 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
       paths: PATHS,
       engine,
       watch: {
-        projectRoot: "/project",
         lists: async () => [],
         onListsChanged: () => () => {},
         setList: async () => {},
@@ -341,7 +339,8 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
         async call(request) {
           calls.push(request)
           const duck = roster().find((spec) => spec.id === request.duckId)
-          if (!duck) return { kind: "refused", reason: `No duck with id ${request.duckId} is installed.` }
+          if (!duck)
+            return { kind: "refused", reason: `No duck with id ${request.duckId} is installed.` }
           return {
             kind: "started",
             conversationId: `${request.conversationId}>${request.duckId}`,
@@ -350,15 +349,15 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
         },
       },
       harness: {
-      open: async () => ({
-        system: "",
-        tools: [],
-        mounts: {},
-        call: async () => ({ output: "" }),
-        say: () => {},
-      }),
-    },
-    turns: {
+        open: async () => ({
+          system: "",
+          tools: [],
+          mounts: {},
+          call: async () => ({ output: "" }),
+          say: () => {},
+        }),
+      },
+      turns: {
         async run(input) {
           turns.push(input)
           return []
@@ -396,9 +395,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
         targets: () => ids.saveTargets.map((id) => ({ id, name: id })),
         async run(request) {
           if (!ids.saveTargets.includes(request.target)) {
-            throw new Error(
-              `No save target is named ${request.target}, so nothing was written.`,
-            )
+            throw new Error(`No save target is named ${request.target}, so nothing was written.`)
           }
           saved.push(request)
           return { path: `/saved/${request.target}/${request.id}.md` }
@@ -420,10 +417,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
 }
 
 /** The context one tool call is handed, over the fake core, with the fields a test cares about. */
-export function callContext(
-  core: FakeCore,
-  overrides: Partial<ToolContext> = {},
-): ToolContext {
+export function callContext(core: FakeCore, overrides: Partial<ToolContext> = {}): ToolContext {
   return {
     roomId: "room-1",
     duckId: "dana",

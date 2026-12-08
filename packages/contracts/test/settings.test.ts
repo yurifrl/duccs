@@ -38,17 +38,16 @@ describe("SettingsSchema", () => {
 describe("ProjectPathsSchema", () => {
   test("names every folder the app derives at start (§7)", () => {
     const paths = ProjectPathsSchema.parse({
-      root: "/work",
-      dataDir: "/work/.rubber-duck",
-      database: "/work/.rubber-duck/duck.db",
-      lock: "/work/.rubber-duck/duck.lock",
-      skills: "/work/.rubber-duck/skills",
-      plugins: "/work/.rubber-duck/plugins",
-      ducks: "/work/.rubber-duck/ducks",
-      rooms: "/work/.rubber-duck/rooms",
-      market: "/work/.rubber-duck/market",
-      pub: "/work/.rubber-duck/pub",
-      settingsFile: "/work/.rubber-duck/settings.json",
+      dataDir: "/home/u/Library/Application Support/Duck Legion",
+      database: "/home/u/Library/Application Support/Duck Legion/duck.db",
+      lock: "/home/u/Library/Application Support/Duck Legion/duck.lock",
+      skills: "/home/u/Library/Application Support/Duck Legion/skills",
+      plugins: "/home/u/Library/Application Support/Duck Legion/plugins",
+      ducks: "/home/u/Library/Application Support/Duck Legion/ducks",
+      rooms: "/home/u/Library/Application Support/Duck Legion/rooms",
+      market: "/home/u/Library/Application Support/Duck Legion/market",
+      pub: "/home/u/Library/Application Support/Duck Legion/pub",
+      settingsFile: "/home/u/Library/Application Support/Duck Legion/settings.json",
     })
     expect(paths.database.startsWith(paths.dataDir)).toBe(true)
   })

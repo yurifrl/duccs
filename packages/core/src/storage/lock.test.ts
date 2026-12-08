@@ -1,9 +1,8 @@
+import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { afterEach, describe, expect, test } from "bun:test"
-
-import { tempProject, type TempProject } from "../testing"
+import { type TempProject, tempProject } from "../testing"
 import { acquireLock, readLockOwner, StorageLockError } from "./lock"
 
 const folders: TempProject[] = []
@@ -36,7 +35,7 @@ describe("acquireLock", () => {
     const root = folder().root
     const file = join(root, "duck.lock")
     // Pid 2^22 - 1 is above the platform's pid ceiling; nothing can be running there.
-    writeFileSync(file, JSON.stringify({ pid: 4_194_303, startedAt: 0, root }))
+    writeFileSync(file, JSON.stringify({ pid: 4_194_303, startedAt: 0, dataDir: root }))
 
     const lock = acquireLock(file, root)
 

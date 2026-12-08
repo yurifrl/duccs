@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test"
 import type { DocumentEnvelope } from "@duck/contracts"
 
 import {
-  EMPTY_STORE,
   applyPatch,
   applySnapshot,
   ducks,
+  EMPTY_STORE,
   findRoom,
   keyOf,
   messagesOfRoom,
@@ -49,11 +49,8 @@ const duckSpec: DocumentEnvelope = {
   },
 }
 
-/** A snapshot payload: the project's own name, then the documents under test. */
-const snap = (...documents: DocumentEnvelope[]) => ({
-  project: { name: "rubber-duck", root: "/tmp/rubber-duck" },
-  documents,
-})
+/** A snapshot payload: the documents under test, and nothing invented beside them. */
+const snap = (...documents: DocumentEnvelope[]) => ({ documents })
 describe("store", () => {
   test("keyOf names a document by kind and id", () => {
     expect(keyOf("room", "one-pass")).toBe("room/one-pass")
@@ -94,15 +91,6 @@ describe("store", () => {
     expect(findRoom(EMPTY_STORE, undefined)).toBeUndefined()
   })
 
-
-  test("the snapshot's project names the window, and a bad one keeps the last", () => {
-    const held = applySnapshot(snap(room(1, "one-pass")))
-    const next = applySnapshot({ project: { name: "", root: "" }, documents: [] }, held)
-
-    expect(held.project?.name).toBe("rubber-duck")
-    expect(next.project?.name).toBe("rubber-duck")
-  })
-
   test("a room's messages follow the segment order its index names", () => {
     const segment = (roomId: string, index: number, text: string): DocumentEnvelope => ({
       kind: "room-log-segment",
@@ -112,7 +100,13 @@ describe("store", () => {
         roomId,
         index,
         messages: [
-          { id: `msg_${index}`, roomId, author: "duck", at: index, parts: [{ type: "text", text }] },
+          {
+            id: `msg_${index}`,
+            roomId,
+            author: "duck",
+            at: index,
+            parts: [{ type: "text", text }],
+          },
         ],
       },
     })

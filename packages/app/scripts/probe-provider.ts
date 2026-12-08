@@ -1,7 +1,7 @@
 // Asks the provider directly, with no engine and no core, so a turn's 6 s can be
 // split into provider time and our time.
 //
-//   bun packages/app/scripts/probe-provider.ts [project] [systemChars]
+//   bun packages/app/scripts/probe-provider.ts [data folder] [systemChars]
 //
 // Three shapes, all streamed over the same OpenAI-compatible endpoint: a bare
 // question, the same question with a tool the model may call, and the same with
@@ -13,20 +13,23 @@ import { join } from "node:path"
 import { AIHUB } from "@duck/engine-pi"
 
 import { DEFAULT_THINKING, readSettings } from "../src/compose"
+import { resolveDataDir } from "../src/data-dir"
 
-const project = process.argv[2] ?? process.cwd()
+const dataDir = process.argv[2] ?? resolveDataDir()
 const systemChars = Number(process.argv[3] ?? 2_827)
 
-const settings = readSettings(join(project, ".rubber-duck", "settings.json"))
-const key = process.env[AIHUB.apiKeys?.[0] ?? ""] ?? keyFile(project)
+const settings = readSettings(join(dataDir, "settings.json"))
+const key = process.env[AIHUB.apiKeys?.[0] ?? ""] ?? keyFile(dataDir)
+const first = AIHUB.models[0]
+if (first === undefined) throw new Error("the AIHub catalog names no model")
 const model = settings.defaultModel ?? {
   provider: AIHUB.id,
-  model: AIHUB.models[0]!.id,
+  model: first.id,
   thinking: DEFAULT_THINKING,
 }
 
 if (key === undefined || key.length === 0) {
-  throw new Error(`no key: set ${AIHUB.apiKeys?.[0]}, or name a project that stores one`)
+  throw new Error(`no key: set ${AIHUB.apiKeys?.[0]}, or put one in the data folder`)
 }
 if (model.provider !== AIHUB.id) {
   throw new Error(`this probe speaks ${AIHUB.id}, not ${model.provider}`)
@@ -124,9 +127,9 @@ for (const shape of shapes) {
   )
 }
 
-function keyFile(project: string): string | undefined {
+function keyFile(dataDir: string): string | undefined {
   try {
-    return readFileSync(join(project, ".rubber-duck", "key"), "utf8").trim()
+    return readFileSync(join(dataDir, "key"), "utf8").trim()
   } catch {
     return undefined
   }

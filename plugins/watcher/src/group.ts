@@ -33,6 +33,8 @@ export interface GroupHandlers {
 export interface Grouping {
   /** One file-system event, already narrowed to the rooms that watch it. */
   note(roomId: string, path: string, at: number): void
+  /** Whether one file's save is still open, so its own card is still coming (§4). */
+  pending(roomId: string, path: string): boolean
   /** Cancels every pending timer and never settles what was open. */
   dispose(): void
 }
@@ -73,6 +75,10 @@ export function createGrouping(handlers: GroupHandlers, timers: GroupTimers = re
       }
       groups.set(key, opened)
       handlers.open(roomId, path, at)
+    },
+
+    pending(roomId, path) {
+      return groups.has(`${roomId}\u0000${path}`)
     },
 
     dispose() {

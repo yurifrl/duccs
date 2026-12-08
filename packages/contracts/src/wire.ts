@@ -84,6 +84,7 @@ export const COMMAND_NAMES = [
   "surface.read",
   "surface.versions",
   "files.search",
+  "files.pick",
   "file.read",
   "file.write",
   "watch.get",
@@ -182,9 +183,11 @@ export interface CommandPayloads {
   /** The published versions of one surface, so the client offers its history (§6). */
   "surface.versions": { surfaceId: string }
   "files.search": { roomId: string; query: string }
-  /** The interface's editor reads one file, relative to the project root (§10). */
+  /** Opens the machine's own file dialog; the core forwards and adds nothing (§7, §11). */
+  "files.pick": { roomId: string }
+  /** The interface's editor reads one file by its full path; only a watched file opens (§10). */
   "file.read": { path: string }
-  /** The editor writes one file whole; it never creates a path outside the root (§10). */
+  /** The editor writes one file whole, and only where the room watches (§10). */
   "file.write": { path: string; text: string }
   "watch.get": { roomId: string }
   "watch.set": { roomId: string; paths: string[] }
@@ -249,6 +252,7 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   }),
   "surface.versions": z.object({ surfaceId: z.string().min(1) }),
   "files.search": z.object({ roomId: z.string().min(1), query: z.string() }),
+  "files.pick": z.object({ roomId: z.string().min(1) }),
   "file.read": z.object({ path: z.string().min(1) }),
   "file.write": z.object({ path: z.string().min(1), text: z.string() }),
   "watch.get": z.object({ roomId: z.string().min(1) }),
@@ -309,6 +313,7 @@ export interface CommandReplies {
   "surface.read": SurfaceReadReply
   "surface.versions": { versions: Surface[] }
   "files.search": { matches: FileMatch[] }
+  "files.pick": { paths: string[] }
   "file.read": FileReadReply
   "file.write": FileWriteReply
   "watch.get": WatchList
@@ -350,17 +355,6 @@ export const EventNameSchema = z.enum(EVENT_NAMES)
 export type EventName = z.infer<typeof EventNameSchema>
 
 /**
- * The project the core runs on, so the header can name it before any document
- * arrives (§11, §12): its folder's name and the root every path resolves
- * against.
- */
-export const ProjectSchema = z.object({
-  name: z.string().min(1),
-  root: z.string().min(1),
-})
-export type Project = z.infer<typeof ProjectSchema>
-
-/**
  * One capability the host registered, as a duck's sheet lists it (§3, §6, §11):
  * the line it shows and the schema its config form is built from, so the app
  * hardcodes no capability of its own.
@@ -387,7 +381,6 @@ export type RegisteredTabType = z.infer<typeof RegisteredTabTypeSchema>
 /** What each event carries: a full snapshot, a document patch, a live part, or a turn's edges (§11). */
 export interface EventPayloads {
   snapshot: {
-    project: Project
     documents: z.infer<typeof DocumentEnvelopeSchema>[]
     /** The plugins whose views the client may import, and the tab types each draws (§2, §6). */
     views: PluginViewRef[]
@@ -397,6 +390,11 @@ export interface EventPayloads {
     tabTypes: RegisteredTabType[]
     /** The renderers the host registered, by id (§6). */
     renderers: string[]
+    /**
+     * The home folder, so the client shows a path as `~/…` without asking the
+     * page where it runs (§7, §11).
+     */
+    home: string
   }
   patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[] }
   /**
@@ -430,12 +428,12 @@ export interface EventPayloads {
 
 export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[K]> } = {
   snapshot: z.object({
-    project: ProjectSchema,
     documents: z.array(DocumentEnvelopeSchema),
     views: z.array(PluginViewRefSchema),
     capabilities: z.array(RegisteredCapabilitySchema),
     tabTypes: z.array(RegisteredTabTypeSchema),
     renderers: z.array(z.string().min(1)),
+    home: z.string().min(1),
   }),
   patch: z.object({ changes: z.array(DocumentEnvelopeSchema) }),
   progress: z.object({

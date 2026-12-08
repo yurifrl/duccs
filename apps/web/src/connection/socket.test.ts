@@ -70,9 +70,9 @@ const SNAPSHOT = {
     capabilities: [],
     tabTypes: [],
     renderers: [],
+    home: "/Users/you",
   },
 } as const
-
 
 describe("openLink", () => {
   test("the first frame carries the token, and a snapshot is delivered", () => {

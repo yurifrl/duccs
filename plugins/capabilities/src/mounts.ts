@@ -1,6 +1,5 @@
 import { HOME_MOUNT, WORK_MOUNT } from "@duck/contracts"
-import { realpath } from "node:fs/promises"
-import { dirname, resolve, sep } from "node:path"
+import { containPath } from "@duck/contracts/watch-paths"
 
 /**
  * The folders a duck may change (§7). Presence of a mount is the permission; this list is the
@@ -23,48 +22,6 @@ export function mountFor(
     }
   }
   return found === undefined ? undefined : { mount: found, rest: path.slice(found.length) }
-}
-
-/** Is `child` the folder `parent` itself, or inside it? Both sides must already be absolute. */
-function within(parent: string, child: string): boolean {
-  return child === parent || child.startsWith(`${parent}${sep}`)
-}
-
-/**
- * The real folder of the deepest part of `absolute` that exists, so a path that is not created yet
- * can still be checked: `/work/notes/day-1.md` may not exist, but `/work` does (§7).
- */
-async function realOfDeepest(absolute: string): Promise<string> {
-  let at = absolute
-  for (;;) {
-    try {
-      return await realpath(at)
-    } catch {
-      const above = dirname(at)
-      if (above === at) return at
-      at = above
-    }
-  }
-}
-
-/**
- * One path made absolute under `root`, or `undefined` when it leaves it (§7). `..` is flattened
- * first, then the deepest folder on the way that exists is resolved: a symlink inside the root
- * would otherwise carry a read or a write out of it, and the prefix check would never see that.
- */
-export async function containPath(root: string, sub: string): Promise<{ absolute: string } | undefined> {
-  const base = resolve(root)
-  const absolute = resolve(base, sub)
-  if (!within(base, absolute)) return undefined
-
-  // A root that is gone takes every path under it with it; callers report the missing file.
-  let realBase: string
-  try {
-    realBase = await realpath(base)
-  } catch {
-    return undefined
-  }
-  return within(realBase, await realOfDeepest(absolute)) ? { absolute } : undefined
 }
 
 /**

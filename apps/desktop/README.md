@@ -1,8 +1,7 @@
 # `apps/desktop`
 
 The Tauri v2 window the product runs in (§11, Stage 10). The shell holds no
-product logic: it starts the core on a project folder, reads the one line the
-core prints
+product logic: it starts the core, reads the one line the core prints
 
 ```text
 duck legion: http://127.0.0.1:<port>/?token=<token>
@@ -17,16 +16,14 @@ it does not show in `ps`.
 From the repo root:
 
 ```sh
-bun run dev:desktop            # the core from source, the shell in a dev build
-bun run dev:desktop ~/project  # on a named project folder
+bun run dev:desktop   # the core from source, the shell in a dev build
 ```
 
 A dev build compiles nothing: `src-tauri/src/lib.rs` starts the core as
-`bun <repo>/packages/app/src/index.ts <project>` and the checkout's own
-`plugins/` and `apps/web/dist` serve the app. Needs `bun` on `PATH` and a
-healthy checkout. The folder to work in is the last one used (kept in the app
-config folder), a folder named on the command line, or — on a first launch —
-one chosen from the folder dialog. `File ▸ Open Folder…` (⌘O) opens another.
+`bun <repo>/packages/app/src/index.ts` and the checkout's own `plugins/` and
+`apps/web/dist` serve the app. Needs `bun` on `PATH` and a healthy checkout.
+The core hands no folder of its own: the app keeps its data in one place per
+user (`$DUCK_DATA_DIR` when set) and the shell never names it.
 
 ## Building it
 
@@ -49,8 +46,8 @@ three folders below the bundle (nothing is created there: it is path
 arithmetic, and the shell's `BUILD_ROOT` owns the value).
 
 Quitting — the menu, ⌘Q, or a signal to the shell — stops the core with
-SIGTERM and kills it after three seconds, so no core is left holding the
-project's lock.
+SIGTERM and kills it after three seconds, so no core is left holding the data
+folder's lock.
 
 `tauri build` then carries `core/` as a resource of the app bundle, so a
 release build starts the compiled core from its own resources and reads nothing
@@ -62,8 +59,11 @@ Run the pieces on their own when checking a build:
 bun run build:web                     # the app the core serves
 bun scripts/build-core.ts             # the bundle above
 DUCK_CORE_ROOT=apps/desktop/src-tauri/core/share/duck/root \
-  apps/desktop/src-tauri/core/duck-core-<target triple> /tmp/scratch-project
+  apps/desktop/src-tauri/core/duck-core-<target triple>
 ```
+
+The core writes into the data folder it resolves — `DUCK_DATA_DIR` points it at
+a scratch one when checking a build.
 
 ## What is known to be limited
 
@@ -84,7 +84,7 @@ DUCK_CORE_ROOT=apps/desktop/src-tauri/core/share/duck/root \
   the web app (`bun run build:web`) before `build:desktop` to ship a change.
 * **The bundle is large** (~110 MB) because the core carries its own Bun
   runtime; the `.app` adds the webview assets Tauri bundles.
-* **One process per project.** The core holds a lock on the project folder, so
+* **One process per data folder.** The core holds a lock on the data folder, so
   a second core on the same folder is refused; the shell shows the core's own
   message in the window.
 * macOS is the only target built and checked here.

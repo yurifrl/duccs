@@ -1,34 +1,16 @@
+import { readFile as readText } from "node:fs/promises"
 import {
+  MAX_SEARCH_SCAN_FILES,
   MAX_TOOL_LIST_ENTRIES,
   MAX_TOOL_READ_BYTES,
   MAX_TOOL_SEARCH_MATCHES,
   type Tool,
   type ToolContext,
-  WATCH_MOUNT,
 } from "@duck/contracts"
-import { readFile as readText } from "node:fs/promises"
+import { scanFiles, watchedPath, watchRules } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 
-import { containPath } from "../mounts"
 import { bounded } from "../output"
-
-/**
- * `/watch/src/a.ts`, `/src/a.ts` and `src/a.ts` all name the same project file: the mount is how
- * the duck sees the project, not a host folder it may escape from (§7).
- */
-async function locate(
-  root: string,
-  path: string,
-): Promise<{ absolute: string } | { error: string }> {
-  const underMount = path.startsWith(`${WATCH_MOUNT}/`) ? path.slice(WATCH_MOUNT.length) : path
-  const contained = await containPath(root, underMount.replace(/^\/+/, ""))
-  if (contained === undefined) {
-    return {
-      error: `\`${path}\` is outside the room's project, and this capability reads only inside it.`,
-    }
-  }
-  return contained
-}
 
 /** The `errno` code a failed file call carries, without trusting the thrown value's shape. */
 function codeOf(error: unknown): string | undefined {
@@ -42,23 +24,39 @@ async function watched(ctx: ToolContext): Promise<string[]> {
   return lists.find((entry) => entry.roomId === ctx.roomId)?.watch.paths ?? []
 }
 
+/**
+ * What a read opens (§7): the room's own watch list, through the one rule the core's editor
+ * commands use too — resolved first, refused inside the app's data folder, contained against
+ * the links on the way. A refusal is a line the duck can act on.
+ */
+async function watchable(
+  ctx: ToolContext,
+  path: string,
+): Promise<{ absolute: string } | { error: string }> {
+  const opened = await watchedPath(
+    watchRules(await watched(ctx)),
+    ctx.services.paths.dataDir,
+    path,
+  )
+  return "refusal" in opened ? { error: opened.refusal } : opened
+}
+
 export const readFileParameters = z.object({
-  /** Project-relative, the way a watch list names it; `/watch/` may prefix it. */
+  /** Absolute, the way the watch list names it. */
   path: z.string().min(1),
 })
 
-/** One file of the room's project, cut to the tool read budget (§5, §7). */
+/** One watched file, cut to the tool read budget (§5, §7). */
 export const readFile: Tool = {
   name: "read_file",
   description:
-    "Read one file of the room's project, read-only. Give the path the way the project names it " +
-    "(`/watch/` may prefix it) and get its text back.",
+    "Read one file this room watches, read-only. Give its full path on this computer and get " +
+    "its text back; a file inside a watched folder may be read too.",
   parameters: readFileParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
     const { path } = readFileParameters.parse(args)
-    const root = ctx.services.watch.projectRoot
-    const located = await locate(root, path)
+    const located = await watchable(ctx, path)
     if ("error" in located) return { output: located.error }
 
     try {
@@ -66,7 +64,7 @@ export const readFile: Tool = {
     } catch (error) {
       const code = codeOf(error)
       if (code === "ENOENT") {
-        return { output: `The room's project has no file at \`${path}\`.` }
+        return { output: `There is no file at \`${path}\`.` }
       }
       if (code === "EISDIR") {
         return {
@@ -84,7 +82,7 @@ export const listFilesParameters = z.object({})
 /** The room's watch entries, one per line: what a person asked this room to watch (§4). */
 export const listFiles: Tool = {
   name: "list_files",
-  description: "List the files this room watches, one project-relative path per line.",
+  description: "List the files and folders this room watches, one full path per line.",
   parameters: listFilesParameters,
   afterCrash: "rerun",
   async execute(_args, ctx) {
@@ -108,7 +106,8 @@ export const searchFiles: Tool = {
   name: "search_files",
   description:
     "Search the room's watched files with a JavaScript regular expression, one match per line " +
-    "as `path:line: text`. Read-only, and bounded to the watched files.",
+    "as `path:line: text`, with the full path. A watched folder is searched through its files. " +
+    "Read-only, and bounded to what the room watches.",
   parameters: searchFilesParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
@@ -126,18 +125,19 @@ export const searchFiles: Tool = {
       return { output: "This room watches no files, so there is nothing to search." }
     }
 
-    const root = ctx.services.watch.projectRoot
+    const files = await scanFiles(
+      watchRules(watchedPaths),
+      ctx.services.paths.dataDir,
+      MAX_SEARCH_SCAN_FILES,
+    )
     const matches: string[] = []
     let searched = 0
-    for (const path of watchedPaths) {
-      const located = await locate(root, path)
-      // A watch entry may be a glob, or name a file a save will create: one that cannot be read
-      // as a file here is skipped rather than failing the whole search.
-      if ("error" in located) continue
-
+    for (const path of files) {
+      // A watched path may name a file a save will create, or one this build cannot read:
+      // it is skipped rather than failing the whole search.
       let text: string
       try {
-        text = await readText(located.absolute, "utf8")
+        text = await readText(path, "utf8")
       } catch {
         continue
       }

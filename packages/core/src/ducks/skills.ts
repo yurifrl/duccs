@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /**
- * The skills a duck may read (§3, §7): one installed folder per skill under
- * `.rubber-duck/skills/`, each with a `SKILL.md` whose frontmatter says what it
+ * The skills a duck may read (§3, §7): one installed folder per skill under the
+ * data folder's `skills/`, each with a `SKILL.md` whose frontmatter says what it
  * is. The index only reads the header — the duck opens the folder itself — so a
  * skill's body never enters a prompt.
  */

@@ -1,34 +1,33 @@
-import { z } from "zod"
-
 import {
-  DuckSpecSchema,
-  InstalledSkillSchema,
-  MessageSchema,
-  RoomSchema,
-  SurfaceSchema,
-  TabSchema,
-  isEnabled,
-  isSystem,
-  tabNameOf,
-  WatchListSchema,
-  WIRE_VERSION,
   type CommandName,
   type CommandPayloads,
   type DocumentEnvelope,
   type DocumentKind,
   type DuckSpec,
+  DuckSpecSchema,
+  InstalledSkillSchema,
+  isEnabled,
+  isSystem,
   type Message,
+  MessageSchema,
   type Room,
+  RoomSchema,
+  SurfaceSchema,
   type Tab,
+  TabSchema,
+  tabNameOf,
   type WatchList,
+  WatchListSchema,
+  WIRE_VERSION,
   type WireEvent,
 } from "@duck/contracts"
+import { z } from "zod"
 
 import {
   MOCK_CAPABILITIES,
   MOCK_DOCUMENTS,
+  MOCK_HOME,
   MOCK_PATHS,
-  MOCK_PROJECT,
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
   segmentHeader,
@@ -109,12 +108,12 @@ export function openMock(
       v: WIRE_VERSION,
       type: "snapshot",
       payload: {
-        project: MOCK_PROJECT,
         documents: all(),
         views: [],
         capabilities: MOCK_CAPABILITIES,
         tabTypes: MOCK_TAB_TYPES,
         renderers: [],
+        home: MOCK_HOME,
       },
     })
   }
@@ -162,7 +161,8 @@ export function openMock(
     const writes: Held[] = []
     for (const spec of system) {
       const types = spec.capabilities.flatMap(
-        (grant) => MOCK_CAPABILITIES.find((capability) => capability.id === grant.id)?.tabTypes ?? [],
+        (grant) =>
+          MOCK_CAPABILITIES.find((capability) => capability.id === grant.id)?.tabTypes ?? [],
       )
       for (const type of types) {
         if (tabsOf(room.id).some((tab) => tab.duckId === spec.id && tab.type === type)) continue
@@ -171,7 +171,10 @@ export function openMock(
           roomId: room.id,
           duckId: spec.id,
           type,
-          title: tabNameOf(spec, type) ?? MOCK_TAB_TYPES.find((known) => known.id === type)?.title ?? type,
+          title:
+            tabNameOf(spec, type) ??
+            MOCK_TAB_TYPES.find((known) => known.id === type)?.title ??
+            type,
         }
         writes.push(wrote("tab", `tab/${tab.id}`, tab))
       }
@@ -266,7 +269,11 @@ export function openMock(
    */
   const turn = (roomId: string, duckId: string, parts: Message["parts"]): void => {
     const turnId = `turn-${++counter}`
-    onEvent({ v: WIRE_VERSION, type: "turn", payload: { roomId, duckId, turnId, state: "started" } })
+    onEvent({
+      v: WIRE_VERSION,
+      type: "turn",
+      payload: { roomId, duckId, turnId, state: "started" },
+    })
     parts.forEach((part, slot) => {
       onEvent({
         v: WIRE_VERSION,
@@ -373,7 +380,11 @@ export function openMock(
         id: `room_${crypto.randomUUID()}`,
         name,
         // A new channel starts with the ducks that are enabled, as the core's does (§3).
-        duckIds: duckIds ?? ducks().filter(isEnabled).map((spec) => spec.id),
+        duckIds:
+          duckIds ??
+          ducks()
+            .filter(isEnabled)
+            .map((spec) => spec.id),
         fanOutPerSave: 4,
       })
       if (!created.success) {
@@ -453,7 +464,10 @@ export function openMock(
       const settled =
         stored !== undefined && isSystem(stored)
           ? { ...rest, origin: "system" as const }
-          : { ...save.spec, origin: stored?.origin ?? (isSystem(save.spec) ? "custom" : save.spec.origin) }
+          : {
+              ...save.spec,
+              origin: stored?.origin ?? (isSystem(save.spec) ? "custom" : save.spec.origin),
+            }
       void enabled
       const spec = DuckSpecSchema.safeParse(settled)
       if (!spec.success) {
@@ -554,10 +568,20 @@ export function openMock(
     "files.search": (search) => {
       const watched = watchOf(search.roomId)?.paths ?? MOCK_PATHS
       const query = search.query.trim().toLowerCase()
-      const matches = (query ? watched.filter((path) => path.toLowerCase().includes(query)) : watched)
+      const matches = (
+        query ? watched.filter((path) => path.toLowerCase().includes(query)) : watched
+      )
         .slice(0, 12)
         .map((path) => ({ path }))
       return { ok: true, payload: { matches } }
+    },
+    // The mock has no native dialog to run, so it answers as if one had: the
+    // two fixture paths the room is not watching yet, which is what the person
+    // pressing browse would most plausibly choose (§7).
+    "files.pick": ({ roomId }) => {
+      const watched = watchOf(roomId)?.paths ?? []
+      const paths = MOCK_PATHS.filter((path) => !watched.includes(path)).slice(0, 2)
+      return { ok: true, payload: { paths } }
     },
     "file.read": ({ path }) => {
       const text = files.get(path)

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join } from "node:path"
 
 import type { SaveEntry } from "@duck/contracts"
 
 import { markdownTarget } from "./index"
+import { saveFolder } from "./paths"
 import { markdownSurface, project, tableAndCode, writeSettings } from "./testing"
 
 const scratch: { cleanup(): void }[] = []
@@ -74,14 +76,20 @@ describe("a message saved to the folder the settings name (§10)", () => {
     expect(readFileSync(second.path, "utf8")).toContain('title: "Reading a save"')
   })
 
-  test("a folder the settings name relative resolves against the project root", async () => {
+  test("a folder the settings name relative resolves against the home folder", () => {
     const made = project()
     scratch.push(made)
     writeSettings(made.paths.settingsFile, { markdown: "notes/../saved" })
-    const save = markdownTarget({ paths: made.paths })
-    const { path } = await save.save(message)
 
-    expect(path).toBe(join(made.root, "saved", "reading-a-save.md"))
+    expect(saveFolder(made.paths, "markdown")).toBe(join(homedir(), "saved"))
+  })
+
+  test("a folder that starts with `~/` lands in the home folder", () => {
+    const made = project()
+    scratch.push(made)
+    writeSettings(made.paths.settingsFile, { markdown: "~/duck-notes" })
+
+    expect(saveFolder(made.paths, "markdown")).toBe(join(homedir(), "duck-notes"))
   })
 
   test("a target with no folder set refuses instead of inventing one", async () => {
@@ -90,7 +98,9 @@ describe("a message saved to the folder the settings name (§10)", () => {
     writeSettings(made.paths.settingsFile, {})
     const save = markdownTarget({ paths: made.paths })
 
-    await expect(save.save(message)).rejects.toThrow("no folder is set for the markdown save target")
+    await expect(save.save(message)).rejects.toThrow(
+      "no folder is set for the markdown save target",
+    )
   })
 })
 
@@ -120,9 +130,15 @@ describe("a surface saved to the folder the settings name (§10)", () => {
   test("a markdown surface is written as it stands", async () => {
     const { made, target: save } = target()
     const { surface, body } = markdownSurface("# Reading a save\n")
-    const { path } = await save.save({ kind: "surface", title: "Reading", room: "room-1", surface, body })
+    const { path } = await save.save({
+      kind: "surface",
+      title: "Reading",
+      room: "room-1",
+      surface,
+      body,
+    })
 
     expect(path).toBe(join(made.notes, "reading.md"))
-    expect(readFileSync(path, "utf8")).toEndWith('---\n\n# Reading a save\n')
+    expect(readFileSync(path, "utf8")).toEndWith("---\n\n# Reading a save\n")
   })
 })

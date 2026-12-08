@@ -13,8 +13,8 @@ import { start } from "./compose"
  * signalled.
  */
 
-const project = process.argv[2]
-if (project === undefined) throw new Error("usage: child <project folder>")
+const dataDir = process.argv[2]
+if (dataDir === undefined) throw new Error("usage: child <data folder>")
 
 const faux = fauxProvider()
 // One factory, so every turn answers the same way: a group may settle more than once in a run.
@@ -24,7 +24,7 @@ models.setProvider(faux.provider)
 const model = { provider: faux.provider.id, model: faux.getModel().id }
 
 const running = await start({
-  project,
+  dataDir,
   models,
   settings: {
     providers: [],

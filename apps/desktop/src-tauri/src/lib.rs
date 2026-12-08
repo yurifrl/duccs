@@ -1,6 +1,6 @@
 //! The desktop shell (§11): one window, one core, and the one line that joins
-//! them. The shell starts the core on a project folder, waits for the address
-//! the core prints, and sends the window there. The token the address carries
+//! them. The shell starts the core, waits for the address the core prints, and
+//! sends the window there. The token the address carries
 //! lives in this process's memory only: it is never written to a file, never
 //! passed to the core on its command line, and never logged (§11, Stage 10).
 
@@ -13,9 +13,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_dialog::DialogExt;
 
 mod shell;
 use shell::{core_command, launch_of, CoreSource, Launch};
@@ -31,21 +30,17 @@ const CORE_BUNDLE: &str = "core";
 /// What the compiled core's file name starts with: Tauri's sidecar convention,
 /// `duck-core-<target triple>` (§Stage 10). `scripts/build-core.ts` writes it.
 const CORE_PREFIX: &str = "duck-core-";
-/// The file a project folder passed on the command line keeps its name in.
-const CONFIG_FILE: &str = "last-project.txt";
 /// How many of the core's last error lines a refused start shows.
 const TAIL: usize = 8;
 /// How long the core gets to stop before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
-/// The core the shell started, the folder it runs on, and the generation that
-/// names that start. A start that has been replaced compares its generation
-/// and says nothing.
+/// The core the shell started, and the generation that names that start. A
+/// start that has been replaced compares its generation and says nothing.
 #[derive(Default)]
 struct Inner {
     generation: u64,
     child: Option<Child>,
-    project: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -59,24 +54,17 @@ fn inner(state: &State) -> MutexGuard<'_, Inner> {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .manage(State::default())
         .setup(|app| {
             watch_signals(app.handle());
             build_menu(app)?;
-            app.on_menu_event(|app, event| {
-                let id: &str = event.id().as_ref();
-                if id == "open-folder" {
-                    pick(app);
-                }
-            });
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(LOCAL_PAGE.into()))
                 .title("Duck Legion")
                 .inner_size(1180.0, 800.0)
                 .min_inner_size(760.0, 520.0)
                 .build()?;
             let handle = app.handle().clone();
-            begin(&handle, remembered(&handle));
+            start(&handle);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -88,11 +76,9 @@ pub fn run() {
         });
 }
 
-/// The menu: one item that starts the core on another folder, and the app menu
-/// macOS wants. Nothing else — the app's own interface is the rest of it.
+/// The app menu macOS wants. Nothing else — the app's own interface is the rest
+/// of it, and there is no file to open: the data folder is the core's own.
 fn build_menu(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open-folder", "Open Folder…", true, Some("CmdOrCtrl+O"))?;
-    let file = Submenu::with_items(app, "File", true, &[&open])?;
     let duck = Submenu::with_items(
         app,
         "Duck Legion",
@@ -103,49 +89,23 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
             &PredefinedMenuItem::quit(app, None)?,
         ],
     )?;
-    app.set_menu(Menu::with_items(app, &[&duck, &file])?)?;
+    app.set_menu(Menu::with_items(app, &[&duck])?)?;
     Ok(())
 }
 
-/// Starts the core on `project`, or asks for a folder when there is none yet.
-fn begin(app: &AppHandle, project: Option<PathBuf>) {
-    match project {
-        Some(project) => start(app, project),
-        None => {
-            status(app, "choose the folder to work in");
-            pick(app);
-        }
-    }
-}
-
-/// Asks for a folder and starts the core on it.
-fn pick(app: &AppHandle) {
-    let app = app.clone();
-    app.dialog()
-        .file()
-        .set_title("Choose a project folder")
-        .pick_folder(move |chosen| {
-            if let Some(folder) = chosen.and_then(|path| path.into_path().ok()) {
-                start(&app, folder);
-            }
-        });
-}
-
-/// Starts the core on `project`, replacing the one before it (§1).
-fn start(app: &AppHandle, project: PathBuf) {
+/// Starts the core, replacing the one before it (§1).
+fn start(app: &AppHandle) {
     let generation = {
         let state = app.state::<State>();
         let mut inner = inner(&state);
         inner.generation += 1;
-        inner.project = Some(project.clone());
         inner.generation
     };
     stop_child(app);
-    remember(app, &project);
-    status(app, &format!("starting the core on {}", project.display()));
+    status(app, "starting the core");
     let source = source(app);
     let app = app.clone();
-    thread::spawn(move || supervise(app, source, project, generation));
+    thread::spawn(move || supervise(app, source, generation));
 }
 
 /// Stops the core the shell started, if one is still recorded.
@@ -190,8 +150,8 @@ fn end(child: &mut Child) {
 
 /// Where a signal's handler leaves a byte for the thread that turns it into the
 /// same stop Quit asks for. A `kill` on the shell must not leave the core
-/// running: it holds the project's lock, so the next launch on that folder
-/// would be refused until the process was found by hand (§1, §11).
+/// running: it holds the data folder's lock, so the next launch would be refused
+/// until the process was found by hand (§1, §11).
 static SIGNAL_WAKE: AtomicI32 = AtomicI32::new(-1);
 
 /// The handler: async-signal-safe, so it does nothing but write one byte.
@@ -233,8 +193,9 @@ fn watch_signals(app: &AppHandle) {
 
 /// Runs the core, shows the app when it says where it is, and reports a start
 /// that never got that far.
-fn supervise(app: AppHandle, source: CoreSource, project: PathBuf, generation: u64) {
-    let mut command = core_command(&source, &project);
+fn supervise(app: AppHandle, source: CoreSource, generation: u64) {
+    let home = app.path().home_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut command = core_command(&source, &home);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => return fail(&app, generation, &format!("the core did not start: {error}")),
@@ -399,36 +360,4 @@ fn repository() -> PathBuf {
         return PathBuf::from(root);
     }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..")
-}
-
-/// The project named on the command line, then the one last used. A folder
-/// that has gone away is not offered, and a first launch asks (§11).
-fn remembered(app: &AppHandle) -> Option<PathBuf> {
-    if let Some(project) = std::env::args_os().nth(1) {
-        let project = PathBuf::from(project);
-        if project.is_dir() {
-            return Some(project);
-        }
-    }
-    let file = config_file(app)?;
-    let text = fs::read_to_string(file).ok()?;
-    let project = PathBuf::from(text.trim());
-    project.is_dir().then_some(project)
-}
-
-/// Writes the folder down, so the next launch opens where this one was.
-fn remember(app: &AppHandle, project: &Path) {
-    let Some(file) = config_file(app) else {
-        return;
-    };
-    if let Some(folder) = file.parent() {
-        let _ = fs::create_dir_all(folder);
-    }
-    let _ = fs::write(file, project.to_string_lossy().as_bytes());
-}
-
-/// The file a project's name is kept in: the app's own configuration folder,
-/// never the project itself — the shell writes nothing into a project (§10).
-fn config_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|folder| folder.join(CONFIG_FILE))
 }

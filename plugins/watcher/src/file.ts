@@ -1,6 +1,5 @@
 import { createReadStream } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
-import { join } from "node:path"
 
 import { MAX_DIFF_FILE_BYTES } from "@duck/contracts"
 
@@ -28,13 +27,12 @@ export interface FileSnapshot {
   binary?: boolean
 }
 
-/** Reads one project-relative path, or reports it as gone. */
-export async function snapshot(projectRoot: string, path: string): Promise<FileSnapshot> {
-  const absolute = join(projectRoot, path)
+/** Reads one watched path — absolute, the way a watch list names it — or reports it as gone. */
+export async function snapshot(path: string): Promise<FileSnapshot> {
   let size: number
   let mtimeMs: number
   try {
-    const info = await stat(absolute)
+    const info = await stat(path)
     if (!info.isFile()) return { exists: false, hash: "", size: 0 }
     size = info.size
     mtimeMs = info.mtimeMs
@@ -42,9 +40,9 @@ export async function snapshot(projectRoot: string, path: string): Promise<FileS
     return { exists: false, hash: "", size: 0 }
   }
   if (size > MAX_DIFF_FILE_BYTES) {
-    return { exists: true, hash: await hashStream(absolute), size, mtimeMs, tooLarge: true }
+    return { exists: true, hash: await hashStream(path), size, mtimeMs, tooLarge: true }
   }
-  const bytes = await readFile(absolute)
+  const bytes = await readFile(path)
   const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
   if (looksBinary(bytes)) return { exists: true, hash, size, mtimeMs, binary: true }
   return { exists: true, hash, size, mtimeMs, content: bytes.toString("utf8") }

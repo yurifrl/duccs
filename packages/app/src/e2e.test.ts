@@ -1,13 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 
 import { WIRE_VERSION } from "@duck/contracts"
 
 /**
  * The whole product, once (§1, CUJ 1): a child process starts the core on a
- * temp project with the engine's scripted provider, a browser-shaped client
+ * temp data folder with the engine's scripted provider, a browser-shaped client
  * talks to it over the socket the app uses, and a save becomes a card, an
  * unread mark and a duck's answer. Then the process is killed and started
  * again, because a room that survives a crash is the point of the store.
@@ -41,17 +41,23 @@ function waitFor(ready: () => boolean, label: string, timeoutMs = 10_000): Promi
   return new Promise((done, fail) => {
     const started = Date.now()
     const tick = (): void => {
-      if (ready()) return done()
-      if (Date.now() - started > timeoutMs) return fail(new Error(`timed out waiting for ${label}`))
+      if (ready()) {
+        done()
+        return
+      }
+      if (Date.now() - started > timeoutMs) {
+        fail(new Error(`timed out waiting for ${label}`))
+        return
+      }
       setTimeout(tick, 20)
     }
     tick()
   })
 }
 
-/** Starts the app on one project and resolves once it says where it listens. */
-async function spawnApp(project: string): Promise<ChildApp> {
-  const proc = Bun.spawn(["bun", CHILD, project], {
+/** Starts the app on one data folder and resolves once it says where it listens. */
+async function spawnApp(dataDir: string): Promise<ChildApp> {
+  const proc = Bun.spawn(["bun", CHILD, dataDir], {
     cwd: REPO,
     stdout: "pipe",
     stderr: "pipe",
@@ -132,7 +138,7 @@ class Client {
     this.socket.send(JSON.stringify(frame))
   }
 
-  snapshot(): { project?: { name: string }; documents?: { kind: string; id: string; body: unknown }[] } | undefined {
+  snapshot(): { documents?: { kind: string; id: string; body: unknown }[] } | undefined {
     return this.frames.find((frame) => frame.type === "snapshot")?.payload as never
   }
 
@@ -157,11 +163,13 @@ function partsIn(frames: readonly Frame[], kind: string): { type: string; text?:
   const parts: { type: string; text?: string }[] = []
   for (const frame of frames) {
     if (frame.type !== "patch") continue
-    const changes = (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
+    const changes =
+      (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
     for (const change of changes) {
       if (change.kind !== kind) continue
-      const messages = (change.body as { messages?: { parts?: { type: string; text?: string }[] }[] })
-        .messages
+      const messages = (
+        change.body as { messages?: { parts?: { type: string; text?: string }[] }[] }
+      ).messages
       for (const message of messages ?? []) parts.push(...(message.parts ?? []))
     }
   }
@@ -169,11 +177,14 @@ function partsIn(frames: readonly Frame[], kind: string): { type: string; text?:
 }
 
 /** Every message the patches carried, id-deduped, with its author (§4, §11). */
-function messagesIn(frames: readonly Frame[]): { id: string; author: string; parts: { type: string }[] }[] {
+function messagesIn(
+  frames: readonly Frame[],
+): { id: string; author: string; parts: { type: string }[] }[] {
   const byId = new Map<string, { id: string; author: string; parts: { type: string }[] }>()
   for (const frame of frames) {
     if (frame.type !== "patch") continue
-    const changes = (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
+    const changes =
+      (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
     for (const change of changes) {
       if (change.kind !== "room-log-segment") continue
       const body = change.body as {
@@ -187,7 +198,8 @@ function messagesIn(frames: readonly Frame[]): { id: string; author: string; par
   return [...byId.values()]
 }
 
-const folder = mkdtempSync(join(tmpdir(), "duck-e2e-"))
+const dataDir = mkdtempSync(join(tmpdir(), "duck-e2e-"))
+const watched = mkdtempSync(join(tmpdir(), "duck-e2e-tree-"))
 const children: ChildApp[] = []
 let app: ChildApp
 let client: Client
@@ -221,145 +233,137 @@ const SPEC = {
 afterAll(async () => {
   client?.close()
   for (const child of children) await child.stop()
-  rmSync(folder, { recursive: true, force: true })
+  rmSync(dataDir, { recursive: true, force: true })
+  rmSync(watched, { recursive: true, force: true })
 })
 
 describe("the app end to end", () => {
-  test(
-    "a wrong token is refused and a right one gets the snapshot",
-    async () => {
-      app = await spawnApp(folder)
-      children.push(app)
+  test("a wrong token is refused and a right one gets the snapshot", async () => {
+    app = await spawnApp(dataDir)
+    children.push(app)
 
-      const refused = await Client.open(app.ready.port)
-      refused.send("auth", { token: "wrong-token" })
-      await waitFor(() => refused.closedCode !== undefined, "the socket to be closed")
-      expect(refused.closedCode).toBe(1008)
-      expect(refused.snapshot()).toBeUndefined()
+    const refused = await Client.open(app.ready.port)
+    refused.send("auth", { token: "wrong-token" })
+    await waitFor(() => refused.closedCode !== undefined, "the socket to be closed")
+    expect(refused.closedCode).toBe(1008)
+    expect(refused.snapshot()).toBeUndefined()
 
-      client = await Client.open(app.ready.port)
-      client.send("auth", { token: app.ready.token })
-      await waitFor(() => client.snapshot() !== undefined, "the snapshot")
-      expect(client.snapshot()?.project?.name).toBe(basename(folder))
-    },
-    40_000,
-  )
+    client = await Client.open(app.ready.port)
+    client.send("auth", { token: app.ready.token })
+    await waitFor(() => client.snapshot() !== undefined, "the snapshot")
+    // The snapshot names no folder: the app keeps one data folder per user, and the
+    // client reads the ducks the host registered (§1, §11).
+    const kinds = client.snapshot()?.documents?.map((document) => document.kind) ?? []
+    expect(kinds).toContain("duck-spec")
+  }, 40_000)
 
-  test(
-    "a save becomes a card, an unread mark and a duck's answer",
-    async () => {
-      const saved = await client.request("save", "duck.save", { duckId: SPEC.id, spec: SPEC })
-      expect(saved).toMatchObject({ ok: true })
+  test("a save becomes a card, an unread mark and a duck's answer", async () => {
+    const saved = await client.request("save", "duck.save", { duckId: SPEC.id, spec: SPEC })
+    expect(saved).toMatchObject({ ok: true })
 
-      const created = await client.request("room", "room.create", {
-        name: "Dry run",
-        duckIds: ["watcher", SPEC.id],
-      })
-      expect(created.ok).toBe(true)
-      roomId = (created.payload as { id: string }).id
-      expect(roomId.length).toBeGreaterThan(0)
+    const created = await client.request("room", "room.create", {
+      name: "Dry run",
+      duckIds: ["watcher", SPEC.id],
+    })
+    expect(created.ok).toBe(true)
+    roomId = (created.payload as { id: string }).id
+    expect(roomId.length).toBeGreaterThan(0)
 
-      const watch = await client.request("watch", "watch.set", {
-        roomId,
-        paths: ["notes/**"],
-      })
-      expect(watch).toMatchObject({ ok: true })
+    const watch = await client.request("watch", "watch.set", {
+      roomId,
+      paths: [join(watched, "**")],
+    })
+    expect(watch).toMatchObject({ ok: true })
 
-      mkdirSync(join(folder, "notes"), { recursive: true })
-      const startedAt = Date.now()
-      writeFileSync(join(folder, "notes", "a.txt"), "first line\n")
+    mkdirSync(join(watched, "notes"), { recursive: true })
+    const startedAt = Date.now()
+    writeFileSync(join(watched, "notes", "a.txt"), "first line\n")
 
-      await waitFor(
-        () => partsIn(client.frames, "room-log-segment").some((part) => part.type === "data-edit"),
-        "the edit card",
-        20_000,
+    await waitFor(
+      () => partsIn(client.frames, "room-log-segment").some((part) => part.type === "data-edit"),
+      "the edit card",
+      20_000,
+    )
+    cardMs = Date.now() - startedAt
+
+    // One card per save, and the duck that draws it says it: no `system` author,
+    // no second "No change record" message (§4).
+    await waitFor(() => messagesIn(client.frames).length > 0, "the card message")
+    const cards = messagesIn(client.frames).filter((message) =>
+      message.parts.some((part) => part.type === "data-edit"),
+    )
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.author).toBe("watcher")
+    const warnings = messagesIn(client.frames).filter((message) =>
+      message.parts.some((part) => part.type === "data-warning"),
+    )
+    expect(warnings).toHaveLength(0)
+
+    // The card and the mark that says the room moved commit together (§4 step 6).
+    await waitFor(
+      () =>
+        client.frames.some(
+          (frame) =>
+            frame.type === "patch" &&
+            ((frame.payload as { changes?: { kind?: string }[] }).changes ?? []).some(
+              (change) => change.kind === "unread",
+            ),
+        ),
+      "the unread mark",
+      20_000,
+    )
+
+    await waitFor(
+      () =>
+        partsIn(client.frames, "room-log-segment").some(
+          (part) => part.type === "text" && part.text === "Noted: the file changed.",
+        ),
+      "the duck's answer",
+      20_000,
+    )
+
+    // Whole stack, save to card: the number the report carries.
+    process.stdout.write(`save-to-card: ${cardMs} ms\n`)
+    expect(cardMs).toBeLessThan(10_000)
+  }, 60_000)
+
+  test("a second process on the same data folder is refused", async () => {
+    const second = Bun.spawn(["bun", CHILD, dataDir], {
+      cwd: REPO,
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const code = await second.exited
+    expect(code).not.toBe(0)
+    second.kill(9)
+  }, 40_000)
+
+  test("after kill -9 the room and its messages are still there", async () => {
+    app.proc.kill(9)
+    await app.proc.exited
+    client.close()
+
+    const restarted = await spawnApp(dataDir)
+    children.push(restarted)
+    app = restarted
+
+    const again = await Client.open(restarted.ready.port)
+    again.send("auth", { token: restarted.ready.token })
+    await waitFor(() => again.snapshot() !== undefined, "the snapshot")
+
+    const documents = again.snapshot()?.documents ?? []
+    const room = documents.find((document) => document.kind === "room" && document.id === roomId)
+    expect(room).toBeDefined()
+
+    const cards = documents
+      .filter((document) => document.kind === "room-log-segment")
+      .flatMap(
+        (document) =>
+          (document.body as { messages?: { parts?: { type: string }[] }[] }).messages ?? [],
       )
-      cardMs = Date.now() - startedAt
-
-      // One card per save, and the duck that draws it says it: no `system` author,
-      // no second "No change record" message (§4).
-      await waitFor(() => messagesIn(client.frames).length > 0, "the card message")
-      const cards = messagesIn(client.frames).filter((message) =>
-        message.parts.some((part) => part.type === "data-edit"),
-      )
-      expect(cards).toHaveLength(1)
-      expect(cards[0]?.author).toBe("watcher")
-      const warnings = messagesIn(client.frames).filter((message) =>
-        message.parts.some((part) => part.type === "data-warning"),
-      )
-      expect(warnings).toHaveLength(0)
-
-      // The card and the mark that says the room moved commit together (§4 step 6).
-      await waitFor(
-        () =>
-          client.frames.some(
-            (frame) =>
-              frame.type === "patch" &&
-              ((frame.payload as { changes?: { kind?: string }[] }).changes ?? []).some(
-                (change) => change.kind === "unread",
-              ),
-          ),
-        "the unread mark",
-        20_000,
-      )
-
-      await waitFor(
-        () =>
-          partsIn(client.frames, "room-log-segment").some(
-            (part) => part.type === "text" && part.text === "Noted: the file changed.",
-          ),
-        "the duck's answer",
-        20_000,
-      )
-
-      // Whole stack, save to card: the number the report carries.
-      process.stdout.write(`save-to-card: ${cardMs} ms\n`)
-      expect(cardMs).toBeLessThan(10_000)
-    },
-    60_000,
-  )
-
-  test(
-    "a second process on the same project is refused",
-    async () => {
-      const second = Bun.spawn(["bun", CHILD, folder], { cwd: REPO, stdout: "pipe", stderr: "pipe" })
-      const code = await second.exited
-      expect(code).not.toBe(0)
-      second.kill(9)
-    },
-    40_000,
-  )
-
-  test(
-    "after kill -9 the room and its messages are still there",
-    async () => {
-      app.proc.kill(9)
-      await app.proc.exited
-      client.close()
-
-      const restarted = await spawnApp(folder)
-      children.push(restarted)
-      app = restarted
-
-      const again = await Client.open(restarted.ready.port)
-      again.send("auth", { token: restarted.ready.token })
-      await waitFor(() => again.snapshot() !== undefined, "the snapshot")
-
-      const documents = again.snapshot()?.documents ?? []
-      const room = documents.find((document) => document.kind === "room" && document.id === roomId)
-      expect(room).toBeDefined()
-
-      const cards = documents
-        .filter((document) => document.kind === "room-log-segment")
-        .flatMap(
-          (document) =>
-            (document.body as { messages?: { parts?: { type: string }[] }[] }).messages ?? [],
-        )
-        .flatMap((message) => message.parts ?? [])
-        .filter((part) => part.type === "data-edit")
-      expect(cards.length).toBeGreaterThan(0)
-      again.close()
-    },
-    60_000,
-  )
+      .flatMap((message) => message.parts ?? [])
+      .filter((part) => part.type === "data-edit")
+    expect(cards.length).toBeGreaterThan(0)
+    again.close()
+  }, 60_000)
 })

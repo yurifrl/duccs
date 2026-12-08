@@ -1,17 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import {
-  MAX_TOOL_LIST_ENTRIES,
-  MAX_TOOL_SEARCH_MATCHES,
-  type ToolContext,
-} from "@duck/contracts"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
 import { listFiles, readFile, searchFiles } from "./tools"
 
-/** A throwaway project folder holding `{ "src/a.ts": "text" }` entries. */
+/** A throwaway folder holding `{ "src/a.ts": "text" }` entries. */
 async function project(files: Record<string, string>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "duck-files-read-"))
   for (const [path, text] of Object.entries(files)) {
@@ -23,8 +19,9 @@ async function project(files: Record<string, string>): Promise<string> {
 }
 
 /**
- * The context a call gets over the fake core's watch port, pointed at a real folder: the core's
- * watch table is the room's list, so seeding it here is how these tools see a project (§4, §12).
+ * The context a call gets over the fake core's watch port, with the app's data folder inside the
+ * throwaway tree: the core's watch table is the room's list — absolute paths, as the core stores
+ * them — so seeding it here is how these tools see what a room watches (§4, §12).
  */
 function overProject(root: string, paths: string[], roomId = "room-1"): ToolContext {
   const core = fakeCore()
@@ -32,9 +29,9 @@ function overProject(root: string, paths: string[], roomId = "room-1"): ToolCont
     roomId,
     services: {
       ...core.services,
+      paths: { ...core.services.paths, dataDir: join(root, ".data") },
       watch: {
         ...core.services.watch,
-        projectRoot: root,
         lists: async () => [{ roomId, watch: { roomId, paths } }],
       },
     },
@@ -42,66 +39,78 @@ function overProject(root: string, paths: string[], roomId = "room-1"): ToolCont
 }
 
 describe("read_file", () => {
-  test("returns a file's text", async () => {
+  test("returns a watched file's text", async () => {
     const root = await project({ "src/a.ts": "export const a = 1\n" })
-    const result = await readFile.execute({ path: "src/a.ts" }, overProject(root, ["src/a.ts"]))
+    const file = join(root, "src/a.ts")
+    const result = await readFile.execute({ path: file }, overProject(root, [file]))
     expect(result.output).toBe("export const a = 1\n")
   })
 
-  test("accepts the /watch mount as a prefix for the same file", async () => {
+  test("allows a file inside a watched folder", async () => {
     const root = await project({ "src/a.ts": "export const a = 1\n" })
     const result = await readFile.execute(
-      { path: "/watch/src/a.ts" },
-      overProject(root, ["src/a.ts"]),
+      { path: join(root, "src/a.ts") },
+      overProject(root, [root]),
     )
     expect(result.output).toBe("export const a = 1\n")
   })
 
-  test("refuses a path that leaves the project, even when the file exists", async () => {
+  test("refuses a watched file that sits in the app's own data folder", async () => {
+    const root = await project({ ".data/duck.db": "sqlite" })
+    const database = join(root, ".data", "duck.db")
+    const result = await readFile.execute({ path: database }, overProject(root, [database]))
+    expect(result.output).toBe(
+      `\`${database}\` is inside the app's own data folder, which nothing here reads or saves.`,
+    )
+  })
+
+  test("refuses an absolute path the room does not watch, even when the file exists", async () => {
     const base = await mkdtemp(join(tmpdir(), "duck-files-read-"))
     const root = join(base, "project")
     await mkdir(root)
-    await writeFile(join(base, "outside.txt"), "not the project\n", "utf8")
+    await writeFile(join(base, "outside.txt"), "not watched\n", "utf8")
 
-    const result = await readFile.execute({ path: "../outside.txt" }, overProject(root, []))
-    expect(result.output).toBe(
-      "`../outside.txt` is outside the room's project, and this capability reads only inside it.",
-    )
+    const outside = join(base, "outside.txt")
+    const result = await readFile.execute({ path: outside }, overProject(root, []))
+    expect(result.output).toBe(`\`${outside}\` is not watched here, so nothing reads or saves it.`)
   })
 
-  test("says the project has no file at an unknown path", async () => {
+  test("says there is no file at an unknown watched path", async () => {
     const root = await project({ "src/a.ts": "export const a = 1\n" })
-    const result = await readFile.execute({ path: "src/missing.ts" }, overProject(root, []))
-    expect(result.output).toBe("The room's project has no file at `src/missing.ts`.")
+    const missing = join(root, "src/missing.ts")
+    const result = await readFile.execute({ path: missing }, overProject(root, [missing]))
+    expect(result.output).toBe(`There is no file at \`${missing}\`.`)
   })
 
   test("returns a file past the tool's 64 KB output budget whole, up to the read cap", async () => {
     const text = "a".repeat(100_000)
     const root = await project({ "src/big.ts": text })
-    const result = await readFile.execute({ path: "src/big.ts" }, overProject(root, ["src/big.ts"]))
+    const file = join(root, "src/big.ts")
+    const result = await readFile.execute({ path: file }, overProject(root, [file]))
     expect(result.output).toBe(text)
   })
 
   test("refuses a folder instead of reading it", async () => {
     const root = await project({ "src/a.ts": "export const a = 1\n" })
-    const result = await readFile.execute({ path: "src" }, overProject(root, []))
-    expect(result.output).toBe("`src` is a folder; read_file reads one file, so name one inside it.")
+    const folder = join(root, "src")
+    const result = await readFile.execute({ path: folder }, overProject(root, [root]))
+    expect(result.output).toBe(
+      `\`${folder}\` is a folder; read_file reads one file, so name one inside it.`,
+    )
   })
 })
 
 describe("list_files", () => {
   test("names the watched paths, one per line, in the order the room set them", async () => {
     const root = await project({ "src/a.ts": "a\n", "docs/notes.md": "# notes\n" })
-    const result = await listFiles.execute(
-      {},
-      overProject(root, ["docs/notes.md", "src/a.ts"]),
-    )
-    expect(result.output).toBe("docs/notes.md\nsrc/a.ts")
+    const paths = [join(root, "docs/notes.md"), join(root, "src/a.ts")]
+    const result = await listFiles.execute({}, overProject(root, paths))
+    expect(result.output).toBe(paths.join("\n"))
   })
 
   test("reads only this room's list", async () => {
     const root = await project({ "src/a.ts": "a\n" })
-    const ctx = overProject(root, ["src/a.ts"])
+    const ctx = overProject(root, [join(root, "src/a.ts")])
     const other = {
       ...ctx,
       services: {
@@ -109,20 +118,22 @@ describe("list_files", () => {
         watch: {
           ...ctx.services.watch,
           lists: async () => [
-            { roomId: "room-1", watch: { roomId: "room-1", paths: ["src/a.ts"] } },
-            { roomId: "room-2", watch: { roomId: "room-2", paths: ["src/other.ts"] } },
+            { roomId: "room-1", watch: { roomId: "room-1", paths: [join(root, "src/a.ts")] } },
+            { roomId: "room-2", watch: { roomId: "room-2", paths: [join(root, "src/other.ts")] } },
           ],
         },
       },
     }
 
     const result = await listFiles.execute({}, other)
-    expect(result.output).toBe("src/a.ts")
+    expect(result.output).toBe(join(root, "src/a.ts"))
   })
 
   test("names at most the entry cap of watched paths, and says it stopped", async () => {
     const root = await project({ "src/a.ts": "a\n" })
-    const paths = Array.from({ length: MAX_TOOL_LIST_ENTRIES + 1 }, (_, index) => `src/${index}.ts`)
+    const paths = Array.from({ length: MAX_TOOL_LIST_ENTRIES + 1 }, (_, index) =>
+      join(root, "src", `${index}.ts`),
+    )
     const result = await listFiles.execute({}, overProject(root, paths))
     const lines = result.output.split("\n")
     expect(lines.length).toBe(MAX_TOOL_LIST_ENTRIES + 1)
@@ -137,18 +148,31 @@ describe("list_files", () => {
 })
 
 describe("search_files", () => {
-  test("finds a match with its path and line", async () => {
+  test("finds a match with its full path and line", async () => {
     const root = await project({ "src/a.ts": "const a = 1\nconst b = 2\n" })
+    const file = join(root, "src/a.ts")
+    const result = await searchFiles.execute({ pattern: "const b" }, overProject(root, [file]))
+    expect(result.output).toBe(`${file}:2: const b = 2`)
+  })
+
+  test("searches a watched folder through its files", async () => {
+    const root = await project({ "src/a.ts": "needle\n", "src/deep/b.ts": "needle too\n" })
     const result = await searchFiles.execute(
-      { pattern: "const b" },
-      overProject(root, ["src/a.ts"]),
+      { pattern: "needle" },
+      overProject(root, [join(root, "src")]),
     )
-    expect(result.output).toBe("src/a.ts:2: const b = 2")
+    expect(result.output.split("\n").sort()).toEqual([
+      `${join(root, "src/a.ts")}:1: needle`,
+      `${join(root, "src/deep/b.ts")}:1: needle too`,
+    ])
   })
 
   test("stays inside the watched files", async () => {
     const root = await project({ "src/a.ts": "const a = 1\n", "src/other.ts": "needle\n" })
-    const result = await searchFiles.execute({ pattern: "needle" }, overProject(root, ["src/a.ts"]))
+    const result = await searchFiles.execute(
+      { pattern: "needle" },
+      overProject(root, [join(root, "src/a.ts")]),
+    )
     expect(result.output).toBe("No watched file matches `needle`.")
   })
 
@@ -156,16 +180,16 @@ describe("search_files", () => {
     const root = await project({ "src/a.ts": "needle\n" })
     const result = await searchFiles.execute(
       { pattern: "needle" },
-      overProject(root, ["src/missing.ts", "src/a.ts"]),
+      overProject(root, [join(root, "src/missing.ts"), join(root, "src/a.ts")]),
     )
-    expect(result.output).toBe("src/a.ts:1: needle")
+    expect(result.output).toBe(`${join(root, "src/a.ts")}:1: needle`)
   })
 
   test("says so when no watch entry names a readable file", async () => {
     const root = await project({ "src/a.ts": "needle\n" })
     const result = await searchFiles.execute(
       { pattern: "needle" },
-      overProject(root, ["src/missing.ts"]),
+      overProject(root, [join(root, "src/missing.ts")]),
     )
     expect(result.output).toBe("The watched entries name no file this capability can read.")
   })
@@ -175,7 +199,7 @@ describe("search_files", () => {
     const root = await project({ "src/a.ts": text })
     const result = await searchFiles.execute(
       { pattern: "needle" },
-      overProject(root, ["src/a.ts"]),
+      overProject(root, [join(root, "src/a.ts")]),
     )
     const lines = result.output.split("\n")
     expect(lines.length).toBe(MAX_TOOL_SEARCH_MATCHES + 1)
@@ -184,7 +208,10 @@ describe("search_files", () => {
 
   test("answers an invalid regular expression in words", async () => {
     const root = await project({ "src/a.ts": "a\n" })
-    const result = await searchFiles.execute({ pattern: "(" }, overProject(root, ["src/a.ts"]))
+    const result = await searchFiles.execute(
+      { pattern: "(" },
+      overProject(root, [join(root, "src/a.ts")]),
+    )
     expect(result.output).toContain("`(` is not a valid regular expression:")
   })
 

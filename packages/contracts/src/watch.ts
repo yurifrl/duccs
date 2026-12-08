@@ -74,12 +74,6 @@ export interface Digest {
  * else: the plugin never holds the database.
  */
 export interface WatchPort {
-  /**
-   * The folder the core was started on. Watch-list paths are absolute and never resolve
-   * against it any more; it stays so plugins that keep the `.rubber-duck` data folder
-   * beside the project can find it (§7).
-   */
-  readonly projectRoot: string
   /** Every room's watch list, in room order; a table read, so it is awaited (§12). */
   lists(): Promise<RoomWatch[]>
   /** Fires when any room's list changed, by `watch.set` or by a watch tool. */

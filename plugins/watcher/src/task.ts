@@ -1,4 +1,5 @@
-import { watch as watchFileSystem, type FSWatcher } from "node:fs"
+import { type FSWatcher, statSync, watch as watchFileSystem } from "node:fs"
+import { dirname, sep } from "node:path"
 
 import {
   CATCH_UP_FILES_PER_ROOM,
@@ -10,29 +11,30 @@ import {
   type StatePort,
   type TaskDefinition,
 } from "@duck/contracts"
+import {
+  isInternal,
+  type RoomWatchRules,
+  roomRules,
+  roomsMatching,
+  scanFiles,
+  type WatchRules,
+  watchRules,
+} from "@duck/contracts/watch-paths"
 
 import { createDiffer, type Differ } from "./diff-pool"
 import { WATCHER_DUCK_ID } from "./duck"
 import { editBlock } from "./edit-card"
-import { snapshot, type FileSnapshot } from "./file"
+import { type FileSnapshot, snapshot } from "./file"
 import { createGrouping, type Grouping } from "./group"
-import {
-  isInternal,
-  roomRules,
-  roomsMatching,
-  scanFiles,
-  watchRules,
-  type RoomWatchRules,
-  type WatchRules,
-} from "./match"
 
 /**
- * The durable task of §4. It owns the file-system half of a save: it watches
- * the project folder, groups an editor's burst of events into one save, reads
- * and diffs the bytes off the committing thread, keeps each room's recorded
- * hashes and change cursor, and hands the core a settled card. The core owns
- * the other half — the mark, the running card, the unread set and the
- * `files.changed` fan-out — through `WatchPort`.
+ * The durable task of §4. It owns the file-system half of a save: it watches the
+ * folders the watch lists name — anywhere on the computer, with no project folder
+ * to be relative to — groups an editor's burst of events into one save, reads and
+ * diffs the bytes off the committing thread, keeps each room's recorded hashes
+ * and change cursor, and hands the core a settled card. The core owns the other
+ * half — the mark, the running card, the unread set and the `files.changed`
+ * fan-out — through `WatchPort`.
  *
  * Two rules shape the state machine. One card per room per save: the same file
  * watched by two rooms settles twice, once per room. And a file whose bytes did
@@ -63,15 +65,18 @@ export function createWatcherTask(): TaskDefinition {
 
 function startWatcher(services: CoreServices, _state: StatePort): () => void {
   const port = services.watch
-  const root = port.projectRoot
+  const { dataDir } = services.paths
   const runtime = new Map<string, RoomRuntime>()
   const chains = new Map<string, Promise<void>>()
   const running = new Map<string, Promise<string>>()
   const differ: Differ = createDiffer()
   let compiled: RoomWatchRules[] = []
-  let liveWatcher: FSWatcher | undefined
+  /** One OS watcher per folder the lists name, and whether it was armed recursively. */
+  const watchers = new Map<string, { watcher: FSWatcher; recursive: boolean }>()
   /** Events seen before the first list sync have no room to go to yet; they wait here. */
   const early: Array<{ path: string; at: number }> = []
+  /** The lists as last read from the core, so a folder appearing can compile them again (§4). */
+  let lists: RoomWatch[] = []
   let ready = false
   let closed = false
 
@@ -116,13 +121,13 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     const existing = runtime.get(watch.roomId)
     if (existing) {
       existing.watch = watch
-      existing.rules = watchRules(root, watch.watch.paths)
+      existing.rules = watchRules(watch.watch.paths)
       return existing
     }
     const room: RoomRuntime = {
       roomId: watch.roomId,
       watch,
-      rules: watchRules(root, watch.watch.paths),
+      rules: watchRules(watch.watch.paths),
       files: new Map(),
       loaded: false,
     }
@@ -152,10 +157,10 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
 
   /** The first start of a watch: every matching file is recorded whole, and no card is posted (§4). */
   async function recordBaseline(room: RoomRuntime): Promise<void> {
-    const paths = await scanFiles(root, room.rules, Number.POSITIVE_INFINITY)
+    const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
     const files = new Map<string, RecordedFile>()
     for (const path of paths) {
-      const snap = await snapshot(root, path)
+      const snap = await snapshot(path)
       if (snap.exists) files.set(path, recordedFrom(path, snap))
     }
     room.files = files
@@ -164,11 +169,11 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
 
   /** After a reopen: what moved while the window was closed, most recently changed first (§4). */
   async function catchUp(room: RoomRuntime): Promise<void> {
-    const paths = await scanFiles(root, room.rules, Number.POSITIVE_INFINITY)
+    const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
     const seen = new Set(paths)
     const changed: DiscoveredChange[] = []
     for (const path of paths) {
-      const snap = await snapshot(root, path)
+      const snap = await snapshot(path)
       if (!snap.exists) continue
       const before = room.files.get(path)
       if (before === undefined) {
@@ -206,7 +211,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     at: number,
     runningCard: string | undefined,
   ): Promise<void> {
-    const snap = await snapshot(root, path)
+    const snap = await snapshot(path)
     const before = room.files.get(path)
     if (!snap.exists) {
       if (before === undefined || before.hash === "") {
@@ -276,7 +281,10 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     if (before?.content === undefined) {
       return { ...base, diff: (await differ.diff({ path, after: snap.content })).patch }
     }
-    return { ...base, diff: (await differ.diff({ path, before: before.content, after: snap.content })).patch }
+    return {
+      ...base,
+      diff: (await differ.diff({ path, before: before.content, after: snap.content })).patch,
+    }
   }
 
   /** One room's recording state, as the core stores it. */
@@ -293,20 +301,125 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     await port.saveState(room.roomId, state)
   }
 
-  /** Reloads every list, compiles it once, and drops rooms that no longer watch anything. */
+  /**
+   * Reloads every list, arms a watcher on every folder they name, and drops rooms
+   * that no longer watch anything. The watchers come first, before a room's state
+   * is read: a save that lands during the baseline has a watcher to catch it (§4).
+   */
   async function syncLists(): Promise<void> {
-    const lists = await port.lists()
+    lists = await port.lists()
+    compiled = roomRules(lists)
+    syncWatchers()
     for (const list of lists) await ensureRoom(list)
     const live = new Set(lists.map((list) => list.roomId))
     for (const roomId of [...runtime.keys()]) if (!live.has(roomId)) runtime.delete(roomId)
-    compiled = roomRules(lists, root)
+  }
+
+  /** The folders the lists name now, each with whether any room wants its subtree (§4). */
+  function wantedFolders(): Map<string, boolean> {
+    const wanted = new Map<string, boolean>()
+    for (const room of compiled) {
+      for (const [folder, recursive] of room.rules.folders) {
+        wanted.set(folder, (wanted.get(folder) ?? false) || recursive)
+      }
+    }
+    return wanted
+  }
+
+  /**
+   * Matches the armed watchers to the folders the lists name now: one per folder, and
+   * recursive when any room needs a subtree. A folder both rooms name is watched once.
+   *
+   * A folder that is not on disk yet cannot be armed, so the nearest folder above it is
+   * watched instead, recursively: the ancestry then reports the folder's own creation, and
+   * `rebuildRules` compiles the list again and arms the folder itself from that. Without
+   * this, a list naming a folder that appears later would watch nothing at all.
+   */
+  function syncWatchers(): void {
+    if (closed) return
+    const wanted = new Map<string, boolean>()
+    for (const [base, recursive] of wantedFolders()) {
+      const folder = existingAncestor(base)
+      if (folder === undefined) continue
+      wanted.set(folder, (wanted.get(folder) ?? false) || recursive || folder !== base)
+    }
+    for (const [folder, armed] of watchers) {
+      if (wanted.get(folder) === armed.recursive) continue
+      armed.watcher.close()
+      watchers.delete(folder)
+    }
+    for (const [folder, recursive] of wanted) {
+      if (!watchers.has(folder)) arm(folder, recursive)
+    }
+  }
+
+  /**
+   * Compiles the lists again once a folder they named appears (§4): an entry that named a place
+   * that was not on disk meant one file, and now means its whole subtree. The folder is watched
+   * itself from here, and each room records what it can now see as its baseline — a folder
+   * appearing is not a save, so no card is posted for it.
+   *
+   * Nothing is closed here: the watcher armed above the folder stays until the next list change,
+   * because the event that revealed the folder may be the first of several about the same save.
+   */
+  function rebuildRules(): void {
+    if (!compiled.some((room) => room.rules.needsRebuild())) return
+    compiled = roomRules(lists)
+    for (const [base, recursive] of wantedFolders()) {
+      const folder = existingAncestor(base)
+      if (folder !== undefined && folder === base && !watchers.has(base)) arm(base, recursive)
+    }
+    for (const room of runtime.values()) {
+      room.rules = watchRules(room.watch.watch.paths)
+      enqueue(room.roomId, () => absorb(room))
+    }
+  }
+
+  /** Records what a room can see now and could not before, without posting a card (§4). */
+  async function absorb(room: RoomRuntime): Promise<void> {
+    // One turn of the loop first: the events queued with the folder's own appearance are noted
+    // before the baseline is read, so a file whose save is already in flight keeps its card.
+    await Bun.sleep(0)
+    for (const path of await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)) {
+      if (room.files.has(path) || grouping.pending(room.roomId, path)) continue
+      const snap = await snapshot(path)
+      if (snap.exists) room.files.set(path, recordedFrom(path, snap))
+    }
+    await saveState(room)
+  }
+
+  /**
+   * One folder's watcher. `fs.watch` reports a name below the folder it was armed on, so
+   * the folder is kept with the watcher and put back in front of every event's name.
+   */
+  function arm(folder: string, recursive: boolean): void {
+    try {
+      const watcher = watchFileSystem(folder, { recursive }, (_event, filename) => {
+        onEvent(folder, filename)
+      })
+      watcher.on("error", (error: unknown) => port.report(`watch ${folder}`, error))
+      watchers.set(folder, { watcher, recursive })
+    } catch (error) {
+      // A folder that is not there yet is not a failure: it is watched again the next time
+      // the list changes, and catch-up reads it once it exists (§4). Any other reason —
+      // recursive watching unsupported on this platform, a denied folder — is reported.
+      const code =
+        typeof error === "object" && error !== null && "code" in error ? String(error.code) : ""
+      if (code !== "ENOENT") port.report(`watch ${folder}`, error)
+    }
   }
 
   /** One file-system event, narrowed to the rooms whose watch list covers it (§4 steps 1–3). */
-  function onEvent(filename: string | Buffer | null): void {
+  function onEvent(folder: string, filename: string | Buffer | null): void {
     if (closed || filename === null) return
-    const path = toProjectPath(String(filename))
-    if (isInternal(path)) return
+    const path = resolveEventPath(folder, String(filename))
+    if (isInternal(dataDir, path)) return
+    // A folder the lists named before it existed may have just appeared: the lists mean something
+    // else now, so they are compiled again and the folder is watched itself (§4).
+    rebuildRules()
+    // A folder appearing is the mkdir behind a save, never the save: only a file is a change,
+    // and a path that is gone still counts, so a missing entry is not filtered out here (§4).
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory() === true) return
     const at = Date.now()
     if (!ready) {
       early.push({ path, at })
@@ -315,7 +428,6 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
   }
 
-  /** Hands the events buffered during the first sync to the rooms their paths now match (§4). */
   function drainEarly(): void {
     ready = true
     for (const { path, at } of early.splice(0)) {
@@ -323,31 +435,19 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     }
   }
 
-  function startWatching(): void {
-    if (closed) return
-    try {
-      liveWatcher = watchFileSystem(root, { recursive: true }, (_event, filename) => {
-        onEvent(filename)
-      })
-      liveWatcher.on("error", (error: unknown) => port.report("watch", error))
-    } catch (error) {
-      port.report("watch: recursive watching is unavailable; catch-up only", error)
-    }
-  }
-
   function bootstrap(): void {
-    void (async () => {
-      // Armed before the baseline: a save that lands while state is read is caught
-      // instead of falling between the write and the watch (§4).
-      startWatching()
-      await syncLists()
-      if (closed) return
-      drainEarly()
-      const unsubscribe = port.onListsChanged(() => {
-        void syncLists().catch((error: unknown) => port.report("watch list", error))
+    void syncLists()
+      .then(() => {
+        if (closed) return undefined
+        drainEarly()
+        stops.push(
+          port.onListsChanged(() => {
+            void syncLists().catch((error: unknown) => port.report("watch list", error))
+          }),
+        )
+        return undefined
       })
-      stops.push(unsubscribe)
-    })().catch((error: unknown) => port.report("start", error))
+      .catch((error: unknown) => port.report("start", error))
   }
 
   const stops: (() => void)[] = []
@@ -357,11 +457,30 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     if (closed) return
     closed = true
     for (const stop of stops.splice(0)) stop()
-    liveWatcher?.close()
-    liveWatcher = undefined
+    for (const armed of watchers.values()) armed.watcher.close()
+    watchers.clear()
     grouping.dispose()
     differ.close()
     runtime.clear()
+  }
+}
+
+/**
+ * The folder a watcher can arm on for `base`: `base` itself when it is a folder on disk, and
+ * otherwise the nearest folder above it. `undefined` only when no folder above it exists,
+ * which cannot happen on a mounted file system.
+ */
+function existingAncestor(base: string): string | undefined {
+  let at = base
+  for (;;) {
+    try {
+      if (statSync(at).isDirectory()) return at
+    } catch {
+      // Not there (or not readable): the folder above it still may be.
+    }
+    const parent = dirname(at)
+    if (parent === at) return undefined
+    at = parent
   }
 }
 
@@ -377,14 +496,18 @@ function recordedFrom(path: string, snap: FileSnapshot): RecordedFile {
   return file
 }
 
-/** A file-system event's name as the wire names a path: project-relative and `/`-separated. */
-function toProjectPath(filename: string): string {
-  const slashed = filename.replaceAll("\\", "/")
-  return slashed.startsWith("./") ? slashed.slice(2) : slashed
+/**
+ * An event's name as the wire names a path: absolute and `/`-separated. The name is
+ * below the folder its watcher was armed on, and a folder of `/` is the one place
+ * where joining would otherwise double the separator.
+ */
+function resolveEventPath(folder: string, filename: string): string {
+  const name = filename.replaceAll("\\", "/")
+  const joined = folder === "/" ? `/${name}` : `${folder}/${name}`
+  return sep === "/" ? joined : joined.split(sep).join("/")
 }
 
 /** One record id; the card, the replay and the digest all address a change by it. */
 function changeId(): string {
   return crypto.randomUUID()
 }
-

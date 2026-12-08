@@ -1,22 +1,17 @@
-import { resolve } from "node:path"
-
 import { start } from "./compose"
+import { resolveDataDir } from "./data-dir"
 
 /**
- * The command the app is started with (§1): `bun run dev [project]`. It starts
- * the core on the project folder — the current one when none is named — and
- * prints the one line that says where the app is. Everything else the app does
- * happens behind that line.
+ * The command the app is started with (§1): `bun run dev`. It starts the core on
+ * the one data folder `resolveDataDir` names and prints the one line that says
+ * where the app is. Everything else the app does happens behind that line.
  */
 
-const project = resolve(process.argv[2] ?? process.cwd())
-const running = await start({ project })
+const running = await start({ dataDir: resolveDataDir() })
 const report = running.core.plugins.report()
 
 process.stdout.write(`duck legion: ${running.url}\n`)
-process.stdout.write(
-  `plugins: ${report.plugins.map((plugin) => plugin.id).join(", ") || "none"}\n`,
-)
+process.stdout.write(`plugins: ${report.plugins.map((plugin) => plugin.id).join(", ") || "none"}\n`)
 for (const failure of report.failures) {
   process.stderr.write(
     `plugin refused: ${failure.pluginId ?? failure.dir} (${failure.stage}): ${failure.reason}\n`,

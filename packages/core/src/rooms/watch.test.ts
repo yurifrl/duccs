@@ -1,8 +1,8 @@
-import type { ChangeRecord } from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
+import type { ChangeRecord, HostDatabase } from "@duck/contracts"
 
 import { createHookBus } from "../hooks/bus"
-import { openDocumentStore } from "../storage/documents"
+import { type DocumentStore, openDocumentStore } from "../storage/documents"
 import { migrate } from "../storage/migrations"
 import { quietLogger, scriptedEngine, testHost } from "../testing"
 import { openRoomLog, type RoomLog } from "./log"
@@ -15,28 +15,42 @@ const AT = 1_000
 
 /** One settled change, as the watcher plugin hands it to the core (§4 step 5). */
 function record(overrides: Partial<ChangeRecord> = {}): ChangeRecord {
-  return { id: "change_1", roomId: ROOM, path: PATH, at: AT, hash: "h1", diff: "+1 −0", ...overrides }
+  return {
+    id: "change_1",
+    roomId: ROOM,
+    path: PATH,
+    at: AT,
+    hash: "h1",
+    diff: "+1 −0",
+    ...overrides,
+  }
 }
 
-function store(): Promise<{ watch: WatchStore; roomLog: RoomLog }> {
-  return (async () => {
-    const host = testHost()
-    await migrate({ host, log: quietLogger() })
-    const documents = openDocumentStore({ engine: scriptedEngine() })
-    const roomLog = openRoomLog({ documents, now: () => AT })
-    const watch = openWatchStore({
-      host,
-      documents,
-      projectRoot: "/tmp/project",
-      roomLog,
-      hooks: createHookBus({ log: quietLogger() }),
-      log: quietLogger(),
-      fanOut: async () => {},
-      tabIds: async () => [],
-      now: () => AT,
-    })
-    return { watch, roomLog }
-  })()
+interface TestStore {
+  watch: WatchStore
+  roomLog: RoomLog
+  documents: DocumentStore
+  host: HostDatabase
+}
+
+async function store(): Promise<TestStore> {
+  const host = testHost()
+  await migrate({ host, log: quietLogger() })
+  const documents = openDocumentStore({ engine: scriptedEngine() })
+  const roomLog = openRoomLog({ documents, now: () => AT })
+  const watch = openWatchStore({
+    host,
+    documents,
+    roomLog,
+    hooks: createHookBus({ log: quietLogger() }),
+    // The app's own data folder, which none of these lists names (§12).
+    dataDir: "/Users/you/Library/Application Support/Duck Legion",
+    log: quietLogger(),
+    fanOut: async () => {},
+    tabIds: async () => [],
+    now: () => AT,
+  })
+  return { watch, roomLog, documents, host }
 }
 
 describe("the watch store's cards", () => {
@@ -77,5 +91,25 @@ describe("the watch store's cards", () => {
     expect(messages).toHaveLength(1)
     expect(messages[0]?.id).toBe(open)
     expect(messages[0]?.parts).toEqual([{ type: "text", text: "+2 −0" }])
+  })
+})
+
+describe("the watch store's paths", () => {
+  test("a list is stored as it was given, with duplicates dropped (§7)", async () => {
+    const { watch } = await store()
+    await watch.setList({ roomId: ROOM, paths: ["/work/notes/", "/work/notes"] })
+
+    const list = await watch.get(ROOM)
+    expect(list.paths).toEqual(["/work/notes"])
+    expect((await watch.lists()).map((entry) => entry.watch.paths)).toEqual([["/work/notes"]])
+  })
+
+  test("a relative entry is refused with the line the client shows (§7)", async () => {
+    const { watch } = await store()
+
+    await expect(watch.setList({ roomId: ROOM, paths: ["src/a.go"] })).rejects.toThrow(
+      `give the full path: "src/a.go" is not absolute and does not start with ~/`,
+    )
+    expect((await watch.get(ROOM)).paths).toEqual([])
   })
 })

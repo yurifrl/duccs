@@ -1,18 +1,24 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import type { CoreServices, PluginRegistrations, SaveEntry, SaveTarget } from "@duck/contracts"
+import type {
+  CoreServices,
+  PluginRegistrations,
+  ProjectPaths,
+  SaveEntry,
+  SaveTarget,
+} from "@duck/contracts"
 
 import { copyPage } from "./copy-page"
 import { frontMatter, renderParts, renderSurface, slug } from "./markdown"
-import { type SavePaths, saveFolder, savePaths } from "./paths"
+import { saveFolder } from "./paths"
 
 /** The target's id, and the key its folder is set under in the settings (§10, §11). */
 export const MARKDOWN_TARGET = "markdown"
 
 export interface MarkdownTargetOptions {
-  /** The `.rubber-duck/` folders under the project root the core hands the plugin (§1). */
-  paths: SavePaths
+  /** The core's data folder layout: the settings file, and where a page copy lands (§1). */
+  paths: Pick<ProjectPaths, "settingsFile" | "pub">
   /** Where the note's date comes from, so a test can name its own day (§10). */
   now?: () => Date
 }
@@ -50,7 +56,7 @@ export function markdownTarget(options: MarkdownTargetOptions): SaveTarget {
 /** The module the host calls (§2): the target, and nothing else. */
 export default function register(services: CoreServices): PluginRegistrations {
   return {
-    saveTargets: [markdownTarget({ paths: savePaths(services.watch.projectRoot) })],
+    saveTargets: [markdownTarget({ paths: services.paths })],
   }
 }
 

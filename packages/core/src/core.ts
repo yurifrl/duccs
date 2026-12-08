@@ -1,27 +1,22 @@
-import { join } from "node:path"
 import { randomUUID } from "node:crypto"
-
-import { z } from "zod"
-
+import { homedir } from "node:os"
 import {
   type ChangeCursor,
+  COMMAND_NAMES,
   type CommandName,
   type CommandPayloads,
   type CommandReplies,
-  type PluginCommandName,
-  COMMAND_NAMES,
-  isEnabled,
-  tabNameOf,
-  type DocumentWrite,
   type CoreServices,
   DOCUMENT_KINDS,
   type DocumentEnvelope,
+  type DocumentWrite,
   type DuckSpec,
   type Engine,
   type EngineStorage,
+  isEnabled,
   type PageServer,
+  type PluginCommandName,
   type PluginViewRef,
-  type Project,
   type ProjectPaths,
   REACTION_RECORD_TTL_DAYS,
   type RegisteredCapability,
@@ -29,45 +24,54 @@ import {
   type Room,
   type Settings,
   type SurfacePort,
+  tabNameOf,
   type WakeEvent,
   type WakeRequest,
 } from "@duck/contracts"
+import { type WatchRules, watchRules } from "@duck/contracts/watch-paths"
+import { z } from "zod"
 
 import {
-  CommandUnavailableError,
-  createCommandTable,
   type CommandHandler,
   type CommandTable,
+  CommandRefusedError,
+  CommandUnavailableError,
+  createCommandTable,
 } from "./client/commands"
-import { type ClientHub, type SnapshotPayload, createClientHub } from "./client/connection"
-import { type TurnClock, createTurnClock } from "./ducks/clock"
+import { type ClientHub, createClientHub, type SnapshotPayload } from "./client/connection"
+import { createTurnClock, type TurnClock } from "./ducks/clock"
 import { type ChangeContext, turnInput } from "./ducks/input"
 
 import { messageText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
 import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
-import { resolveDuck, type DuckCatalog, conversationFor, mountsFor, parseConversation } from "./ducks/resolve"
+import {
+  conversationFor,
+  type DuckCatalog,
+  mountsFor,
+  parseConversation,
+  resolveDuck,
+} from "./ducks/resolve"
 import { type RoutedWake, routeEvent, routeWakes } from "./ducks/router"
-import { type DuckSession, createDuckSession } from "./ducks/session"
+import { createDuckSession, type DuckSession } from "./ducks/session"
+import { openSystemDucks } from "./ducks/system"
 import { createToolPipeline } from "./ducks/tool-pipeline"
 import { createWaitTable } from "./engine/waits"
+import { readWatchedFile, writeWatchedFile } from "./files"
 import { createHookBus, type HookBus } from "./hooks/bus"
 import { createLogger, type Logger } from "./log"
 import { createPluginHost, type LoadReport, type PluginHost } from "./plugins/host"
-import { type RegistrationTables, createTableSet } from "./plugins/registrations"
-import { type RoomLog, openRoomLog } from "./rooms/log"
-import { ensurePaths } from "./storage/paths"
-import { type RoomStore, openRoomStore } from "./rooms/rooms"
-
+import { createTableSet, type RegistrationTables } from "./plugins/registrations"
+import { openRoomLog, type RoomLog } from "./rooms/log"
+import { openReactionStore, type ReactionStore } from "./rooms/reactions"
+import { openRoomStore, type RoomStore } from "./rooms/rooms"
 import { openSurfaceStore } from "./rooms/surfaces"
-import { openSystemDucks } from "./ducks/system"
-import { type ReactionStore, openReactionStore } from "./rooms/reactions"
-import { type WatchStore, openWatchStore } from "./rooms/watch"
+import { openWatchStore, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
-import { type StorageLock, StorageLockError, acquireLock } from "./storage/lock"
+import { acquireLock, type StorageLock, StorageLockError } from "./storage/lock"
 import { migrate } from "./storage/migrations"
-import { readProjectFile, writeProjectFile } from "./files"
+import { ensurePaths } from "./storage/paths"
 
 /** A capability's own config as the wire carries it: JSON Schema, so the sheet builds a form (§3, §11). */
 function configSchemaOf(schema: z.ZodTypeAny): Record<string, unknown> {
@@ -85,7 +89,10 @@ function extractElementIds(source: unknown): string[] {
       for (const val of Object.values(value)) {
         walk(val)
       }
-      if ("id" in (value as Record<string, unknown>) && typeof (value as Record<string, unknown>).id === "string") {
+      if (
+        "id" in (value as Record<string, unknown>) &&
+        typeof (value as Record<string, unknown>).id === "string"
+      ) {
         ids.push((value as Record<string, unknown>).id as string)
       }
     }
@@ -109,8 +116,6 @@ export interface CoreOptions {
   storage: EngineStorage
   engine: Engine
   paths: ProjectPaths
-  /** The project the header names before any document arrives (§11). */
-  project: Project
   /** The token the client sends back in its `auth` frame (§11). */
   token: string
   pages: PageServer
@@ -119,7 +124,7 @@ export interface CoreOptions {
   settings?: Settings
   /** Where installed plugins live; `<data>/plugins` by default (§2). */
   installedPluginsDir?: string
-  /** The repo's own `plugins/` folder; `<root>/plugins` by default (§2). */
+  /** The repo's own `plugins/` folder, when the caller has one (§2). */
   bundledPluginsDir?: string
   /** A plugin's module, relative to its folder, in the order tried (§2). */
   pluginModuleFiles?: readonly string[]
@@ -133,7 +138,6 @@ export interface CoreOptions {
 
 export interface Core {
   readonly paths: ProjectPaths
-  readonly project: Project
   readonly engine: Engine
   readonly log: Logger
   readonly documents: DocumentStore
@@ -173,10 +177,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   ensurePaths(paths)
   let lock: StorageLock
   try {
-    lock = acquireLock(paths.lock, paths.root)
+    lock = acquireLock(paths.lock, paths.dataDir)
   } catch (error) {
     if (error instanceof StorageLockError) {
-      log.error("core", "another core holds this project folder", { file: error.file })
+      log.error("core", "another core holds this data folder", { file: error.file })
     }
     throw error
   }
@@ -291,13 +295,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const watch = openWatchStore({
       host,
       documents,
-      projectRoot: paths.root,
       roomLog,
       hooks,
       log,
       now,
       fanOut: (event, requests) => wake(event, requests),
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+      dataDir: paths.dataDir,
     })
 
     const commands = createCommandTable()
@@ -314,8 +318,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       renderers: { get: (id: string) => tables.renderers[id] },
       tabTypes: { get: (id: string) => tables.tabTypes[id] },
       save: {
-        targets: () =>
-          Object.values(tables.saveTargets).map((t) => ({ id: t.id, name: t.name })),
+        targets: () => Object.values(tables.saveTargets).map((t) => ({ id: t.id, name: t.name })),
         run: async () => {
           throw new CommandUnavailableError("save.run is not implemented")
         },
@@ -339,12 +342,21 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         list: async <T>(_prefix: string) => [] as { key: string; value: T }[],
       },
       commands: {
-        register: <K extends PluginCommandName>(name: K, handler: (payload: CommandPayloads[K]) => Promise<CommandReplies[K]> | CommandReplies[K]) => {
-          commands.on(name as unknown as CommandName, handler as unknown as CommandHandler<CommandName>)
+        register: <K extends PluginCommandName>(
+          name: K,
+          handler: (payload: CommandPayloads[K]) => Promise<CommandReplies[K]> | CommandReplies[K],
+        ) => {
+          commands.on(
+            name as unknown as CommandName,
+            handler as unknown as CommandHandler<CommandName>,
+          )
         },
       },
       plugins: {
-        load: async (dir: string) => ({ ok: false as const, failure: { dir, origin: "bundled" as const, stage: "manifest" as const, reason: "stub" } }),
+        load: async (dir: string) => ({
+          ok: false as const,
+          failure: { dir, origin: "bundled" as const, stage: "manifest" as const, reason: "stub" },
+        }),
         unload: async () => {},
         list: async () => [],
       },
@@ -356,9 +368,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       appVersion: options.appVersion,
       services,
       installedDir: options.installedPluginsDir ?? paths.plugins,
-      bundledDir: options.bundledPluginsDir ?? join(paths.root, "plugins"),
+      ...(options.bundledPluginsDir === undefined ? {} : { bundledDir: options.bundledPluginsDir }),
       tables,
-      claimCommand: (name, handler) => commands.on(name as CommandName, handler as CommandHandler<CommandName>),
+      claimCommand: (name, handler) =>
+        commands.on(name as CommandName, handler as CommandHandler<CommandName>),
       stateFor: (owner) => {
         const store = new Map<string, unknown>()
         const pfx = `${owner}:`
@@ -373,7 +386,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           list: async <T>(prefix: string) => {
             const items: { key: string; value: T }[] = []
             for (const [k, v] of store) {
-              if (k.startsWith(`${pfx}${prefix}`)) items.push({ key: k.slice(pfx.length), value: v as T })
+              if (k.startsWith(`${pfx}${prefix}`))
+                items.push({ key: k.slice(pfx.length), value: v as T })
             }
             return items
           },
@@ -386,7 +400,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const clients = createClientHub({
       token: options.token,
       log,
-      project: options.project,
       commands,
       snapshot: snapshotOf,
     })
@@ -575,7 +588,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           ...(tabType.renderer === undefined ? {} : { renderer: tabType.renderer }),
         }))
         .sort((a, b) => a.id.localeCompare(b.id))
-      return { capabilities, tabTypes, renderers: Object.keys(tables.renderers).sort() }
+      return {
+        capabilities,
+        tabTypes,
+        renderers: Object.keys(tables.renderers).sort(),
+        // Where the app shows `~/…`: only the core knows the folder it runs in (§7, §11).
+        home: homedir(),
+      }
     }
 
     /** The prebuilt browser module each plugin ships, and the tab types it draws (§6). */
@@ -613,6 +632,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         }
       }
       if (writes.length > 0) await documents.write(writes)
+    }
+    /** Every room's watch list as one rule set: what the editor may open and write (§7, §10). */
+    async function watchedRules(): Promise<WatchRules> {
+      const lists = await watch.lists()
+      return watchRules(lists.flatMap((list) => list.watch.paths))
     }
 
     function registerCommands(): void {
@@ -705,7 +729,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           refs: [{ kind: "surface", id: comment.surfaceId }],
         })
         await wake(
-          { kind: "comment", id: `comment_${comment.surfaceId}`, roomId: stored.surface.roomId, comment },
+          {
+            kind: "comment",
+            id: `comment_${comment.surfaceId}`,
+            roomId: stored.surface.roomId,
+            comment,
+          },
           draft.wake ?? [],
         )
         return null
@@ -715,6 +744,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const watchList = await watch.get(payload.roomId)
         const found = await hooks.emit("files.search", { query: payload.query, watch: watchList })
         return { matches: found.matches ?? [] }
+      })
+
+      commands.on("files.pick", async (payload) => {
+        const picked = await hooks.emit("files.pick", { roomId: payload.roomId })
+        // A dialog that could not open is not a cancel: the person sees why (§7).
+        if (picked.error !== undefined) throw new CommandRefusedError(picked.error)
+        return { paths: picked.paths ?? [] }
       })
 
       commands.on("watch.get", async (payload) => {
@@ -728,7 +764,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       commands.on("duck.save", async (payload) => {
         if (payload.spec.id !== payload.duckId) {
-          throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
+          throw new Error(
+            `this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`,
+          )
         }
         const spec = await systemDucks.settle(payload.spec)
         await registry.save(spec)
@@ -755,12 +793,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return null
       })
 
-
       commands.on("market.install", async (payload) => {
         const target = "source" in payload ? payload.source : payload.entryId
         const sources = Object.keys(plugins.registrations().marketSources)
         if (sources.length === 0) {
-          throw new CommandUnavailableError("market.install is not available yet: no market source is loaded")
+          throw new CommandUnavailableError(
+            "market.install is not available yet: no market source is loaded",
+          )
         }
         throw new CommandUnavailableError(
           `market.install is not available yet: no source resolves "${target}"`,
@@ -787,7 +826,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           roomId: payload.roomId ?? "",
           catalog,
           defaultModel,
-          paths: { rooms: options.paths.rooms, ducks: options.paths.ducks, skills: options.paths.skills },
+          paths: {
+            rooms: options.paths.rooms,
+            ducks: options.paths.ducks,
+            skills: options.paths.skills,
+          },
         })
         return {
           duckId: payload.duckId,
@@ -818,7 +861,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         if (room === undefined) throw new Error(`no room found for duck "${payload.duckId}"`)
         const changes = await watch.changes(room.id)
         const change = changes.find((c) => c.id === payload.changeId)
-        if (change === undefined) throw new Error(`change "${payload.changeId}" not found in room "${room.id}"`)
+        if (change === undefined)
+          throw new Error(`change "${payload.changeId}" not found in room "${room.id}"`)
         const conversationId = `scratch-replay-${randomUUID()}`
         const instruction = change.diff
           ? `File: ${change.path}\n\n${change.diff}`
@@ -842,9 +886,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       commands.on("reactions.list", async (payload) => {
         const records = await reactions.list(payload.roomId)
-        const filtered = payload.eventId === undefined
-          ? records
-          : records.filter((r) => r.changeId === payload.eventId)
+        const filtered =
+          payload.eventId === undefined
+            ? records
+            : records.filter((r) => r.changeId === payload.eventId)
         const mapped = filtered.map((r) => ({
           id: r.id,
           roomId: r.roomId,
@@ -881,18 +926,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       })
 
       commands.on("file.read", async (payload) => {
-        return readProjectFile(options.paths.root, payload.path)
+        return readWatchedFile(payload.path, await watchedRules(), paths.dataDir)
       })
 
       commands.on("file.write", async (payload) => {
-        return writeProjectFile(options.paths.root, payload.path, payload.text)
+        return writeWatchedFile(payload.path, payload.text, await watchedRules(), paths.dataDir)
       })
 
       commands.on("routine.run", async (payload) => {
         const spec = await registry.get(payload.duckId)
         if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
         const routine = spec.routines.find((r) => r.id === payload.routineId)
-        if (routine === undefined) throw new Error(`routine "${payload.routineId}" not found on duck "${payload.duckId}"`)
+        if (routine === undefined)
+          throw new Error(`routine "${payload.routineId}" not found on duck "${payload.duckId}"`)
         const allRooms = await rooms.list()
         const room = allRooms.find((r) => r.duckIds.includes(payload.duckId))
         if (room === undefined) throw new Error(`no room found for duck "${payload.duckId}"`)
@@ -938,7 +984,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     let closed = false
     return {
       paths,
-      project: options.project,
       engine,
       log,
       documents,
@@ -990,7 +1035,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const requested = draft.wake ?? []
         const changes = await watch.changesSince(cursor.roomId, cursor.at)
         if (requested.length === 0 && changes.length === 0) return
-        await wake({ kind: "app", id: `opened:${awayMs}`, roomId: cursor.roomId, changes }, requested)
+        await wake(
+          { kind: "app", id: `opened:${awayMs}`, roomId: cursor.roomId, changes },
+          requested,
+        )
       },
 
       close() {
@@ -1002,9 +1050,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       },
     }
   }
-
 }
-
 
 /** The text a hook asked its target to carry, when the target came from a hook (§2). */
 function askedText(target: RoutedWake | WakeRequest): string | undefined {
@@ -1012,10 +1058,10 @@ function askedText(target: RoutedWake | WakeRequest): string | undefined {
 }
 
 /** What a `duck.wake` handler answered, as the reaction record keeps it (§2, §8). */
-function hookAnswer(draft: {
-  drop?: boolean
-  wake?: readonly WakeRequest[]
-}): { drop: boolean; wake: string[] } {
+function hookAnswer(draft: { drop?: boolean; wake?: readonly WakeRequest[] }): {
+  drop: boolean
+  wake: string[]
+} {
   return { drop: draft.drop === true, wake: (draft.wake ?? []).map((request) => request.duckId) }
 }
 
@@ -1024,12 +1070,20 @@ function hookAnswer(draft: {
  * the element, the component's action, its parameters, and the version pressed.
  */
 function actionInput(
-  action: { surfaceId: string; version: number; elementId: string; name: string; params: Record<string, unknown> },
+  action: {
+    surfaceId: string
+    version: number
+    elementId: string
+    name: string
+    params: Record<string, unknown>
+  },
   current: number,
 ): string {
   const params = JSON.stringify(action.params)
   const version =
-    action.version === current ? `v${current}` : `v${action.version} (the surface is now v${current})`
+    action.version === current
+      ? `v${current}`
+      : `v${action.version} (the surface is now v${current})`
   return [
     `\`${action.name}\` was pressed on element "${action.elementId}" of surface ${action.surfaceId} ${version}.`,
     `Parameters: ${params}`,

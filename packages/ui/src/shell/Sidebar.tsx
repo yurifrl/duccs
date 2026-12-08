@@ -433,7 +433,7 @@ export function Sidebar({
         >
           <View width={5} height={5} borderRadius={2.5} backgroundColor={palette.accent} boxShadow={`0 0 0 3px rgba(46,106,78,0.1)`} />
           <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="500" letterSpacing={0.38} color={palette.faint}>
-            local · .rubber-duck
+            local
           </Text>
         </View>
       </View>

@@ -7,16 +7,17 @@ import {
   type Digest,
   type HostDatabase,
   type MessagePart,
-  type RoomState,
   type RecordedFile,
-  RoomWatchBodySchema,
+  type RoomState,
   type RoomWatch,
+  RoomWatchBodySchema,
   type WakeEvent,
   type WakeRequest,
   type WatchList,
   WatchListSchema,
 } from "@duck/contracts"
-import { normalizeWatchPath } from "@duck/contracts/watch-paths"
+import { isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
+import { CommandRefusedError } from "../client/commands"
 
 import type { HookBus } from "../hooks/bus"
 import type { Logger } from "../log"
@@ -27,7 +28,7 @@ import type { RoomLog } from "./log"
  * The core's half of the watcher (§4, §12): the watch list, the files a watch
  * remembers, the cursor built from them and the running card. The file-system
  * half — seeing saves, grouping them, reading and diffing bytes — is the
- * watcher plugin's, so nothing here reads a project file.
+ * watcher plugin's, so nothing here reads a watched file.
  *
  * The watch list is a `room-watch` document, so it rides the snapshot and the
  * patches the client already listens for. The files a watch remembers, the mark
@@ -67,11 +68,6 @@ function runningCard(path: string): MessagePart {
 export interface WatchStoreOptions {
   host: HostDatabase
   documents: DocumentStore
-  /**
-   * The folder the core was started on. A watch-list entry that is still relative is
-   * taken from it, so the old form keeps working; nothing else resolves against it (§7).
-   */
-  projectRoot: string
   roomLog: RoomLog
   hooks: HookBus
   log: Logger
@@ -79,18 +75,16 @@ export interface WatchStoreOptions {
   fanOut: (event: WakeEvent, requests: readonly WakeRequest[]) => Promise<void>
   /** The tabs whose unread mark a card raises (§4). */
   tabIds: (roomId: string) => Promise<readonly string[]>
+  /** The app's own data folder, which no watch entry may name (§12). */
+  dataDir: string
   now?: () => number
 }
 
 export interface WatchStore {
   /** Every room's watch list, in id order, each read from its document (§4, §12). */
   lists(): Promise<RoomWatch[]>
-  /**
-   * The folder the core was started on: what a relative entry is still taken from (§7),
-   * and where plugins that keep the `.rubber-duck` data folder beside the project look.
-   */
-  readonly projectRoot: string
   onListsChanged(listener: () => void): () => void
+  /** Stores the list, refusing an entry that is not a full path (§7). */
   setList(list: WatchList): Promise<void>
   /** One room's watch list; empty when the room never set one (§4). */
   get(roomId: string): Promise<WatchList>
@@ -113,16 +107,30 @@ export interface WatchStore {
 }
 
 export function openWatchStore(options: WatchStoreOptions): WatchStore {
-  const { documents, host, roomLog, hooks, log } = options
+  const { documents, host, roomLog, hooks, log, dataDir } = options
   const listeners = new Set<() => void>()
 
   /**
-   * One list as it is now named: absolute paths, no duplicates. An entry that is still
-   * relative is taken from the project root, and one the rules refuse is dropped, so
-   * every reader below sees the same list whatever version wrote it (§7).
+   * One list as it is stored: absolute paths, no duplicates, and never the app's own data
+   * folder. Both refusals are tested on the normalized path, so `~/` and `..` cannot walk
+   * one past the check, and the reason reaches whoever set it (§7, §12).
    */
-  function absoluteList(list: WatchList): WatchList {
-    const paths = list.paths.flatMap((entry) => normalizeWatchPath(options.projectRoot, entry) ?? [])
+  function storedList(list: WatchList): WatchList {
+    const paths: string[] = []
+    for (const entry of list.paths) {
+      const path = normalizeWatchPath(entry)
+      if (path === undefined) {
+        throw new CommandRefusedError(
+          `give the full path: "${entry}" is not absolute and does not start with ~/`,
+        )
+      }
+      if (isInternal(dataDir, path)) {
+        throw new CommandRefusedError(
+          `\`${path}\` is inside the app's own data folder, which no watch may name.`,
+        )
+      }
+      paths.push(path)
+    }
     return { roomId: list.roomId, paths: [...new Set(paths)] }
   }
 
@@ -130,7 +138,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
   async function readList(roomId: string): Promise<WatchList> {
     const document = await documents.read("room-watch", roomId)
     if (document === undefined) return WatchListSchema.parse({ roomId, paths: [] })
-    return absoluteList(RoomWatchBodySchema.parse(document.body).watch)
+    return RoomWatchBodySchema.parse(document.body).watch
   }
 
   /** Records one settled change, so a window that was closed can be told the batch (§4). */
@@ -176,18 +184,17 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     }
   }
 
-  /** Every room's list, normalized as it is read: the watcher and a tool see the same paths (§7). */
+  /** Every room's list, as stored: the watcher and a tool read the same paths (§7). */
   async function lists(): Promise<RoomWatch[]> {
     const written = await documents.list("room-watch")
     return written.map((document) => ({
       roomId: document.id,
-      watch: absoluteList(RoomWatchBodySchema.parse(document.body).watch),
+      watch: RoomWatchBodySchema.parse(document.body).watch,
     }))
   }
 
   return {
     lists,
-    projectRoot: options.projectRoot,
     get: readList,
 
     onListsChanged(listener) {
@@ -198,19 +205,19 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async setList(list) {
-      const normalized = absoluteList(list)
+      const stored = storedList(list)
       await documents.write([
         {
           kind: "room-watch",
-          id: normalized.roomId,
-          body: { roomId: normalized.roomId, watch: normalized },
+          id: stored.roomId,
+          body: { roomId: stored.roomId, watch: stored },
         },
       ])
       for (const listener of listeners) listener()
     },
 
     state(roomId) {
-      return readState(options.projectRoot, host, roomId)
+      return readState(host, roomId)
     },
 
     async saveState(roomId, state) {
@@ -359,26 +366,17 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
 }
 
 /** The files a room's watch remembers, and the cursor built from them (§4). */
-async function readState(
-  projectRoot: string,
-  host: HostDatabase,
-  roomId: string,
-): Promise<RoomState> {
+async function readState(host: HostDatabase, roomId: string): Promise<RoomState> {
   const rows = await host.all<{
     path: string
     hash: string
     size: number
     content: string | null
   }>("SELECT path, hash, size, content FROM watch_file WHERE room_id = ? ORDER BY path", roomId)
-  // A row written while paths were project-relative names the same file as an absolute
-  // path does, so it is read in the form the wire uses now and the room keeps its
-  // baseline: a save it had already recorded does not come back as a change (§7).
   const files = new Map<string, RecordedFile>()
   for (const row of rows) {
-    const path = normalizeWatchPath(projectRoot, row.path)
-    if (path === undefined || files.has(path)) continue
-    files.set(path, {
-      path,
+    files.set(row.path, {
+      path: row.path,
       hash: row.hash,
       size: row.size,
       ...(row.content === null ? {} : { content: row.content }),

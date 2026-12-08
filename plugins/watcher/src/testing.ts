@@ -34,7 +34,7 @@ export interface FakePort extends WatchPort {
   waitFor(condition: () => boolean, description: string, timeoutMs?: number): Promise<void>
 }
 
-export function createFakePort(projectRoot: string): FakePort {
+export function createFakePort(): FakePort {
   const lists: RoomWatch[] = []
   const listeners = new Set<() => void>()
   const opened: CardOpen[] = []
@@ -49,7 +49,6 @@ export function createFakePort(projectRoot: string): FakePort {
   }
 
   return {
-    projectRoot,
     opened,
     settled,
     digests,

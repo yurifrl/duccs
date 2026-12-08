@@ -75,10 +75,11 @@ impl CoreSource {
     }
 }
 
-/// The command that starts the core on `project` (§1). The project is the only
-/// argument; the token is the core's to mint and print, so it never shows in
-/// `ps`.
-pub fn core_command(source: &CoreSource, project: &Path) -> Command {
+/// The command that starts the core (§1). It names no argument and no folder: the
+/// data folder is the core's own to resolve, and the token is the core's to mint and
+/// print, so neither shows in `ps`. It runs in the person's home folder, so a core
+/// started from the Finder still resolves `~` the way a terminal would.
+pub fn core_command(source: &CoreSource, home: &Path) -> Command {
     let mut command = match source {
         CoreSource::Source { bun, entry, .. } => {
             let mut command = Command::new(bun);
@@ -87,9 +88,8 @@ pub fn core_command(source: &CoreSource, project: &Path) -> Command {
         }
         CoreSource::Binary { program, .. } => Command::new(program),
     };
-    command.arg(project);
     command.env("DUCK_CORE_ROOT", source.env_root());
-    command.current_dir(project);
+    command.current_dir(home);
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
@@ -154,34 +154,31 @@ mod tests {
     }
 
     #[test]
-    fn the_source_command_runs_the_entry_on_the_project() {
+    fn the_source_command_runs_the_entry() {
         let source = CoreSource::Source {
             bun: PathBuf::from("/opt/bun"),
             entry: PathBuf::from("/repo/packages/app/src/index.ts"),
             root: PathBuf::from("/repo"),
         };
-        let command = core_command(&source, Path::new("/projects/blog"));
+        let command = core_command(&source, Path::new("/Users/u"));
         assert_eq!(command.get_program(), OsStr::new("/opt/bun"));
-        assert_eq!(
-            args(&command),
-            vec!["/repo/packages/app/src/index.ts".to_string(), "/projects/blog".to_string()],
-        );
+        assert_eq!(args(&command), vec!["/repo/packages/app/src/index.ts".to_string()]);
         assert_eq!(env_of(&command, "DUCK_CORE_ROOT").as_deref(), Some("/repo"));
-        assert_eq!(command.get_current_dir(), Some(Path::new("/projects/blog")));
+        assert_eq!(
+            command.get_current_dir(),
+            Some(Path::new("/Users/u")),
+            "the core runs in the person's home folder",
+        );
     }
 
     #[test]
-    fn the_binary_command_names_only_the_project() {
+    fn the_binary_command_names_no_argument() {
         let source = CoreSource::Binary {
             program: PathBuf::from("/Applications/Duck.app/Contents/Resources/core/duck-core"),
             root: PathBuf::from("/Applications/Duck.app/Contents/Resources/core"),
         };
-        let command = core_command(&source, Path::new("/projects/with space"));
-        assert_eq!(
-            args(&command),
-            vec!["/projects/with space".to_string()],
-            "the project is the only argument: no token, no address",
-        );
+        let command = core_command(&source, Path::new("/Users/u"));
+        assert_eq!(args(&command), Vec::<String>::new(), "no argument: no folder, no token");
         assert_eq!(
             env_of(&command, "DUCK_CORE_ROOT").as_deref(),
             Some("/Applications/Duck.app/Contents/Resources/core/share/duck/root"),
@@ -196,7 +193,7 @@ mod tests {
             program: PathBuf::from("/core/duck-core"),
             root: PathBuf::from("/core"),
         };
-        let command = core_command(&source, Path::new("/projects/blog"));
+        let command = core_command(&source, Path::new("/Users/u"));
         let program = command.get_program().to_string_lossy().into_owned();
         assert!(!program.contains(&launch.token));
         for arg in args(&command) {

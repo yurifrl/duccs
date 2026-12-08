@@ -69,11 +69,9 @@ export const ModelCatalogSchema = z.object({
 })
 export type ModelCatalog = z.infer<typeof ModelCatalogSchema>
 
-/** The `.rubber-duck/` layout as plain data (§7). */
+/** The data folder's layout as plain data (§7): one place per user, wherever it is. */
 export const ProjectPathsSchema = z.object({
-  /** The project folder that holds `.rubber-duck/`. */
-  root: z.string().min(1),
-  /** `.rubber-duck/`, which holds everything the app stores. */
+  /** The data folder, which holds everything the app stores. */
   dataDir: z.string().min(1),
   database: z.string().min(1),
   lock: z.string().min(1),

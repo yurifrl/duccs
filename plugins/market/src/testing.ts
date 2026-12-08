@@ -3,20 +3,28 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import type { DuckPort, DuckSpec, MarketEntry, PageServer, PluginPort, ProjectPaths, SkillPort, StatePort } from "@duck/contracts"
+import type {
+  DuckPort,
+  DuckSpec,
+  MarketEntry,
+  PageServer,
+  PluginPort,
+  ProjectPaths,
+  SkillPort,
+  StatePort,
+} from "@duck/contracts"
 import type { InstallHost } from "./install"
 
-import { dataPaths } from "./paths"
 import type { CatalogSourceOptions } from "./source"
 
 /**
- * The trees the market's tests read (§9): a project folder with the shelf it
- * ships, a repository at one commit, and a duck spec. Nothing here writes into
- * an app's own `.rubber-duck/`; every folder is a temporary one this helper
- * removes, so a test says what it installed and proves it by reading paths.
+ * The trees the market's tests read (§9): a data folder with the shelf it ships, a
+ * repository at one commit, and a duck spec. Nothing here writes into an app's own
+ * data folder; every folder is a temporary one this helper removes, so a test says
+ * what it installed and proves it by reading paths.
  */
 export interface Fixtures {
-  /** A project root, its `.rubber-duck/` folders and a catalog shipped for it. */
+  /** A scratch root, the data folder's layout under it, and a catalog shipped for it. */
   project(entries?: readonly MarketEntry[]): {
     root: string
     paths: ProjectPaths
@@ -49,25 +57,28 @@ export function fixtures(): Fixtures {
   }
 
   function mockHost(root: string): { host: InstallHost; savedDucks: DuckSpec[]; state: StatePort } {
-    const dd = dataPaths(root)
+    const dataDir = join(root, "data")
     const paths: ProjectPaths = {
-      root,
-      dataDir: dd.dataDir,
-      database: join(dd.dataDir, "db.sqlite"),
-      lock: join(dd.dataDir, "lock"),
-      skills: dd.skills,
-      plugins: dd.plugins,
-      ducks: join(dd.dataDir, "ducks"),
-      rooms: join(dd.dataDir, "rooms"),
-      market: dd.market,
-      pub: join(dd.dataDir, "pub"),
-      settingsFile: join(dd.dataDir, "settings.json"),
+      dataDir,
+      database: join(dataDir, "duck.db"),
+      lock: join(dataDir, "duck.lock"),
+      skills: join(dataDir, "skills"),
+      plugins: join(dataDir, "plugins"),
+      ducks: join(dataDir, "ducks"),
+      rooms: join(dataDir, "rooms"),
+      market: join(dataDir, "market"),
+      pub: join(dataDir, "pub"),
+      settingsFile: join(dataDir, "settings.json"),
     }
     const stateMap = new Map<string, unknown>()
     const state: StatePort = {
       get: async <T>(key: string) => stateMap.get(key) as T | undefined,
-      set: async (key: string, value: unknown) => { stateMap.set(key, value) },
-      delete: async (key: string) => { stateMap.delete(key) },
+      set: async (key: string, value: unknown) => {
+        stateMap.set(key, value)
+      },
+      delete: async (key: string) => {
+        stateMap.delete(key)
+      },
       list: async <T>(prefix: string) => {
         const results: { key: string; value: T }[] = []
         for (const [key, value] of stateMap) {
@@ -81,7 +92,9 @@ export function fixtures(): Fixtures {
       roster: async () => [],
       call: async () => ({ kind: "started" as const, conversationId: "mock", name: "mock-duck" }),
       get: async (id: string) => savedDucks.find((d) => d.id === id),
-      save: async (spec: DuckSpec) => { savedDucks.push(spec) },
+      save: async (spec: DuckSpec) => {
+        savedDucks.push(spec)
+      },
     }
     const skills: SkillPort = {
       installed: async () => [],
@@ -95,7 +108,20 @@ export function fixtures(): Fixtures {
           id: "mock-plugin",
           dir,
           origin: "installed" as const,
-          registers: { capabilities: [], drivers: [], ducks: [], hooks: [], marketSources: [], promptSections: [], renderers: [], tabTypes: [], triggers: [], saveTargets: [], tasks: [], tools: [] },
+          registers: {
+            capabilities: [],
+            drivers: [],
+            ducks: [],
+            hooks: [],
+            marketSources: [],
+            promptSections: [],
+            renderers: [],
+            tabTypes: [],
+            triggers: [],
+            saveTargets: [],
+            tasks: [],
+            tools: [],
+          },
         },
       }),
       unload: async () => {},
@@ -134,7 +160,21 @@ export function fixtures(): Fixtures {
       write(dir, files)
       run(["init", "-q", "-b", "main"], dir)
       run(["add", "-A"], dir)
-      run(["-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture"], dir)
+      run(
+        [
+          "-c",
+          "user.name=fixture",
+          "-c",
+          "user.email=fixture@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "-m",
+          "fixture",
+        ],
+        dir,
+      )
       return { dir, commit: run(["rev-parse", "HEAD"], dir) }
     },
 
@@ -207,7 +247,9 @@ export function duckSpec(id: string, name = id): DuckSpec {
 }
 
 /** One catalog row, with the fields a test does not care about filled in. */
-export function entry(row: Pick<MarketEntry, "id" | "kind" | "source"> & Partial<MarketEntry>): MarketEntry {
+export function entry(
+  row: Pick<MarketEntry, "id" | "kind" | "source"> & Partial<MarketEntry>,
+): MarketEntry {
   return {
     name: row.id,
     tagline: "",

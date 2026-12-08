@@ -9,12 +9,16 @@ One Bun workspace. `packages/contracts` holds the shared types and Zod schemas e
 compiles against. `packages/core`, `packages/app`, `packages/engine-pi` and `packages/ui` follow; plugins
 live under `plugins/`, clients under `apps/`.
 
-Only `packages/contracts` exists so far.
-
 ## Commands
 
 ```sh
 bun install
-bun test packages/contracts
-bunx tsc --noEmit -p packages/contracts
+bun run dev            # the core and the web app; the data folder is per user
+bun test               # every package's tests
+bunx tsc --noEmit -p packages/core   # any package typechecks the same way
 ```
+
+The app keeps its data in one folder per user: `~/Library/Application Support/Duck Legion` on macOS,
+`%APPDATA%/Duck Legion` on Windows, and `$XDG_DATA_HOME/duck-legion` (else `~/.local/share/duck-legion`)
+elsewhere. `DUCK_DATA_DIR` names a different folder, which is what a test or a second install does.
+There is no project folder: a room watches full paths anywhere on the computer.

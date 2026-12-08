@@ -4,8 +4,8 @@ import { emptyDraft, HOOK_NAMES, type HookSubscription } from "../src/hooks"
 import { ChangeRecordSchema, type RoomWatch } from "../src/room"
 
 describe("HOOK_NAMES", () => {
-  test("names all twelve hooks, each once (§2)", () => {
-    expect(HOOK_NAMES).toHaveLength(12)
+  test("names all thirteen hooks, each once (§2)", () => {
+    expect(HOOK_NAMES).toHaveLength(13)
     expect(HOOK_NAMES.filter((name, i) => HOOK_NAMES.indexOf(name) === i)).toHaveLength(
       HOOK_NAMES.length,
     )

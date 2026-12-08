@@ -2,20 +2,22 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { MessagePart, Surface } from "@duck/contracts"
-
-import { type SavePaths, savePaths } from "./paths"
+import type { MessagePart, ProjectPaths, Surface } from "@duck/contracts"
 
 /**
- * A scratch project for one test: the `.rubber-duck/` layout the target reads,
- * a folder to save into, and the settings file that names it (§10).
+ * A scratch data folder for one test: the settings file the target reads, the
+ * folder a published page copies into, and a notes folder to save into (§10).
  */
-export function project(): { root: string; paths: SavePaths; notes: string; cleanup(): void } {
+export function project(): {
+  root: string
+  paths: Pick<ProjectPaths, "settingsFile" | "pub">
+  notes: string
+  cleanup(): void
+} {
   const root = mkdtempSync(join(tmpdir(), "duck-save-"))
   const notes = join(root, "notes")
   mkdirSync(notes, { recursive: true })
-  const paths = savePaths(root)
-  mkdirSync(paths.dataDir, { recursive: true })
+  const paths = { settingsFile: join(root, "settings.json"), pub: join(root, "pub") }
   writeSettings(paths.settingsFile, { markdown: notes })
   return { root, paths, notes, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
@@ -47,7 +49,10 @@ export function tableAndCode(): MessagePart[] {
 }
 
 /** A markdown surface version, and the bytes the target receives for it (§6, §10). */
-export function markdownSurface(text: string, version = 1): { surface: Surface; body: Uint8Array<ArrayBuffer> } {
+export function markdownSurface(
+  text: string,
+  version = 1,
+): { surface: Surface; body: Uint8Array<ArrayBuffer> } {
   return {
     surface: {
       id: "surface-1",

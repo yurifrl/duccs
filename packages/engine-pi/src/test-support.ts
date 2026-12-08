@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import type { EngineConfig, LiveCall, ParkedCall, ToolSpec } from "@duck/contracts"
 import { createModels } from "@earendil-works/pi-ai/models"
-import { fauxProvider, type FauxProviderHandle } from "@earendil-works/pi-ai/providers/faux"
+import { type FauxProviderHandle, fauxProvider } from "@earendil-works/pi-ai/providers/faux"
 import { z } from "zod"
 
 import { createEngine, type EngineHandle } from "./adapter"
@@ -28,7 +28,7 @@ export interface ScriptedCatalog {
 
 const folders: string[] = []
 
-/** A fresh project folder for one test, removed with the rest when the test file finishes. */
+/** A fresh data folder for one test, removed with the rest when the test file finishes. */
 export function scratch(): string {
   const folder = mkdtempSync(join(tmpdir(), "duck-engine-"))
   folders.push(folder)
@@ -116,7 +116,7 @@ export async function callStarted(
   }
 }
 
-/** An engine over the project folder's one database file (§12). */
+/** An engine over the data folder's one database file (§12). */
 export async function open(folder: string, models: EngineModels): Promise<EngineHandle> {
   const storage = await openEngineStorage(join(folder, "duck.db"))
   return createEngine({ storage, models })

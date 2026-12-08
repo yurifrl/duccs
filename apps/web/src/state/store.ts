@@ -1,27 +1,24 @@
-import type { z } from "zod"
-
 import {
   DOCUMENT_BODY_SCHEMAS,
-  ProjectSchema,
-  WatchListSchema,
   type DocumentEnvelope,
   type DocumentKind,
   type DuckSpec,
-  type MemoryEntry,
-  type Message,
-  type PluginViewRef,
-  type Project,
-  type RegisteredCapability,
-  type RegisteredTabType,
   type InstalledPlugin,
   type InstalledSkill,
   type MarketCatalog,
+  type MemoryEntry,
+  type Message,
+  type PluginViewRef,
+  type RegisteredCapability,
+  type RegisteredTabType,
   type Room,
   type Settings,
   type Surface,
   type Tab,
   type WatchList,
+  WatchListSchema,
 } from "@duck/contracts"
+import type { z } from "zod"
 
 /**
  * The files a room watches, from its `room-watch` document (§4). The contract
@@ -39,11 +36,10 @@ export function watchOf(store: Store, roomId: string | undefined): WatchList | u
 }
 
 /**
- * The client's whole state: the project the core named, and the documents it
- * has sent, keyed by kind and id. Nothing here is invented locally (§11) — the
- * store only ever holds what a `snapshot` or a `patch` carried, and a selector
- * reads it through the contract's own schema so a malformed body never reaches
- * a component.
+ * The client's whole state: the documents the core has sent, keyed by kind and id.
+ * Nothing here is invented locally (§11) — the store only ever holds what a
+ * `snapshot` or a `patch` carried, and a selector reads it through the contract's
+ * own schema so a malformed body never reaches a component.
  */
 export type DocumentKey = `${DocumentKind}/${string}`
 
@@ -59,6 +55,11 @@ export type SnapshotHeader = {
   readonly capabilities: readonly RegisteredCapability[]
   readonly tabTypes: readonly RegisteredTabType[]
   readonly renderers: readonly string[]
+  /**
+   * The core's home folder, so a path reads as `~/…` here: the page cannot know
+   * it, and every path the app shows is absolute (§7, §11).
+   */
+  readonly home?: string
 }
 
 export const EMPTY_HEADER: SnapshotHeader = {
@@ -69,7 +70,6 @@ export const EMPTY_HEADER: SnapshotHeader = {
 }
 
 export type Store = {
-  readonly project: Project | undefined
   readonly documents: ReadonlyMap<DocumentKey, DocumentEnvelope>
   readonly header: SnapshotHeader
 }
@@ -78,7 +78,7 @@ export function keyOf(kind: DocumentKind, id: string): DocumentKey {
   return `${kind}/${id}`
 }
 
-export const EMPTY_STORE: Store = { project: undefined, documents: new Map(), header: EMPTY_HEADER }
+export const EMPTY_STORE: Store = { documents: new Map(), header: EMPTY_HEADER }
 
 /**
  * A snapshot replaces the store: the core just told us everything it holds. A
@@ -89,12 +89,12 @@ export type SnapshotScope = "all" | "room"
 
 export function applySnapshot(
   snapshot: {
-    project: Project
     documents: readonly DocumentEnvelope[]
     views?: readonly PluginViewRef[]
     capabilities?: readonly RegisteredCapability[]
     tabTypes?: readonly RegisteredTabType[]
     renderers?: readonly string[]
+    home?: string
   },
   previous: Store = EMPTY_STORE,
   scope: SnapshotScope = "all",
@@ -107,11 +107,8 @@ export function applySnapshot(
     if (held !== undefined && held.version > document.version) continue
     documents.set(key, document)
   }
-  // The project name is the client's own reading of the snapshot's `project`;
-  // a body that does not parse leaves the last known name alone.
-  const project = ProjectSchema.safeParse(snapshot.project)
-  // The registrations belong to the project, not the room, so a room snapshot
-  // keeps the header it already has.
+  // The registrations belong to the app, not the room, so a room snapshot keeps the
+  // header it already has.
   const header =
     scope === "all"
       ? {
@@ -119,9 +116,10 @@ export function applySnapshot(
           capabilities: snapshot.capabilities ?? [],
           tabTypes: snapshot.tabTypes ?? [],
           renderers: snapshot.renderers ?? [],
+          ...(snapshot.home === undefined ? {} : { home: snapshot.home }),
         }
       : previous.header
-  return { project: project.success ? project.data : previous.project, documents, header }
+  return { documents, header }
 }
 
 /** A patch merges, and a change older than what we hold is dropped (§11). */
@@ -133,7 +131,7 @@ export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): 
     if (held && held.version >= change.version) continue
     documents.set(key, change)
   }
-  return { project: store.project, documents, header: store.header }
+  return { documents, header: store.header }
 }
 
 /**

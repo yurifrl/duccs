@@ -1,68 +1,91 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
-import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Settings, Surface, Tab } from "@duck/contracts"
-import { isEnabled, isSystem, tabTypeOf } from "@duck/contracts"
+import type {
+  ChangeRecord,
+  CommandName,
+  CommandPayloads,
+  CommandReplies,
+  DuckSpec,
+  FileMatch,
+  MarketInspection,
+  MarketQuery,
+  MarketTarget,
+  Message,
+  MessagePart,
+  PluginViewRef,
+  ReactionRecord,
+  ReplayResult,
+  ResolvedPrompt,
+  Room,
+  SaveTargetInfo,
+  Settings,
+  Surface,
+  Tab,
+} from "@duck/contracts"
+import { isEnabled, isSystem, SEARCH_DEBOUNCE_MS, tabTypeOf } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
+  type ChannelDuck,
+  ChannelDucks,
   Composer,
+  type ComposerRef,
+  DebugDot,
+  debounce,
+  type DuckDraft,
   DuckSheet,
   EmptyState,
   FileDock,
+  type FileSuggestion,
   FilesPane,
+  type FindSurfaceFn,
   InlineSurface,
   LibraryPane,
   MarketPane,
+  type MessageAuthorView,
   Message as MessageRow,
   PageHero,
   PluginTab,
+  palette,
   Rail,
-  ChannelDucks,
-  type ChannelDuck,
-  DebugDot,
+  type RailSection,
+  type RequestFn,
   RoomHeader,
+  type RoomTab,
   SettingsPane,
+  shortPath,
   Sidebar,
+  type SidebarDuck,
+  type SidebarRoom,
   SurfaceFrame,
+  type TabStatus,
   TabStrip,
   Text,
   ThreadPanel,
-  View,
-  ViewBoundary,
-  Workshop,
-  palette,
-  type ComposerRef,
-  type DuckDraft,
-  type FileSuggestion,
-  type MessageAuthorView,
-  type RailSection,
-  type RoomTab,
-  type TabStatus,
-  type SidebarDuck,
-  type SidebarRoom,
   type ThreadReply,
   type Tint,
   useSurface,
-  type FindSurfaceFn,
-  type RequestFn,
+  View,
+  ViewBoundary,
+  Workshop,
 } from "@duck/ui"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { readLaunch } from "./connection/launch"
 import { useCore } from "./connection/use-core"
-import { liveTurnsIn, partsOf, type LiveTurn } from "./state/live"
+import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
 import {
   ducks,
   findDuck,
   findSurface,
   isUnread,
   marketCatalogOf,
-  pluginsOf,
-  skillsOf,
   messagesOfRoom,
+  pluginsOf,
   rooms,
+  type Store,
+  skillsOf,
   surfacesOfRoom,
   tabsOfRoom,
   unreadOfRoom,
   watchOf,
-  type Store,
 } from "./state/store"
 
 const TINTS: Tint[] = ["duck", "syn", "dat", "wat", "can", "htm", "tra", "edg", "arc"]
@@ -116,7 +139,6 @@ function liveMessageOf(turn: LiveTurn): Message {
   }
 }
 
-
 function tintOf(color: string): Tint {
   const named = TINTS.find((tint) => TINT_HEX[tint] === color.toLowerCase())
   return named ?? "duck"
@@ -139,7 +161,10 @@ function isText(part: MessagePart): part is Extract<MessagePart, { type: "text" 
 }
 
 function textOf(parts: readonly MessagePart[]): string {
-  return parts.filter(isText).map((part) => part.text).join(" ")
+  return parts
+    .filter(isText)
+    .map((part) => part.text)
+    .join(" ")
 }
 
 function clock(at: number): string {
@@ -195,15 +220,15 @@ function SurfaceInline({
       {view === undefined ? undefined : (
         // A framed page has no height of its own, so the message gives it one; a canvas keeps its own.
         <View height={surface.renderer === "html" ? INLINE_PAGE_HEIGHT : undefined}>
-        <PluginTab
-          view={view}
-          room={host.room}
-          tab={tab}
-          ducks={host.ducks}
-          surfaceId={surface.id}
-          send={host.send}
-          subscribe={host.subscribe}
-        />
+          <PluginTab
+            view={view}
+            room={host.room}
+            tab={tab}
+            ducks={host.ducks}
+            surfaceId={surface.id}
+            send={host.send}
+            subscribe={host.subscribe}
+          />
         </View>
       )}
     </InlineSurface>
@@ -300,7 +325,6 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
   }
 }
 
-
 /** The web client: one room, its log, its tabs, and the ducks that write them. */
 export function App() {
   const launch = useMemo(() => readLaunch(window.location.href), [])
@@ -316,6 +340,7 @@ export function App() {
   const [dock, setDock] = useState(false)
   const [query, setQuery] = useState("")
   const [hits, setHits] = useState<FileMatch[]>([])
+  const [picking, setPicking] = useState(false)
   const [thread, setThread] = useState<string | undefined>(undefined)
   const [sheet, setSheet] = useState<
     { editing: boolean; duckId: string; draft: DuckDraft } | undefined
@@ -397,7 +422,10 @@ export function App() {
   useEffect(() => {
     void (async () => {
       const listed = await request("models.list", {})
-      if (listed.ok) setModels(listed.payload.providers.map((entry) => ({ provider: entry.id, models: entry.models })))
+      if (listed.ok)
+        setModels(
+          listed.payload.providers.map((entry) => ({ provider: entry.id, models: entry.models })),
+        )
     })()
   }, [request])
 
@@ -418,6 +446,8 @@ export function App() {
   }, [workshop, request, room])
 
   const watched = watchOf(store, roomId)?.paths ?? []
+  /** The core's home folder, so a path reads as `~/…` here (§7, §11). */
+  const home = store.header.home
 
   const openRoom = (next: string) => {
     setRoomId(next)
@@ -439,16 +469,34 @@ export function App() {
       text,
       ...(refs.length === 0
         ? {}
-        : { refs: refs.map((ref) => ({ kind: ref.kind === "duck" ? "duck" : "file", id: ref.id })) }),
+        : {
+            refs: refs.map((ref) => ({ kind: ref.kind === "duck" ? "duck" : "file", id: ref.id })),
+          }),
     })
     if (!posted.ok) setNotice(posted.error.message)
   }
 
-  const search = async (text: string) => {
+  /**
+   * The files search (§7): the text shows at once and the core is asked once the person
+   * pauses, with the last text typed. The snippet list is what that answer left.
+   */
+  const searchSoon = useMemo(
+    () =>
+      debounce(SEARCH_DEBOUNCE_MS, (text: string) => {
+        if (roomId === undefined) return
+        void request("files.search", { roomId, query: text }).then((found) => {
+          if (found.ok) setHits(found.payload.matches)
+        })
+      }),
+    [roomId, request],
+  )
+
+  // A search still waiting when the room changes or the page goes away asks nothing.
+  useEffect(() => () => searchSoon.cancel(), [searchSoon])
+
+  const search = (text: string) => {
     setQuery(text)
-    if (roomId === undefined) return
-    const found = await request("files.search", { roomId, query: text })
-    if (found.ok) setHits(found.payload.matches)
+    searchSoon(text)
   }
 
   const setWatch = async (paths: string[]) => {
@@ -459,7 +507,24 @@ export function App() {
       return
     }
     setDock(true)
+  }
 
+  /**
+   * The machine's own file dialog, opened by the core (§7): the page asks for it
+   * and the watcher plugin runs it, so no picker is drawn here. What the person
+   * chose joins the room's watch list in one `watch.set`; a cancel adds nothing.
+   */
+  const pick = async () => {
+    if (roomId === undefined || picking) return
+    setPicking(true)
+    const picked = await request("files.pick", { roomId })
+    setPicking(false)
+    if (!picked.ok) {
+      setNotice(picked.error.message)
+      return
+    }
+    if (picked.payload.paths.length === 0) return
+    await setWatch([...watched, ...picked.payload.paths])
   }
 
   const createRoom = async (name: string) => {
@@ -486,7 +551,10 @@ export function App() {
   const toggleEnabled = async (duckId: string) => {
     const spec = findDuck(store, duckId)
     if (spec === undefined) return
-    const saved = await request("duck.save", { duckId, spec: { ...spec, enabled: !isEnabled(spec) } })
+    const saved = await request("duck.save", {
+      duckId,
+      spec: { ...spec, enabled: !isEnabled(spec) },
+    })
     if (!saved.ok) setNotice(saved.error.message)
   }
 
@@ -704,7 +772,10 @@ export function App() {
     for (const item of roomTabs) {
       const mark = unread.get(item.id)
       const stamp = readAt[item.id]
-      const dot = mark !== undefined && (stamp === undefined || stamp < mark) && isUnread(mark, messages.at(-1))
+      const dot =
+        mark !== undefined &&
+        (stamp === undefined || stamp < mark) &&
+        isUnread(mark, messages.at(-1))
       const spec = findDuck(store, item.duckId)
       const owner =
         spec === undefined
@@ -715,10 +786,14 @@ export function App() {
         continue
       }
       const surface = surfaceOfTab(surfaces, item)
-      status[item.id] = { ...(surface === undefined ? {} : { version: surface.version }), dot, ...owner }
+      status[item.id] = {
+        ...(surface === undefined ? {} : { version: surface.version }),
+        dot,
+        ...owner,
+      }
     }
     return status
-  }, [store, messages.length, roomTabs, surfaces, unread, watched.length, readAt])
+  }, [store, messages, roomTabs, surfaces, unread, watched.length, readAt])
 
   const threadRoot = thread === undefined ? undefined : messages.find((item) => item.id === thread)
   const threadReplies: ThreadReply[] = messages
@@ -735,9 +810,15 @@ export function App() {
       }
     })
 
-  const files = watched.map((path) => ({ path, dir: dirOf(path), when: "watched" }))
+  const files = watched.map((path) => ({
+    path,
+    dir: shortPath(dirOf(path), home),
+    when: "watched",
+  }))
   const watcher = {
-    name: findDuck(store, roomTabs.find((item) => item.type === "files")?.duckId)?.name ?? "file watcher",
+    name:
+      findDuck(store, roomTabs.find((item) => item.type === "files")?.duckId)?.name ??
+      "file watcher",
   }
   const suggestions: FileSuggestion[] = hits.map((hit) => ({
     path: hit.path,
@@ -748,24 +829,24 @@ export function App() {
   const duckEditor = (layout: "sheet" | "page") =>
     sheet === undefined ? null : (
       <DuckSheet
-          layout={layout}
-          draft={sheet.draft}
-          capabilities={capabilities}
-          skills={skills}
-          tabTypes={registeredTabs}
-          models={models}
-          versions={versions}
-          busy={busy}
-          onChange={(patch) =>
-            setSheet((current) =>
-              current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
-            )
-          }
-          onSave={() => void saveDuck()}
-          onCancel={() => setSheet(undefined)}
-          onExport={() => void exportDuck()}
-          onRollback={(version) => void rollbackDuck(version)}
-        />
+        layout={layout}
+        draft={sheet.draft}
+        capabilities={capabilities}
+        skills={skills}
+        tabTypes={registeredTabs}
+        models={models}
+        versions={versions}
+        busy={busy}
+        onChange={(patch) =>
+          setSheet((current) =>
+            current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
+          )
+        }
+        onSave={() => void saveDuck()}
+        onCancel={() => setSheet(undefined)}
+        onExport={() => void exportDuck()}
+        onRollback={(version) => void rollbackDuck(version)}
+      />
     )
 
   return (
@@ -826,7 +907,10 @@ export function App() {
               setBusy(true)
               void request("settings.set", write).then((replied) => {
                 setBusy(false)
-                if (replied.ok) void request("settings.get", {}).then((read) => { if (read.ok) setSettings(read.payload) })
+                if (replied.ok)
+                  void request("settings.get", {}).then((read) => {
+                    if (read.ok) setSettings(read.payload)
+                  })
                 else setNotice(replied.error.message)
               })
             }}
@@ -857,216 +941,273 @@ export function App() {
           />
         ) : (
           <View flexDirection="row" alignItems="flex-start" gap={26} flex={1} minHeight={0}>
-          <View flexDirection="column" flex={1} minWidth={0} minHeight="100%">
-            <RoomHeader name={room.name} project={store.project?.name} />
+            <View flexDirection="column" flex={1} minWidth={0} minHeight="100%">
+              <RoomHeader name={room.name} />
 
-            <TabStrip
-              tabs={stripTabs}
-              tab={tab}
-              onTab={setTab}
-              status={tabStatus}
-              onClearDot={(tabId) => setReadAt((current) => ({ ...current, [tabId]: Date.now() }))}
-            />
+              <TabStrip
+                tabs={stripTabs}
+                tab={tab}
+                onTab={setTab}
+                status={tabStatus}
+                onClearDot={(tabId) =>
+                  setReadAt((current) => ({ ...current, [tabId]: Date.now() }))
+                }
+              />
 
-            {notice === undefined ? null : (
-              <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color="#8d3f33">
-                {notice}
-              </Text>
-            )}
+              {notice === undefined ? null : (
+                <Text
+                  marginTop={10}
+                  fontFamily="mono"
+                  fontSize={10}
+                  lineHeight="14px"
+                  color="#8d3f33"
+                >
+                  {notice}
+                </Text>
+              )}
 
-            {tab === "chat" ? (
-              <View flexDirection="column" flex={1} minHeight={0} width="100%">
-                <View role="log" aria-label="room log" gap={20} paddingTop={22} paddingBottom={8} maxWidth={900} width="100%">
-                  {messages.length === 0 && turns.length === 0 ? (
-                    <Text fontSize={12} lineHeight="18px" color={palette.faint} paddingVertical={6}>
-                      nothing yet
-                    </Text>
-                  ) : (
-                    <>
-                      {messages.map((message) => (
-                        <MessageRow
-                          key={message.id}
-                          message={message}
-                          author={authorOf(message)}
-                          names={names}
-                          replies={messages.filter((item) => item.threadRoot === message.id).length}
-                          onReply={() => setThread(message.id)}
-                          saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
-                          onSave={(targetId: string) => {
-                            void request("save.run", {
-                              target: targetId,
-                              kind: "message",
-                              id: message.id,
-                            })
-                          }}
-                          renderSurface={(surfaceId, _) => (
-                            <SurfaceInline
-                              surfaceId={surfaceId}
-                              findSurface={(sid) => findSurface(store, sid)}
-                              request={request}
-                              host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
-                            />
-                          )}
-                        />
-                      ))}
-                      {turns.map((turn) => (
-                        <MessageRow
-                          key={`live-${turn.turnId}`}
-                          message={liveMessageOf(turn)}
-                          author={authorOfId(store, turn.duckId)}
-                          names={names}
-                          replies={0}
-                          onReply={() => undefined}
-                          live
-                          saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
-                          onSave={(targetId: string) => {
-                            void request("save.run", {
-                              target: targetId,
-                              kind: "message",
-                              id: turn.turnId,
-                            })
-                          }}
-                          renderSurface={(surfaceId, _) => (
-                            <SurfaceInline
-                              surfaceId={surfaceId}
-                              findSurface={(sid) => findSurface(store, sid)}
-                              request={request}
-                              host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
-                            />
-                          )}
-                        />
-                      ))}
-                    </>
-                  )}
-                </View>
-
-                <Composer
-                  value={draft}
-                  onChange={setDraft}
-                  onSend={() => void send()}
-                  placeholder={`message #${room.name} — @ to mention a duck, /files name.md to pick a file`}
-                  hint="enter sends · shift+enter for a new line"
-                  disabled={state !== "live"}
-                  ducks={roomDucks.map((duck) => ({
-                    id: duck.id,
-                    name: duck.spec?.name ?? duck.id,
-                    role: duck.spec?.title ?? "duck",
-                  }))}
-                  files={watched}
-                  refs={refs}
-                  onRefsChange={setRefs}
-                  onOpenFiles={() => {
-                    setDock(true)
-                    void search("")
-                  }}
-                  dock={
-                    dock ? (
-                      <FileDock
-                        roomName={room.name}
-                        watched={watched.map((path) => ({ path, note: dirOf(path) }))}
-                        results={suggestions.map((hit) => ({
-                          path: hit.path,
-                          note: hit.note ?? "file",
-                        }))}
-                        query={query}
-                        onQuery={(value) => void search(value)}
-                        onAdd={(path) => void setWatch([...watched, path])}
-                        onRemove={(path) => void setWatch(watched.filter((item) => item !== path))}
-                        onClose={() => setDock(false)}
-                      />
-                    ) : undefined
-                  }
-                />
-              </View>
-            ) : activeTab?.type === "files" ? (
-              <View role="region" aria-label="files page" maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
-                <PageHero
-                  tab="files"
-                  roomName={room.name}
-                  title="What this room is allowed to read."
-                  deck="The watcher publishes this list and nothing else. Edits are picked up automatically; `/files` in the composer edits the list without leaving the chat."
-                  owner={{ name: watcher.name, tint: "wat" }}
-                  meta={[
-                    { k: "watching", v: `${watched.length} files` },
-                    { k: "room", v: `#${room.name}` },
-                  ]}
-                />
-                <FilesPane
-                  roomName={room.name}
-                  files={files}
-                  suggestions={suggestions}
-                  onSearch={(value) => void search(value)}
-                  onAdd={(path) => void setWatch([...watched, path])}
-                  onRemove={(path) => void setWatch(watched.filter((item) => item !== path))}
-                />
-              </View>
-            ) : activeTab === undefined ? (
-              <View maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
-                <EmptyState
-                  kicker="tab"
-                  line="this tab is gone"
-                  note="the room's tab documents no longer name it; pick another tab"
-                />
-              </View>
-            ) : (() => {
-              const pluginView = views.find((v) => v.tabTypes.includes(activeTab.type))
-              if (pluginView !== undefined) {
-                return (
-                  <ViewBoundary>
-                    <PluginTab
-                      view={pluginView}
-                      room={room}
-                      tab={activeTab}
-                      ducks={allDucks}
-                      send={pluginSend}
-                      subscribe={subscribe}
-                    />
-                  </ViewBoundary>
-                )
-              }
-
-              // Duck-owned surface tab: show the surface in a frame.
-              const surface = surfaceOfTab(surfaces, activeTab)
-              if (surface !== undefined) {
-                return (
-                  <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
-                    <SurfaceFrame
-                      surface={surface}
-                      elementIds={[]}
-                      versions={[]}
-                      comments={[]}
-                      onPickVersion={() => {}}
-                      onComment={({ elementId, text }) => {
-                        void request("surface.comment", { surfaceId: surface.id, version: surface.version, elementId, text })
-                      }}
-                      onAction={({ elementId, name, params }) => {
-                        void request("surface.action", { surfaceId: surface.id, version: surface.version, elementId, name, params })
-                      }}
-                    />
+              {tab === "chat" ? (
+                <View flexDirection="column" flex={1} minHeight={0} width="100%">
+                  <View
+                    role="log"
+                    aria-label="room log"
+                    gap={20}
+                    paddingTop={22}
+                    paddingBottom={8}
+                    maxWidth={900}
+                    width="100%"
+                  >
+                    {messages.length === 0 && turns.length === 0 ? (
+                      <Text
+                        fontSize={12}
+                        lineHeight="18px"
+                        color={palette.faint}
+                        paddingVertical={6}
+                      >
+                        nothing yet
+                      </Text>
+                    ) : (
+                      <>
+                        {messages.map((message) => (
+                          <MessageRow
+                            key={message.id}
+                            message={message}
+                            author={authorOf(message)}
+                            names={names}
+                            replies={
+                              messages.filter((item) => item.threadRoot === message.id).length
+                            }
+                            onReply={() => setThread(message.id)}
+                            saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
+                            onSave={(targetId: string) => {
+                              void request("save.run", {
+                                target: targetId,
+                                kind: "message",
+                                id: message.id,
+                              })
+                            }}
+                            renderSurface={(surfaceId, _) => (
+                              <SurfaceInline
+                                surfaceId={surfaceId}
+                                findSurface={(sid) => findSurface(store, sid)}
+                                request={request}
+                                host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
+                              />
+                            )}
+                          />
+                        ))}
+                        {turns.map((turn) => (
+                          <MessageRow
+                            key={`live-${turn.turnId}`}
+                            message={liveMessageOf(turn)}
+                            author={authorOfId(store, turn.duckId)}
+                            names={names}
+                            replies={0}
+                            onReply={() => undefined}
+                            live
+                            saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
+                            onSave={(targetId: string) => {
+                              void request("save.run", {
+                                target: targetId,
+                                kind: "message",
+                                id: turn.turnId,
+                              })
+                            }}
+                            renderSurface={(surfaceId, _) => (
+                              <SurfaceInline
+                                surfaceId={surfaceId}
+                                findSurface={(sid) => findSurface(store, sid)}
+                                request={request}
+                                host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
+                              />
+                            )}
+                          />
+                        ))}
+                      </>
+                    )}
                   </View>
-                )
-              }
 
-              return (
-                <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
-                  <PageHero
-                    tab={activeTab.type}
-                    roomName={room.name}
-                    title="nothing here yet"
-                    deck="The duck that owns this tab has not written into it."
-                    owner={{
-                      name: findDuck(store, activeTab.duckId)?.name ?? "duck",
-                      tint: "duck",
+                  <Composer
+                    value={draft}
+                    onChange={setDraft}
+                    onSend={() => void send()}
+                    placeholder={`message #${room.name} — @ to mention a duck, /files name.md to pick a file`}
+                    hint="enter sends · shift+enter for a new line"
+                    disabled={state !== "live"}
+                    ducks={roomDucks.map((duck) => ({
+                      id: duck.id,
+                      name: duck.spec?.name ?? duck.id,
+                      role: duck.spec?.title ?? "duck",
+                    }))}
+                    files={watched}
+                    refs={refs}
+                    home={home}
+                    onRefsChange={setRefs}
+                    onOpenFiles={() => {
+                      setDock(true)
+                      void search("")
                     }}
-                    meta={[{ k: "room", v: `#${room.name}` }]}
+                    dock={
+                      dock ? (
+                        <FileDock
+                          roomName={room.name}
+                          watched={watched.map((path) => ({
+                            path,
+                            note: shortPath(dirOf(path), home),
+                          }))}
+                          results={suggestions.map((hit) => ({
+                            path: hit.path,
+                            note: hit.note ?? "file",
+                          }))}
+                          query={query}
+                          home={home}
+                          picking={picking}
+                          onQuery={(value) => void search(value)}
+                          onAdd={(path) => void setWatch([...watched, path])}
+                          onRemove={(path) =>
+                            void setWatch(watched.filter((item) => item !== path))
+                          }
+                          onPick={() => void pick()}
+                          onClose={() => setDock(false)}
+                        />
+                      ) : undefined
+                    }
                   />
                 </View>
-              )
-            })()}
-          </View>
+              ) : activeTab?.type === "files" ? (
+                <View
+                  role="region"
+                  aria-label="files page"
+                  maxWidth={880}
+                  width="100%"
+                  paddingTop={24}
+                  paddingBottom={64}
+                >
+                  <PageHero
+                    tab="files"
+                    roomName={room.name}
+                    title="What this room is allowed to read."
+                    deck="The watcher publishes this list and nothing else. Edits are picked up automatically; `/files` in the composer edits the list without leaving the chat."
+                    owner={{ name: watcher.name, tint: "wat" }}
+                    meta={[
+                      { k: "watching", v: `${watched.length} files` },
+                      { k: "room", v: `#${room.name}` },
+                    ]}
+                  />
+                  <FilesPane
+                    roomName={room.name}
+                    files={files}
+                    suggestions={suggestions}
+                    home={home}
+                    picking={picking}
+                    onSearch={(value) => void search(value)}
+                    onAdd={(path) => void setWatch([...watched, path])}
+                    onRemove={(path) => void setWatch(watched.filter((item) => item !== path))}
+                    onPick={() => void pick()}
+                  />
+                </View>
+              ) : activeTab === undefined ? (
+                <View maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
+                  <EmptyState
+                    kicker="tab"
+                    line="this tab is gone"
+                    note="the room's tab documents no longer name it; pick another tab"
+                  />
+                </View>
+              ) : (
+                (() => {
+                  const pluginView = views.find((v) => v.tabTypes.includes(activeTab.type))
+                  if (pluginView !== undefined) {
+                    return (
+                      <ViewBoundary>
+                        <PluginTab
+                          view={pluginView}
+                          room={room}
+                          tab={activeTab}
+                          ducks={allDucks}
+                          send={pluginSend}
+                          subscribe={subscribe}
+                        />
+                      </ViewBoundary>
+                    )
+                  }
+
+                  // Duck-owned surface tab: show the surface in a frame.
+                  const surface = surfaceOfTab(surfaces, activeTab)
+                  if (surface !== undefined) {
+                    return (
+                      <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
+                        <SurfaceFrame
+                          surface={surface}
+                          elementIds={[]}
+                          versions={[]}
+                          comments={[]}
+                          onPickVersion={() => {}}
+                          onComment={({ elementId, text }) => {
+                            void request("surface.comment", {
+                              surfaceId: surface.id,
+                              version: surface.version,
+                              elementId,
+                              text,
+                            })
+                          }}
+                          onAction={({ elementId, name, params }) => {
+                            void request("surface.action", {
+                              surfaceId: surface.id,
+                              version: surface.version,
+                              elementId,
+                              name,
+                              params,
+                            })
+                          }}
+                        />
+                      </View>
+                    )
+                  }
+
+                  return (
+                    <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
+                      <PageHero
+                        tab={activeTab.type}
+                        roomName={room.name}
+                        title="nothing here yet"
+                        deck="The duck that owns this tab has not written into it."
+                        owner={{
+                          name: findDuck(store, activeTab.duckId)?.name ?? "duck",
+                          tint: "duck",
+                        }}
+                        meta={[{ k: "room", v: `#${room.name}` }]}
+                      />
+                    </View>
+                  )
+                })()
+              )}
+            </View>
             <ChannelDucks
               members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
-              available={channelDucks.filter((duck) => !duck.system && !room.duckIds.includes(duck.id))}
+              available={channelDucks.filter(
+                (duck) => !duck.system && !room.duckIds.includes(duck.id),
+              )}
               onAdd={(duckId) => void setInChannel(duckId, true)}
               onRemove={(duckId) => void setInChannel(duckId, false)}
               onOpen={openDuck}
@@ -1081,8 +1222,14 @@ export function App() {
           threadRoot === undefined
             ? undefined
             : {
-                who: threadRoot.author === "you" ? "you" : (findDuck(store, threadRoot.author)?.name ?? threadRoot.author),
-                role: threadRoot.author === "you" ? undefined : findDuck(store, threadRoot.author)?.title,
+                who:
+                  threadRoot.author === "you"
+                    ? "you"
+                    : (findDuck(store, threadRoot.author)?.name ?? threadRoot.author),
+                role:
+                  threadRoot.author === "you"
+                    ? undefined
+                    : findDuck(store, threadRoot.author)?.title,
                 when: clock(threadRoot.at),
                 excerpt: textOf(threadRoot.parts),
               }

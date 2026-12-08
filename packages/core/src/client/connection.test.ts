@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import type { DocumentEnvelope, Project } from "@duck/contracts"
+import type { DocumentEnvelope } from "@duck/contracts"
 
 import { quietLogger, testSocket, waitFor } from "../testing"
-import { createCommandTable } from "./commands"
-import { createClientHub, type ClientHub } from "./connection"
+import { CommandRefusedError, createCommandTable } from "./commands"
+import { type ClientHub, createClientHub } from "./connection"
 
 const TOKEN = "minted-at-launch"
-const PROJECT: Project = { name: "rubber-duck", root: "/tmp/rubber-duck" }
+/** The home folder the snapshot names; nothing in this test reads it. */
+const HOME = "/home/test"
 
 let hubs: ClientHub[] = []
 
@@ -20,7 +21,6 @@ function hubWith(snapshot: DocumentEnvelope[] = []): ClientHub {
   const hub = createClientHub({
     token: TOKEN,
     log: quietLogger(),
-    project: PROJECT,
     snapshot: async (roomId) => ({
       documents:
         roomId === undefined ? snapshot : snapshot.filter((document) => document.id === roomId),
@@ -28,6 +28,7 @@ function hubWith(snapshot: DocumentEnvelope[] = []): ClientHub {
       capabilities: [],
       tabTypes: [],
       renderers: [],
+      home: HOME,
     }),
     commands: createCommandTable(),
   })
@@ -65,12 +66,12 @@ describe("client connection", () => {
     await waitFor(() => socket.frames.length === 1, "the snapshot")
     expect(socket.frames[0]?.type).toBe("snapshot")
     expect(socket.frames[0]?.payload).toEqual({
-      project: PROJECT,
       documents: [document],
       views: [],
       capabilities: [],
       tabTypes: [],
       renderers: [],
+      home: HOME,
     })
 
     hub.publish([{ ...document, version: 2 }])
@@ -86,8 +87,14 @@ describe("client connection", () => {
     const hub = createClientHub({
       token: TOKEN,
       log: quietLogger(),
-      project: PROJECT,
-      snapshot: async () => ({ documents: [], views: [], capabilities: [], tabTypes: [], renderers: [] }),
+      snapshot: async () => ({
+        documents: [],
+        views: [],
+        capabilities: [],
+        tabTypes: [],
+        renderers: [],
+        home: HOME,
+      }),
       commands,
     })
     hubs.push(hub)
@@ -110,13 +117,112 @@ describe("client connection", () => {
     })
   })
 
+  test("a command a person answers holds its reply without holding the frames after it",
+    async () => {
+    const picked = Promise.withResolvers<{ paths: string[] }>()
+    const commands = createCommandTable()
+    commands.on("files.pick", () => picked.promise)
+    commands.on("watch.get", async () => ({ roomId: "room-1", paths: ["/work/a.md"] }))
+    const hub = createClientHub({
+      token: TOKEN,
+      log: quietLogger(),
+      snapshot: async () => ({
+        documents: [],
+        views: [],
+        capabilities: [],
+        tabTypes: [],
+        renderers: [],
+        home: HOME,
+      }),
+      commands,
+    })
+    hubs.push(hub)
+    const socket = testSocket()
+    const client = hub.attach(socket)
+    client.receive(authFrame())
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    // The dialog stays open while the person browses; everything the page asks next still runs.
+    client.receive(
+      JSON.stringify({ v: 1, id: "pick", type: "files.pick", payload: { roomId: "room-1" } }),
+    )
+    client.receive(
+      JSON.stringify({ v: 1, id: "get", type: "watch.get", payload: { roomId: "room-1" } }),
+    )
+
+    await waitFor(() => socket.frames.length === 2, "the watch list while the dialog is open")
+    expect(socket.frames[1]).toEqual({
+      v: 1,
+      type: "reply",
+      id: "get",
+      ok: true,
+      payload: { roomId: "room-1", paths: ["/work/a.md"] },
+    })
+
+    picked.resolve({ paths: ["/work/b.md"] })
+    await waitFor(() => socket.frames.length === 3, "the dialog's own reply")
+    expect(socket.frames[2]).toEqual({
+      v: 1,
+      type: "reply",
+      id: "pick",
+      ok: true,
+      payload: { paths: ["/work/b.md"] },
+    })
+  })
+
+  test("a command that refuses its payload replies with the line it gave (§11)", async () => {
+    const commands = createCommandTable()
+    commands.on("watch.set", async () => {
+      throw new CommandRefusedError('give the full path: "src/a.ts" is not absolute')
+    })
+    const hub = createClientHub({
+      token: TOKEN,
+      log: quietLogger(),
+      snapshot: async () => ({
+        documents: [],
+        views: [],
+        capabilities: [],
+        tabTypes: [],
+        renderers: [],
+        home: HOME,
+      }),
+      commands,
+    })
+    hubs.push(hub)
+    const socket = testSocket()
+    const client = hub.attach(socket)
+    client.receive(authFrame())
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    client.receive(
+      JSON.stringify({
+        v: 1,
+        id: "req-watch",
+        type: "watch.set",
+        payload: { roomId: "room-1", paths: ["src/a.ts"] },
+      }),
+    )
+
+    await waitFor(() => socket.frames.length === 2, "the reply")
+    expect(socket.frames[1]).toEqual({
+      v: 1,
+      type: "reply",
+      id: "req-watch",
+      ok: false,
+      error: { code: "refused", message: 'give the full path: "src/a.ts" is not absolute' },
+    })
+    expect(socket.closes).toEqual([])
+  })
+
   test("a command nobody handles is answered with an error, not a closed socket", async () => {
     const socket = testSocket()
     const client = hubWith().attach(socket)
     client.receive(authFrame())
     await waitFor(() => socket.frames.length === 1, "the snapshot")
 
-    client.receive(JSON.stringify({ v: 1, id: "req-2", type: "market.install", payload: { source: "x" } }))
+    client.receive(
+      JSON.stringify({ v: 1, id: "req-2", type: "market.install", payload: { source: "x" } }),
+    )
 
     await waitFor(() => socket.frames.length === 2, "the reply")
     expect(socket.frames[1]).toMatchObject({ type: "reply", id: "req-2", ok: false })

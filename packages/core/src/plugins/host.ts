@@ -16,7 +16,7 @@ import {
 } from "@duck/contracts"
 
 import type { CommandClient } from "../client/commands"
-import { isHookName, type HookBus } from "../hooks/bus"
+import { type HookBus, isHookName } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
 import {
   DEFAULT_MODULE_FILES,
@@ -112,7 +112,7 @@ export interface PluginHostOptions {
   stateFor(owner: string): StatePort
   /** The repo's `plugins/` folders, read last. */
   bundledDir?: string
-  /** The project's `.rubber-duck/plugins/` folders, read first. */
+  /** The data folder's `plugins/`, read first. */
   installedDir?: string
   /** A plugin's module, relative to its folder, in the order tried. */
   moduleFiles?: string[]
@@ -219,7 +219,10 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         try {
           disarm()
         } catch (error) {
-          log.error("plugins", "a task did not disarm", { id: pluginId, error: describeError(error) })
+          log.error("plugins", "a task did not disarm", {
+            id: pluginId,
+            error: describeError(error),
+          })
         }
       }
       for (const release of releases.splice(0)) release()
@@ -410,39 +413,36 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   /** The loader a plugin sees, built once so every plugin holds the same one (§2, §9). */
   function pluginsPort(): PluginPort {
     port ??= {
-    async load(dir) {
-      const loaded = await loadFolder(dir, "installed")
-      if (loaded.failure !== undefined) return failureReport(loaded.failure)
-      if (loaded.plugin !== undefined) {
+      async load(dir) {
+        const loaded = await loadFolder(dir, "installed")
+        if (loaded.failure !== undefined) return failureReport(loaded.failure)
+        if (loaded.plugin !== undefined) {
+          report = { plugins: loadedPlugins.slice(), failures: report.failures }
+          return reportOf(loaded.plugin)
+        }
+        const held = loadedPlugins.find((plugin) => plugin.dir === dir)
+        if (held !== undefined) return reportOf(held)
+        return failureReport({
+          dir,
+          origin: "installed",
+          stage: "manifest",
+          reason: "the folder names a plugin this core already loaded",
+        })
+      },
+
+      async unload(id) {
+        const plugin = loadedPlugins.find((candidate) => candidate.id === id)
+        if (plugin === undefined) return
+        plugin.unload()
         report = { plugins: loadedPlugins.slice(), failures: report.failures }
-        return reportOf(loaded.plugin)
-      }
-      const held = loadedPlugins.find((plugin) => plugin.dir === dir)
-      if (held !== undefined) return reportOf(held)
-      return failureReport({
-        dir,
-        origin: "installed",
-        stage: "manifest",
-        reason: "the folder names a plugin this core already loaded",
-      })
-    },
+        const bundled = bundledFolder(id)
+        if (bundled !== undefined) await loadFolder(bundled, "bundled")
+      },
 
-    async unload(id) {
-      const plugin = loadedPlugins.find((candidate) => candidate.id === id)
-      if (plugin === undefined) return
-      plugin.unload()
-      report = { plugins: loadedPlugins.slice(), failures: report.failures }
-      const bundled = bundledFolder(id)
-      if (bundled !== undefined) await loadFolder(bundled, "bundled")
-    },
-
-    async list() {
-      return [
-        ...loadedPlugins.map(reportOf),
-        ...report.failures.map(failureReport),
-      ]
-    },
-      }
+      async list() {
+        return [...loadedPlugins.map(reportOf), ...report.failures.map(failureReport)]
+      },
+    }
     return port
   }
 

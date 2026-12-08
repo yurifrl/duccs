@@ -79,13 +79,13 @@ describe("reading a watched file", () => {
     writeFileSync(join(dir, "at-cap.txt"), atCap)
     writeFileSync(join(dir, "over-cap.txt"), overCap)
 
-    const small = await snapshot(dir, "at-cap.txt")
+    const small = await snapshot(join(dir, "at-cap.txt"))
     expect(small.exists).toBe(true)
     expect(small.tooLarge).toBeUndefined()
     expect(small.content).toBe(atCap)
     expect(small.hash).toHaveLength(64)
 
-    const large = await snapshot(dir, "over-cap.txt")
+    const large = await snapshot(join(dir, "over-cap.txt"))
     expect(large.exists).toBe(true)
     expect(large.tooLarge).toBe(true)
     expect(large.content).toBeUndefined()
@@ -96,9 +96,9 @@ describe("reading a watched file", () => {
     const dir = tempDir()
     writeFileSync(join(dir, "blob.bin"), new Uint8Array([0x61, 0x00, 0x62]))
 
-    expect(await snapshot(dir, "missing.txt")).toEqual({ exists: false, hash: "", size: 0 })
+    expect(await snapshot(join(dir, "missing.txt"))).toEqual({ exists: false, hash: "", size: 0 })
 
-    const blob = await snapshot(dir, "blob.bin")
+    const blob = await snapshot(join(dir, "blob.bin"))
     expect(blob.exists).toBe(true)
     expect(blob.binary).toBe(true)
     expect(blob.content).toBeUndefined()

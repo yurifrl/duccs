@@ -1,6 +1,7 @@
 import { statSync } from "node:fs"
+import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
-import { isAbsolute, resolve, sep } from "node:path"
+import { dirname, isAbsolute, resolve, sep } from "node:path"
 
 import type { RoomWatch } from "./room"
 
@@ -24,17 +25,17 @@ const MAGIC = /[*?[\]{}!]/
 const HOME = homedir()
 
 /**
- * One entry as it is stored: absolute and `/`-separated, trailing slashes trimmed
- * and `..` flattened. `~/` is the home folder, and anything else relative is taken
- * from the project root, so a client that still sends the old form keeps working (§7).
+ * One entry as the app stores it: absolute and `/`-separated, trailing slashes trimmed
+ * and `..` flattened. `~/` is the home folder; an entry that is still relative names no
+ * place on this computer, so it is refused rather than guessed at (§7).
  */
-export function normalizeWatchPath(projectRoot: string, entry: string): string | undefined {
+export function normalizeWatchPath(entry: string): string | undefined {
   const trimmed = entry.trim().replace(/\/+$/, "")
   if (trimmed === "") return undefined
-  const absolute =
-    trimmed === "~" || trimmed.startsWith("~/")
-      ? resolve(HOME, trimmed.slice(2))
-      : resolve(projectRoot, trimmed)
+  const expanded =
+    trimmed === "~" || trimmed.startsWith("~/") ? resolve(HOME, trimmed.slice(2)) : trimmed
+  if (!isAbsolute(expanded)) return undefined
+  const absolute = resolve(expanded)
   // The wire is always `/`-separated, whatever the platform joined the path with.
   return sep === "/" ? absolute : absolute.split(sep).join("/")
 }
@@ -58,6 +59,13 @@ interface Rule {
   folder?: string
   /** Whether anything below `base` can match, so a watcher on it must be recursive. */
   recursive: boolean
+  /** The dot-named segments the entry spells out: only those are watched below it (§7). */
+  dots: readonly Bun.Glob[]
+  /**
+   * The place the entry named that was not on disk when the list was compiled: a folder
+   * appearing there changes what the entry means, so the list is compiled again (§4).
+   */
+  absent?: string
 }
 
 /** A compiled watch list: what it matches, what it scans, and where its watchers go. */
@@ -69,16 +77,22 @@ export interface WatchRules {
    */
   enclosing(path: string): string | undefined
   /** The globs a scan walks, each from the folder it is written under. */
-  scans: readonly { base: string; glob: Bun.Glob }[]
+  scans: readonly { base: string; glob: Bun.Glob; dots: readonly Bun.Glob[] }[]
   /** Every folder an OS watcher is wanted on, and whether it must be recursive. */
   folders: Map<string, boolean>
+  /**
+   * Whether a folder has appeared where an entry named a place that was not on disk: the entry
+   * that meant a file, or a glob over nothing, now means its whole subtree (§4).
+   */
+  needsRebuild(): boolean
 }
 
 /** What one entry names, or nothing when it is not an absolute path (§7). */
 function compile(entry: string): Rule | undefined {
   if (!isAbsolute(entry)) return undefined
-  if (isFolder(entry)) {
-    return { base: entry, glob: new Bun.Glob("**"), folder: entry, recursive: true }
+  const stat = statSync(entry, { throwIfNoEntry: false })
+  if (stat?.isDirectory() === true) {
+    return { base: entry, glob: new Bun.Glob("**"), folder: entry, recursive: true, dots: [] }
   }
   // A file entry is scanned as its own name and watched through its parent; a glob
   // is watched through the folder before its first magic segment, which is the
@@ -88,14 +102,41 @@ function compile(entry: string): Rule | undefined {
   const cut = magic === -1 ? segments.length - 1 : magic
   const base = segments.slice(0, cut).join("/") || "/"
   const source = segments.slice(cut).join("/")
-  return { base, glob: new Bun.Glob(source), recursive: source === "**" || source.includes("/") }
+  // A place that is not on disk yet may be a folder later, and then the entry means a subtree:
+  // the entry itself when it names one path, or the static prefix a glob sits under (§4).
+  const place = magic === -1 ? entry : base
+  const absent = (magic === -1 ? stat !== undefined : isFolder(base)) ? undefined : place
+  return {
+    base,
+    glob: new Bun.Glob(source),
+    recursive: source === "**" || source.includes("/"),
+    // Only a dot the entry spells out itself is watched below it (§7).
+    dots: source
+      .split("/")
+      .filter((segment) => segment.startsWith("."))
+      .map((segment) => new Bun.Glob(segment)),
+    ...(absent === undefined ? {} : { absent }),
+  }
 }
 
-/** The path below `base`, or nothing when it is not under it. */
+/** The part of `path` strictly below `base`, or nothing when it is `base` itself or outside it. */
 function below(base: string, path: string): string | undefined {
-  if (base === "/") return path.startsWith("/") ? path.slice(1) : undefined
-  if (path === base) return ""
+  if (base === "/") return path.length > 1 && path.startsWith("/") ? path.slice(1) : undefined
   return path.startsWith(`${base}/`) ? path.slice(base.length + 1) : undefined
+}
+
+/**
+ * Whether every dot-named part of a matched path is one the entry spells out: a file or folder
+ * below a folder entry or a glob is watched only when the entry names that dot itself (§7).
+ */
+function dotSpelled(dots: readonly Bun.Glob[], rest: string): boolean {
+  for (const segment of rest.split("/")) {
+    // `.` and `..` are places, not names: a path is one or it is not, whatever it points at.
+    if (segment === "." || segment === "..") continue
+    if (!segment.startsWith(".")) continue
+    if (!dots.some((glob) => glob.match(segment))) return false
+  }
+  return true
 }
 
 /** Compiles one watch list, or answers no to every path when it is empty (§7). */
@@ -113,11 +154,11 @@ export function watchRules(entries: readonly string[]): WatchRules {
   /** The first entry that covers one path, which is the one a match and a read both test. */
   function ruleFor(path: string): Rule | undefined {
     for (const rule of rules) {
-      if (rule.folder !== undefined && (path === rule.folder || path.startsWith(`${rule.folder}/`))) {
+      const rest = below(rule.base, path)
+      if (rest === undefined || !dotSpelled(rule.dots, rest)) continue
+      if (rule.folder !== undefined ? path.startsWith(`${rule.folder}/`) : rule.glob.match(rest)) {
         return rule
       }
-      const rest = below(rule.base, path)
-      if (rest !== undefined && rule.glob.match(rest)) return rule
     }
     return undefined
   }
@@ -125,8 +166,9 @@ export function watchRules(entries: readonly string[]): WatchRules {
   return {
     matches: (path) => ruleFor(path) !== undefined,
     enclosing: (path) => ruleFor(path)?.base,
-    scans: rules.map((rule) => ({ base: rule.base, glob: rule.glob })),
+    scans: rules.map((rule) => ({ base: rule.base, glob: rule.glob, dots: rule.dots })),
     folders,
+    needsRebuild: () => rules.some((rule) => rule.absent !== undefined && isFolder(rule.absent)),
   }
 }
 
@@ -148,25 +190,118 @@ export function roomsMatching(rooms: readonly RoomWatchRules[], path: string): s
   return matched
 }
 
-/** Every file the rules name, absolute and sorted, at most `limit`; what a scan starts with. */
-export async function scanFiles(rules: WatchRules, limit: number): Promise<string[]> {
+/** Whether a path is inside the app's own data folder, which no watch or read may touch (§12). */
+export function isInternal(dataDir: string, path: string): boolean {
+  return path === dataDir || path.startsWith(`${dataDir}/`)
+}
+
+/**
+ * Every file the rules name, absolute and sorted, at most `limit`; what a scan starts with. A
+ * dot-named file is one only when its entry spells the dot out (§7), and the app's own data
+ * folder is never among them, so no baseline, catch-up or search records it (§12).
+ */
+export async function scanFiles(
+  rules: WatchRules,
+  dataDir: string,
+  limit: number,
+): Promise<string[]> {
   const found = new Set<string>()
   for (const scan of rules.scans) {
     try {
-      for await (const path of scan.glob.scan({ cwd: scan.base, onlyFiles: true, dot: false })) {
+      // Dot entries are walked only for a rule that spells one out, which is the only way one can
+      // match; every other rule gets the cheap scan that never enters a dot folder (§7).
+      for await (const path of scan.glob.scan({
+        cwd: scan.base,
+        onlyFiles: true,
+        dot: scan.dots.length > 0,
+      })) {
         const relative = sep === "/" ? path : path.split(sep).join("/")
-        found.add(scan.base === "/" ? `/${relative}` : `${scan.base}/${relative}`)
+        if (!dotSpelled(scan.dots, relative)) continue
+        const absolute = scan.base === "/" ? `/${relative}` : `${scan.base}/${relative}`
+        if (isInternal(dataDir, absolute)) continue
+        found.add(absolute)
         if (found.size >= limit) return [...found].sort()
       }
-    } catch {
-      // A folder that is not there yet names no file yet; it is watched, not scanned (§4).
-      continue
-    }
+    } catch {}
   }
   return [...found].sort()
 }
 
-/** Whether a path names the app's own `.rubber-duck` folder, at any depth (§12). */
-export function isInternal(path: string): boolean {
-  return path.split("/").includes(".rubber-duck")
+/** Is `child` the folder `parent` itself, or inside it? Both sides must already be absolute. */
+function within(parent: string, child: string): boolean {
+  return child === parent || child.startsWith(`${parent}${sep}`)
+}
+
+/**
+ * The real folder of the deepest part of `absolute` that exists, so a path that is not created yet
+ * can still be checked: `/work/notes/day-1.md` may not exist, but `/work` does (§7).
+ */
+async function realOfDeepest(absolute: string): Promise<string> {
+  let at = absolute
+  for (;;) {
+    try {
+      return await realpath(at)
+    } catch {
+      const up = dirname(at)
+      if (up === at) return at
+      at = up
+    }
+  }
+}
+
+/**
+ * One path confined to `root`, or `undefined` when it leaves it (§7). `..` is flattened
+ * first, then the deepest folder on the way that exists is resolved: a symlink inside the root
+ * would otherwise carry a read or a write out of it, and the prefix check would never see that.
+ */
+export async function containPath(
+  root: string,
+  sub: string,
+): Promise<{ absolute: string } | undefined> {
+  const base = resolve(root)
+  const absolute = resolve(base, sub)
+  if (!within(base, absolute)) return undefined
+
+  // A root that is gone takes every path under it with it; callers report the missing file.
+  let realBase: string
+  try {
+    realBase = await realpath(base)
+  } catch {
+    return undefined
+  }
+  return within(realBase, await realOfDeepest(absolute)) ? { absolute } : undefined
+}
+
+/** One path a watch list opens: where it is, or the sentence that refused it (§7, §10). */
+export type WatchedPath = { absolute: string } | { refusal: string }
+
+/**
+ * The one rule for what a watch list opens (§7, §10): the path is resolved first, so `..` cannot
+ * walk out of an entry, then tested against the compiled list, refused inside the app's own data
+ * folder, and contained against the links on the way. A duck's read and the editor's save get the
+ * same answer from this one place.
+ */
+export async function watchedPath(
+  rules: WatchRules,
+  dataDir: string,
+  path: string,
+): Promise<WatchedPath> {
+  const named = path.trim()
+  const absolute = normalizeWatchPath(named)
+  if (absolute === undefined) {
+    return { refusal: `"${named}" is not a full path; give the path from /` }
+  }
+  if (isInternal(dataDir, absolute)) {
+    const why = "the app's own data folder, which nothing here reads or saves"
+    return { refusal: `\`${named}\` is inside ${why}.` }
+  }
+  const enclosing = rules.enclosing(absolute)
+  if (enclosing === undefined) {
+    return { refusal: `\`${named}\` is not watched here, so nothing reads or saves it.` }
+  }
+  const contained = await containPath(enclosing, absolute)
+  if (contained === undefined) {
+    return { refusal: `\`${named}\` leaves \`${enclosing}\` through a link, so it is not opened.` }
+  }
+  return contained
 }

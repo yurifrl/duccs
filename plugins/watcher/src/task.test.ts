@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import {
-  DiffBlockSchema,
-  MARK_LATENCY_TARGET_MS,
   type CardSettle,
   type CoreServices,
+  DiffBlockSchema,
+  MARK_LATENCY_TARGET_MS,
   type StatePort,
 } from "@duck/contracts"
 
@@ -17,8 +17,8 @@ import { createFakePort, type FakePort } from "./testing"
 /**
  * The watcher against a real folder: the only way to prove the group, the read,
  * the diff and the card agree on what one save is. Each test writes the watch
- * lists the core would have, starts the task the way the host does, and drives
- * it through the core's port.
+ * lists the core would have — absolute paths, as it stores them — starts the
+ * task the way the host does, and drives it through the core's port.
  */
 
 const scratch: string[] = []
@@ -33,8 +33,11 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-function start(port: FakePort): () => void {
-  return createWatcherTask().start({ watch: port } as unknown as CoreServices, {} as unknown as StatePort)
+function start(port: FakePort, dataDir = tempDir()): () => void {
+  return createWatcherTask().start(
+    { watch: port, paths: { dataDir } } as unknown as CoreServices,
+    {} as unknown as StatePort,
+  )
 }
 
 type ChangeSettle = Extract<CardSettle, { kind: "change" }>
@@ -47,8 +50,8 @@ describe("the watcher task", () => {
   test("one save in a watched folder is one edit card, inside the mark budget", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.txt"), "one\n")
-    const port = createFakePort(dir)
-    port.watchRoom("room", ["*.txt"])
+    const port = createFakePort()
+    port.watchRoom("room", [join(dir, "*.txt")])
     const stop = start(port)
 
     await port.waitFor(() => port.states.has("room"), "the watch to load")
@@ -58,10 +61,11 @@ describe("the watcher task", () => {
     await port.waitFor(() => cards(port).length === 1, "one edit card")
 
     const [settle] = cards(port)
-    expect(settle?.change.path).toBe("a.txt")
+    expect(settle?.change.path).toBe(join(dir, "a.txt"))
     const parsed = DiffBlockSchema.safeParse(settle?.part)
     expect(parsed.success).toBe(true)
     const card = parsed.success ? parsed.data.data : undefined
+    expect(card?.file).toBe(join(dir, "a.txt"))
     expect(card?.hunks.map((hunk) => hunk.text)).toContain("two")
     expect(card?.stat).toBe("+1")
     expect(port.opened).toHaveLength(1)
@@ -76,8 +80,8 @@ describe("the watcher task", () => {
   test("catch-up after a gap reads what moved while the app was closed", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.txt"), "one\n")
-    const port = createFakePort(dir)
-    port.watchRoom("room", ["*.txt"])
+    const port = createFakePort()
+    port.watchRoom("room", [join(dir, "*.txt")])
     const first = start(port)
 
     await port.waitFor(() => port.states.has("room"), "the baseline")
@@ -91,21 +95,24 @@ describe("the watcher task", () => {
     second()
 
     const caught = cards(port)
-    expect(caught.map((settle) => settle.change.path).sort()).toEqual(["a.txt", "b.txt"])
+    expect(caught.map((settle) => settle.change.path).sort()).toEqual([
+      join(dir, "a.txt"),
+      join(dir, "b.txt"),
+    ])
 
-    const changed = caught.find((settle) => settle.change.path === "a.txt")
+    const changed = caught.find((settle) => settle.change.path === join(dir, "a.txt"))
     expect(changed?.change.diff).toContain("+two")
 
-    const added = caught.find((settle) => settle.change.path === "b.txt")
+    const added = caught.find((settle) => settle.change.path === join(dir, "b.txt"))
     expect(added?.change.diff).toContain("@@ -0,0 +1,1 @@")
   })
 
   test("two rooms watching one file get one card each", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.txt"), "one\n")
-    const port = createFakePort(dir)
-    port.watchRoom("left", ["*.txt"])
-    port.watchRoom("right", ["a.*"])
+    const port = createFakePort()
+    port.watchRoom("left", [join(dir, "*.txt")])
+    port.watchRoom("right", [join(dir, "a.*")])
     const stop = start(port)
 
     await port.waitFor(() => port.states.size === 2, "both watches")
@@ -124,8 +131,8 @@ describe("the watcher task", () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.txt"), "one\n")
     writeFileSync(join(dir, "other.md"), "elsewhere\n")
-    const port = createFakePort(dir)
-    port.watchRoom("room", ["*.txt"])
+    const port = createFakePort()
+    port.watchRoom("room", [join(dir, "*.txt")])
     const stop = start(port)
 
     await port.waitFor(() => port.states.has("room"), "the watch to load")
@@ -138,6 +145,111 @@ describe("the watcher task", () => {
     expect(unchanged.map((settle) => settle.roomId)).toEqual(["room"])
     expect(cards(port)).toEqual([])
     expect(port.digests).toEqual([])
+    stop()
+  })
+
+  test("a file anywhere on the computer is watched by its full path", async () => {
+    const elsewhere = tempDir()
+    writeFileSync(join(elsewhere, "far.txt"), "one\n")
+    const port = createFakePort()
+    port.watchRoom("room", [join(elsewhere, "far.txt")])
+    const stop = start(port)
+
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+
+    writeFileSync(join(elsewhere, "far.txt"), "one\ntwo\n")
+    await port.waitFor(() => cards(port).length === 1, "one edit card")
+
+    expect(cards(port)[0]?.change.path).toBe(join(elsewhere, "far.txt"))
+    expect(port.reports).toEqual([])
+    stop()
+  })
+
+  test("a folder anywhere on the computer covers its whole subtree", async () => {
+    const elsewhere = tempDir()
+    mkdirSync(join(elsewhere, "notes", "deep"), { recursive: true })
+    writeFileSync(join(elsewhere, "notes", "deep", "a.txt"), "one\n")
+    const port = createFakePort()
+    port.watchRoom("room", [join(elsewhere, "notes")])
+    const stop = start(port)
+
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+
+    writeFileSync(join(elsewhere, "notes", "deep", "a.txt"), "one\ntwo\n")
+    await port.waitFor(() => cards(port).length === 1, "one edit card")
+
+    expect(cards(port)[0]?.change.path).toBe(join(elsewhere, "notes", "deep", "a.txt"))
+    expect(port.reports).toEqual([])
+    stop()
+  })
+
+  test("a watched folder that appears later settles the saves written into it", async () => {
+    const project = tempDir()
+    const port = createFakePort()
+    const late = join(project, "not-yet")
+    port.watchRoom("room", [join(late, "*.md")])
+    const stop = start(port)
+
+    // The list names a folder that is not there yet; the watcher arms above it and reads
+    // nothing. Once the folder appears, the save inside it is the one that must settle.
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+    expect(port.reports).toEqual([])
+
+    mkdirSync(late, { recursive: true })
+    writeFileSync(join(late, "a.md"), "one\n")
+    await port.waitFor(() => cards(port).length === 1, "the card from the folder that appeared")
+
+    expect(cards(port)[0]?.change.path).toBe(join(late, "a.md"))
+    expect(port.reports).toEqual([])
+    stop()
+  })
+
+  test("a folder entry that appears later is watched as the subtree it now is", async () => {
+    const project = tempDir()
+    const port = createFakePort()
+    const late = join(project, "not-yet")
+    // The entry names a folder that is not on disk, so it compiles as a single file entry; once
+    // the folder exists the list means its whole subtree, and what is already inside is baseline
+    // rather than a change. The save after that is the one that must settle (§4).
+    port.watchRoom("room", [late])
+    const stop = start(port)
+
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+    mkdirSync(join(late, "deep"), { recursive: true })
+    writeFileSync(join(late, "deep", "a.md"), "one\n")
+    await port.waitFor(
+      () => port.states.get("room")?.files.some((file) => file.path.endsWith("a.md")) === true,
+      "the folder that appeared to enter the baseline",
+    )
+    expect(cards(port)).toEqual([])
+
+    writeFileSync(join(late, "deep", "a.md"), "one\ntwo\n")
+    await port.waitFor(() => cards(port).length === 1, "the save inside the folder that appeared")
+
+    expect(cards(port)[0]?.change.path).toBe(join(late, "deep", "a.md"))
+    expect(port.reports).toEqual([])
+    stop()
+  })
+
+  test("a save inside the app's own data folder is internal, watched ancestor or not", async () => {
+    const elsewhere = tempDir()
+    const dataDir = join(elsewhere, "data")
+    mkdirSync(dataDir)
+    writeFileSync(join(elsewhere, "a.txt"), "one\n")
+    const port = createFakePort()
+    port.watchRoom("around", [elsewhere])
+    const stop = start(port, dataDir)
+
+    await port.waitFor(() => port.states.has("around"), "the watch to load")
+
+    // The data folder sits inside the watched tree, so its save is the only thing that could
+    // settle a card for it; the visible save is the signal to look.
+    writeFileSync(join(dataDir, "duck.db"), "sqlite")
+    writeFileSync(join(elsewhere, "a.txt"), "one\ntwo\n")
+    await port.waitFor(() => cards(port).length === 1, "the visible card")
+
+    expect(cards(port).map((settle) => settle.roomId)).toEqual(["around"])
+    expect(cards(port)[0]?.change.path).toBe(join(elsewhere, "a.txt"))
     stop()
   })
 })

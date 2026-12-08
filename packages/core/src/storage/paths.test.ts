@@ -3,19 +3,24 @@ import { describe, expect, test } from "bun:test"
 import { resolvePaths } from "./paths"
 
 describe("resolvePaths", () => {
-  test("returns all ProjectPaths fields", () => {
-    const paths = resolvePaths("/tmp/test-duck-project")
-    // Every field ProjectPathsSchema requires
-    expect(paths.root).toBe("/tmp/test-duck-project")
-    expect(paths.dataDir).toBe("/tmp/test-duck-project/.rubber-duck")
-    expect(paths.database).toBe("/tmp/test-duck-project/.rubber-duck/duck.db")
-    expect(paths.lock).toBe("/tmp/test-duck-project/.rubber-duck/duck.lock")
-    expect(paths.skills).toBe("/tmp/test-duck-project/.rubber-duck/skills")
-    expect(paths.plugins).toBe("/tmp/test-duck-project/.rubber-duck/plugins")
-    expect(paths.ducks).toBe("/tmp/test-duck-project/.rubber-duck/ducks")
-    expect(paths.rooms).toBe("/tmp/test-duck-project/.rubber-duck/rooms")
-    expect(paths.market).toBe("/tmp/test-duck-project/.rubber-duck/market")
-    expect(paths.pub).toBe("/tmp/test-duck-project/.rubber-duck/pub")
-    expect(paths.settingsFile).toBe("/tmp/test-duck-project/.rubber-duck/settings.json")
+  test("lays out one data folder, wherever the composition root put it", () => {
+    const dir = "/tmp/Duck Legion"
+    const paths = resolvePaths(dir)
+    expect(paths.dataDir).toBe(dir)
+    expect(paths.database).toBe("/tmp/Duck Legion/duck.db")
+    expect(paths.lock).toBe("/tmp/Duck Legion/duck.lock")
+    expect(paths.skills).toBe("/tmp/Duck Legion/skills")
+    expect(paths.plugins).toBe("/tmp/Duck Legion/plugins")
+    expect(paths.ducks).toBe("/tmp/Duck Legion/ducks")
+    expect(paths.rooms).toBe("/tmp/Duck Legion/rooms")
+    expect(paths.market).toBe("/tmp/Duck Legion/market")
+    expect(paths.pub).toBe("/tmp/Duck Legion/pub")
+    expect(paths.settingsFile).toBe("/tmp/Duck Legion/settings.json")
+  })
+
+  test("flattens the folder it is handed, so the layout never carries a relative segment", () => {
+    const paths = resolvePaths("/tmp/duck/../duck/data/")
+    expect(paths.dataDir).toBe("/tmp/duck/data")
+    expect(paths.database).toBe("/tmp/duck/data/duck.db")
   })
 })

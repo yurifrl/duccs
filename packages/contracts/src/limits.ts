@@ -18,6 +18,16 @@ export const FIRST_PART_TARGET_MS = 8000
 /** One hook handler has this long before it is detached, in ms (§2). */
 export const HOOK_DEADLINE_MS = 250
 
+/** A file search waits this long after the last keystroke, in ms, so typing asks once (§7). */
+export const SEARCH_DEBOUNCE_MS = 200
+
+/**
+ * The machine's file dialog is killed after this long, in ms: a panel nobody answers
+ * (a modal permission prompt, a dialog behind a closed session) must not hold a command
+ * open forever (§7).
+ */
+export const PICK_DEADLINE_MS = 600_000
+
 /** Wakes per causality; a fan-out beyond this is refused (§4). */
 export const MAX_WAKES_PER_CAUSALITY = 32
 
