@@ -97,7 +97,7 @@ const BLANK: DuckDraft = {
   description: "",
   color: "#2e6a4e",
   origin: "custom",
-  driver: "model",
+  driver: undefined,
   instructions: "",
   replyStyle: "",
   blind: false,
@@ -287,7 +287,6 @@ function surfaceOfTab(surfaces: readonly Surface[], tab: Tab): Surface | undefin
 /** The draft as the spec `duck.save` writes, keeping the origin it was installed with (§3). */
 function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): DuckSpec {
   const replyStyle = draft.replyStyle.trim()
-  const driver = draft.driver.trim()
   return {
     id,
     name: draft.name.trim(),
@@ -295,7 +294,7 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
     description: draft.description.trim(),
     color: draft.color,
     origin: previous?.origin ?? draft.origin,
-    driver: driver.length > 0 ? driver : "model",
+    ...(draft.driver === undefined ? {} : { driver: draft.driver }),
     instructions: draft.instructions,
     ...(replyStyle.length > 0 ? { replyStyle } : {}),
     ...(draft.model === undefined ? {} : { model: draft.model }),
@@ -422,13 +421,16 @@ export function App() {
     })
   }, [section, request])
 
-  // The model picker offers only what a driver reports; nothing here invents one (§3).
+  // The model picker offers only what the providers report; nothing here invents one (§3).
   useEffect(() => {
     void (async () => {
-      const listed = await request("models.list", {})
+      const listed = await request("providers.list", {})
       if (listed.ok)
         setModels(
-          listed.payload.providers.map((entry) => ({ provider: entry.id, models: entry.models })),
+          listed.payload.providers.map((provider) => ({
+            provider: provider.id,
+            models: provider.models.map((model) => model.id),
+          })),
         )
     })()
   }, [request])

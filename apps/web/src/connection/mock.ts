@@ -644,7 +644,14 @@ export function openMock(
     "routine.run": () => unanswerable("routine run"),
     "settings.get": () => unanswerable("settings get"),
     "settings.set": () => unanswerable("settings set"),
-    "models.list": () => ({ ok: true, payload: { providers: [] } }),
+    // The mock runs no runtime, so it lists no provider and says so for every verb (§3).
+    "providers.list": () => ({ ok: true, payload: { providers: [] } }),
+    "providers.scan": () => ({ ok: true, payload: { providers: [] } }),
+    "providers.registry.search": () => ({ ok: true, payload: { entries: [] } }),
+    "providers.registry.install": () => unanswerable("provider install"),
+    "providers.registry.remove": () => unanswerable("provider remove"),
+    "providers.restart": () => unanswerable("provider restart"),
+    "providers.checkUpdate": () => unanswerable("provider update check"),
     "save.targets": () => ({ ok: true, payload: { targets: [] } }),
     "save.run": () => unanswerable("save run"),
   }

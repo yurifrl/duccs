@@ -6,7 +6,7 @@ import type {
   SettingsWrite,
 } from "@duck/contracts"
 import { useEffect, useState, type ReactNode } from "react"
-import { Input, Text, TextArea, View } from "tamagui"
+import { Text, TextArea, View } from "tamagui"
 
 import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
 import { pressable } from "./pressable"
@@ -276,18 +276,14 @@ export function SettingsPane({
   onSave,
 }: SettingsPaneProps) {
   const [draft, setDraft] = useState<Settings | undefined>(settings)
-  const [key, setKey] = useState<{ provider: string; value: string } | undefined>(undefined)
   const [expanded, setExpanded] = useState<readonly string[]>([])
-  const [addingProvider, setAddingProvider] = useState(false)
-  const [newProvider, setNewProvider] = useState("")
   const [addingServer, setAddingServer] = useState(false)
   const [newServer, setNewServer] = useState("")
   const [newFolder, setNewFolder] = useState("")
 
-  /** A reload wins: a new document identity replaces the draft and forgets a typed key. */
+  /** A reload wins: a new document identity replaces the draft. */
   useEffect(() => {
     setDraft(settings)
-    setKey(undefined)
   }, [settings])
 
   if (draft === undefined) {
@@ -308,21 +304,6 @@ export function SettingsPane({
     if (folder === "" || draft.definitionFolders.includes(folder)) return
     setDraft({ ...draft, definitionFolders: [...draft.definitionFolders, folder] })
     setNewFolder("")
-  }
-
-  const setProvider = (index: number, patch: { baseUrl?: string }) => {
-    setDraft({
-      ...draft,
-      providers: draft.providers.map((provider, at) => (at === index ? { ...provider, ...patch } : provider)),
-    })
-  }
-
-  const addProvider = () => {
-    const id = newProvider.trim()
-    if (id === "" || draft.providers.some((provider) => provider.id === id)) return
-    setDraft({ ...draft, providers: [...draft.providers, { id, hasKey: false }] })
-    setNewProvider("")
-    setAddingProvider(false)
   }
 
   const setServer = (name: string, config: McpServerConfig) => {
@@ -371,114 +352,18 @@ export function SettingsPane({
   const chosen = models.find((group) => group.provider === draft.defaultModel?.provider)
 
   const save = () => {
-    onSave(key === undefined ? { settings: draft } : { settings: draft, key })
+    onSave({ settings: draft })
   }
 
   return (
     <View flexDirection="column" maxWidth={720} width="100%">
       <Text {...KICKER}>settings</Text>
       <Text fontSize={13} lineHeight="19px" color={palette.muted} marginTop={6} maxWidth={600}>
-        What every duck inherits: providers, the default model, capability defaults, MCP servers and the folders a save
-        writes into.
+        What every duck inherits: the default model, capability defaults, MCP servers and the folders a save writes
+        into.
       </Text>
 
       <LookSection />
-
-      <Section
-        kicker="providers"
-        note="A key lives outside this document, so a read never echoes one back. The environment wins at read time."
-      >
-        {draft.providers.length === 0 ? <Text {...EMPTY}>no providers configured</Text> : null}
-        {draft.providers.map((provider, index) => (
-          <View
-            key={provider.id}
-            flexDirection="column"
-            gap={9}
-            paddingVertical={12}
-            borderTopWidth={index === 0 ? 0 : 1}
-            borderTopColor={palette.line}
-          >
-            <View flexDirection="row" alignItems="center" gap={8}>
-              <Text {...MONO}>{provider.id}</Text>
-              {provider.keyEnv === undefined ? null : <Text {...META}>{provider.keyEnv}</Text>}
-              <Text {...META} marginLeft="auto" color={provider.hasKey ? palette.accent : palette.faint}>
-                {provider.hasKey ? "key present" : "no key"}
-              </Text>
-            </View>
-
-            <Field label="base url">
-              <TextArea
-                {...FIELD}
-                aria-label={`base url for ${provider.id}`}
-                placeholder="the provider's own endpoint"
-                value={provider.baseUrl ?? ""}
-                onChangeText={(text) => setProvider(index, { baseUrl: text.trim() === "" ? undefined : text })}
-                rows={1}
-                width="100%"
-                disabled={busy}
-              />
-            </Field>
-
-            <Field label="api key">
-              <View flexDirection="row" alignItems="center" gap={8}>
-                <Input
-                  {...FIELD}
-                  aria-label={`api key for ${provider.id}`}
-                  type="password"
-                  placeholder={provider.hasKey ? "key present" : "paste a key"}
-                  value={key !== undefined && key.provider === provider.id ? key.value : ""}
-                  onChangeText={(text) => setKey(text === "" ? undefined : { provider: provider.id, value: text })}
-                  flex={1}
-                  minWidth={0}
-                  disabled={busy}
-                />
-                <Verb
-                  label="clear"
-                  onPress={() => setKey(undefined)}
-                  disabled={busy || key === undefined || key.provider !== provider.id}
-                />
-              </View>
-            </Field>
-          </View>
-        ))}
-
-        {addingProvider ? (
-          <View flexDirection="row" alignItems="center" gap={8} marginTop={10}>
-            <TextArea
-              {...FIELD}
-              aria-label="new provider id"
-              placeholder="provider id"
-              value={newProvider}
-              onChangeText={setNewProvider}
-              rows={1}
-              flex={1}
-              minWidth={0}
-              disabled={busy}
-            />
-            <PrimaryButton label="add" onPress={addProvider} disabled={busy} />
-            <Verb
-              label="cancel"
-              onPress={() => {
-                setAddingProvider(false)
-                setNewProvider("")
-              }}
-              disabled={busy}
-            />
-          </View>
-        ) : (
-          <View
-            {...pressable(() => setAddingProvider(true), "add a provider")}
-            alignSelf="flex-start"
-            marginTop={10}
-            borderRadius={5}
-            paddingVertical={4}
-            paddingHorizontal={5}
-            backgroundColor={{ hover: palette.line }}
-          >
-            <Text {...LINK}>+ provider</Text>
-          </View>
-        )}
-      </Section>
 
       <Section kicker="default model" note="A duck with no model of its own falls back to this; empty keeps the app default.">
         <View flexDirection="column" gap={7}>
@@ -787,9 +672,6 @@ export function SettingsPane({
       >
         <PrimaryButton label="save" onPress={save} disabled={busy} />
         <Verb label="reload" onPress={onLoad} disabled={busy} />
-        <Text {...META} marginLeft="auto">
-          {key === undefined ? "no key typed" : `a key for ${key.provider} will be written`}
-        </Text>
       </View>
     </View>
   )

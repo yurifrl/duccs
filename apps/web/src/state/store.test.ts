@@ -31,7 +31,6 @@ const duckSpec: DocumentEnvelope = {
     description: "the one you talk to",
     color: "duck",
     origin: "system",
-    driver: "model",
     instructions: "answer plainly",
     blind: false,
     skills: [],

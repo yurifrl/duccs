@@ -54,7 +54,7 @@ const DUCK_LIMITS = {
   compaction: { reserveTokens: 8000, keepRecentTokens: 24000 },
 }
 
-const MODEL = { provider: "anthropic", model: "claude-sonnet-4-5" }
+const MODEL = { provider: "claude", model: "claude-sonnet-4-5" }
 
 /** The figure the room's canvas drew: four items over two lanes. */
 const FIG_LOOP = `<svg viewBox="0 0 660 218" role="img" aria-label="Four items above two lanes, position and value.">
@@ -820,7 +820,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "The host duck. Writes the edit cards for watched files and sends one instruction to each blind duck.",
       color: "#2e6a4e",
       origin: "custom",
-      driver: "model",
       instructions: "Write the edit cards for watched files: one diff, one line of why.",
       replyStyle: "Noted. I'll fold this into the next canvas pass.",
       model: MODEL,
@@ -845,7 +844,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Names one grammar move at a time and shows its variants, without reading the file it will end up in.",
       color: "#8a5a24",
       origin: "installed",
-      driver: "model",
       instructions: "Explain one grammar move per message; at most three variants; no code dumps.",
       replyStyle: "Point taken. I'll keep the variants short.",
       model: MODEL,
@@ -870,7 +868,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "An algorithm duck, installed for this room. Asks what you carry between steps; one hidden note per idea.",
       color: "#2f5d7c",
       origin: "installed",
-      driver: "model",
       instructions:
         "Name what to carry between steps; one idea per message; keep hidden notes name-free.",
       replyStyle: "Fair. I'll keep it to what you carry.",
@@ -896,7 +893,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Owns the canvas tab: consolidates the room's diagrams, code and deep-dives into one versioned page. Never a summary.",
       color: "#6b4a86",
       origin: "custom",
-      driver: "model",
       instructions: "Rebuild the room's page from the thread: components only, never a summary.",
       replyStyle: "I'll rebuild the page on the next pass.",
       model: MODEL,
@@ -921,7 +917,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Owns the files tab. Publishes what the room may read; /files edits that list from the composer.",
       color: "#7a5a24",
       origin: "system",
-      driver: "model",
       instructions:
         "Publish the list of files the room may read. One instruction in, the same list out, whenever it changes.",
       replyStyle: "List is current. Nothing else moved.",
@@ -947,7 +942,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
       color: "#2f5d7c",
       origin: "custom",
-      driver: "model",
       instructions:
         "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
       replyStyle: "Quoted the passage, URL kept as the source.",
@@ -980,7 +974,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "A system duck that owns a markdown tab: one idea per page, short prose and a list, no diagrams, no recap.",
       color: "#6b4a86",
       origin: "custom",
-      driver: "model",
       instructions:
         "Write one markdown explainer page per idea: short prose, a list, one caption. No code, no recap.",
       replyStyle: "One explainer page, in markdown, then.",
@@ -1006,7 +999,6 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
         "A system duck that owns a raw HTML tab: one self-contained page, and every element on it can be commented like a diff.",
       color: "#8a4a6b",
       origin: "custom",
-      driver: "model",
       instructions:
         "Write one self-contained HTML page per chat: semantic markup, inline SVG and CSS only, every block a commentable element.",
       replyStyle: "The page is written — comment on any element.",

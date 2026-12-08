@@ -28,7 +28,8 @@ export type DuckDraft = {
   description: string
   color: string
   origin: "system" | "installed" | "custom"
-  driver: string
+  /** Set only on a duck that is code, and shown but not edited: a model duck's driver follows its model. */
+  driver: string | undefined
   instructions: string
   replyStyle: string
   blind: boolean
@@ -644,7 +645,9 @@ export function DuckSheet({
           <Text flex={1} {...KICKER}>
             {draft.origin === "system"
               ? `system duck · part of the app, always on, in every channel`
-              : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${draft.driver}`}
+              : draft.origin === "installed"
+                ? "installed duck"
+                : "your duck"}
           </Text>
           <View
             {...pressable(() => {
@@ -819,25 +822,8 @@ export function DuckSheet({
 
         <View {...column}>
         <Section kicker="what runs it">
-          <View>
-            <Text {...LABEL}>driver</Text>
-            <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
-              {[draft.driver, ...(draft.driver === "model" ? [] : ["model"])].map((option) => (
-                <Chip
-                  key={option}
-                  label={option}
-                  selected={option === draft.driver}
-                  disabled={busy}
-                  onPress={() => onChange({ driver: option })}
-                />
-              ))}
-            </View>
-            <Text {...NOTE} marginTop={5}>
-              a model turn goes through the bundled loop; any other id is code a plugin registered
-            </Text>
-          </View>
 
-          {draft.driver === "model" ? (
+          {draft.driver === undefined ? (
             <>
               <View>
                 <Text {...LABEL}>provider</Text>
