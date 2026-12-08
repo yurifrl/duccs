@@ -29,6 +29,7 @@ import {
   tempProject,
   testHost,
   testSocket,
+  type TestSocket,
   waitFor,
 } from "./testing"
 
@@ -252,6 +253,72 @@ describe("core", () => {
       (change) => change.kind === "unread",
     )
     expect(unread).toEqual([])
+  })
+
+  test("a connection is handed patches for the room it opened, and no other room's", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const roomA = await core.rooms.create({ name: "room A" })
+    const roomB = await core.rooms.create({ name: "room B" })
+
+    const socketA = testSocket()
+    const socketB = testSocket()
+    const clientA = core.clients.attach(socketA)
+    const clientB = core.clients.attach(socketB)
+
+    /** How many snapshots a socket has been handed: one on auth, one per `room.open`. */
+    const snapshots = (socket: TestSocket): number =>
+      socket.frames.filter((frame) => frame.type === "snapshot").length
+    /** True when a patch from `from` on carried a change of this kind. */
+    const patched = (socket: TestSocket, from: number, kind: string): boolean =>
+      socket.frames
+        .slice(from)
+        .some(
+          (frame) =>
+            frame.type === "patch" &&
+            payloadOf(frame, "patch").changes.some((change) => change.kind === kind),
+        )
+    const open = (client: typeof clientA, roomId: string): void => {
+      client.receive(JSON.stringify({ v: 1, type: "room.open", payload: { roomId } }))
+    }
+    const say = (roomId: string, text: string) =>
+      core.roomLog.append({ roomId, author: "you", parts: [{ type: "text", text }] })
+
+    for (const client of [clientA, clientB]) {
+      client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    }
+    await waitFor(() => snapshots(socketA) === 1 && snapshots(socketB) === 1, "both snapshots")
+    open(clientA, roomA.id)
+    open(clientB, roomB.id)
+    await waitFor(() => snapshots(socketA) === 2 && snapshots(socketB) === 2, "both room snapshots")
+
+    // Room A's own tab is what only a connection looking at room A takes.
+    const own = { a: socketA.frames.length, b: socketB.frames.length }
+    await core.rooms.createTab({ roomId: roomA.id, type: "markdown", title: "notes" })
+    await waitFor(() => patched(socketA, own.a, "tab"), "room A's tab")
+    expect(patched(socketB, own.b, "tab")).toBe(false)
+
+    /*
+     * A segment is painted for every room: the sidebar reads a room's last message and its count
+     * before that room is opened, so its segments and their headers stay every client's (§11).
+     */
+    const listed = { a: socketA.frames.length, b: socketB.frames.length }
+    await say(roomA.id, "for the sidebar too")
+    await waitFor(() => patched(socketA, listed.a, "room-log-segment"), "room A's segment")
+    expect(patched(socketB, listed.b, "room-log-segment")).toBe(true)
+
+    // A document that names no room is every client's, whoever's room it wrote in.
+    const shared = { a: socketA.frames.length, b: socketB.frames.length }
+    await core.registry.save(duckSpec({ id: "shared", name: "Shared Duck" }))
+    await waitFor(() => patched(socketB, shared.b, "duck-spec"), "the shared duck")
+    expect(patched(socketA, shared.a, "duck-spec")).toBe(true)
+
+    // Opening room A is what makes A's next tab this connection's business.
+    open(clientB, roomA.id)
+    await waitFor(() => snapshots(socketB) === 3, "room A's snapshot on B")
+    const switched = socketB.frames.length
+    await core.rooms.createTab({ roomId: roomA.id, type: "files", title: "the files" })
+    await waitFor(() => patched(socketB, switched, "tab"), "room A's tab on B")
   })
 
   test("duck.save writes a new versioned spec and patches it to the client", async () => {

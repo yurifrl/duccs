@@ -17,6 +17,7 @@ import {
 import type { LivePart } from "../ducks/parts"
 import { describeError, type Logger } from "../log"
 import { type CommandClient, CommandError, type CommandTable } from "./commands"
+import { inRoom } from "./scope"
 
 /**
  * One connection's protocol (§11), transport-agnostic: commands in, a snapshot
@@ -74,11 +75,12 @@ type Phase = "auth" | "open" | "closed"
 
 export function createClientHub(options: ClientHubOptions): ClientHub {
   const { log } = options
-  const live = new Set<ClientSocket>()
+  /** Every socket past the token check, and the room it last opened (§11). */
+  const live = new Map<ClientSocket, { roomId?: string }>()
 
   function broadcast(event: WireEvent): void {
     const frame = JSON.stringify(event)
-    for (const socket of live) socket.send(frame)
+    for (const socket of live.keys()) socket.send(frame)
   }
 
   return {
@@ -101,7 +103,13 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         socket.close(WIRE_CLOSE_POLICY_VIOLATION, reason)
       }
 
+      /**
+       * What this client reads, and the room whose patches it takes from then on: `room.open` is
+       * the one call that says which room a connection is looking at (§11).
+       */
       async function sendSnapshot(roomId?: string): Promise<void> {
+        const opened = live.get(socket)
+        if (opened !== undefined) opened.roomId = roomId
         const snapshot = await options.snapshot(roomId)
         emit({
           v: WIRE_VERSION,
@@ -180,7 +188,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
           const auth = COMMAND_PAYLOAD_SCHEMAS.auth.safeParse(frame.data.payload)
           if (!auth.success || auth.data.token !== options.token) return refuse("auth refused")
           phase = "open"
-          live.add(socket)
+          live.set(socket, {})
           await sendSnapshot()
           return
         }
@@ -229,7 +237,11 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
 
     publish(changes) {
       if (changes.length === 0) return
-      broadcast({ v: WIRE_VERSION, type: "patch", payload: { changes } })
+      for (const [socket, opened] of live) {
+        const mine = changes.filter((change) => inRoom(change, opened.roomId))
+        if (mine.length === 0) continue
+        socket.send(JSON.stringify({ v: WIRE_VERSION, type: "patch", payload: { changes: mine } }))
+      }
     },
 
     progress(part) {
@@ -243,7 +255,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
     connections: () => live.size,
 
     closeAll(code = WIRE_CLOSE_GOING_AWAY, reason = "the core is closing") {
-      for (const socket of live) socket.close(code, reason)
+      for (const socket of live.keys()) socket.close(code, reason)
       live.clear()
     },
   }

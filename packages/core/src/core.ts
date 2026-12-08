@@ -40,6 +40,7 @@ import {
   createCommandTable,
 } from "./client/commands"
 import { type ClientHub, createClientHub, type SnapshotPayload } from "./client/connection"
+import { inRoom } from "./client/scope"
 import { createTurnClock, type TurnClock } from "./ducks/clock"
 import { type ChangeContext, turnInput } from "./ducks/input"
 
@@ -1040,25 +1041,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           commands.on(name, async () => {
             throw new CommandUnavailableError(`"${name}" is not ready`)
           })
-        }
-      }
-    }
-
-    /** One document belongs to a room's snapshot when it is the room's or global (§11). */
-    function inRoom(document: DocumentEnvelope, roomId: string | undefined): boolean {
-      if (roomId === undefined) return true
-      switch (document.kind) {
-        case "duck-spec":
-        case "duck-memory":
-        case "duck-budget":
-        case "settings":
-          return true
-        case "room":
-          return document.id === roomId
-        default: {
-          const body: unknown = document.body
-          if (typeof body !== "object" || body === null || !("roomId" in body)) return false
-          return body.roomId === roomId
         }
       }
     }
