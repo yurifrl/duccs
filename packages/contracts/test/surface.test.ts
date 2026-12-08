@@ -161,6 +161,9 @@ describe("bridge, frames and canvases", () => {
     expect(manifest.connectSrc).toEqual(["https://api.example.com"])
     expect(manifest.frameSrc).toEqual(["https://example.com"])
     expect(() => PageManifestSchema.parse({ frameSrc: [""] })).toThrow()
+    expect(() => PageManifestSchema.parse({ connectSrc: ["api.example.com"] })).toThrow()
+    expect(() => PageManifestSchema.parse({ connectSrc: ["https://api.example.com/v1"] })).toThrow()
+    expect(() => PageManifestSchema.parse({ frameSrc: ["*"] })).toThrow()
   })
 })
 

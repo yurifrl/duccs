@@ -55,6 +55,14 @@ export const WIRE_SOCKET_PATH = "/ws"
 export const WIRE_TOKEN_PARAM = "token"
 
 /**
+ * The query parameter carrying the origin pages are served from (§6, §11).
+ * Published pages live on a loopback port of their own, apart from the app's, so
+ * a page runs its own scripts on an origin that still cannot reach the app; the
+ * launch URL hands the client that origin, because the client is what frames them.
+ */
+export const PAGES_ORIGIN_PARAM = "pages"
+
+/**
  * The prefix of the one line the core prints when it is ready (§1). The line is
  * `<prefix><url>`; the desktop shell reads it from the core's output and sends the
  * window there, so the shell's copy is held to this one by a test.

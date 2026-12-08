@@ -17,6 +17,12 @@ export interface PluginTabProps {
   room: Room
   tab: Tab
   ducks: DuckSpec[]
+  /**
+   * The origin published pages are served from (§6, §11): a view that frames one
+   * builds its address here, because the frame is the client's and the origin is
+   * the core's to name.
+   */
+  pagesOrigin: string
   /** Names the one surface to draw: set for a surface placed inline in a message (§6). */
   surfaceId?: string
   send<K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]>
@@ -30,7 +36,16 @@ export function viewModuleUrl(view: PluginViewRef): string {
 
 type ViewEntry = (input: PluginView) => unknown
 
-export function PluginTab({ view, room, tab, ducks, surfaceId, send, subscribe }: PluginTabProps) {
+export function PluginTab({
+  view,
+  room,
+  tab,
+  ducks,
+  pagesOrigin,
+  surfaceId,
+  send,
+  subscribe,
+}: PluginTabProps) {
   const [entry, setEntry] = useState<ViewEntry | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
   const url = viewModuleUrl(view)
@@ -67,11 +82,12 @@ export function PluginTab({ view, room, tab, ducks, surfaceId, send, subscribe }
       room,
       tab,
       ducks,
+      pagesOrigin,
       ...(surfaceId === undefined ? {} : { surfaceId }),
       send,
       subscribe,
     }),
-    [view.pluginId, room, tab, ducks, surfaceId, send, subscribe],
+    [view.pluginId, room, tab, ducks, pagesOrigin, surfaceId, send, subscribe],
   )
 
   if (error !== undefined) return <Note title="this view could not be drawn" line={error} />

@@ -18,6 +18,12 @@ import type { InstallHost } from "./install"
 import type { CatalogSourceOptions } from "./source"
 
 /**
+ * The origin the stub's pages answer on: a page frame's url is absolute, on the
+ * port pages live on, so a test frames what the real host would hand it (§6, §11).
+ */
+const MOCK_PAGES_ORIGIN = "http://127.0.0.1:9"
+
+/**
  * The trees the market's tests read (§9): a data folder with the shelf it ships, a
  * repository at one commit, and a duck spec. Nothing here writes into an app's own
  * data folder; every folder is a temporary one this helper removes, so a test says
@@ -133,11 +139,12 @@ export function fixtures(): Fixtures {
     }
     const pages: PageServer = {
       file: (pluginId, path) => `/files/${pluginId}/${path}`,
-      page: (roomId, surfaceId, version) => `/page/${roomId}/${surfaceId}/${version}`,
+      page: (roomId, surfaceId, version) =>
+        `${MOCK_PAGES_ORIGIN}/page/${roomId}/${surfaceId}/${version}`,
       publish: () => {},
       preview: (entryId, _files) => ({
         kind: "page" as const,
-        url: `/preview/${entryId}`,
+        url: `${MOCK_PAGES_ORIGIN}/preview/${entryId}/`,
         nonce: `mock-${entryId}`,
       }),
     }

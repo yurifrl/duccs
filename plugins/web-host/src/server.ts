@@ -8,6 +8,7 @@ import {
   MAX_PAGE_FILES,
   PAGE_ENTRY,
   PAGE_MANIFEST,
+  PAGES_ORIGIN_PARAM,
   PageManifestSchema,
   type PageServer,
   PLUGIN_FILE_PATH,
@@ -18,13 +19,18 @@ import {
 } from "@duck/contracts"
 
 /**
- * The one HTTP server the product has (§11): it serves the built React app, the
- * plugins' prebuilt view modules, and the socket the app talks to — all from the
- * port the OS hands out at start, so a browser tab and the desktop window load
- * the same build from the same origin.
+ * The product's HTTP servers (§11), and there are two of them, on two loopback
+ * ports the OS hands out at start: the app's, which serves the one build of the
+ * React app, its plugin view modules and the socket beside them, and the pages',
+ * which serves published pages and market previews and nothing else.
  *
- * The client connection itself belongs to the core, so the server is handed a
- * hub to attach each upgraded socket to and nothing else: it decides where a
+ * The split is what lets a page be framed with `allow-same-origin` at all: a page
+ * runs its own scripts on its own origin, so it keeps its storage and its forms
+ * while reaching neither the app's DOM, the app's storage, nor the app's socket —
+ * and a preview of an entry nobody installed is never served from the app's port.
+ *
+ * The client connection itself belongs to the core, so the app's server is handed
+ * a hub to attach each upgraded socket to and nothing else: it decides where a
  * request resolves, never what a frame means.
  */
 
@@ -75,9 +81,19 @@ export interface WebHost {
   readonly port: number
   /** `http://127.0.0.1:<port>`, the origin the app and the socket share (§11). */
   readonly origin: string
-  /** The plugin files and published pages a plugin hands the client (§6, §9). */
+  /**
+   * The second loopback origin, where published pages and market previews are
+   * framed from (§6, §9, §11): a page runs on an origin of its own, so it never
+   * shares one with the app that frames it.
+   */
+  readonly pagesOrigin: string
+  /** The plugin files, published pages and previews a plugin hands the client (§6, §9). */
   readonly pages: PageServer
-  /** The URL the core prints: the origin with the session token already in it (§11). */
+  /**
+   * The URL the core prints: the app's origin with the session token already in
+   * it, and the pages origin riding beside the token because the client is what
+   * frames a page and a plugin's view module has no other way to hear of it (§11).
+   */
   appUrl(token: string): string
   /** Hands the client hub to the server; an upgrade before this is refused (§11). */
   listen(mount: HostMount): void
@@ -110,7 +126,28 @@ function pageRefusal(files: Readonly<Record<string, string>>): string | undefine
     if (size > MAX_PAGE_FILE_BYTES) return `${name} is over ${MAX_PAGE_FILE_BYTES} bytes`
     total += size
   }
-  return total > MAX_PAGE_BYTES ? `the page is over ${MAX_PAGE_BYTES} bytes` : undefined
+  if (total > MAX_PAGE_BYTES) return `the page is over ${MAX_PAGE_BYTES} bytes`
+  return names.includes(PAGE_MANIFEST) ? manifestRefusal(files[PAGE_MANIFEST] ?? "") : undefined
+}
+
+/**
+ * Why a page's own `page.json` cannot govern it, or `undefined` when it may (§6):
+ * the sources it names become its policy, so each one is read here, once, before
+ * the folder lands — a policy nobody validated is a policy a page wrote for itself.
+ */
+function manifestRefusal(body: string): string | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return `${PAGE_MANIFEST} is not JSON`
+  }
+  const manifest = PageManifestSchema.safeParse(parsed)
+  if (manifest.success) return undefined
+  const reasons = manifest.error.issues.map(
+    (issue) => `${issue.path.join(".") || PAGE_MANIFEST} ${issue.message}`,
+  )
+  return `${PAGE_MANIFEST} is not a page manifest: ${reasons.join("; ")}`
 }
 
 /** One page folder written whole: staged, then renamed, so a request never sees half of it (§6). */
@@ -154,6 +191,8 @@ export function createWebHost(options: WebHostOptions): WebHost {
   const hostname = options.hostname ?? "127.0.0.1"
   const built = statSafe(join(appDist, PAGE_ENTRY))
   let mount: HostMount | undefined
+  /** The app's origin, read by a page's policy: the one frame a page may be drawn in (§6). */
+  let origin = ""
 
   /** One plugin's prebuilt view module, by id, resolved at request time (§2, §6). */
   function pluginFile(pluginId: string, path: string): Response | undefined {
@@ -196,10 +235,11 @@ export function createWebHost(options: WebHostOptions): WebHost {
     const served = fileAt(under(folder, path.filter((part) => part !== "").join("/") || PAGE_ENTRY))
     if (served === undefined) return undefined
     const headers = new Headers(served.headers)
-    headers.set("content-security-policy", `${PAGE_CSP}; ${pagePolicy(folder)}`)
+    headers.set("content-security-policy", `${PAGE_CSP}; ${pagePolicy(folder, origin)}`)
     return new Response(served.body, { headers })
   }
 
+  /** The app's port: the build, the plugin modules and the socket, and no page (§11). */
   function respond(request: Request): Response {
     const pathname = decodeURIComponent(new URL(request.url).pathname)
     if (pathname.startsWith(PLUGIN_PREFIX)) {
@@ -208,6 +248,17 @@ export function createWebHost(options: WebHostOptions): WebHost {
       const served = pluginFile(pathname.slice(PLUGIN_PREFIX.length, slash), pathname.slice(slash + 1))
       return served ?? new Response("no plugin file", { status: 404 })
     }
+    const served = appFile(pathname)
+    if (served !== undefined) return served
+    if (!built && (pathname === "/" || pathname === `/${PAGE_ENTRY}`)) {
+      return new Response(NOT_BUILT, { headers: { "content-type": "text/html; charset=utf-8" } })
+    }
+    return new Response("not found", { status: 404 })
+  }
+
+  /** The pages' port: published pages and market previews, and no app of any kind (§6, §9). */
+  function pagesAnswer(request: Request): Response {
+    const pathname = decodeURIComponent(new URL(request.url).pathname)
     if (pathname.startsWith(PAGE_PREFIX)) {
       const served = pageFile(pathname.slice(PAGE_PREFIX.length))
       return served ?? new Response("no published page", { status: 404 })
@@ -215,11 +266,6 @@ export function createWebHost(options: WebHostOptions): WebHost {
     if (pathname.startsWith(PREVIEW_PREFIX)) {
       const served = previewFile(pathname.slice(PREVIEW_PREFIX.length))
       return served ?? new Response("no market preview", { status: 404 })
-    }
-    const served = appFile(pathname)
-    if (served !== undefined) return served
-    if (!built && (pathname === "/" || pathname === `/${PAGE_ENTRY}`)) {
-      return new Response(NOT_BUILT, { headers: { "content-type": "text/html; charset=utf-8" } })
     }
     return new Response("not found", { status: 404 })
   }
@@ -255,21 +301,27 @@ export function createWebHost(options: WebHostOptions): WebHost {
       },
     },
   })
+  const pageServer = Bun.serve({ hostname, port: 0, fetch: pagesAnswer })
 
   const port = server.port ?? 0
-  const origin = `http://${hostname}:${port}`
-  log.info("web-host", built ? "serving the web app" : "the web app is not built", { origin })
+  origin = `http://${hostname}:${port}`
+  const pagesOrigin = `http://${hostname}:${pageServer.port ?? 0}`
+  log.info("web-host", built ? "serving the web app" : "the web app is not built", {
+    origin,
+    pagesOrigin,
+  })
 
   return {
     built,
     port,
     origin,
+    pagesOrigin,
     pages: {
       file(pluginId, path) {
         return `${origin}${PLUGIN_PREFIX}${encodeURIComponent(pluginId)}/${path}`
       },
       page(roomId, surfaceId, version) {
-        return `${origin}${PAGE_PREFIX}${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
+        return `${pagesOrigin}${PAGE_PREFIX}${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
       },
       publish(surfaceId, version, files) {
         const base = under(options.pubDir, surfaceId)
@@ -281,12 +333,17 @@ export function createWebHost(options: WebHostOptions): WebHost {
         if (folder === undefined) throw new Error(`"${entryId}" is not a market entry id`)
         writePageFolder(folder, files)
         const nonce = randomBytes(16).toString("hex")
-        return { kind: "page", url: `${origin}${PREVIEW_PREFIX}${encodeURIComponent(entryId)}/`, nonce }
+        return {
+          kind: "page",
+          url: `${pagesOrigin}${PREVIEW_PREFIX}${encodeURIComponent(entryId)}/`,
+          nonce,
+        }
       },
     },
     appUrl(token) {
       const url = new URL(origin)
       url.searchParams.set(WIRE_TOKEN_PARAM, token)
+      url.searchParams.set(PAGES_ORIGIN_PARAM, pagesOrigin)
       return url.toString()
     },
     listen(next) {
@@ -295,6 +352,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     close() {
       mount = undefined
       server.stop(true)
+      pageServer.stop(true)
     },
   }
 }
@@ -309,21 +367,23 @@ function statSafe(path: string): boolean {
 }
 
 /**
- * The policy a published page's manifest mints, frozen with the version: the
- * origins it may reach (`connect-src`) and the ones it may frame (`frame-src`),
- * and nothing else (§6).
+ * The policy a published page's manifest mints, frozen with the version: the one
+ * frame it may be drawn in (`frame-ancestors`, the app and nothing else), the
+ * origins it may reach (`connect-src`) and the ones it may frame (`frame-src`)
+ * (§6). A folder that names no origin reaches none, so its own bytes are all it
+ * ever gets.
  */
-function pagePolicy(folder: string): string {
+function pagePolicy(folder: string, appOrigin: string): string {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(join(folder, PAGE_MANIFEST), "utf8"))
   } catch {
-    return `connect-src 'none'; frame-src 'none'`
+    return `frame-ancestors ${appOrigin}; connect-src 'none'; frame-src 'none'`
   }
   const manifest = PageManifestSchema.safeParse(parsed)
   const connect = manifest.success ? (manifest.data.connectSrc ?? []) : []
   const frame = manifest.success ? (manifest.data.frameSrc ?? []) : []
-  return `connect-src ${origins(connect)}; frame-src ${origins(frame)}`
+  return `frame-ancestors ${appOrigin}; connect-src ${origins(connect)}; frame-src ${origins(frame)}`
 }
 
 /** One directive's sources, or `'none'` when the folder asked for nothing (§6). */

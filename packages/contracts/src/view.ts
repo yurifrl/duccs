@@ -26,6 +26,13 @@ export interface PluginView {
    * out for a tab, where the view draws the surface its tab's duck owns.
    */
   readonly surfaceId?: string
+  /**
+   * The origin published pages and market previews are served from (§6, §11): a
+   * renderer frames a page against it, because a page never shares the app's
+   * origin. The launch URL hands the client this origin, the way it hands it the
+   * token.
+   */
+  readonly pagesOrigin: string
   /** The room's roster, resolved so the header can name each duck (§3, §6). */
   readonly ducks: DuckSpec[]
   /**

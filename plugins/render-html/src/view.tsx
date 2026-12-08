@@ -17,13 +17,18 @@ import {
  * comments out of the frame and only out of *that* frame.
  *
  * The module holds no database handle: it reads the surfaces the wire already
- * ships and asks the frame for nothing. A page is a sandboxed frame with
- * scripts allowed and no same-origin — it can run its own code and reach
- * neither the app's DOM, its storage, nor the app's socket.
+ * ships and asks the frame for nothing. A page is a sandboxed frame on an origin
+ * of its own, apart from the app's — it runs its own code and reaches neither the
+ * app's DOM, its storage, nor the app's socket.
  */
 
-/** What the frame is allowed to do: scripts, and nothing that touches our origin (§6). */
-export const FRAME_SANDBOX = "allow-scripts"
+/**
+ * What a framed page may do (§6): run its own scripts, keep its own storage and
+ * submit its own forms, on the pages origin. That origin shares nothing with the
+ * app's, so `allow-same-origin` grants the page its own cookie jar and nothing of
+ * ours.
+ */
+export const FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms"
 
 /** How long a frame may stay blank before the view offers to open it elsewhere. */
 export const FRAME_LOAD_TIMEOUT_MS = 4000
@@ -94,7 +99,7 @@ export interface HtmlFrameProps {
   version: number
   /** Height in px; `undefined` fills the tab. */
   height?: number
-  /** One message the frame posted, already checked for source, channel and nonce. */
+  /** One message the frame posted, already checked for source, origin, channel and nonce. */
   onMessage?: (message: SurfaceBridgeMessage) => void
 }
 
@@ -114,6 +119,8 @@ export function HtmlFrame({
   const element = useRef<HTMLIFrameElement | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "stalled">("loading")
   const nonce = frame.kind === "page" ? frame.nonce : undefined
+  const src = frameAddress(frame)
+  const origin = originOfFrame(frame)
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -123,14 +130,14 @@ export function HtmlFrame({
   }, [frame.url])
 
   useEffect(() => {
-    if (nonce === undefined || onMessage === undefined) return
+    if (nonce === undefined || origin === undefined || onMessage === undefined) return
     const handler = (event: MessageEvent): void => {
-      const message = acceptFrameMessage(event, element.current?.contentWindow ?? null, nonce)
+      const message = acceptFrameMessage(event, element.current?.contentWindow ?? null, nonce, origin)
       if (message !== undefined) onMessage(message)
     }
     window.addEventListener("message", handler)
     return () => window.removeEventListener("message", handler)
-  }, [nonce, onMessage])
+  }, [nonce, origin, onMessage])
 
   return (
     <div
@@ -149,7 +156,7 @@ export function HtmlFrame({
       {state === "stalled" ? (
         <p style={{ margin: 0, padding: 14, font: "12px system-ui", color: CHROME.ink }}>
           The page has not drawn itself — it may refuse to be framed.{" "}
-          <a href={frame.url} target="_blank" rel="noreferrer">
+          <a href={src} target="_blank" rel="noreferrer">
             Open it in a browser instead.
           </a>
         </p>
@@ -157,7 +164,7 @@ export function HtmlFrame({
       <iframe
         ref={element}
         title={title}
-        src={frame.url}
+        src={src}
         sandbox={FRAME_SANDBOX}
         referrerPolicy="no-referrer"
         onLoad={() => setState("ready")}
@@ -168,20 +175,40 @@ export function HtmlFrame({
 }
 
 /**
- * The address a published page version is served at (§6), plus the mount's own
- * parameters: the page reads `nonce`, `surface` and `version` back out of its
+ * The address a published page version is served at (§6), on the origin pages
+ * live on: the page reads `surface` and `version` back out of its
  * `location.search` to build an action or a comment.
  */
 export function pageUrl(
+  pagesOrigin: string,
   roomId: string,
   surfaceId: string,
   version: number,
-  nonce?: string,
 ): string {
-  const base = `${SURFACE_PAGE_PATH}/${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
+  const path = `${SURFACE_PAGE_PATH}/${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
   const query = new URLSearchParams({ surface: surfaceId, version: String(version) })
-  if (nonce !== undefined) query.set("nonce", nonce)
-  return `${base}?${query.toString()}`
+  return `${pagesOrigin}${path}?${query.toString()}`
+}
+
+/**
+ * The address a frame is loaded at (§6), and the one place a mount's nonce is put
+ * on the wire: a published page's or a preview's address carries it in the query,
+ * where the page's own bootstrap reads it, and a site's address is its own.
+ */
+export function frameAddress(frame: SurfaceFrame): string {
+  if (frame.kind === "site") return frame.url
+  const url = new URL(frame.url)
+  url.searchParams.set("nonce", frame.nonce)
+  return url.toString()
+}
+
+/** The origin a frame's words may come from: the one its own address is on (§6). */
+export function originOfFrame(frame: SurfaceFrame): string | undefined {
+  try {
+    return new URL(frame.url).origin
+  } catch {
+    return undefined
+  }
 }
 
 /** A nonce a mount mints for its frame; the core never sees it, so nothing else can guess it. */
@@ -192,9 +219,17 @@ export function mintNonce(): string {
 }
 
 /** The frame one published page version is drawn in, nonce and all (§6). */
-export function pageFrame(roomId: string, surfaceId: string, version: number): SurfaceFrame {
-  const nonce = mintNonce()
-  return { kind: "page", url: pageUrl(roomId, surfaceId, version, nonce), nonce }
+export function pageFrame(
+  pagesOrigin: string,
+  roomId: string,
+  surfaceId: string,
+  version: number,
+): SurfaceFrame {
+  return {
+    kind: "page",
+    url: pageUrl(pagesOrigin, roomId, surfaceId, version),
+    nonce: mintNonce(),
+  }
 }
 
 /**
@@ -218,22 +253,25 @@ export function siteFrameOf(surface: Surface): SurfaceFrame | undefined {
 }
 
 /** The frame one surface is drawn in: its site's address, or its newest page's (§6). */
-export function frameOf(surface: Surface): SurfaceFrame | undefined {
+export function frameOf(surface: Surface, pagesOrigin: string): SurfaceFrame | undefined {
   if (surface.frame !== undefined) return siteFrameOf(surface)
-  return pageFrame(surface.roomId, surface.id, surface.version)
+  return pageFrame(pagesOrigin, surface.roomId, surface.id, surface.version)
 }
 
 /**
  * The one gate a frame's words pass (§6): they must come from this very frame's
- * window, carry the contract's channel and shape, and carry this mount's nonce.
- * A site that never received a nonce cannot produce one, so its posts stop here.
+ * window, from the origin that frame is on, carry the contract's channel and
+ * shape, and carry this mount's nonce. A site that never received a nonce cannot
+ * produce one, so its posts stop here.
  */
 export function acceptFrameMessage(
-  event: { readonly source: unknown; readonly data: unknown },
+  event: { readonly source: unknown; readonly data: unknown; readonly origin: unknown },
   frameWindow: unknown,
   nonce: string,
+  origin: string,
 ): SurfaceBridgeMessage | undefined {
   if (frameWindow === null || event.source !== frameWindow) return undefined
+  if (event.origin !== origin) return undefined
   const parsed = SurfaceBridgeMessageSchema.safeParse(event.data)
   if (!parsed.success || parsed.data.nonce !== nonce) return undefined
   return parsed.data
@@ -295,7 +333,10 @@ export default function HtmlTabView(view: PluginView): ReactElement {
   const surface = htmlSurfaceOf(surfaces, view)
   const duck = view.ducks.find((candidate) => candidate.id === view.tab.duckId)
 
-  const frame = useMemo(() => (surface === undefined ? undefined : frameOf(surface)), [surface])
+  const frame = useMemo(
+    () => (surface === undefined ? undefined : frameOf(surface, view.pagesOrigin)),
+    [surface, view.pagesOrigin],
+  )
 
   const onMessage = useMemo(() => {
     if (surface === undefined) return undefined

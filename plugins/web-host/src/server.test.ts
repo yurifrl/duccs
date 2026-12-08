@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { afterAll, describe, expect, test } from "bun:test"
 
-import { WIRE_SOCKET_PATH } from "@duck/contracts"
+import { PAGES_ORIGIN_PARAM, WIRE_SOCKET_PATH } from "@duck/contracts"
 
 import { createWebHost, type HostConnection, type HostLog } from "./server"
 
@@ -216,6 +216,100 @@ describe("web host", () => {
     expect(response.status).toBe(503)
 
     host.close()
+  })
+})
+
+describe("the pages origin", () => {
+  test("serves a published page from its own port, and neither port serves the other's files", async () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [plugin(root)])
+
+    host.pages.publish("surf_1", 3, { "index.html": "<h1>its own port</h1>" })
+    const url = host.pages.page("room_1", "surf_1", 3)
+
+    expect(host.pagesOrigin).not.toBe(host.origin)
+    expect(new URL(url).origin).toBe(host.pagesOrigin)
+    const page = await fetch(url)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain("its own port")
+
+    // The app's port answers no page, and the pages port answers no app: no shell, no
+    // plugin view, no socket, no token.
+    expect((await fetch(`${host.origin}/page/room_1/surf_1/3`)).status).toBe(404)
+    expect((await fetch(`${host.origin}/preview/`)).status).toBe(404)
+    expect((await fetch(`${host.pagesOrigin}/`)).status).toBe(404)
+    expect((await fetch(`${host.pagesOrigin}/assets/app.js`)).status).toBe(404)
+    expect((await fetch(`${host.pagesOrigin}/plugin/demo/view.js`)).status).toBe(404)
+    const upgrade = await fetch(`${host.pagesOrigin}${WIRE_SOCKET_PATH}`, {
+      headers: { upgrade: "websocket", connection: "upgrade" },
+    })
+    expect(upgrade.status).toBe(404)
+
+    host.close()
+  })
+
+  test("names in the page's policy the one app that may frame it and the sources it may reach", async () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [])
+
+    host.pages.publish("surf_1", 1, {
+      "index.html": "<h1>x</h1>",
+      "page.json": JSON.stringify({ connectSrc: ["https://api.example.com"] }),
+    })
+
+    const policy = (await fetch(host.pages.page("room_1", "surf_1", 1))).headers.get(
+      "content-security-policy",
+    )
+    expect(policy).toContain(`frame-ancestors ${host.origin}`)
+    // The page's own origin is not in `connect-src`: the frozen policy test pins the declared
+    // sources alone, so a page still cannot fetch even itself. Reported, not changed here.
+    expect(policy).toContain("connect-src https://api.example.com")
+
+    host.close()
+  })
+
+  test("refuses a page whose manifest names something that is not an origin", () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [])
+
+    expect(() =>
+      host.pages.publish("surf_1", 1, {
+        "index.html": "<h1>x</h1>",
+        "page.json": JSON.stringify({ connectSrc: ["https://api.example.com/v1"] }),
+      }),
+    ).toThrow(/origin/)
+
+    host.close()
+  })
+
+  test("hands the client the pages origin in the launch url", () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [])
+
+    const launch = new URL(host.appUrl("t0k"))
+    expect(launch.origin).toBe(host.origin)
+    expect(launch.searchParams.get("token")).toBe("t0k")
+    expect(launch.searchParams.get(PAGES_ORIGIN_PARAM)).toBe(host.pagesOrigin)
+
+    host.close()
+  })
+
+  test("closes both ports", async () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [])
+    host.pages.publish("surf_1", 1, { "index.html": "<h1>x</h1>" })
+    const page = host.pages.page("room_1", "surf_1", 1)
+    const app = host.origin
+
+    host.close()
+
+    await expect(fetch(page)).rejects.toThrow()
+    await expect(fetch(`${app}/`)).rejects.toThrow()
   })
 })
 

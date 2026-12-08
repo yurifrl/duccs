@@ -151,6 +151,13 @@ export const PAGE_ENTRY = "index.html"
 export const PAGE_MANIFEST = "page.json"
 
 /**
+ * The origin a page's manifest may name: a scheme, a host and an optional port,
+ * and nothing after them. A source the page's policy cannot read is refused here,
+ * where the manifest is written, rather than narrowing a page by accident (§6).
+ */
+const PAGE_ORIGIN = /^https?:\/\/(?:\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d+)?$/i
+
+/**
  * A published page's `page.json`, written into its folder at publish time: the
  * origins its own bytes may reach, which the core turns into the page's CSP
  * (§6). A page's script and style bytes are inline, so without this a page that
@@ -158,11 +165,10 @@ export const PAGE_MANIFEST = "page.json"
  */
 export const PageManifestSchema = z.object({
   /** The origins its scripts may fetch and post to (`connect-src`). */
-  connectSrc: z.array(z.string().min(1)).optional(),
+  connectSrc: z.array(z.string().regex(PAGE_ORIGIN, "not an origin, such as https://api.example.com")).optional(),
   /** The origins it may frame (`frame-src`) — the site an html canvas shows. */
-  frameSrc: z.array(z.string().min(1)).optional(),
+  frameSrc: z.array(z.string().regex(PAGE_ORIGIN, "not an origin, such as https://example.com")).optional(),
 })
-export type PageManifest = z.infer<typeof PageManifestSchema>
 
 /**
  * The arguments of `canvas_create` (§5, §6). The capability replaces `source`

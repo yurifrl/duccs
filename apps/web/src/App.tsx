@@ -205,6 +205,7 @@ interface InlineHost {
   views: readonly PluginViewRef[]
   room: Room
   ducks: DuckSpec[]
+  pagesOrigin: string
   send: PluginTabProps["send"]
   subscribe: PluginTabProps["subscribe"]
 }
@@ -250,6 +251,7 @@ function SurfaceInline({
             room={host.room}
             tab={tab}
             ducks={host.ducks}
+            pagesOrigin={host.pagesOrigin}
             surfaceId={surface.id}
             send={host.send}
             subscribe={host.subscribe}
@@ -1247,7 +1249,7 @@ export function App() {
                                 surfaceId={surfaceId}
                                 findSurface={(sid) => findSurface(store, sid)}
                                 request={request}
-                                host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
+                                host={{ views, room, ducks: allDucks, pagesOrigin: launch.pagesOrigin, send: pluginSend, subscribe }}
                               />
                             )}
                           />
@@ -1274,7 +1276,7 @@ export function App() {
                                 surfaceId={surfaceId}
                                 findSurface={(sid) => findSurface(store, sid)}
                                 request={request}
-                                host={{ views, room, ducks: allDucks, send: pluginSend, subscribe }}
+                                host={{ views, room, ducks: allDucks, pagesOrigin: launch.pagesOrigin, send: pluginSend, subscribe }}
                               />
                             )}
                           />
@@ -1382,6 +1384,7 @@ export function App() {
                           room={room}
                           tab={activeTab}
                           ducks={allDucks}
+                          pagesOrigin={launch.pagesOrigin}
                           send={pluginSend}
                           subscribe={subscribe}
                         />

@@ -52,6 +52,7 @@ function tabView(overrides: Partial<PluginView> = {}): PluginView {
       title: "Release 2.4",
     },
     ducks: [],
+    pagesOrigin: "http://127.0.0.1:1",
     send: async () => NO_REPLY,
     subscribe: <K extends EventName>(_event: K, _handler: (payload: EventPayloads[K]) => void) =>
       () => undefined,

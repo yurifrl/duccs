@@ -31,8 +31,8 @@ describe("a featured entry's preview (§9)", () => {
 
     expect(frame).toBeDefined()
     expect(frame!.kind).toBe("page")
-    expect(typeof frame!.url).toBe("string")
-    expect(frame!.url.startsWith("/preview/")).toBe(true)
+    expect(new URL(frame!.url).origin).toBe("http://127.0.0.1:9")
+    expect(new URL(frame!.url).pathname).toBe("/preview/duck-notes/")
   })
 
   test("writes nothing under skills, so looking is not installing", async () => {

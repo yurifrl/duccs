@@ -172,14 +172,22 @@ and holds no data of its own. The built module is loaded with `import()` on firs
 `/page/<roomId>/<surfaceId>/<version>`, from the version's own folder, so an older version stays
 readable after a newer one lands.
 
+Pages answer on a loopback origin of their own, on a second port the core picks at start — never on
+the app's origin. That is what lets a page run its own scripts with a real origin and still share no
+storage, cookie or same-origin access with the app. The launch URL the core prints carries that
+origin as the `pages` parameter, and a view receives it as `pagesOrigin`.
+
 The policy is minted from `page.json` at request time and frozen per version:
 
 ```json
 { "connectSrc": ["https://api.example.com"], "frameSrc": ["https://video.example.com"] }
 ```
 
-Absent, the page reaches nothing (`connect-src 'none'`). Anything else the folder needs is a change
-to the manifest, never a runtime request for permission.
+Each entry must be an origin — scheme, host and optional port, `http` or `https`, no wildcards and no
+path — and a `page.json` with anything else is refused when the page is published. `frame-ancestors`
+names the app's origin, so only the app frames a page. Absent, the page reaches no network at all
+(`connect-src 'none'`). Anything else the folder needs is a change to the manifest, never a runtime
+request for permission.
 
 ## Testing a plugin
 
