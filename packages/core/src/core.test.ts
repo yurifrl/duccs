@@ -790,8 +790,10 @@ describe("core", () => {
       const core = await coreFor(project(), { bundled: true, providers: [providerSource()] })
       await core.load()
 
-      // One table, written by the plugin host: the seeded source and the one `driver-claude` registers.
+      // One table, written by the plugin host: the seeded source and the ones the bundled plugins
+      // register.
       expect(Object.keys(core.plugins.registrations().providers).sort()).toEqual([
+        "acp",
         "claude",
         "test-source",
       ])
