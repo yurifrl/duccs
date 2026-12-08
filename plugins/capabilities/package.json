@@ -8,6 +8,10 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
   },
+  "devDependencies": {
+    "@duck/plugin-render-json-render": "0.0.0",
+    "@duck/plugin-render-openui": "0.0.0"
+  },
   "scripts": {
     "test": "bun test src",
     "typecheck": "tsc --noEmit"
