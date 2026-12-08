@@ -109,14 +109,17 @@ export const MAX_SEARCH_MATCHES = 50
 /** A search tool scoped to one folder answers at most this many matches (§7). */
 export const MAX_TOOL_SEARCH_MATCHES = 200
 
-/** Fetching one doc page gives up after this long, in ms (§7). */
-export const DOC_FETCH_TIMEOUT_MS = 10_000
+/** Fetching one page off the network gives up after this long, in ms (§5, §7). */
+export const PAGE_FETCH_TIMEOUT_MS = 10_000
 
 /** A fetched doc page is cached this long, in ms (§7). */
 export const DOC_CACHE_TTL_MS = 600_000
 
 /** The docs tool caches at most this many pages (§7). */
 export const DOC_CACHE_MAX_PAGES = 32
+
+/** One market source's `git` run is killed after this long, in ms: a source that stops answering must not hold an install open (§9). */
+export const GIT_FETCH_TIMEOUT_MS = 120_000
 
 /** One connection waits this long on a busy database, in ms (§12). */
 export const SQLITE_BUSY_TIMEOUT_MS = 5000

@@ -98,4 +98,24 @@ describe("fetchText", () => {
       globalThis.fetch = real
     }
   })
+
+  test("asks within the policy both read tools share: redirects followed, and a wait that ends", async () => {
+    const real = globalThis.fetch
+    let asked: { redirect?: RequestRedirect; signal?: AbortSignal | null } | undefined
+    globalThis.fetch = ((_url: string, init: RequestInit) => {
+      asked = { redirect: init.redirect, signal: init.signal }
+      return Promise.resolve(new Response("page", { status: 200 }))
+    }) as unknown as typeof fetch
+    try {
+      expect(await fetchText("https://walk.example/docs/walk")).toBe("page")
+    } finally {
+      globalThis.fetch = real
+    }
+
+    // One page is one bounded read whichever tool asked: the timeout and the redirect policy live
+    // in the helper the two callers share, so neither can drift out of it (§F14).
+    expect(asked?.redirect).toBe("follow")
+    expect(asked?.signal).toBeInstanceOf(AbortSignal)
+    expect(asked?.signal?.aborted).toBe(false)
+  })
 })

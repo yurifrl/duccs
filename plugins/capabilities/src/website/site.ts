@@ -1,3 +1,4 @@
+import { fetchPage } from "../page-fetch"
 import type { WebsiteCapabilityConfig } from "./config"
 
 /** A page the site lists: where it is, and what the sitemap or the config calls it. */
@@ -9,9 +10,9 @@ export interface SitePage {
 /** The one thing a site tool needs from the network, so a test can hand it a page. */
 export type FetchText = (url: string) => Promise<string>
 
-/** The real network, as the tools use it when nothing injected one (§11). */
+/** The real network, under the page policy every read tool shares, as the tools use it (§11). */
 export const fetchText: FetchText = async (url) => {
-  const response = await fetch(url)
+  const response = await fetchPage(url)
   if (!response.ok) throw new Error(`${url} answered ${response.status}.`)
   return await response.text()
 }

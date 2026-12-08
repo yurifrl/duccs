@@ -46,6 +46,27 @@ describe("the market fetch", () => {
     }
   })
 
+  test("a clone leaves the process free while git runs", async () => {
+    const root = mkdtempSync(join(tmpdir(), "duck-market-"))
+    try {
+      const source: MarketEntrySource = { git: origin(root), ref: "main" }
+      // One turn of the loop, queued before the fetch: a blocked process reaches it only after
+      // git is done, so a tick here is the proof the clone did not stop the core (§9).
+      let ticked = false
+      const turn = setImmediate(() => {
+        ticked = true
+      })
+      try {
+        await fetchTree(source, join(root, "market"))
+        expect(ticked).toBe(true)
+      } finally {
+        clearImmediate(turn)
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("reports git's own reason when the address does not answer", async () => {
     const root = mkdtempSync(join(tmpdir(), "duck-market-"))
     try {

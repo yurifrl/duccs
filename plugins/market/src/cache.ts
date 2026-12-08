@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   cpSync,
@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { join, resolve, sep } from "node:path"
 
-import type { MarketEntrySource } from "@duck/contracts"
+import { GIT_FETCH_TIMEOUT_MS, type MarketEntrySource } from "@duck/contracts"
 
 /**
  * Where a fetched source lands (§9): the tree at one commit, and the commit it
@@ -73,9 +73,9 @@ export async function fetchTree(
 
   rmSync(cache, { recursive: true, force: true })
   mkdirSync(cache, { recursive: true })
-  run(["clone", "--quiet", "--no-tags", "--", source.git, repo])
-  run(["checkout", "--quiet", source.ref], repo)
-  const commit = run(["rev-parse", "HEAD"], repo)
+  await run(["clone", "--quiet", "--no-tags", "--", source.git, repo])
+  await run(["checkout", "--quiet", source.ref], repo)
+  const commit = await run(["rev-parse", "HEAD"], repo)
   writeFileSync(stamp, commit)
   return { root: repo, commit }
 }
@@ -171,16 +171,45 @@ export function insideTree(repo: string, path: string | undefined): string {
   return dir
 }
 
-function run(args: readonly string[], cwd?: string): string {
-  const result = spawnSync("git", [...args], {
+/**
+ * One `git` run, waited on rather than blocked on: the core keeps answering while a source
+ * clones, and one that stops answering is killed at the fetch limit instead of holding the
+ * install open forever (§9).
+ */
+function run(args: readonly string[], cwd?: string): Promise<string> {
+  const { promise, resolve, reject } = Promise.withResolvers<string>()
+  const child = spawn("git", [...args], {
     cwd,
-    encoding: "utf8",
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    stdio: ["ignore", "pipe", "pipe"],
   })
-  if (result.error !== undefined) throw result.error
-  if (result.status !== 0) {
-    const reason = (result.stderr ?? "").trim().split("\n").at(-1) ?? `git exited ${result.status}`
-    throw new Error(`git ${args[0]} failed: ${reason}`)
-  }
-  return (result.stdout ?? "").trim()
+  let stdout = ""
+  let stderr = ""
+  let timedOut = false
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk
+  })
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk
+  })
+  const killer = setTimeout(() => {
+    timedOut = true
+    child.kill("SIGKILL")
+  }, GIT_FETCH_TIMEOUT_MS)
+  child.on("error", (error) => {
+    clearTimeout(killer)
+    reject(error)
+  })
+  child.on("close", (code) => {
+    clearTimeout(killer)
+    if (code === 0) {
+      resolve(stdout.trim())
+      return
+    }
+    const reason = timedOut
+      ? `no answer within ${GIT_FETCH_TIMEOUT_MS} ms`
+      : ((stderr.trim().split("\n").at(-1) ?? `git exited ${code}`) as string)
+    reject(new Error(`git ${args[0]} failed: ${reason}`))
+  })
+  return promise
 }
