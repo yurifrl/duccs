@@ -77,14 +77,16 @@ describe("the mcp capability", () => {
 })
 
 describe("the sessions this module opens", () => {
-  test("starts a server on first use, reuses it, and ends it on request", async () => {
+  /**
+   * A server spawned through a shell that leaves a mark as it starts and its pid on disk, so a
+   * test can count the children it has started and ask whether the last one is still running.
+   */
+  function probe() {
     const dir = mkdtempSync(join(tmpdir(), "duck-mcp-"))
     const marks = join(dir, "spawns")
     const pidFile = join(dir, "pid")
     const serverFile = fileURLToPath(new URL("./fixture-server.ts", import.meta.url))
-    // The child records its pid and leaves a mark as it starts, so the test can count
-    // its children and ask whether each one is still running.
-    const config: McpServerConfig = {
+    const counted: McpServerConfig = {
       transport: "stdio",
       command: "/bin/sh",
       args: [
@@ -93,22 +95,29 @@ describe("the sessions this module opens", () => {
       ],
       env: {},
     }
-    const spawned = (): number => {
-      try {
-        return readFileSync(marks, "utf8").length
-      } catch {
-        return 0
-      }
+    return {
+      config: counted,
+      spawned: (): number => {
+        try {
+          return readFileSync(marks, "utf8").length
+        } catch {
+          return 0
+        }
+      },
+      running: (): boolean => {
+        try {
+          process.kill(Number(readFileSync(pidFile, "utf8").trim()), 0)
+          return true
+        } catch {
+          return false
+        }
+      },
+      done: (): void => rmSync(dir, { recursive: true, force: true }),
     }
-    const running = (): boolean => {
-      try {
-        process.kill(Number(readFileSync(pidFile, "utf8").trim()), 0)
-        return true
-      } catch {
-        return false
-      }
-    }
+  }
 
+  test("starts a server on first use, reuses it, and ends it on request", async () => {
+    const { config, spawned, running, done } = probe()
     const link = createMcpServer(config)
     try {
       // Nothing runs until a tool needs the server.
@@ -132,7 +141,31 @@ describe("the sessions this module opens", () => {
       // Trailing sessions are this test's to end, or their children outlive the run.
       await stopMcp()
       await link.close()
-      rmSync(dir, { recursive: true, force: true })
+      done()
+    }
+  })
+
+  test("a session opened after a stop is one the next stop ends", async () => {
+    const { config, spawned, running, done } = probe()
+    const link = createMcpServer(config)
+    try {
+      await link.tools()
+      await stopMcp()
+      expect(running()).toBe(false)
+
+      // The link started a second server after the stop. That is a session like any other,
+      // so the next stop owes it an end: a stop that leaves it running leaks one child
+      // process per reconnect with nothing left that knows where it is.
+      await link.tools()
+      expect(spawned()).toBe(2)
+      expect(running()).toBe(true)
+
+      await stopMcp()
+      expect(running()).toBe(false)
+    } finally {
+      await stopMcp()
+      await link.close()
+      done()
     }
   })
 })

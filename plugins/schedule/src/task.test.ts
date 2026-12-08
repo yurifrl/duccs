@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 
 import {
   DuckSpecSchema,
@@ -14,7 +14,7 @@ import {
 } from "@duck/contracts"
 
 import { appOpenedHook } from "./index"
-import { createScheduleTask, lastFired, type ScheduleTimers } from "./task"
+import { createScheduleTask, lastFiredAt, type ScheduleTimers } from "./task"
 
 const MINUTE = 60_000
 
@@ -220,10 +220,6 @@ function tidyRoutine(every: string): Routine {
   }
 }
 
-afterEach(() => {
-  // The last-fired map outlives one test on purpose, so it is cleared by hand.
-  lastFired.clear()
-})
 
 describe("the schedule task", () => {
   test("a gap fires one turn per window, no more and no fewer", async () => {
@@ -282,6 +278,36 @@ describe("the schedule task", () => {
       expect(host.turns).toHaveLength(0)
     } finally {
       disarm()
+    }
+  })
+
+  test("a second core's windows are its own, whatever another core has fired", async () => {
+    const late = drivenClock(new Date(2026, 0, 5, 12, 0, 0).getTime())
+    const lateHost = fakeHost(seed([tidyRoutine("5m")]))
+    const lateTask = createScheduleTask({ now: late.now, timers: late.timers }).start(
+      lateHost.services,
+      lateHost.state,
+    )
+    try {
+      await late.advance(5 * MINUTE)
+      expect(lateHost.turns).toHaveLength(1)
+    } finally {
+      lateTask()
+    }
+
+    // Another core, at 09:00, has fired nothing and its store is empty: the
+    // 09:00–09:05 window is its own to fire, whatever a sibling core stamped.
+    const early = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
+    const earlyHost = fakeHost(seed([tidyRoutine("5m")]))
+    const earlyTask = createScheduleTask({ now: early.now, timers: early.timers }).start(
+      earlyHost.services,
+      earlyHost.state,
+    )
+    try {
+      await early.advance(5 * MINUTE)
+      expect(earlyHost.turns).toHaveLength(1)
+    } finally {
+      earlyTask()
     }
   })
 })
@@ -368,10 +394,10 @@ describe("the app.opened hook", () => {
     expect(host.turns).toHaveLength(1)
     first()
 
-    // The process ended: the map is gone, and only the store still knows the
-    // 09:05 window ran. The restart is at 09:07 with the app having been closed
-    // for half an hour — without the stamp that window would be woken again.
-    lastFired.clear()
+    // The process ended: nothing in memory survives, and only the store still
+    // knows the 09:05 window ran. The restart is at 09:07 with the app having
+    // been closed for half an hour — without the stamp that window would be
+    // woken again.
     const second = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
     try {
       await clock.advance(0)
@@ -382,7 +408,7 @@ describe("the app.opened hook", () => {
         emptyDraft("app.opened"),
       )
 
-      expect(lastFired.get("room-1/dana/0")).toBe(new Date(2026, 0, 5, 9, 5, 0).getTime())
+      expect(await lastFiredAt(host.state, "room-1/dana/0")).toBe(new Date(2026, 0, 5, 9, 5, 0).getTime())
       expect(answer).toBeUndefined()
     } finally {
       second()

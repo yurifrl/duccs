@@ -79,6 +79,7 @@ class ServerLink implements McpServer {
     const live = this.#live
     this.#live = undefined
     this.#attempt += 1
+    opened.delete(this)
     if (live === undefined) return
     try {
       await (await live).close()
@@ -90,36 +91,46 @@ class ServerLink implements McpServer {
   #connect(): Promise<Client> {
     if (this.#live !== undefined) return this.#live
     const attempt = ++this.#attempt
-    const live = this.#open().catch((error: unknown) => {
+    // The set is the sessions teardown has to end, so a link joins it when a session starts
+    // rather than when the link is made (§5).
+    opened.add(this)
+    const live = this.#open(attempt).catch((error: unknown) => {
       // A failed attempt is not remembered, or every later call would replay its error (§5).
-      if (this.#attempt === attempt) this.#live = undefined
+      if (this.#attempt === attempt) {
+        this.#live = undefined
+        opened.delete(this)
+      }
       throw error
     })
     this.#live = live
     return live
   }
 
-  async #open(): Promise<Client> {
-    const attempt = this.#attempt
+  async #open(attempt: number): Promise<Client> {
     // A session the server ended leaves a client that can never answer again; dropping it below
     // means the next call starts a fresh server instead of failing every time (§5).
     const client = new Client({ name: "ducc", version: "0.0.0" })
     client.onclose = () => {
-      if (this.#attempt === attempt) this.#live = undefined
+      if (this.#attempt === attempt) {
+        this.#live = undefined
+        opened.delete(this)
+      }
     }
     await client.connect(transportFor(this.#config))
     return client
   }
 }
 
-/** Every session this module started, so teardown can end them all (§2, §5). */
+/**
+ * Every session this module has open, so teardown can end them all (§2, §5). A link is here
+ * only while a session is running: it joins as one starts and leaves when one ends, so a stop
+ * ends the app's servers and nothing else.
+ */
 const opened = new Set<McpServer>()
 
 /** The server a config names, as one capability instance's tools see it (§5). */
 export function createMcpServer(config: McpServerConfig): McpServer {
-  const link = new ServerLink(config)
-  opened.add(link)
-  return link
+  return new ServerLink(config)
 }
 
 /**

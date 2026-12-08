@@ -10,47 +10,35 @@ import {
 
 import { nextDue, parseEvery, type Every } from "./schedule"
 
-/**
- * When each routine last fired, keyed by `routineKey`. The map is the running
- * process's copy of the store: `recordFired` writes a stamp to `services.state`
- * as it changes and `hydrateStamps` reads them back, so a cold restart knows
- * which windows already ran instead of trusting `app.opened` alone (§5).
- */
-export const lastFired = new Map<string, number>()
-
 /** The store prefix every stamp lives under, so the plugin lists its own family (§5). */
 const STAMP_PREFIX = "fired/"
 
-/** A routine's place in the map: its room, its duck and its index in the spec (§5). */
+/**
+ * The instant one routine last fired, read from the store the task is handed at
+ * start. The store is the only copy: a map held beside it was shared by every
+ * core in the process, so one core's firing covered another's window (§5).
+ */
+export async function lastFiredAt(state: StatePort, key: string): Promise<number | undefined> {
+  const stored = await state.get<number>(`${STAMP_PREFIX}${key}`)
+  return typeof stored === "number" && Number.isFinite(stored) ? stored : undefined
+}
+
+/** A routine's place in the store: its room, its duck and its index in the spec (§5). */
 export function routineKey(roomId: string, duckId: string, routineIndex: number): string {
   return `${roomId}/${duckId}/${routineIndex}`
 }
 
 /**
- * Records one firing: the map first, so the running process never fires the same
- * window twice, then the store, so a restart does not forget it. A store that
- * refuses the write costs durability, not the turn — the same trade a failed turn
- * makes below (§5).
+ * Records one firing in the store before the turn runs, so a slow turn cannot
+ * make the next check fire the same window twice, and a restart does not forget
+ * it. A store that refuses the write costs durability, not the turn — the same
+ * trade a failed turn makes below (§5).
  */
 export async function recordFired(state: StatePort, key: string, at: number): Promise<void> {
-  lastFired.set(key, at)
   try {
     await state.set(`${STAMP_PREFIX}${key}`, at)
   } catch {
     // The plugin has no report channel, so a lost stamp is silent by design (§5).
-  }
-}
-
-/**
- * Reads every stored stamp into `lastFired`, which is how a cold start learns what
- * ran while the plugin was not running. The later of the store and the map wins, so
- * a hydrate racing this process's own firing cannot walk a window back (§5).
- */
-export async function hydrateStamps(state: StatePort): Promise<void> {
-  for (const { key, value } of await state.list<number>(STAMP_PREFIX)) {
-    if (typeof value !== "number" || !Number.isFinite(value)) continue
-    const routine = key.slice(STAMP_PREFIX.length)
-    lastFired.set(routine, Math.max(value, lastFired.get(routine) ?? value))
   }
 }
 
@@ -73,7 +61,7 @@ const eventLoop: ScheduleTimers = {
 
 /** One routine this plugin has to fire, resolved against its room and duck (§3, §5). */
 export interface ScheduledRoutine {
-  /** Its key in `lastFired`; one routine has one firing schedule. */
+  /** The key its stamp lives under in the store; one routine has one firing schedule. */
   key: string
   roomId: string
   duck: DuckSpec
@@ -198,7 +186,7 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
         // A window another branch already covered — the `app.opened` hook waking
         // for the sleep this timer slept through — is not fired again, so one
         // window is one turn however the app came back (§3, §5).
-        const covered = lastFired.get(plan.key)
+        const covered = await lastFiredAt(state, plan.key)
         if (covered !== undefined && covered >= due) {
           arm(plan, covered)
           return
@@ -220,24 +208,22 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
           // The engine records the failed turn; the timer still owes the next
           // window, and this task has no report channel of its own (§5).
         }
-        arm(plan, lastFired.get(plan.key) ?? now)
+        arm(plan, now)
       }
 
       const armAll = async (): Promise<void> => {
         for (const plan of await scheduledRoutines(services)) {
-          arm(plan, lastFired.get(plan.key) ?? clock())
+          arm(plan, (await lastFiredAt(state, plan.key)) ?? clock())
         }
       }
 
       // `start` answers the disarm synchronously; the stamps and the engine are
       // read meanwhile, and the first check is armed once the store is in, so a
       // restart never fires a window the store says already ran (§2, §5).
-      void hydrateStamps(state)
-        .then(armAll)
-        .catch(() => {
-          // A store or an engine that cannot be read leaves nothing to arm; the
-          // next `app.opened` asks again, so there is nothing to retry here (§2).
-        })
+      void armAll().catch(() => {
+        // A store or an engine that cannot be read leaves nothing to arm; the
+        // next `app.opened` asks again, so there is nothing to retry here (§2).
+      })
 
       return disarm
     },

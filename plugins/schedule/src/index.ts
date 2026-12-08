@@ -3,7 +3,7 @@ import type { CoreServices, HookSubscription, PluginRegistrations } from "@duck/
 import { dueSince } from "./schedule"
 import {
   createScheduleTask,
-  lastFired,
+  lastFiredAt,
   recordFired,
   scheduledRoutines,
   type ScheduledRoutine,
@@ -35,9 +35,9 @@ export type AppOpenedHook = Extract<HookSubscription, { hook: "app.opened" }>
  * duck rather than one per window — the duck needs to know work went by, not to
  * count the windows it missed.
  *
- * It stamps `lastFired` for what it wakes: the task armed on load is about to
- * fire the same window, and the map is how the two branches tell each other the
- * window is covered (§5).
+ * It stamps the store for what it wakes: the task armed on load is about to
+ * fire the same window, and the store is how the two branches tell each other
+ * the window is covered (§5).
  */
 export function appOpenedHook(
   services: CoreServices,
@@ -53,7 +53,7 @@ export function appOpenedHook(
       const missed = new Map<string, ScheduledRoutine[]>()
 
       for (const plan of await scheduledRoutines(services)) {
-        const covered = lastFired.get(plan.key)
+        const covered = await lastFiredAt(services.state, plan.key)
         const from = covered === undefined ? closedFrom : Math.max(covered, closedFrom)
         if (!dueSince(plan.every, from, at)) continue
 
