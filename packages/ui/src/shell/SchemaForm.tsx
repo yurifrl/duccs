@@ -1,7 +1,8 @@
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { pressable, switchable } from "./pressable"
+import { Toggle } from "./page-parts"
+import { pressable } from "./pressable"
 
 /**
  * A capability's config form (§3, §11): the host converts a capability's Zod
@@ -15,18 +16,21 @@ export function SchemaForm({
   value,
   onChange,
   disabled = false,
+  emptyNote = "this capability takes no settings",
 }: {
   schema: unknown
   value: unknown
   onChange: (next: unknown) => void
   disabled?: boolean
+  /** What to say when the schema describes no field: a capability's line is not a provider's. */
+  emptyNote?: string
 }) {
   const root = asNode(schema)
   const config = asRecord(value)
   const fields = root === undefined ? [] : propertiesOf(root)
 
   if (root === undefined || fields.length === 0) {
-    return <Text {...NOTE}>this capability takes no settings</Text>
+    return <Text {...NOTE}>{emptyNote}</Text>
   }
 
   const required = requiredOf(root)
@@ -273,30 +277,7 @@ function SchemaField({
           <Text {...LABEL}>{label}</Text>
           {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
         </View>
-        <View
-          {...switchable(
-            () => {
-              if (!disabled) onChange(!checked)
-            },
-            label,
-            checked,
-          )}
-          aria-disabled={disabled}
-          opacity={disabled ? 0.55 : 1}
-          flexDirection="row"
-          alignItems="center"
-          gap={6}
-          paddingVertical={4}
-          paddingHorizontal={7}
-          borderWidth={1}
-          borderColor={checked ? palette.accentLine : palette.line2}
-          borderRadius={5}
-          backgroundColor={checked ? palette.accentSoft : palette.card}
-        >
-          <Text {...CHIP} color={checked ? palette.accentDark : palette.faint}>
-            {checked ? "on" : "off"}
-          </Text>
-        </View>
+        <Toggle label={label} checked={checked} onToggle={() => onChange(!checked)} disabled={disabled} />
       </View>
     )
   }

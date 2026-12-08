@@ -21,13 +21,26 @@ import type {
   Surface,
   Tab,
 } from "@duck/contracts"
-import { isEnabled, isSystem, SEARCH_DEBOUNCE_MS, tabTypeOf } from "@duck/contracts"
+import {
+  type CustomAgent,
+  type FoundProvider,
+  isEnabled,
+  isSystem,
+  type ModelRef,
+  pickableProviders,
+  type ProviderCatalog,
+  type ProviderEntry,
+  type RegistryEntry,
+  SEARCH_DEBOUNCE_MS,
+  tabTypeOf,
+} from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
   type ChannelDuck,
   ChannelDucks,
   Composer,
   type ComposerRef,
+  CustomAgentDialog,
   DebugDot,
   debounce,
   type DuckDraft,
@@ -45,6 +58,7 @@ import {
   PageHero,
   PluginTab,
   palette,
+  ProvidersPane,
   Rail,
   type RailSection,
   type RequestFn,
@@ -348,7 +362,15 @@ export function App() {
     { editing: boolean; duckId: string; draft: DuckDraft } | undefined
   >(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
-  const [models, setModels] = useState<readonly { provider: string; models: string[] }[]>([])
+  const [catalog, setCatalog] = useState<ProviderCatalog | undefined>(undefined)
+  /** What the sources that can look around found, for "Found on this computer" (§3). */
+  const [found, setFound] = useState<readonly FoundProvider[]>([])
+  /** Whether the settings section shows the providers page instead of the settings document. */
+  const [providersOpen, setProvidersOpen] = useState(false)
+  /** The provider whose page is open; `undefined` shows the list. */
+  const [providerId, setProviderId] = useState<string | undefined>(undefined)
+  /** The custom agent the dialog edits, or `"new"` when it adds one (§3). */
+  const [agent, setAgent] = useState<CustomAgent | "new" | undefined>(undefined)
   const [versions, setVersions] = useState<readonly number[]>([])
   const [busy, setBusy] = useState(false)
   const [marketBusy, setMarketBusy] = useState(false)
@@ -412,28 +434,32 @@ export function App() {
     })()
   }, [request, roomId])
 
-  // Settings are read when their page opens, not on a button.
+  /** Reads the settings document; the pickers and the settings page both draw from it (§3, §11). */
+  const refreshSettings = useCallback(async () => {
+    const replied = await request("settings.get", {})
+    if (replied.ok) setSettings(replied.payload)
+    else setNotice(replied.error.message)
+  }, [request])
+
+  /** Reads the providers, and the verbs behind each source; nothing here invents one (§3). */
+  const refreshCatalog = useCallback(async () => {
+    const replied = await request("providers.list", {})
+    if (replied.ok) setCatalog(replied.payload)
+    else setNotice(replied.error.message)
+  }, [request])
+
+  // A model picker needs both halves: the models a provider offers, and the settings that hide some
+  // of them. So both are read when the app opens, and again whenever their page opens.
+  useEffect(() => {
+    void refreshCatalog()
+    void refreshSettings()
+  }, [refreshCatalog, refreshSettings])
+
   useEffect(() => {
     if (section !== "settings") return
-    void request("settings.get", {}).then((replied) => {
-      if (replied.ok) setSettings(replied.payload)
-      else setNotice(replied.error.message)
-    })
-  }, [section, request])
-
-  // The model picker offers only what the providers report; nothing here invents one (§3).
-  useEffect(() => {
-    void (async () => {
-      const listed = await request("providers.list", {})
-      if (listed.ok)
-        setModels(
-          listed.payload.providers.map((provider) => ({
-            provider: provider.id,
-            models: provider.models.map((model) => model.id),
-          })),
-        )
-    })()
-  }, [request])
+    void refreshCatalog()
+    void refreshSettings()
+  }, [section, refreshCatalog, refreshSettings])
 
   // Fetch workshop data when a workshop is open (§8). room is guaranteed to be
   // set when workshop is set (the app guards against workshop without a room).
@@ -562,6 +588,81 @@ export function App() {
       spec: { ...spec, enabled: !isEnabled(spec) },
     })
     if (!saved.ok) setNotice(saved.error.message)
+  }
+
+  /** Writes the settings document whole, then re-reads it so the page shows what landed (§11). */
+  const writeSettings = (next: Settings) => {
+    setBusy(true)
+    void request("settings.set", { settings: next }).then((replied) => {
+      setBusy(false)
+      if (replied.ok) void refreshSettings()
+      else setNotice(replied.error.message)
+    })
+  }
+
+  /** One provider's app-owned entry: the models it hides, its variables, whether it is offered. */
+  const writeProviderEntry = (id: string, entry: ProviderEntry) => {
+    if (settings === undefined) return
+    writeSettings({ ...settings, providers: { ...settings.providers, [id]: entry } })
+  }
+
+  /** The app-wide default model: the provider page writes it, the settings page shows it (§3). */
+  const writeDefaultModel = (model: ModelRef | undefined) => {
+    if (settings === undefined) return
+    writeSettings({ ...settings, defaultModel: model })
+  }
+
+  const saveAgent = (value: CustomAgent) => {
+    setAgent(undefined)
+    if (settings === undefined) return
+    const others = settings.customAgents.filter((entry) => entry.id !== value.id)
+    writeSettings({ ...settings, customAgents: [...others, value] })
+  }
+
+  const deleteAgent = (value: CustomAgent) => {
+    if (settings === undefined) return
+    const kept = settings.customAgents.filter((entry) => entry.id !== value.id)
+    writeSettings({ ...settings, customAgents: kept })
+  }
+
+  /** "Scan again" and "Found on this computer": what the sources can see (§3). */
+  const scanProviders = () => {
+    void request("providers.scan", {}).then((replied) => {
+      if (replied.ok) setFound(replied.payload.providers)
+      else setNotice(replied.error.message)
+    })
+  }
+
+  const restartProviders = (id?: string) => {
+    const payload = id === undefined ? {} : { providerId: id }
+    void request("providers.restart", payload).then((replied) => {
+      if (!replied.ok) setNotice(replied.error.message)
+    })
+  }
+
+  const checkUpdates = (id: string) => {
+    void request("providers.checkUpdate", { providerId: id }).then((replied) => {
+      if (replied.ok) void refreshCatalog()
+      else setNotice(replied.error.message)
+    })
+  }
+
+  const searchRegistry = async (query: string): Promise<readonly RegistryEntry[]> => {
+    const replied = await request("providers.registry.search", { query })
+    if (replied.ok) return replied.payload.entries
+    setNotice(replied.error.message)
+    return []
+  }
+
+  /** "Add" on a registry row, and "Delete" on one already here: the source owns the runtime (§3). */
+  const changeRegistry = (source: string, entryId: string, adding: boolean) => {
+    const command = adding ? "providers.registry.install" : "providers.registry.remove"
+    void request(command, { source, entryId }).then((replied) => {
+      if (replied.ok) {
+        void refreshCatalog()
+        void refreshSettings()
+      } else setNotice(replied.error.message)
+    })
   }
 
   const openDuck = (duckId: string) => {
@@ -762,6 +863,12 @@ export function App() {
     system: isSystem(spec),
   }))
 
+  /** What a model picker may offer: the providers left on, with the models they leave shown (§3). */
+  const pickable =
+    catalog === undefined
+      ? []
+      : pickableProviders(catalog.providers, settings)
+
   // The sheet offers what the host registered and what the project installed (§3, §7).
   const capabilities = store.header.capabilities
   const registeredTabs = store.header.tabTypes
@@ -842,7 +949,7 @@ export function App() {
         capabilities={capabilities}
         skills={skills}
         tabTypes={registeredTabs}
-        models={models}
+        providers={pickable}
         versions={versions}
         busy={busy}
         onChange={(patch) =>
@@ -899,31 +1006,48 @@ export function App() {
               void request("skill.create", { name, description })
             }}
           />
+        ) : section === "settings" && providersOpen && catalog !== undefined ? (
+          <ProvidersPane
+            catalog={catalog}
+            settings={settings}
+            found={found}
+            duckModels={allDucks.map((spec) => spec.model)}
+            open={providerId}
+            busy={busy}
+            onOpen={(next) => {
+              setProviderId(next)
+              if (next === undefined) void scanProviders()
+            }}
+            onScan={scanProviders}
+            onRestart={restartProviders}
+            onCheckUpdate={checkUpdates}
+            onRegistrySearch={searchRegistry}
+            onRegistryInstall={(source, entryId) => changeRegistry(source, entryId, true)}
+            onRegistryRemove={(source, entryId) => changeRegistry(source, entryId, false)}
+            onEntry={writeProviderEntry}
+            onLocalDetection={(on) => {
+              if (settings !== undefined) writeSettings({ ...settings, localDetection: on })
+            }}
+            onDefaultModel={writeDefaultModel}
+            onAddAgent={() => setAgent("new")}
+            onEditAgent={(value) => setAgent(value)}
+            onDeleteAgent={deleteAgent}
+          />
         ) : section === "settings" ? (
           <SettingsPane
             settings={settings}
-            models={models}
+            providers={catalog?.providers ?? []}
             capabilities={capabilities}
             targets={saveTargets}
             home={store.header.home}
             definitionFolder={store.header.definitionFolder}
             busy={busy}
-            onLoad={() => {
-              void request("settings.get", {}).then((replied) => {
-                if (replied.ok) setSettings(replied.payload)
-                else setNotice(replied.error.message)
-              })
-            }}
-            onSave={(write) => {
-              setBusy(true)
-              void request("settings.set", write).then((replied) => {
-                setBusy(false)
-                if (replied.ok)
-                  void request("settings.get", {}).then((read) => {
-                    if (read.ok) setSettings(read.payload)
-                  })
-                else setNotice(replied.error.message)
-              })
+            onLoad={() => void refreshSettings()}
+            onSave={writeSettings}
+            onOpenProviders={(id) => {
+              setProvidersOpen(true)
+              setProviderId(id)
+              void scanProviders()
             }}
           />
         ) : section === "market" ? (
@@ -1259,6 +1383,16 @@ export function App() {
       />
 
       {sheet === undefined || section === "library" ? null : duckEditor("sheet")}
+
+      {/* A custom agent is a settings entry, so the dialog only emits it; the write is here (§3, §11). */}
+      {agent === undefined ? null : (
+        <CustomAgentDialog
+          agent={agent === "new" ? undefined : agent}
+          busy={busy}
+          onSubmit={saveAgent}
+          onCancel={() => setAgent(undefined)}
+        />
+      )}
 
       {workshop === undefined ? null : (
         <Workshop

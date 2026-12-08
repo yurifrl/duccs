@@ -2,6 +2,7 @@ import type {
   DuckLimits,
   GrantedCapability,
   ModelRef,
+  Provider,
   RegisteredCapability,
   RegisteredTabType,
   Routine,
@@ -12,6 +13,7 @@ import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { initials, TINT_COLORS, type Tint } from "./Avatar"
+import { META, NAME, ProviderMark } from "./page-parts"
 import { PromptEditor } from "./PromptEditor"
 import { pressable, switchable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
@@ -51,8 +53,8 @@ export type DuckSheetProps = {
   skills: readonly string[]
   /** The tab types the host registered, by id (§6). */
   tabTypes: readonly RegisteredTabType[]
-  /** The providers and models the app knows, for the model picker (§3). */
-  models: readonly { provider: string; models: string[] }[]
+  /** The providers a model picker may offer, already filtered by the settings (§3). */
+  providers: readonly Provider[]
   /** The saved versions of this duck, newest first, for a rollback (§8). */
   versions: readonly number[]
   busy: boolean
@@ -70,11 +72,12 @@ export type DuckSheetProps = {
 
 const TINTS: Tint[] = (Object.keys(TINT_COLORS) as Tint[]).filter((tint) => tint !== "you")
 
+/** How hard it thinks, as the picker and the Model row spell it: one spelling, so the row reads as prose. */
 const THINKING: Array<{ value: ModelRef["thinking"]; label: string }> = [
-  { value: undefined, label: "default" },
-  { value: "low", label: "low" },
-  { value: "medium", label: "medium" },
-  { value: "high", label: "high" },
+  { value: undefined, label: "Default" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
 ]
 
 const TRIGGER_KINDS = ["file", "schedule", "comment", "message"] as const
@@ -108,6 +111,13 @@ const LABEL = {
   letterSpacing: 0.94,
   textTransform: "uppercase",
   color: palette.faint,
+} as const
+
+/** A line that stays one line, cut with an ellipsis. */
+const LINE = {
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 } as const
 
 const NOTE = {
@@ -555,7 +565,7 @@ export function DuckSheet({
   capabilities,
   skills,
   tabTypes,
-  models,
+  providers,
   versions,
   busy,
   onChange,
@@ -566,6 +576,8 @@ export function DuckSheet({
   onRollback,
 }: DuckSheetProps) {
   const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
+  /** Whether the model picker under the "model" row is open (§3). */
+  const [picking, setPicking] = useState(false)
   /** The file types as typed, so a half-written list is not rewritten under the cursor. */
   const [typesText, setTypesText] = useState<string | undefined>(undefined)
 
@@ -585,7 +597,17 @@ export function DuckSheet({
   const knownSkills = new Set<string>(skills)
   const extraSkills = draft.skills.filter((skill) => !knownSkills.has(skill))
 
-  const providerModels = models.find((group) => group.provider === draft.model?.provider)?.models ?? []
+  /** The provider the duck's model names, and the model's own name: the row shows what it is. */
+  const picked = providers.find((provider) => provider.id === draft.model?.provider)
+  const pickedName = picked?.models.find((model) => model.id === draft.model?.model)?.name
+  /** The thinking level is shown when one is set; an unset one is drawn by its chip in the picker only. */
+  const thinkingLabel =
+    draft.model?.thinking === undefined
+      ? undefined
+      : THINKING.find((option) => option.value === draft.model?.thinking)?.label
+  const pickedLine = [pickedName ?? draft.model?.model ?? "app default", thinkingLabel]
+    .filter((part) => part !== undefined)
+    .join(" · ")
 
   const grant = (id: string, config: unknown): void => {
     onChange({
@@ -821,96 +843,131 @@ export function DuckSheet({
         </View>
 
         <View {...column}>
-        <Section kicker="what runs it">
-
+        <Section kicker="brain">
           {draft.driver === undefined ? (
             <>
-              <View>
-                <Text {...LABEL}>provider</Text>
-                <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
-                  <Chip
-                    label="app default"
-                    selected={draft.model === undefined}
-                    disabled={busy}
-                    onPress={() => onChange({ model: undefined })}
-                  />
-                  {models.map((group) => (
-                    <Chip
-                      key={group.provider}
-                      label={group.provider}
-                      name={`provider ${group.provider}`}
-                      selected={draft.model?.provider === group.provider}
-                      disabled={busy}
-                      onPress={() =>
-                        onChange({
-                          model: {
-                            provider: group.provider,
-                            model: draft.model?.provider === group.provider ? draft.model.model : (group.models[0] ?? ""),
-                            thinking: draft.model?.thinking,
-                          },
-                        })
-                      }
-                    />
-                  ))}
-                </View>
-                {models.length === 0 ? <Text {...NOTE} marginTop={5}>no provider is configured yet</Text> : null}
+              <View
+                {...pressable(
+                  () => setPicking((open) => !open),
+                  "choose the model",
+                  picking,
+                )}
+                flexDirection="row"
+                alignItems="center"
+                gap={10}
+                paddingVertical={7}
+                paddingHorizontal={8}
+                borderRadius={7}
+                backgroundColor={picking ? palette.paper2 : "transparent"}
+                aria-expanded={picking}
+              >
+                <ProviderMark name={picked?.name ?? "duck"} size={20} />
+                <Text {...LABEL} width={54}>
+                  model
+                </Text>
+                <Text {...NAME} flex={1} minWidth={0} {...LINE}>
+                  {pickedLine}
+                </Text>
+                <Text {...META}>{picking ? "close" : "change"}</Text>
               </View>
 
-              {draft.model === undefined ? null : (
-                <>
+              {picking ? (
+                <View marginTop={8} flexDirection="column" gap={10} role="group" aria-label="model picker">
                   <View>
-                    <Text {...LABEL}>model</Text>
+                    <Text {...LABEL}>provider</Text>
                     <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
-                      {providerModels.length === 0 ? (
-                        <Text {...NOTE}>this provider lists no models</Text>
-                      ) : (
-                        providerModels.map((id) => (
-                          <Chip
-                            key={id}
-                            label={id}
-                            name={`model ${id}`}
-                            selected={draft.model?.model === id}
-                            disabled={busy}
-                            onPress={() =>
-                              onChange({
-                                model: {
-                                  provider: draft.model?.provider ?? "",
-                                  model: id,
-                                  thinking: draft.model?.thinking,
-                                },
-                              })
-                            }
-                          />
-                        ))
-                      )}
-                    </View>
-                  </View>
-
-                  <View>
-                    <Text {...LABEL}>thinking</Text>
-                    <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
-                      {THINKING.map((option) => (
+                      <Chip
+                        label="app default"
+                        selected={draft.model === undefined}
+                        disabled={busy}
+                        onPress={() => onChange({ model: undefined })}
+                      />
+                      {providers.map((provider) => (
                         <Chip
-                          key={option.label}
-                          label={option.label}
-                          name={`thinking ${option.label}`}
-                          selected={draft.model?.thinking === option.value}
+                          key={provider.id}
+                          label={provider.name}
+                          name={`provider ${provider.name}`}
+                          selected={draft.model?.provider === provider.id}
                           disabled={busy}
                           onPress={() =>
                             onChange({
                               model: {
-                                provider: draft.model?.provider ?? "",
-                                model: draft.model?.model ?? "",
-                                thinking: option.value,
+                                provider: provider.id,
+                                model:
+                                  draft.model?.provider === provider.id
+                                    ? draft.model.model
+                                    : (provider.models[0]?.id ?? ""),
+                                thinking: draft.model?.thinking,
                               },
                             })
                           }
                         />
                       ))}
                     </View>
+                    {providers.length === 0 ? (
+                      <Text {...NOTE} marginTop={5}>
+                        no provider is configured yet
+                      </Text>
+                    ) : null}
                   </View>
-                </>
-              )}
+
+                  {draft.model === undefined ? null : (
+                    <>
+                      <View>
+                        <Text {...LABEL}>model</Text>
+                        <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                          {(picked?.models ?? []).length === 0 ? (
+                            <Text {...NOTE}>this provider lists no models</Text>
+                          ) : (
+                            (picked?.models ?? []).map((model) => (
+                              <Chip
+                                key={model.id}
+                                label={model.name}
+                                name={`model ${model.name}`}
+                                selected={draft.model?.model === model.id}
+                                disabled={busy}
+                                onPress={() =>
+                                  onChange({
+                                    model: {
+                                      provider: draft.model?.provider ?? "",
+                                      model: model.id,
+                                      thinking: draft.model?.thinking,
+                                    },
+                                  })
+                                }
+                              />
+                            ))
+                          )}
+                        </View>
+                      </View>
+
+                      <View>
+                        <Text {...LABEL}>thinking</Text>
+                        <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                          {THINKING.map((option) => (
+                            <Chip
+                              key={option.label}
+                              label={option.label}
+                              name={`thinking ${option.label}`}
+                              selected={draft.model?.thinking === option.value}
+                              disabled={busy}
+                              onPress={() =>
+                                onChange({
+                                  model: {
+                                    provider: draft.model?.provider ?? "",
+                                    model: draft.model?.model ?? "",
+                                    thinking: option.value,
+                                  },
+                                })
+                              }
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    </>
+                  )}
+                </View>
+              ) : null}
             </>
           ) : (
             <Text {...NOTE}>

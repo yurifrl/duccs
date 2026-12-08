@@ -1,21 +1,39 @@
-import type {
-  McpServerConfig,
-  RegisteredCapability,
-  SaveTargetInfo,
-  Settings,
-  SettingsWrite,
+import {
+  type McpServerConfig,
+  pickableProviders,
+  type Provider,
+  type RegisteredCapability,
+  type SaveTargetInfo,
+  type Settings,
 } from "@duck/contracts"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
+import {
+  ChipButton,
+  EMPTY,
+  Field,
+  FIELD,
+  KICKER,
+  LINK,
+  META,
+  MONO,
+  NAME,
+  NOTE,
+  PrimaryButton,
+  ProviderMark,
+  Section,
+  Verb,
+} from "./page-parts"
 import { pressable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
 import { shortPath } from "./short-path"
 
 export type SettingsPaneProps = {
   settings: Settings | undefined
-  models: readonly { provider: string; models: string[] }[]
+  /** Every provider the sources offer now; the page lists them and its default model picks from them. */
+  providers: readonly Provider[]
   capabilities: readonly RegisteredCapability[]
   targets: readonly SaveTargetInfo[]
   /** The home folder, so a path reads as `~/…` (§7). */
@@ -24,216 +42,9 @@ export type SettingsPaneProps = {
   definitionFolder: string | undefined
   busy: boolean
   onLoad: () => void
-  onSave: (write: SettingsWrite) => void
-}
-
-const KICKER = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12.35px",
-  fontWeight: "600",
-  letterSpacing: 1.4,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const LABEL = {
-  fontFamily: "mono",
-  fontSize: 8.5,
-  lineHeight: "8.5px",
-  fontWeight: "600",
-  letterSpacing: 0.94,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const NOTE = {
-  fontSize: 11,
-  lineHeight: "15.5px",
-  color: palette.faint,
-} as const
-
-const NAME = {
-  fontSize: 13,
-  lineHeight: "17.5px",
-  fontWeight: "600",
-  color: palette.ink,
-} as const
-
-const MONO = {
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "15.5px",
-  fontWeight: "600",
-  color: palette.ink,
-} as const
-
-const META = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "13px",
-  letterSpacing: 0.28,
-  color: palette.faint,
-} as const
-
-const CHIP = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "9.5px",
-  fontWeight: "600",
-  letterSpacing: 0.57,
-  textTransform: "uppercase",
-} as const
-
-const LINK = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12px",
-  fontWeight: "600",
-  letterSpacing: 0.38,
-  color: palette.muted,
-} as const
-
-const EMPTY = {
-  paddingVertical: 10,
-  fontSize: 11.5,
-  lineHeight: "16px",
-  color: palette.faint,
-} as const
-
-const FIELD = {
-  minHeight: 32,
-  paddingVertical: 7,
-  paddingHorizontal: 9,
-  backgroundColor: palette.card,
-  borderWidth: 1,
-  borderColor: palette.line2,
-  borderRadius: 7,
-  color: palette.ink,
-  placeholderTextColor: palette.placeholder,
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "17px",
-  outline: "none",
-} as const
-
-/** A section of the page: a mono kicker, an optional line of plain speech, a hairline above. */
-function Section({ kicker, note, children }: { kicker: string; note?: string; children: ReactNode }) {
-  return (
-    <View borderTopWidth={1} borderTopColor={palette.line} paddingTop={14} marginTop={20}>
-      <Text {...KICKER} marginBottom={note === undefined ? 12 : 5}>
-        {kicker}
-      </Text>
-      {note === undefined ? null : (
-        <Text {...NOTE} marginBottom={12} maxWidth={560}>
-          {note}
-        </Text>
-      )}
-      {children}
-    </View>
-  )
-}
-
-/** A labelled field: the visible name above the control, which also carries it in the tree. */
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View flexDirection="column" gap={5} flex={1} minWidth={0}>
-      <Text {...LABEL}>{label}</Text>
-      {children}
-    </View>
-  )
-}
-
-/** A choice that is on or off: it reports the state, it does not act as a plain button. */
-function ChipButton({
-  label,
-  on,
-  onPress,
-  disabled,
-}: {
-  label: string
-  on: boolean
-  onPress: () => void
-  disabled: boolean
-}) {
-  return (
-    <View
-      {...pressable(
-        () => {
-          if (!disabled) onPress()
-        },
-        label,
-        on,
-      )}
-      aria-disabled={disabled}
-      borderWidth={1}
-      borderColor={{ default: on ? palette.accentLine : palette.line2, hover: on ? palette.accent : palette.faint }}
-      backgroundColor={on ? palette.accentSoft : palette.card}
-      borderRadius={7}
-      paddingVertical={5}
-      paddingHorizontal={8}
-      opacity={disabled ? 0.5 : 1}
-    >
-      <Text {...CHIP} color={on ? palette.accentDark : palette.muted}>
-        {label}
-      </Text>
-    </View>
-  )
-}
-
-/** A mono text control: a verb that belongs to one row. */
-function Verb({
-  label,
-  onPress,
-  disabled,
-  danger,
-}: {
-  label: string
-  onPress: () => void
-  disabled: boolean
-  danger?: boolean
-}) {
-  return (
-    <View
-      {...pressable(() => {
-        if (!disabled) onPress()
-      }, label)}
-      aria-disabled={disabled}
-      borderRadius={5}
-      paddingVertical={4}
-      paddingHorizontal={5}
-      opacity={disabled ? 0.45 : 1}
-      backgroundColor={{ hover: palette.line }}
-    >
-      <Text {...LINK} color={danger ? palette.tra : palette.muted}>
-        {label}
-      </Text>
-    </View>
-  )
-}
-
-/** The one filled control of the page. */
-function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }) {
-  return (
-    <View
-      {...pressable(() => {
-        if (!disabled) onPress()
-      }, label)}
-      aria-disabled={disabled}
-      alignSelf="flex-start"
-      borderWidth={1}
-      borderColor={palette.accentLine}
-      borderRadius={7}
-      backgroundColor={{ default: palette.accent, hover: palette.accentDark }}
-      paddingVertical={7}
-      paddingHorizontal={12}
-      opacity={disabled ? 0.5 : 1}
-    >
-      <Text {...CHIP} fontSize={9} lineHeight="9px" color={palette.sendOn}>
-        {label}
-      </Text>
-    </View>
-  )
+  onSave: (settings: Settings) => void
+  /** Opens the providers page, on one provider when a row was pressed. */
+  onOpenProviders: (providerId?: string) => void
 }
 
 /** How the app looks on this device: it follows the system unless told otherwise. Applies at once. */
@@ -266,7 +77,7 @@ function LookSection() {
  */
 export function SettingsPane({
   settings,
-  models,
+  providers,
   capabilities,
   targets,
   home,
@@ -274,6 +85,7 @@ export function SettingsPane({
   busy,
   onLoad,
   onSave,
+  onOpenProviders,
 }: SettingsPaneProps) {
   const [draft, setDraft] = useState<Settings | undefined>(settings)
   const [expanded, setExpanded] = useState<readonly string[]>([])
@@ -338,21 +150,27 @@ export function SettingsPane({
     setExpanded((open) => (open.includes(id) ? open.filter((value) => value !== id) : [...open, id]))
   }
 
-  const modelRef = (provider: string, model: string) => {
+  const modelRef = (providerId: string, modelId: string) => {
     const thinking = draft.defaultModel?.thinking
-    return thinking === undefined ? { provider, model } : { provider, model, thinking }
+    return thinking === undefined
+      ? { provider: providerId, model: modelId }
+      : { provider: providerId, model: modelId, thinking }
   }
 
-  const chooseProvider = (group: { provider: string; models: string[] }) => {
-    const kept = draft.defaultModel?.provider === group.provider ? draft.defaultModel.model : group.models[0]
+  const chooseProvider = (provider: Provider) => {
+    const kept =
+      draft.defaultModel?.provider === provider.id ? draft.defaultModel.model : provider.models[0]?.id
     if (kept === undefined) return
-    setDraft({ ...draft, defaultModel: modelRef(group.provider, kept) })
+    setDraft({ ...draft, defaultModel: modelRef(provider.id, kept) })
   }
 
-  const chosen = models.find((group) => group.provider === draft.defaultModel?.provider)
+  /** What a picker may offer: a provider switched off, or a model hidden, is not one of them (§3). */
+  const pickable = pickableProviders(providers, draft)
+
+  const chosen = pickable.find((provider) => provider.id === draft.defaultModel?.provider)
 
   const save = () => {
-    onSave({ settings: draft })
+    onSave(draft)
   }
 
   return (
@@ -365,6 +183,39 @@ export function SettingsPane({
 
       <LookSection />
 
+      <Section
+        kicker="providers"
+        note="Where a duck's models come from. A provider's own page holds its models, its environment and what runs it."
+        action={<Verb label="open providers" onPress={() => onOpenProviders()} disabled={false} />}
+      >
+        {providers.length === 0 ? (
+          <Text {...EMPTY}>no provider is registered</Text>
+        ) : (
+          <View role="list" aria-label="providers">
+            {providers.map((provider) => (
+              <View key={provider.id} role="listitem" borderTopWidth={1} borderTopColor={palette.line}>
+                <View
+                  {...pressable(() => onOpenProviders(provider.id), `open ${provider.name}`)}
+                  flexDirection="row"
+                  alignItems="center"
+                  gap={9}
+                  paddingVertical={8}
+                  paddingHorizontal={8}
+                  backgroundColor={{ hover: palette.paper2 }}
+                >
+                  <ProviderMark name={provider.name} />
+                  <View flex={1} minWidth={0}>
+                    <Text {...NAME}>{provider.name}</Text>
+                    <Text {...META}>{provider.status.line}</Text>
+                  </View>
+                  <Text {...LINK}>{provider.models.length} models</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </Section>
+
       <Section kicker="default model" note="A duck with no model of its own falls back to this; empty keeps the app default.">
         <View flexDirection="column" gap={7}>
           <View flexDirection="row" flexWrap="wrap" gap={5}>
@@ -374,12 +225,12 @@ export function SettingsPane({
               onPress={() => setDraft({ ...draft, defaultModel: undefined })}
               disabled={busy}
             />
-            {models.map((group) => (
+            {pickable.map((provider) => (
               <ChipButton
-                key={group.provider}
-                label={group.provider}
-                on={draft.defaultModel?.provider === group.provider}
-                onPress={() => chooseProvider(group)}
+                key={provider.id}
+                label={provider.name}
+                on={draft.defaultModel?.provider === provider.id}
+                onPress={() => chooseProvider(provider)}
                 disabled={busy}
               />
             ))}
@@ -389,10 +240,13 @@ export function SettingsPane({
             <View flexDirection="row" flexWrap="wrap" gap={5}>
               {chosen.models.map((model) => (
                 <ChipButton
-                  key={model}
-                  label={model}
-                  on={draft.defaultModel?.provider === chosen.provider && draft.defaultModel.model === model}
-                  onPress={() => setDraft({ ...draft, defaultModel: modelRef(chosen.provider, model) })}
+                  key={model.id}
+                  label={model.name}
+                  on={
+                    draft.defaultModel?.provider === chosen.id &&
+                    draft.defaultModel.model === model.id
+                  }
+                  onPress={() => setDraft({ ...draft, defaultModel: modelRef(chosen.id, model.id) })}
                   disabled={busy}
                 />
               ))}

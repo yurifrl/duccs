@@ -1,9 +1,15 @@
 import type {
+  CustomAgent,
   DocumentEnvelope,
+  FoundProvider,
   Message,
+  Provider,
+  ProviderSourceInfo,
   RegisteredCapability,
   RegisteredTabType,
+  RegistryEntry,
   RoomLogSegmentHeader,
+  Settings,
 } from "@duck/contracts"
 
 /** The demo's home folder, so every path the fixture names is absolute (§7). */
@@ -1293,3 +1299,128 @@ export const MOCK_TAB_TYPES: RegisteredTabType[] = [
   { id: "markdown", title: "markdown", renderer: "markdown" },
   { id: "files", title: "files" },
 ]
+
+/**
+ * The providers the sample project runs on (§3): two the engine carries, the Claude plan, one that
+ * needs a key and one nothing downloaded yet. Every block of the providers page has data here, so the
+ * page can be read whole with no core behind it.
+ */
+export const MOCK_PROVIDERS: Provider[] = [
+  {
+    id: "claude",
+    name: "Claude",
+    driver: "claude-agent",
+    status: { state: "connected", line: "signed in on this machine" },
+    models: [
+      { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      { id: "claude-sonnet-5", name: "Claude Sonnet 5" },
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+    ],
+    version: { version: "2.4.1", installedBy: "the Claude Agent SDK" },
+    configSchema: {
+      type: "object",
+      properties: {
+        useContext: {
+          type: "boolean",
+          title: "Use my Claude Code setup",
+          description:
+            "Ducks load your CLAUDE.md, skills, agents, hooks and plugins from ~/.claude. Off, each turn sends a shorter prompt. Workspace files still load.",
+        },
+        contextTokens: {
+          type: "number",
+          title: "Context",
+          description: "How many tokens of a chat stay in the cache between turns.",
+        },
+      },
+    },
+  },
+  {
+    id: "omp",
+    name: "OhMyPi",
+    driver: "acp",
+    status: { state: "connected", line: "ACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acp" },
+    models: [
+      { id: "omp-code", name: "OMP Code" },
+      { id: "omp-chat", name: "OMP Chat" },
+    ],
+    version: { version: "0.9.5", installedBy: "you", available: "0.10.0" },
+    custom: true,
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    driver: "engine",
+    status: { state: "not-connected", line: "no key in the environment" },
+    models: [{ id: "qwen-3", name: "Qwen 3" }],
+  },
+  {
+    id: "gemini",
+    name: "Gemini",
+    driver: "engine",
+    status: { state: "not-downloaded", line: "not downloaded: run the install" },
+    models: [],
+  },
+]
+
+/** The sources behind them: the agent's own carries the verbs the page's lower blocks are drawn from. */
+export const MOCK_PROVIDER_SOURCES: ProviderSourceInfo[] = [
+  { id: "engine", providers: ["openrouter", "gemini"], verbs: [] },
+  { id: "claude", providers: ["claude"], verbs: [] },
+  { id: "acp", providers: ["omp"], verbs: ["scan", "registry", "restart", "checkUpdate"] },
+]
+
+/** What the agent source found on this computer: one it has added, one nobody added yet (§3). */
+export const MOCK_FOUND_PROVIDERS: FoundProvider[] = [
+  {
+    id: "omp",
+    name: "OhMyPi",
+    line: "ACP agent · /Users/you/.omp/plugins/node_modules/.bin/omp acp",
+  },
+  {
+    id: "hermes",
+    name: "Hermes",
+    line: "ACP agent · /Users/you/.local/bin/hermes acp",
+  },
+]
+
+/** The registry the agent source installs from (§3). */
+export const MOCK_REGISTRY_ENTRIES: RegistryEntry[] = [
+  {
+    id: "omp",
+    source: "acp",
+    name: "OhMyPi",
+    description: "A coding agent with plugins, sessions and its own tool set.",
+  },
+  {
+    id: "hermes",
+    source: "acp",
+    name: "Hermes",
+    description: "A small agent that answers from the files it is pointed at.",
+  },
+]
+
+/** The agent the dialog wrote last, as the sample settings document carries it (§3). */
+export const MOCK_CUSTOM_AGENTS: CustomAgent[] = [
+  {
+    id: "omp",
+    name: "OhMyPi",
+    command: "/Users/you/.omp/plugins/node_modules/.bin/omp",
+    args: ["acp"],
+    env: {},
+  },
+]
+
+/** The settings document the mock answers with, once its page asks (§11). */
+export const MOCK_SETTINGS: Settings = {
+  providers: {
+    claude: { hiddenModels: ["claude-opus-5-5"], env: { ANTHROPIC_LOG: "warn" }, enabled: true, config: {} },
+    omp: { hiddenModels: [], env: {}, enabled: true, config: {} },
+  },
+  defaultModel: { provider: "claude", model: "claude-haiku-5-5", thinking: "high" },
+  capabilityDefaults: {},
+  mcp: { servers: {} },
+  saveFolders: {},
+  definitionFolders: [],
+  customAgents: MOCK_CUSTOM_AGENTS,
+  localDetection: true,
+}
