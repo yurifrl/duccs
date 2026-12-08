@@ -31,6 +31,7 @@ import {
   MOCK_PATHS,
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
+  mockDuckSpec,
   segmentHeader,
 } from "./fixture"
 import type { Link, LinkState, Reply } from "./socket"
@@ -624,7 +625,26 @@ export function openMock(
         },
       }
     },
-    "market.inspect": () => unsourced("inspect"),
+    // A row of the fixture's own shelf can be looked at with no source behind it; a pasted address
+    // names something no fixture holds, so it keeps saying so (§9).
+    "market.inspect": (target) => {
+      const entry =
+        "entryId" in target
+          ? MOCK_MARKET_ENTRIES.find((row) => row.id === target.entryId)
+          : undefined
+      if (entry === undefined) return unsourced("inspect")
+      return {
+        ok: true,
+        payload: {
+          kind: entry.kind,
+          name: entry.name,
+          entryId: entry.id,
+          commit: entry.source.ref,
+          needs: [],
+          ...(entry.kind === "duck" ? { spec: mockDuckSpec(entry) } : {}),
+        },
+      }
+    },
     "market.install": () => unsourced("install"),
     "market.uninstall": () => unsourced("uninstall"),
     "market.update": () => unsourced("update"),

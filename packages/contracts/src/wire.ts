@@ -206,7 +206,7 @@ export interface CommandPayloads {
   "skill.list": Record<string, never>
   "market.list": z.infer<typeof MarketQuerySchema>
   /** What a link or a row would install, read from the fetched source (§9). */
-  "market.inspect": { source: string }
+  "market.inspect": z.infer<typeof MarketTargetSchema>
   "market.install": z.infer<typeof MarketTargetSchema>
   "market.uninstall": { entryId: string }
   "market.update": { entryId: string }
@@ -266,7 +266,7 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   "skill.create": z.object({ name: z.string().min(1), description: z.string() }),
   "skill.list": z.object({}),
   "market.list": MarketQuerySchema,
-  "market.inspect": z.object({ source: z.string().min(1) }),
+  "market.inspect": MarketTargetSchema,
   "market.install": MarketTargetSchema,
   "market.uninstall": z.object({ entryId: z.string().min(1) }),
   "market.update": z.object({ entryId: z.string().min(1) }),

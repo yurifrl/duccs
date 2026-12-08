@@ -42,6 +42,28 @@ export type DuckDraft = {
   limits: DuckLimits
 }
 
+/**
+ * What a sheet does with the duck it shows (§3, §9): edit it, where every field is writable and
+ * the footer saves a version, or look at one the marketplace offers, where the fields show the
+ * document as it stands and the footer adds it. One component holds both because both are one
+ * document; the union is what keeps an edit callback out of a sheet that must not take one.
+ */
+type SheetMode =
+  | {
+      readOnly?: false
+      /** The saved versions of this duck, newest first, for a rollback (§8). */
+      versions: readonly number[]
+      onChange: (patch: Partial<DuckDraft>) => void
+      onSave: () => void
+      onExport: () => void
+      onRollback: (version: number) => void
+    }
+  | {
+      readOnly: true
+      /** Adds the duck being looked at, in the marketplace's own word for it (§9). */
+      onAdd: () => void
+    }
+
 export type DuckSheetProps = {
   draft: DuckDraft
   /** The capabilities the host registered; the sheet hardcodes none of them (§3). */
@@ -52,11 +74,7 @@ export type DuckSheetProps = {
   tabTypes: readonly RegisteredTabType[]
   /** The providers and models the app knows, for the model picker (§3). */
   models: readonly { provider: string; models: string[] }[]
-  /** The saved versions of this duck, newest first, for a rollback (§8). */
-  versions: readonly number[]
   busy: boolean
-  onChange: (patch: Partial<DuckDraft>) => void
-  onSave: () => void
   onCancel: () => void
   /**
    * `sheet` slides over the channel it was opened from; `page` takes the whole main column, for
@@ -64,9 +82,7 @@ export type DuckSheetProps = {
    * card over the dimmed app, listing the sections and showing one at a time.
    */
   layout?: "sheet" | "page" | "dialog"
-  onExport: () => void
-  onRollback: (version: number) => void
-}
+} & SheetMode
 
 const TINTS: Tint[] = (Object.keys(TINT_COLORS) as Tint[]).filter((tint) => tint !== "you")
 
@@ -599,31 +615,35 @@ function SheetNav({
  * which capability config is open and which of its sections the dialog shows,
  * and every edit leaves through `onChange`.
  */
-export function DuckSheet({
-  draft,
-  capabilities,
-  skills,
-  tabTypes,
-  models,
-  versions,
-  busy,
-  onChange,
-  onSave,
-  onCancel,
-  layout = "sheet",
-  onExport,
-  onRollback,
-}: DuckSheetProps) {
+export function DuckSheet(props: DuckSheetProps) {
+  const { draft, capabilities, skills, tabTypes, models, busy: saving, onCancel, layout = "sheet" } = props
   const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
   /** The file types as typed, so a half-written list is not rewritten under the cursor. */
   const [typesText, setTypesText] = useState<string | undefined>(undefined)
   /** The section a dialog shows: the one picked in its list, or the first until one is. */
   const [shownId, setShownId] = useState<string | undefined>(undefined)
 
+  /**
+   * One document, read two ways (§3, §9): a look shows it before anything is added and offers an
+   * add; an edit takes the caller's handlers and writes through them. Named apart so neither mode
+   * can reach the handlers it does not have.
+   */
+  const looking = props.readOnly === true ? props : undefined
+  const editing = props.readOnly === true ? undefined : props
+  /** Where a field's edit leaves (§3). A look has no edit to take, so the one guard lives here. */
+  const onChange = (patch: Partial<DuckDraft>): void => {
+    editing?.onChange(patch)
+  }
+
   const tint = TINTS.find((value) => value === draft.color) ?? "duck"
   const colors = TINT_COLORS[tint]
   const wordCount = draft.instructions.split(/\s+/).filter(Boolean).length
-  const canSave = !busy && draft.name.trim().length > 0
+  const canSave = !saving && draft.name.trim().length > 0
+  /**
+   * Whether the controls refuse input. A look takes none, so it holds them the way a save in
+   * flight already does; the footer's own buttons go by `saving` alone, so a look can be left.
+   */
+  const busy = saving || looking !== undefined
 
   const registered = new Map(capabilities.map((capability) => [capability.id, capability]))
   const knownCapabilityIds = new Set(registered.keys())
@@ -1199,33 +1219,38 @@ export function DuckSheet({
         </>
       ),
     },
-    {
-      id: "versions",
-      body: (
-        <>
-          {versions.length === 0 ? (
-            <Text {...NOTE}>no version saved yet — every save writes one</Text>
-          ) : (
-            <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="saved versions">
-              {versions.map((version) => (
-                <Chip
-                  key={version}
-                  label={`v${version}`}
-                  name={`restore version ${version}`}
-                  selected={false}
-                  disabled={busy}
-                  onPress={() => onRollback(version)}
-                />
-              ))}
-            </View>
-          )}
-          <Text {...NOTE}>a rollback saves the older text as a new version; nothing is lost</Text>
-          <View>
-            <Button label="export duck" disabled={busy} onPress={onExport} />
-          </View>
-        </>
-      ),
-    },
+    // A look has nothing saved to restore and no file to export, so it shows no versions (§9).
+    ...(editing === undefined
+      ? []
+      : [
+          {
+            id: "versions",
+            body: (
+              <>
+                {editing.versions.length === 0 ? (
+                  <Text {...NOTE}>no version saved yet — every save writes one</Text>
+                ) : (
+                  <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="saved versions">
+                    {editing.versions.map((version) => (
+                      <Chip
+                        key={version}
+                        label={`v${version}`}
+                        name={`restore version ${version}`}
+                        selected={false}
+                        disabled={busy}
+                        onPress={() => editing.onRollback(version)}
+                      />
+                    ))}
+                  </View>
+                )}
+                <Text {...NOTE}>a rollback saves the older text as a new version; nothing is lost</Text>
+                <View>
+                  <Button label="export duck" disabled={busy} onPress={editing.onExport} />
+                </View>
+              </>
+            ),
+          },
+        ]),
   ]
 
   /** The section the dialog shows: the one picked by name, or the first. */
@@ -1295,15 +1320,17 @@ export function DuckSheet({
         >
           <View flexDirection="row" alignItems="center" gap={8}>
             <Text flex={1} {...KICKER}>
-              {draft.origin === "system"
-                ? `system duck · part of the app, always on, in every channel`
-                : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${draft.driver}`}
+              {looking !== undefined
+                ? draft.driver
+                : draft.origin === "system"
+                  ? `system duck · part of the app, always on, in every channel`
+                  : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${draft.driver}`}
             </Text>
             <View
               {...pressable(() => {
-                if (!busy) onCancel()
+                if (!saving) onCancel()
               }, page ? "close the duck and go back to the library" : "close the duck sheet")}
-              aria-disabled={busy}
+              aria-disabled={saving}
               width={22}
               height={22}
               alignItems="center"
@@ -1406,12 +1433,18 @@ export function DuckSheet({
           borderTopWidth={1}
           borderTopColor={palette.line}
         >
-          <Button label="save duck" primary disabled={!canSave} onPress={onSave} />
-          <Button label="cancel" disabled={busy} onPress={onCancel} />
+          {props.readOnly === true ? (
+            <Button label="add" primary disabled={saving} onPress={props.onAdd} />
+          ) : (
+            <Button label="save duck" primary disabled={!canSave} onPress={props.onSave} />
+          )}
+          <Button label="cancel" disabled={saving} onPress={onCancel} />
           <View flex={1} />
-          <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
-            {busy ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
-          </Text>
+          {props.readOnly === true ? null : (
+            <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
+              {saving ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
+            </Text>
+          )}
         </View>
       </View>
     </>

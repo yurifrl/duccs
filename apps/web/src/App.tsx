@@ -359,6 +359,13 @@ export function App() {
   const [marketEntries, setMarketEntries] = useState<readonly MarketEntry[]>([])
   const [marketError, setMarketError] = useState<string | undefined>(undefined)
   const [marketInspection, setMarketInspection] = useState<MarketInspection | undefined>(undefined)
+  /**
+   * The duck a look in the marketplace is showing (§9): the row it came from, its name, and the
+   * document the source sent. Nothing is saved until the person adds it.
+   */
+  const [look, setLook] = useState<
+    { entryId: string; name: string; spec: DuckSpec } | undefined
+  >(undefined)
   const [marketKind, setMarketKind] = useState<MarketListKind>("duck")
   const [workshop, setWorkshop] = useState<{ duckId: string } | undefined>(undefined)
   const [workshopResolved, setWorkshopResolved] = useState<ResolvedPrompt | undefined>(undefined)
@@ -649,6 +656,27 @@ export function App() {
         setMarketBusy(false)
         if (replied.ok) setMarketInspection(replied.payload)
         else setMarketError(replied.error.message)
+      })
+    },
+    [request],
+  )
+
+  /** A look at one catalog duck (§9): the marketplace's inspect, shown before anything is added. */
+  const handleMarketLook = useCallback(
+    (entryId: string) => {
+      setMarketError(undefined)
+      setMarketBusy(true)
+      void request("market.inspect", { entryId }).then((replied) => {
+        setMarketBusy(false)
+        if (!replied.ok) {
+          setMarketError(replied.error.message)
+          return
+        }
+        if (replied.payload.spec === undefined) {
+          setMarketError(`${replied.payload.name} came back without its definition`)
+          return
+        }
+        setLook({ entryId, name: replied.payload.name, spec: replied.payload.spec })
       })
     },
     [request],
@@ -949,6 +977,7 @@ export function App() {
             inspection={marketInspection}
             onList={handleMarketList}
             onInspect={handleMarketInspect}
+            onLook={handleMarketLook}
             onInstall={handleMarketInstall}
             onUninstall={handleMarketUninstall}
             onUpdate={handleMarketUpdate}
@@ -1274,6 +1303,25 @@ export function App() {
       />
 
       {sheet === undefined || section === "library" ? null : duckEditor("sheet")}
+
+      {/* A look at a catalog duck (§9): the sheet's own sections, showing what the source sent. */}
+      {look === undefined ? null : (
+        <DuckSheet
+          readOnly
+          layout="dialog"
+          draft={draftOf(look.spec)}
+          capabilities={capabilities}
+          skills={skills}
+          tabTypes={registeredTabs}
+          models={models}
+          busy={marketBusy}
+          onCancel={() => setLook(undefined)}
+          onAdd={() => {
+            setLook(undefined)
+            handleMarketInstall({ entryId: look.entryId })
+          }}
+        />
+      )}
 
       {workshop === undefined ? null : (
         <Workshop

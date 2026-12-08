@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { basename, extname } from "node:path"
 
-import type { MarketEntry, MarketEntryKind } from "@duck/contracts"
+import type { DuckSpec, MarketEntry, MarketEntryKind } from "@duck/contracts"
 import { z } from "zod"
 
 import type { InstallHost } from "../install"
@@ -29,6 +29,11 @@ export interface Definition {
   addOnFirstStart: boolean
   /** The name the host knows the installed thing by: a duck's id, a skill's folder. */
   installs: string
+  /**
+   * The document the definition installs, when its kind is one document a person can read: a
+   * duck's spec (§9). The marketplace shows it before anything is added.
+   */
+  spec?: DuckSpec
   install(host: InstallHost): Promise<void>
 }
 

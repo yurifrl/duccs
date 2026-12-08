@@ -24,6 +24,7 @@ export const duckReader: DefinitionReader = {
         tagline: file.row.tagline === "" ? spec.title : file.row.tagline,
         description: spec.description,
       },
+      spec,
       install: (host) => host.ducks.save(spec),
     }
   },

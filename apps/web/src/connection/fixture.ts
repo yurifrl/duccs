@@ -1,5 +1,6 @@
 import type {
   DocumentEnvelope,
+  DuckSpec,
   MarketEntry,
   Message,
   RegisteredCapability,
@@ -794,6 +795,39 @@ const CATALOG_MESSAGES: Message[] = [
 
 const ROSTER = ["duck", "syntax", "structures", "canvas", "watch", "docs", "explainer", "html"]
 
+/**
+ * The documentation duck's whole definition. It is named once because two things read it: the
+ * document the mock core starts with, and the row a marketplace look derives a duck from (§9).
+ */
+const DOCS_DUCK: DuckSpec = {
+  id: "docs",
+  name: "Docs Duck",
+  title: "documentation",
+  description:
+    "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
+  color: "#2f5d7c",
+  origin: "custom",
+  driver: "model",
+  instructions:
+    "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
+  replyStyle: "Quoted the passage, URL kept as the source.",
+  model: MODEL,
+  blind: false,
+  skills: [],
+  capabilities: [
+    {
+      id: "docs",
+      config: {
+        sources: ["https://go.dev/ref/spec#For_statements", "https://pkg.go.dev/bufio#Scanner"],
+      },
+    },
+  ],
+  caresAbout: [],
+  routines: [],
+  tabs: { names: {} },
+  limits: DUCK_LIMITS,
+}
+
 /** Every document the mock core starts with. */
 export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   {
@@ -940,34 +974,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "duck-spec",
     id: "duck-spec/docs",
     version: 1,
-    body: {
-      id: "docs",
-      name: "Docs Duck",
-      title: "documentation",
-      description:
-        "Reads the documentation URLs configured on it and quotes the exact passage in the chat — the link stays as the source line.",
-      color: "#2f5d7c",
-      origin: "custom",
-      driver: "model",
-      instructions:
-        "Quote the exact paragraph from the configured documentation URL, formatted, and keep the URL as the source line.",
-      replyStyle: "Quoted the passage, URL kept as the source.",
-      model: MODEL,
-      blind: false,
-      skills: [],
-      capabilities: [
-        {
-          id: "docs",
-          config: {
-            sources: ["https://go.dev/ref/spec#For_statements", "https://pkg.go.dev/bufio#Scanner"],
-          },
-        },
-      ],
-      caresAbout: [],
-      routines: [],
-      tabs: { names: {} },
-      limits: DUCK_LIMITS,
-    },
+    body: DOCS_DUCK,
   },
   {
     kind: "duck-spec",
@@ -1454,3 +1461,19 @@ export const MOCK_MARKET_ENTRIES: MarketEntry[] = [
     tier: "verified",
   },
 ]
+
+/**
+ * The document a look at a sample row shows (§9). No core is behind this page, so the row supplies
+ * the duck's identity and the fixture's own documentation duck lends the shape around it.
+ */
+export function mockDuckSpec(entry: MarketEntry): DuckSpec {
+  return {
+    ...DOCS_DUCK,
+    id: entry.id,
+    name: entry.name,
+    title: entry.tagline,
+    description: entry.description,
+    origin: "installed",
+    instructions: `You are ${entry.name}. ${entry.description}\n\n${DOCS_DUCK.instructions}`,
+  }
+}

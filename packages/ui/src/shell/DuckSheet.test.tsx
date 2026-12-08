@@ -65,6 +65,15 @@ function render(node: ReactNode): string {
 /** Where a dialog's section list names a section; the cards themselves carry no such label. */
 const listed = (name: string): string => `aria-label="${name}"`
 
+/**
+ * The element a label names, from the tag that opens it: what its attributes say, so a test reads
+ * the control the person sees rather than the component that drew it.
+ */
+function fieldOf(markup: string, name: string): string {
+  const at = markup.indexOf(listed(name))
+  return markup.slice(markup.lastIndexOf("<", at), markup.indexOf(">", at))
+}
+
 describe("the duck sheet's dialog", () => {
   test("it is a dialog whose list names every section, in the sheet's order", () => {
     const markup = render(<DuckSheet {...props} layout="dialog" />)
@@ -94,5 +103,46 @@ describe("the duck sheet's dialog", () => {
     expect(markup).toContain("a limit bounds a loop; it grants nothing")
     expect(markup).not.toContain(listed("sheet sections"))
     expect(markup).not.toContain(listed("identity"))
+  })
+})
+
+/** The same duck, as the marketplace looks at it before anything is added (§9). */
+const look: DuckSheetProps = {
+  readOnly: true,
+  draft,
+  capabilities: [],
+  skills: [],
+  tabTypes: [],
+  models: [],
+  busy: false,
+  onCancel: () => {},
+  onAdd: () => {},
+}
+
+describe("the duck sheet as a look", () => {
+  test("offers the add in place of the save, and nothing to restore", () => {
+    const markup = render(<DuckSheet {...look} layout="dialog" />)
+
+    expect(markup).toContain(">add<")
+    expect(markup).toContain(">cancel<")
+    expect(markup).not.toContain("save duck")
+    expect(markup).not.toContain("save writes a new version")
+    expect(markup).not.toContain(listed("versions"))
+    expect(markup).not.toContain("export duck")
+  })
+
+  test("shows each field as it stands and refuses to change it", () => {
+    const markup = render(<DuckSheet {...look} />)
+
+    expect(markup).toContain("Explain one grammar move per message.")
+    expect(fieldOf(markup, "duck name")).toContain("disabled")
+    expect(fieldOf(markup, "duck instructions")).toContain("disabled")
+  })
+
+  test("does not call a duck it has not added installed", () => {
+    const markup = render(<DuckSheet {...look} layout="dialog" />)
+
+    expect(markup).not.toContain("installed duck")
+    expect(markup).toContain("model")
   })
 })

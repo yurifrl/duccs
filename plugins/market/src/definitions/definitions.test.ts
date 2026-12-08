@@ -108,4 +108,16 @@ describe("a marketplace that is a set of folders (§9)", () => {
     expect(DuckSpecSchema.parse(savedDucks[0]).id).toBe("tracer")
     expect(await source.list({ kind: "skill" })).toEqual([])
   })
+
+  test("looking at a duck here carries the whole document it would add", async () => {
+    const folder = made.folder({ "tracer.yml": "name: Tracer\ninstructions: Trace.\n" })
+    const { host } = made.host()
+    const source = createFolderSource({ id: "folders", folders: () => [folder], host })
+
+    const inspection = await source.inspect({ entryId: "tracer" })
+
+    expect(inspection.kind).toBe("duck")
+    expect(inspection.spec?.id).toBe("tracer")
+    expect(inspection.spec?.instructions).toBe("Trace.")
+  })
 })

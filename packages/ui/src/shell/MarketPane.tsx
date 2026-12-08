@@ -22,6 +22,8 @@ export type MarketPaneProps = {
   inspection: MarketInspection | undefined
   onList: (query: MarketQuery) => void
   onInspect: (source: string) => void
+  /** Opens a look at one catalog duck, before anything is added (§9). */
+  onLook: (entryId: string) => void
   onInstall: (target: MarketTarget) => void
   onUninstall: (entryId: string) => void
   onUpdate: (entryId: string) => void
@@ -257,6 +259,7 @@ export function MarketPane({
   error,
   inspection,
   onList,
+  onLook,
   onInspect,
   onInstall,
   onUninstall,
@@ -327,19 +330,31 @@ export function MarketPane({
       borderBottomWidth={1}
       borderBottomColor={palette.line}
     >
-      {entry.kind === "duck" ? <Avatar name={entry.name} tint="duck" /> : null}
-      <View flex={1} minWidth={0}>
-        <View flexDirection="row" alignItems="center" gap={6}>
-          <Text {...NAME} {...ELLIPSIS} flexShrink={1}>
-            {entry.name}
+      <View
+        {...(entry.kind === "duck"
+          ? { ...pressable(() => onLook(entry.id), `look at ${entry.name}`), "aria-disabled": busy }
+          : {})}
+        flexDirection="row"
+        alignItems="center"
+        gap={12}
+        minWidth={0}
+        flex={1}
+        opacity={entry.kind === "duck" && busy ? 0.5 : 1}
+      >
+        {entry.kind === "duck" ? <Avatar name={entry.name} tint="duck" /> : null}
+        <View flex={1} minWidth={0}>
+          <View flexDirection="row" alignItems="center" gap={6}>
+            <Text {...NAME} {...ELLIPSIS} flexShrink={1}>
+              {entry.name}
+            </Text>
+            {entry.tier === "verified" ? (
+              <Chip label="verified" color={palette.infoFg} background={palette.infoBg} border={palette.infoLine} />
+            ) : null}
+          </View>
+          <Text {...DIM} {...ELLIPSIS} marginTop={2}>
+            {entry.description === "" ? entry.tagline : entry.description}
           </Text>
-          {entry.tier === "verified" ? (
-            <Chip label="verified" color={palette.infoFg} background={palette.infoBg} border={palette.infoLine} />
-          ) : null}
         </View>
-        <Text {...DIM} {...ELLIPSIS} marginTop={2}>
-          {entry.description === "" ? entry.tagline : entry.description}
-        </Text>
       </View>
       {added(entry) ? (
         <Verb text="update" label={`update ${entry.name}`} onPress={() => onUpdate(entry.id)} disabled={busy} />
@@ -510,12 +525,31 @@ export function MarketPane({
                 paddingBottom={13}
               >
                 <View flexDirection="row" alignItems="flex-start" justifyContent="space-between" gap={8}>
-                  {entry.kind === "duck" ? <Avatar name={entry.name} tint="duck" /> : <View />}
+                  {entry.kind === "duck" ? (
+                    <View
+                      {...pressable(() => onLook(entry.id), `look at ${entry.name}`)}
+                      aria-disabled={busy}
+                      opacity={busy ? 0.5 : 1}
+                    >
+                      <Avatar name={entry.name} tint="duck" />
+                    </View>
+                  ) : (
+                    <View />
+                  )}
                   <AddButton name={entry.name} added={false} busy={busy} onAdd={() => onInstall({ entryId: entry.id })} />
                 </View>
-                <Text {...NAME} fontSize={13.5} marginTop={3}>
-                  {entry.name}
-                </Text>
+                <View
+                  {...(entry.kind === "duck"
+                    ? { ...pressable(() => onLook(entry.id), `look at ${entry.name}`), "aria-disabled": busy }
+                    : {})}
+                  alignSelf="flex-start"
+                  marginTop={3}
+                  opacity={entry.kind === "duck" && busy ? 0.5 : 1}
+                >
+                  <Text {...NAME} fontSize={13.5}>
+                    {entry.name}
+                  </Text>
+                </View>
                 {entry.author === "" ? null : (
                   <Text fontSize={10.5} lineHeight="14px" color={palette.faint}>
                     by {entry.author}

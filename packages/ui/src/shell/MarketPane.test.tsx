@@ -49,6 +49,7 @@ function pane(
       error={undefined}
       inspection={undefined}
       onList={() => undefined}
+      onLook={() => undefined}
       onInspect={() => undefined}
       onInstall={() => undefined}
       onUninstall={() => undefined}
@@ -91,5 +92,13 @@ describe("the marketplace pane", () => {
     expect(html).toContain("Atlas")
     expect(html).toContain("Cinder")
     expect(html).not.toContain("Beacon")
+  })
+
+  test("a duck's name opens its document, and a skill's does not", () => {
+    const ducks = pane("duck")
+    expect(ducks).toContain('aria-label="look at Atlas"')
+    expect(ducks).toContain('aria-label="look at Beacon"')
+
+    expect(pane("skill")).not.toContain("look at ")
   })
 })

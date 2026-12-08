@@ -91,6 +91,44 @@ describe("installing a duck (§9)", () => {
   })
 })
 
+describe("looking at one entry before it is added (§9)", () => {
+  test("a duck entry's inspection carries the document it would land as", async () => {
+    const { dir, commit } = fx.repo({ "quack.json": JSON.stringify(duckSpec("quack", "Quack")) })
+    const project = fx.project([
+      entry({ id: "quack", kind: "duck", source: { git: dir, ref: commit } }),
+    ])
+
+    const inspection = await createCatalogSource(project.options).inspect({ entryId: "quack" })
+
+    expect(inspection.kind).toBe("duck")
+    expect(inspection.spec?.id).toBe("quack")
+    expect(inspection.spec?.name).toBe("Quack")
+  })
+
+  test("a skill entry's inspection carries no document", async () => {
+    const { dir, commit } = fx.repo(skillFiles("duck-notes"))
+    const project = fx.project([
+      entry({ id: "duck-notes", kind: "skill", source: { git: dir, ref: commit } }),
+    ])
+
+    const inspection = await createCatalogSource(project.options).inspect({ entryId: "duck-notes" })
+
+    expect(inspection.kind).toBe("skill")
+    expect(inspection.spec).toBeUndefined()
+  })
+
+  test("a duck whose document does not read fails the inspection the way any invalid source does", async () => {
+    const { dir, commit } = fx.repo({ "quack.json": "not json" })
+    const project = fx.project([
+      entry({ id: "quack", kind: "duck", source: { git: dir, ref: commit } }),
+    ])
+
+    await expect(createCatalogSource(project.options).inspect({ entryId: "quack" })).rejects.toThrow(
+      "holds no duck spec",
+    )
+  })
+})
+
 describe("installing from a pasted address (§9)", () => {
   test("picks the kind from the tree and pins the commit it fetched", async () => {
     const { dir, commit } = fx.repo(skillFiles("duck-notes"))
