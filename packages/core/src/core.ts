@@ -18,6 +18,7 @@ import {
   type PluginCommandName,
   type PluginViewRef,
   type ProjectPaths,
+  type ProviderSource,
   REACTION_RECORD_TTL_DAYS,
   type RegisteredCapability,
   type RegisteredTabType,
@@ -60,9 +61,15 @@ import { createToolPipeline } from "./ducks/tool-pipeline"
 import { createWaitTable } from "./engine/waits"
 import { readWatchedFile, writeWatchedFile } from "./files"
 import { createHookBus, type HookBus } from "./hooks/bus"
-import { createLogger, type Logger } from "./log"
+import { createLogger, describeError, type Logger } from "./log"
 import { createPluginHost, type LoadReport, type PluginHost } from "./plugins/host"
-import { createTableSet, type RegistrationTables } from "./plugins/registrations"
+import {
+  checkRegistrations,
+  commitTables,
+  createTableSet,
+  emptyIds,
+  type RegistrationTables,
+} from "./plugins/registrations"
 import { openRoomLog, type RoomLog } from "./rooms/log"
 import { openReactionStore, type ReactionStore } from "./rooms/reactions"
 import { openRoomStore, type RoomStore } from "./rooms/rooms"
@@ -73,6 +80,7 @@ import {
 } from "@duck/contracts/settings-file"
 
 import { openMarket } from "./market/dispatch"
+import { openProviders } from "./providers/dispatch"
 import { openSurfaceStore } from "./rooms/surfaces"
 import { openWatchStore, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
@@ -129,6 +137,11 @@ export interface CoreOptions {
   /** The build's version; the plugin host refuses a plugin that needs another (§2). */
   appVersion: string
   settings?: Settings
+  /**
+   * The sources the composition root builds itself, before any plugin loads (§2, §3): the engine's
+   * own model catalog is one. A plugin may not take the same source id.
+   */
+  providers?: readonly ProviderSource[]
   /** Where installed plugins live; `<data>/plugins` by default (§2). */
   installedPluginsDir?: string
   /** The repo's own `plugins/` folder, when the caller has one (§2). */
@@ -173,6 +186,21 @@ export interface Core {
   /** Startup recovery on the engine, and the waits whose deadline passed (§5). */
   resume(): Promise<void>
   close(): void
+}
+
+/**
+ * Puts the provider sources the composition root builds into the host's own table before any plugin
+ * loads (§2, §3): the checks a plugin's registrations pass, so a duplicate id is refused the same way
+ * and one table answers every provider question. The ids are nobody's to drop, so they go unrecorded.
+ */
+function seedProviders(tables: RegistrationTables, sources: readonly ProviderSource[]): void {
+  if (sources.length === 0) return
+  const registrations = { providers: [...sources] }
+  const refused = checkRegistrations(registrations, tables)
+  if (refused !== undefined) {
+    throw new Error(`a provider source the app registers was refused: ${refused}`)
+  }
+  commitTables(registrations, tables, emptyIds())
 }
 
 export async function createCore(options: CoreOptions): Promise<Core> {
@@ -230,6 +258,18 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const clock: TurnClock = createTurnClock()
     const reactions = openReactionStore({ host, now })
     const tables: RegistrationTables = createTableSet()
+    // The sources the composition root builds go in before any plugin loads, so a turn resolves
+    // against them from the first one, through the same checks a plugin's rows pass (§2, §3).
+    seedProviders(tables, options.providers ?? [])
+
+    const providers = openProviders({
+      sources: () => Object.values(tables.providers),
+      report: (sourceId, error) =>
+        log.warn("providers", "a provider source could not answer", {
+          id: sourceId,
+          error: describeError(error),
+        }),
+    })
     const market = openMarket({
       sources: () => Object.values(tables.marketSources),
       report: (sourceId, error) =>
@@ -242,7 +282,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tabTypes: tables.tabTypes,
       tabName: (duckId, type) => tabTitle(duckId, type),
     })
-    const catalog: DuckCatalog = { capabilities: tables.capabilities, drivers: tables.drivers }
+    const catalog: DuckCatalog = {
+      capabilities: tables.capabilities,
+      drivers: tables.drivers,
+      providers: tables.providers,
+    }
 
     const pipeline = createToolPipeline({
       engine,
@@ -929,12 +973,32 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return null
       })
 
-      commands.on("models.list", async () => {
-        if (options.settings?.providers) {
-          return { providers: options.settings.providers.map((p) => ({ id: p.id, models: [] })) }
-        }
-        return { providers: [] }
+      commands.on("providers.list", async () => ({ providers: await providers.list() }))
+
+      commands.on("providers.scan", async () => ({ providers: await providers.scan() }))
+
+      commands.on("providers.registry.search", async (payload) => ({
+        entries: await providers.registrySearch(payload.query),
+      }))
+
+      commands.on("providers.registry.install", async (payload) => {
+        await providers.registryInstall(payload.source, payload.entryId)
+        return null
       })
+
+      commands.on("providers.registry.remove", async (payload) => {
+        await providers.registryRemove(payload.source, payload.entryId)
+        return null
+      })
+
+      commands.on("providers.restart", async (payload) => {
+        await providers.restart(payload.providerId)
+        return null
+      })
+
+      commands.on("providers.checkUpdate", async (payload) =>
+        providers.checkUpdate(payload.providerId),
+      )
 
       commands.on("file.read", async (payload) => {
         return readWatchedFile(payload.path, await watchedRules(), paths.dataDir)

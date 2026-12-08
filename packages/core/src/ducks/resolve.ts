@@ -1,18 +1,21 @@
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
-import type {
-  Capability,
-  DuckDriver,
-  DuckMemory,
-  DuckSpec,
-  ModelRef,
-  ProjectPaths,
-  PromptSection,
-  ResolvedSection,
-  Tool,
+import {
+  MODEL_DRIVER_ID,
+  type Capability,
+  type DuckDriver,
+  type DuckMemory,
+  type DuckSpec,
+  type ModelRef,
+  type ProjectPaths,
+  type PromptSection,
+  type ProviderSource,
+  type ResolvedSection,
+  type Tool,
 } from "@duck/contracts"
 
+import { listProviders } from "../providers/dispatch"
 import { type BuiltSection, buildSections, joinSections } from "./prompt"
 import { readSkillIndex } from "./skills"
 
@@ -27,6 +30,8 @@ import { readSkillIndex } from "./skills"
 export interface DuckCatalog {
   capabilities: Readonly<Record<string, Capability>>
   drivers: Readonly<Record<string, DuckDriver>>
+  /** Where the providers come from: the duck's model names one, and it names the driver (§2, §3). */
+  providers: Readonly<Record<string, ProviderSource>>
 }
 
 export interface ResolvedDuck {
@@ -37,8 +42,9 @@ export interface ResolvedDuck {
   tools: Tool[]
   /** Which capability granted each tool, by tool name, for the workshop (§5, §8). */
   toolSources: Record<string, string>
-  model: ModelRef
-  /** `"model"` runs in the engine; a code driver returns its parts here (§3). */
+  /** The model the duck runs; absent for a code duck, which calls none (§3). */
+  model: ModelRef | undefined
+  /** `"model"` runs in the engine; a driver a plugin registered runs the turn here (§3). */
   driver: "model" | DuckDriver
   conversationId: string
   /** The folders a duck may reach, mount path to absolute folder (§7). */
@@ -79,9 +85,6 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
     options.addSections === undefined ? sections : await options.addSections(sections)
 
   const model = modelFor(spec.model, options.defaultModel)
-  if (model === undefined) {
-    throw new Error(`duck "${spec.id}" names no model and the app default model is unset`)
-  }
 
   const mounts = mountsFor(spec, options)
   ensureMountDirs(mounts)
@@ -93,7 +96,7 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
     tools: toolsOf(grants.map((grant) => grant.capability)),
     toolSources: sourcesOf(grants),
     model,
-    driver: driverFor(spec, options.catalog),
+    driver: await driverFor(spec, model, options.catalog),
     conversationId: conversationFor(options.roomId, spec.id),
     mounts,
   }
@@ -145,11 +148,35 @@ function modelFor(own: ModelRef | undefined, fallback: ModelRef | undefined): Mo
   return thinking === undefined ? base : { ...base, thinking }
 }
 
-function driverFor(spec: DuckSpec, catalog: DuckCatalog): "model" | DuckDriver {
-  if (spec.driver === "model") return "model"
-  const driver = catalog.drivers[spec.driver]
+/**
+ * Which loop runs a duck (§3): a duck that is code names its own driver, and every other duck runs on
+ * the driver of the provider its model names. A provider no source lists is refused by name, as a
+ * driver nobody registered is, so a turn that cannot run says why in one line instead of landing on
+ * the engine with a model it cannot serve.
+ */
+async function driverFor(
+  spec: DuckSpec,
+  model: ModelRef | undefined,
+  catalog: DuckCatalog,
+): Promise<"model" | DuckDriver> {
+  if (spec.driver !== undefined) return registered(`duck "${spec.id}"`, spec.driver, catalog)
+  if (model === undefined) {
+    throw new Error(`duck "${spec.id}" names no model and the app default model is unset`)
+  }
+  const listed = await listProviders(Object.values(catalog.providers))
+  const provider = listed.find((row) => row.id === model.provider)
+  if (provider === undefined) {
+    throw new Error(`duck "${spec.id}" names provider "${model.provider}", which no source lists`)
+  }
+  return registered(`provider "${provider.id}"`, provider.driver, catalog)
+}
+
+function registered(owner: string, driverId: string, catalog: DuckCatalog): "model" | DuckDriver {
+  // The engine's loop is built in, so no table holds it and no plugin can take it away.
+  if (driverId === MODEL_DRIVER_ID) return MODEL_DRIVER_ID
+  const driver = catalog.drivers[driverId]
   if (driver === undefined) {
-    throw new Error(`duck "${spec.id}" runs driver "${spec.driver}", which no plugin registered`)
+    throw new Error(`${owner} runs driver "${driverId}", which no plugin registered`)
   }
   return driver
 }

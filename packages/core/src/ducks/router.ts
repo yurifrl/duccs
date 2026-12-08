@@ -121,11 +121,9 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
   }
 }
 
-/** True for the code duck that draws edit cards: it holds `files.watch` and no model runs it (§4). */
+/** True for the code duck that draws edit cards: it names its own driver, holds `files.watch`, and no model runs it (§4). */
 export function drawsFileCards(spec: DuckSpec): boolean {
-  return (
-    spec.driver !== "model" && spec.capabilities.some((grant) => grant.id === "files.watch")
-  )
+  return spec.driver !== undefined && spec.capabilities.some((grant) => grant.id === "files.watch")
 }
 
 /** Why the router chose one duck, in the words the reaction record shows (§8). */

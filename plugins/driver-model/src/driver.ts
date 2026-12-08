@@ -1,4 +1,10 @@
-import { type CoreServices, type DuckDriver, type MessagePart, partsOf } from "@duck/contracts"
+import {
+  type CoreServices,
+  type DuckDriver,
+  MODEL_DRIVER_ID,
+  type MessagePart,
+  partsOf,
+} from "@duck/contracts"
 
 /**
  * The model driver (§3, step 5): the core resolves the prompt, the tools, the model and the
@@ -7,7 +13,7 @@ import { type CoreServices, type DuckDriver, type MessagePart, partsOf } from "@
  */
 export function createModelDriver(services: CoreServices): DuckDriver {
   return {
-    id: "model",
+    id: MODEL_DRIVER_ID,
     async run(input): Promise<MessagePart[]> {
       return partsOf(await services.turns.run(input))
     },

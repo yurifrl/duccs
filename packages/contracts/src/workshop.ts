@@ -69,7 +69,8 @@ export const ResolvedPromptSchema = z.object({
   sections: z.array(ResolvedSectionSchema),
   tools: z.array(ResolvedToolSchema),
   input: ResolvedInputSchema,
-  model: ModelRefSchema,
+  /** The model the duck runs; absent for a code duck, which calls none (§3, §8). */
+  model: ModelRefSchema.optional(),
   estimate: z.object({
     tokens: z.number().int().nonnegative(),
     costUsd: z.number().nonnegative(),

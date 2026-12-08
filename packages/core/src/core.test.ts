@@ -2,13 +2,21 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { COMMAND_NAMES, type Message, type Settings } from "@duck/contracts"
+
+import {
+  COMMAND_NAMES,
+  type Message,
+  type Provider,
+  type ProviderSource,
+  type Settings,
+} from "@duck/contracts"
 import { createCore } from "./core"
 import { conversationFor } from "./ducks/resolve"
 import { StorageLockError } from "./storage/lock"
 import { resolvePaths } from "./storage/paths"
 import {
   duckSpec,
+  engineSource,
   fakePages,
   quietLogger,
   type ScriptedEngine,
@@ -59,16 +67,36 @@ interface CoreForOptions {
   engine?: ScriptedEngine
   /** Turns on the repo's own plugins, for a turn that needs a capability. */
   bundled?: boolean
+  /** Sources the composition root would build, which the core seeds before any plugin loads. */
+  providers?: readonly ProviderSource[]
 }
 
 /** The settings a test runs with: one default model, so a model duck resolves (§3, §11). */
 const SETTINGS: Settings = {
-  providers: [{ id: "faux", hasKey: false }],
+  providers: {},
   defaultModel: { provider: "faux", model: "faux-1" },
   capabilityDefaults: {},
   mcp: { servers: {} },
   saveFolders: {},
   definitionFolders: [],
+}
+
+/** One provider source, as a plugin registers one: a provider and the driver a turn on it runs (§3). */
+function providerSource(): ProviderSource {
+  return {
+    id: "test-source",
+    async list() {
+      return [
+        {
+          id: "claude",
+          name: "Claude",
+          driver: "claude-agent",
+          status: { state: "connected", line: "signed in" },
+          models: [{ id: "claude-sonnet-5", name: "Claude Sonnet" }],
+        },
+      ]
+    },
+  }
 }
 
 async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
@@ -83,6 +111,7 @@ async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
     token: "minted-at-launch",
     pages: fakePages(),
     settings: SETTINGS,
+    providers: options.providers ?? [engineSource(["faux"])],
     appVersion: "0.0.0",
     ...(options.bundled === true
       ? { bundledPluginsDir: join(import.meta.dir, "..", "..", "..", "plugins") }
@@ -470,7 +499,6 @@ describe("core", () => {
       duckSpec({
         id: "loop",
         name: "Loop Duck",
-        driver: "model",
         capabilities: [{ id: "blocks", config: {} }],
       }),
     )
@@ -727,7 +755,7 @@ describe("core", () => {
       const core = await coreFor(project())
 
       const newSettings: Settings = {
-        providers: [{ id: "test-p", hasKey: false }],
+        providers: {},
         defaultModel: { provider: "test-p", model: "test-m" },
         capabilityDefaults: {},
         mcp: { servers: {} },
@@ -748,14 +776,35 @@ describe("core", () => {
       expect(getResult.payload).toMatchObject(newSettings)
     })
 
-    test("models.list returns providers from settings", async () => {
-      const core = await coreFor(project())
+    test("providers.list answers what the sources offer (§3)", async () => {
+      const core = await coreFor(project(), { providers: [providerSource()] })
 
-      const answer = await core.commands.handle("models.list", {}, STUB_CLIENT)
+      const answer = await core.commands.handle("providers.list", {}, STUB_CLIENT)
       expect(answer.handled).toBe(true)
-      const result = answer.payload as { providers: { id: string; models: unknown[] }[] }
-      expect(result.providers.length).toBeGreaterThanOrEqual(1)
-      expect(result.providers[0]).toMatchObject({ id: "faux", models: [] })
+      const result = answer.payload as { providers: Provider[] }
+      expect(result.providers.map((provider) => provider.id)).toEqual(["claude"])
+      expect(result.providers[0]?.driver).toBe("claude-agent")
+    })
+
+    test("a plugin's provider source comes and goes with it, and the composition root's stays (§3)", async () => {
+      const core = await coreFor(project(), { bundled: true, providers: [providerSource()] })
+      await core.load()
+
+      // One table, written by the plugin host: the seeded source and the one `driver-claude` registers.
+      expect(Object.keys(core.plugins.registrations().providers).sort()).toEqual([
+        "claude",
+        "test-source",
+      ])
+      const listed = await core.commands.handle("providers.list", {}, STUB_CLIENT)
+      expect((listed.payload as { providers: Provider[] }).providers.map((row) => row.id)).toContain(
+        "claude",
+      )
+
+      core.plugins.unloadAll()
+
+      // Unloading takes only what the plugin registered; the composition root's own source is nobody's
+      // to drop, and a duck still resolves its engine provider after it (§2, §3).
+      expect(Object.keys(core.plugins.registrations().providers)).toEqual(["test-source"])
     })
 
     test("file.write and file.read round-trip a file the room watches (§10)", async () => {

@@ -19,7 +19,6 @@ export function siteDuck(config: unknown): DocumentWrite {
       description: "",
       color: "#2e6a4e",
       origin: "custom",
-      driver: "model",
       instructions: "",
       blind: false,
       skills: [],

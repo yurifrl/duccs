@@ -27,7 +27,6 @@ function duckSpec(routines: Routine[]): DuckSpec {
     description: "Keeps the hall tidy.",
     color: "#c0ffee",
     origin: "custom",
-    driver: "model",
     instructions: "Keep the hall tidy.",
     blind: false,
     skills: [],

@@ -14,7 +14,6 @@ const spec = (id: string, name: string): DocumentWrite => ({
     description: "",
     color: "#fff",
     origin: "system",
-    driver: "model",
     instructions: "You answer.",
     blind: false,
     skills: [],
