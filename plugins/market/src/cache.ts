@@ -30,6 +30,12 @@ export interface FetchOptions {
    * that is the only place an update can appear (§9).
    */
   refresh?: boolean
+
+  /**
+   * How long one `git` call may take before it is killed, in ms. The contract's limit
+   * is the default; a test names its own so the bound is reached in a blink (§9).
+   */
+  timeoutMs?: number
 }
 
 const CACHE_DIR = "src"
@@ -73,9 +79,10 @@ export async function fetchTree(
 
   rmSync(cache, { recursive: true, force: true })
   mkdirSync(cache, { recursive: true })
-  await run(["clone", "--quiet", "--no-tags", "--", source.git, repo])
-  await run(["checkout", "--quiet", source.ref], repo)
-  const commit = await run(["rev-parse", "HEAD"], repo)
+  const limit = options.timeoutMs ?? GIT_FETCH_TIMEOUT_MS
+  await run(["clone", "--quiet", "--no-tags", "--", source.git, repo], undefined, limit)
+  await run(["checkout", "--quiet", source.ref], repo, limit)
+  const commit = await run(["rev-parse", "HEAD"], repo, limit)
   writeFileSync(stamp, commit)
   return { root: repo, commit }
 }
@@ -174,42 +181,50 @@ export function insideTree(repo: string, path: string | undefined): string {
 /**
  * One `git` run, waited on rather than blocked on: the core keeps answering while a source
  * clones, and one that stops answering is killed at the fetch limit instead of holding the
- * install open forever (§9).
+ * install open forever (§9). The run gets a process group of its own so the kill reaches what
+ * git started as well as git, and the limit settles the wait even if a killed helper's pipes
+ * stay open (§9).
  */
-function run(args: readonly string[], cwd?: string): Promise<string> {
-  const { promise, resolve, reject } = Promise.withResolvers<string>()
+async function run(args: readonly string[], cwd: string | undefined, limitMs: number): Promise<string> {
   const child = spawn("git", [...args], {
     cwd,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
   })
   let stdout = ""
   let stderr = ""
-  let timedOut = false
-  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-    stdout += chunk
+  child.stdout?.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString()
   })
-  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-    stderr += chunk
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString()
   })
-  const killer = setTimeout(() => {
-    timedOut = true
-    child.kill("SIGKILL")
-  }, GIT_FETCH_TIMEOUT_MS)
-  child.on("error", (error) => {
-    clearTimeout(killer)
-    reject(error)
-  })
-  child.on("close", (code) => {
-    clearTimeout(killer)
-    if (code === 0) {
-      resolve(stdout.trim())
-      return
+
+  // The end of the run as one value: an exit code, a spawn that never started, or the limit.
+  const ended = Promise.withResolvers<{ code: number | null } | { error: Error }>()
+  child.on("close", (code) => ended.resolve({ code }))
+  child.on("error", (error) => ended.resolve({ error }))
+
+  const deadline = Promise.withResolvers<"timeout">()
+  const timer = setTimeout(() => {
+    try {
+      if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL")
+    } catch {
+      // Its group is already gone, so signal git itself and let the wait end.
+      child.kill("SIGKILL")
     }
-    const reason = timedOut
-      ? `no answer within ${GIT_FETCH_TIMEOUT_MS} ms`
-      : ((stderr.trim().split("\n").at(-1) ?? `git exited ${code}`) as string)
-    reject(new Error(`git ${args[0]} failed: ${reason}`))
-  })
-  return promise
+    deadline.resolve("timeout")
+  }, limitMs)
+
+  // A timer that outlived its call would signal a pid the OS has since given to someone else,
+  // so it is cleared on every way out of the wait, not only the happy one.
+  const end = await Promise.race([ended.promise, deadline.promise]).finally(() => clearTimeout(timer))
+  if (end === "timeout") throw new Error(`git ${args[0]} failed: no answer within ${limitMs} ms`)
+  if ("error" in end) throw new Error(`git ${args[0]} failed: ${end.error.message}`)
+  if (end.code !== 0) {
+    const reason = stderr.trim().split("\n").at(-1) ?? `git exited ${end.code}`
+    throw new Error(`git ${args[0]} failed: ${reason}`)
+  }
+  return stdout.trim()
 }
