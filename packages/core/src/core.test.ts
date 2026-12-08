@@ -5,6 +5,9 @@ import { join } from "node:path"
 
 import {
   COMMAND_NAMES,
+  EVENT_PAYLOAD_SCHEMAS,
+  type EventName,
+  type EventPayloads,
   type Message,
   type Provider,
   type ProviderSource,
@@ -31,6 +34,15 @@ import {
 
 /** What a command handler is handed; these tests ask the table directly. */
 const STUB_CLIENT = { id: "test", send: () => {}, snapshot: async () => {} }
+
+/** An event frame's payload, validated against the contract the core and the client share (§11). */
+function payloadOf<T extends EventName>(
+  frame: { type: string; payload?: unknown } | undefined,
+  type: T,
+): EventPayloads[T] {
+  expect(frame?.type).toBe(type)
+  return EVENT_PAYLOAD_SCHEMAS[type].parse(frame?.payload)
+}
 
 const folders: TempProject[] = []
 const cores: { close: () => void }[] = []
@@ -151,6 +163,46 @@ describe("core", () => {
     expect(patch?.type).toBe("patch")
     const changes = (patch?.payload as { changes: { kind: string; id: string }[] }).changes
     expect(changes).toContainEqual(expect.objectContaining({ kind: "room", id: room.id }))
+  })
+
+  test("a connection that opens a room is handed that room's documents, and its writes arrive", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const room = await core.rooms.create({ name: "the room" })
+    const socket = testSocket()
+    const client = core.clients.attach(socket)
+    client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    client.receive(
+      JSON.stringify({ v: 1, id: "open_1", type: "room.open", payload: { roomId: room.id } }),
+    )
+    await waitFor(
+      () => socket.frames.filter((frame) => frame.type === "snapshot").length === 2,
+      "the room's snapshot",
+    )
+
+    const opened = socket.frames.filter((frame) => frame.type === "snapshot")[1]
+    const documents = payloadOf(opened, "snapshot").documents
+    expect(documents).toContainEqual(expect.objectContaining({ kind: "room", id: room.id }))
+
+    client.receive(
+      JSON.stringify({
+        v: 1,
+        id: "post_1",
+        type: "message.post",
+        payload: { roomId: room.id, text: "hello" },
+      }),
+    )
+    await waitFor(
+      () =>
+        socket.frames.some(
+          (frame) =>
+            frame.type === "patch" &&
+            payloadOf(frame, "patch").changes.some((change) => change.kind === "room-log-segment"),
+        ),
+      "the room's patch",
+    )
   })
 
   test("a command answers by id and each change reaches the client as a patch", async () => {
@@ -806,6 +858,21 @@ describe("core", () => {
       const getResult = await core.commands.handle("settings.get", {}, STUB_CLIENT)
       expect(getResult.handled).toBe(true)
       expect(getResult.payload).toMatchObject(newSettings)
+    })
+
+    test("a key typed into the sheet never comes back in a settings read (§11)", async () => {
+      const core = await coreFor(project())
+      const secret = "sk-never-echoed"
+
+      await core.commands.handle(
+        "settings.set",
+        { settings: SETTINGS, key: { provider: "faux", value: secret } },
+        STUB_CLIENT,
+      )
+
+      const read = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+      expect(read.handled).toBe(true)
+      expect(JSON.stringify(read.payload)).not.toContain(secret)
     })
 
     test("providers.list answers what the sources offer (§3)", async () => {

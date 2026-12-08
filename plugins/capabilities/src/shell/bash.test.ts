@@ -39,6 +39,11 @@ describe("bash", () => {
     expect(result.output).toBe("exit 3")
   })
 
+  test("hands the command its mounts as named variables", async () => {
+    const result = await bash.execute({ command: `echo "$${mountEnvName(WORK_MOUNT)}"` }, context())
+    expect(result.output).toContain(`stdout:\n${root}`)
+  })
+
   test("a command printing 200k characters reaches the model cut, with the marker", async () => {
     const big = await bash.execute({ command: "yes x | head -c 200000" }, context())
     expect(big.output).toContain(`[output truncated at ${MAX_TOOL_OUTPUT_BYTES} bytes of 200000]`)

@@ -135,6 +135,34 @@ describe("web host", () => {
     host.close()
   })
 
+  test("a market preview answers at the url the frame is handed (§9)", async () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [])
+
+    const frame = host.pages.preview("entry_1", {
+      "index.html": "<h1>the entry</h1>",
+      "page.json": JSON.stringify({ connectSrc: [] }),
+    })
+    if (frame.kind !== "page") throw new Error("a preview is a page")
+
+    const preview = await fetch(frame.url)
+    expect(preview.status).toBe(200)
+    expect(await preview.text()).toContain("the entry")
+    expect(preview.headers.get("content-security-policy")).toContain("connect-src 'none'")
+
+    // A preview is framed the way a page is, and each one is handed a nonce of its own.
+    const again = host.pages.preview("entry_1", { "index.html": "<h1>the entry</h1>" })
+    if (again.kind !== "page") throw new Error("a preview is a page")
+    expect(again.url).toBe(frame.url)
+    expect(again.nonce).not.toBe(frame.nonce)
+
+    const unanswered = await fetch(`${host.origin}/preview/`)
+    expect(unanswered.status).toBe(404)
+
+    host.close()
+  })
+
   test("says so when the app is not built", async () => {
     const root = folder()
     folders.push(root)

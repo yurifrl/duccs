@@ -77,6 +77,19 @@ describe("plugin host", () => {
     expect(report.failures[0]?.pluginId).toBeUndefined()
   })
 
+  test("the gate reads a range, not an exact version", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      { ...MANIFEST, appVersion: "^1.2.0" },
+      "export default () => ({})",
+    )
+
+    const report = await hostFor(project, "1.4.0").load()
+
+    expect(report.failures).toEqual([])
+    expect(report.plugins.map((plugin) => plugin.id)).toEqual(["echo"])
+  })
+
   test("a hook name nobody emits is refused at load", async () => {
     const project = projectWithPlugin(
       "echo",
