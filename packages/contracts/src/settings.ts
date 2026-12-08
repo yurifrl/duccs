@@ -18,24 +18,15 @@ export const McpServerConfigSchema = z.discriminatedUnion("transport", [
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>
 
 /**
- * One model provider as the settings sheet shows it (§11). Whether a key exists
- * is a fact a read answers; the key itself never travels out — the environment
- * wins at read time, and a new key is written through `settings.set`'s own field.
+ * The settings document: per-provider settings, the default model, capability defaults, MCP
+ * servers and save folders (§11).
  */
-export const ProviderSettingsSchema = z.object({
-  id: z.string().min(1),
-  /** An OpenAI-compatible endpoint; the provider's own when absent. */
-  baseUrl: z.string().min(1).optional(),
-  /** The environment variable the key is read from. */
-  keyEnv: z.string().min(1).optional(),
-  /** Whether a key is present. The key is never part of a settings read (§11). */
-  hasKey: z.boolean(),
-})
-export type ProviderSettings = z.infer<typeof ProviderSettingsSchema>
-
-/** The settings document: providers, the default model, capability defaults, MCP servers and save folders (§11). */
 export const SettingsSchema = z.object({
-  providers: z.array(ProviderSettingsSchema),
+  /**
+   * One entry per provider id: whatever that provider's own schema says, and nothing the core
+   * knows. A key is never part of a settings read; it is written through `settings.set` (§11).
+   */
+  providers: z.record(z.string(), z.unknown()).default({}),
   defaultModel: ModelRefSchema.optional(),
   /** Capability id to the config a new grant of it starts from (§3, §11). */
   capabilityDefaults: z.record(z.string(), z.unknown()),
@@ -67,12 +58,6 @@ export const SettingsWriteSchema = z.object({
   key: SettingsKeyWriteSchema.optional(),
 })
 export type SettingsWrite = z.infer<typeof SettingsWriteSchema>
-
-/** What `models.list` answers (§11): each configured provider and the models it offers. */
-export const ModelCatalogSchema = z.object({
-  providers: z.array(z.object({ id: z.string().min(1), models: z.array(z.string().min(1)) })),
-})
-export type ModelCatalog = z.infer<typeof ModelCatalogSchema>
 
 /** The data folder's layout as plain data (§7): one place per user, wherever it is. */
 export const ProjectPathsSchema = z.object({

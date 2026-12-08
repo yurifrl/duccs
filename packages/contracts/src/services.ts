@@ -220,7 +220,7 @@ export interface HarnessTurn {
   /** The duck's assembled system prompt (§3). */
   system: string
   tools: HarnessTool[]
-  /** The model the duck's spec names, when it names one; the driver decides what it means to it. */
+  /** The model the duck runs, its own or the app default: the driver names it to its agent (§3). */
   model?: ModelRef
   /** The duck's folders, mount path to absolute host folder (§7). */
   mounts: Record<string, string>

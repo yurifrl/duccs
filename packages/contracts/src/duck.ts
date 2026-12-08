@@ -91,8 +91,11 @@ export const DuckSpecSchema = z.object({
    * channels it is already in.
    */
   enabled: z.boolean().optional(),
-  /** `model`, or the id of a plugin driver. */
-  driver: z.string().min(1),
+  /**
+   * The driver that runs this duck, for a duck that is code rather than a model: the file watcher
+   * names its own. A duck without one runs on the driver its model's provider names (§3).
+   */
+  driver: z.string().min(1).optional(),
   instructions: z.string(),
   replyStyle: z.string().optional(),
   model: ModelRefSchema.optional(),
@@ -130,7 +133,7 @@ export const DuckDefinitionSchema = z
     description: z.string().default(""),
     color: z.string().default("#6b7a8f"),
     enabled: z.boolean().optional(),
-    driver: z.string().min(1).default("model"),
+    driver: z.string().min(1).optional(),
     instructions: z.string(),
     replyStyle: z.string().optional(),
     model: ModelRefSchema.optional(),

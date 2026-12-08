@@ -3,12 +3,12 @@ import { describe, expect, test } from "bun:test"
 import { McpServerConfigSchema, ProjectPathsSchema, SettingsSchema } from "../src/settings"
 
 describe("SettingsSchema", () => {
-  test("holds provider configs, mcp servers and save folders (§11)", () => {
+  test("holds per-provider settings, mcp servers and save folders (§11)", () => {
     const settings = SettingsSchema.parse({
-      providers: [
-        { id: "anthropic", keyEnv: "ANTHROPIC_API_KEY", hasKey: true },
-        { id: "ollama", baseUrl: "http://127.0.0.1:11434", hasKey: false },
-      ],
+      providers: {
+        anthropic: { models: { hidden: ["claude-haiku"] } },
+        ollama: { baseUrl: "http://127.0.0.1:11434" },
+      },
       defaultModel: { provider: "anthropic", model: "claude", thinking: "high" },
       capabilityDefaults: { canvas: { renderer: "openui" } },
       mcp: {
@@ -19,8 +19,7 @@ describe("SettingsSchema", () => {
       },
       saveFolders: { markdown: "notes" },
     })
-    expect(settings.providers[0]?.hasKey).toBe(true)
-    expect(settings.providers[1]?.baseUrl).toBe("http://127.0.0.1:11434")
+    expect(settings.providers.ollama).toEqual({ baseUrl: "http://127.0.0.1:11434" })
     expect(settings.mcp.servers.files?.transport).toBe("stdio")
   })
 

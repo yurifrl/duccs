@@ -310,11 +310,10 @@ describe("the workshop and catalog commands", () => {
   })
 
   test("the sheet commands carry no payload, and a settings write carries its key beside it (§11)", () => {
-    expect(COMMAND_PAYLOAD_SCHEMAS["settings.get"].parse({})).toEqual({})
-    expect(COMMAND_PAYLOAD_SCHEMAS["models.list"].parse({})).toEqual({})
+    expect(COMMAND_PAYLOAD_SCHEMAS["providers.list"].parse({})).toEqual({})
     const write = COMMAND_PAYLOAD_SCHEMAS["settings.set"].parse({
       settings: {
-        providers: [{ id: "anthropic", hasKey: true }],
+        providers: { anthropic: { models: { hidden: [] } } },
         capabilityDefaults: {},
         mcp: { servers: {} },
         saveFolders: {},

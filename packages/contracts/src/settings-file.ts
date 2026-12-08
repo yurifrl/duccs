@@ -16,7 +16,7 @@ import { type ProjectPaths, type Settings, SettingsSchema } from "./settings"
 /** The settings a fresh install starts with, so the app runs before a file is written. */
 export function emptySettings(): Settings {
   return SettingsSchema.parse({
-    providers: [],
+    providers: {},
     capabilityDefaults: {},
     mcp: { servers: {} },
     saveFolders: {},
