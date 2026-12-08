@@ -73,9 +73,9 @@ export function Rail({
       alignItems="center"
       backgroundColor={palette.railBg}
       color={palette.railInk}
-      gap={6}
-      paddingTop={12}
-      paddingBottom={14}
+      gap={8}
+      paddingTop={8}
+      paddingBottom={12}
       width={48}
       paddingHorizontal={0}
       position="sticky"
@@ -87,21 +87,19 @@ export function Rail({
       <View
         alignItems="center"
         justifyContent="center"
-        width={26}
-        height={26}
-        borderRadius={8}
+        width={40}
+        height={40}
+        borderRadius={16}
         backgroundColor={palette.railLogo}
-        borderWidth={1}
-        borderColor="#3a332b"
-        marginBottom={10}
+        marginBottom={8}
         aria-hidden
       >
         <Text
-          fontFamily="serif"
-          fontSize={14}
-          lineHeight="14px"
-          fontWeight="600"
-          color="#efe8d8"
+          fontFamily="sans"
+          fontSize={16}
+          lineHeight="16px"
+          fontWeight="700"
+          color={palette.ink}
         >
           d
         </Text>
@@ -112,20 +110,19 @@ export function Rail({
         return (
           <View
             key={item.id}
-            width={32}
-            height={32}
+            width={40}
+            height={40}
             alignItems="center"
             justifyContent="center"
-            borderRadius={9}
-            backgroundColor={{ default: on ? palette.railOn : "transparent", hover: palette.railHover }}
-            color={{ default: on ? palette.railOnFg : palette.railFg, hover: palette.railHoverFg }}
-            boxShadow={on ? `inset 0 0 0 1px #453d33` : undefined}
+            borderRadius={on ? 8 : 16}
+            backgroundColor={{ default: on ? palette.railOn : palette.paper, hover: on ? palette.railOn : palette.railHover }}
+            color={{ default: on ? palette.railOnFg : palette.railFg, hover: on ? palette.railOnFg : palette.railHoverFg }}
             {...pressable(() => onSection(item.id), item.label, on)}
           >
             <svg
               viewBox="0 0 20 20"
-              width={17}
-              height={17}
+              width={20}
+              height={20}
               fill="none"
               stroke="currentColor"
               strokeWidth={1.6}

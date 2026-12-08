@@ -20,10 +20,10 @@ const BODY = {
 } as const
 
 const LEAD = {
-  fontFamily: "serif",
+  fontFamily: "sans",
   fontSize: 14,
   lineHeight: "22.68px",
-  color: "#3f3a32",
+  color: palette.ink,
 } as const
 
 /** One string's mentions and code spans, for a line that is not markdown. */
@@ -141,10 +141,10 @@ function Block({ token, tone }: { token: Token; tone: Tone }): ReactNode {
       const heading = token as Tokens.Heading
       return (
         <Text
-          fontFamily="serif"
+          fontFamily="sans"
           fontSize={heading.depth <= 2 ? 16 : 14.5}
           lineHeight={heading.depth <= 2 ? "23px" : "21px"}
-          fontWeight="600"
+          fontWeight="700"
           color={palette.ink}
         >
           {inline(heading.tokens)}
@@ -155,10 +155,8 @@ function Block({ token, tone }: { token: Token; tone: Tone }): ReactNode {
       const code = token as Tokens.Code
       return (
         <View
-          backgroundColor={palette.codeBg}
-          borderWidth={1}
-          borderColor={palette.line}
-          borderRadius={9}
+          backgroundColor={palette.railBg}
+          borderRadius={8}
           paddingVertical={10}
           paddingHorizontal={12}
           overflow="hidden"

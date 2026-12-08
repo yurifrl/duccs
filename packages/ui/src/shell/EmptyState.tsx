@@ -35,9 +35,10 @@ export function EmptyState({
         {kicker}
       </Text>
       <Text
-        fontFamily="serif"
+        fontFamily="sans"
         fontSize={20}
         lineHeight="26px"
+        fontWeight="700"
         letterSpacing={-0.2}
         color={palette.slate}
         textAlign="center"

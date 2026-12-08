@@ -12,19 +12,17 @@ export function DeckBlock({ title, progress, question, chips }: DeckProps) {
     <Block kind="deck" note={progress}>
       <View
         backgroundColor={palette.card}
-        borderWidth={1}
-        borderColor={palette.line2}
-        borderRadius={9}
+        borderRadius={8}
         paddingVertical={11}
         paddingHorizontal={12}
       >
         <View flexDirection="row" alignItems="baseline" gap={12}>
           <Text
             flexShrink={1}
-            fontFamily="serif"
+            fontFamily="sans"
             fontSize={13.5}
             lineHeight="17.55px"
-            fontWeight="500"
+            fontWeight="700"
             color={palette.ink}
           >
             {title}
@@ -39,7 +37,7 @@ export function DeckBlock({ title, progress, question, chips }: DeckProps) {
             fontWeight="500"
             letterSpacing={0.68}
             textTransform="uppercase"
-            color={palette.faint}
+            color={palette.muted}
           >
             {question}
           </Text>
@@ -47,7 +45,7 @@ export function DeckBlock({ title, progress, question, chips }: DeckProps) {
         <View
           height={6}
           borderRadius={3}
-          backgroundColor="#eee7da"
+          backgroundColor={palette.line}
           marginTop={11}
           marginBottom={9}
           overflow="hidden"

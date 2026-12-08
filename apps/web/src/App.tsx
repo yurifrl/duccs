@@ -869,7 +869,7 @@ export function App() {
             />
 
             {notice === undefined ? null : (
-              <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color="#8d3f33">
+              <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color={palette.dangerFg}>
                 {notice}
               </Text>
             )}

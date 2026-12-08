@@ -47,14 +47,14 @@ export function FileDock({
       paddingBottom={12}
       position="relative"
       zIndex={2}
-      style={{ boxShadow: "0 -20px 44px -36px rgba(33,29,22,.5)" }}
+      style={{ boxShadow: "0 -20px 44px -36px rgba(0,0,0,0.5)" }}
     >
       <View flexDirection="row" alignItems="flex-start" justifyContent="space-between" gap={12}>
         <View>
           <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="600" letterSpacing={1.33} textTransform="uppercase" color={palette.faint}>
             configure
           </Text>
-          <Text marginTop={4} fontFamily="serif" fontSize={22} lineHeight="24.2px" fontWeight="500" letterSpacing={-0.22} color={palette.ink}>
+          <Text marginTop={4} fontFamily="sans" fontSize={22} lineHeight="24.2px" fontWeight="700" letterSpacing={-0.22} color={palette.ink}>
             files watching
           </Text>
         </View>
@@ -63,7 +63,7 @@ export function FileDock({
           borderWidth={1}
           borderColor={palette.line2}
           borderRadius={5}
-          backgroundColor="#fff"
+          backgroundColor={palette.sendOff}
           paddingVertical={5}
           paddingHorizontal={6}
         >
@@ -123,9 +123,9 @@ export function FileDock({
                   width={12}
                   height={12}
                   borderRadius={6}
-                  backgroundColor="#fff"
+                  backgroundColor={palette.sendOn}
                   borderWidth={1}
-                  borderColor="#fff"
+                  borderColor={palette.sendOn}
                 />
               </View>
             </View>
@@ -148,7 +148,7 @@ export function FileDock({
             padding: "8px 10px",
             border: `1px solid ${palette.line2}`,
             borderRadius: 8,
-            background: "#fff",
+            background: palette.railBg,
             font: "12px ui-sans-serif, -apple-system, \"Segoe UI\", sans-serif",
             color: palette.ink,
             outline: "none",

@@ -625,7 +625,7 @@ export function DuckSheet({
             zIndex: 42,
             borderLeftWidth: 1,
             borderLeftColor: palette.line2,
-            boxShadow: "-42px 0 72px -52px rgba(33,29,22,0.6)",
+            boxShadow: "-42px 0 72px -52px rgba(0,0,0,0.6)",
           })}
       flexDirection="column"
       backgroundColor={palette.paper}
@@ -674,9 +674,7 @@ export function DuckSheet({
             alignItems="center"
             justifyContent="center"
             borderRadius={22}
-            backgroundColor={colors.background}
-            borderWidth={1}
-            borderColor={colors.borderColor}
+            backgroundColor={palette.sendOff}
             aria-hidden
           >
             <Text
@@ -693,10 +691,10 @@ export function DuckSheet({
 
           <View flex={1} minWidth={0}>
             <Text
-              fontFamily="serif"
+              fontFamily="sans"
               fontSize={22}
               lineHeight="25.3px"
-              fontWeight="500"
+              fontWeight="700"
               letterSpacing={-0.33}
               color={palette.ink}
             >
@@ -778,9 +776,9 @@ export function DuckSheet({
                   width={22}
                   height={22}
                   borderRadius={11}
-                  backgroundColor={TINT_COLORS[option].background}
+                  backgroundColor={TINT_COLORS[option].color}
                   borderWidth={option === tint ? 2 : 1}
-                  borderColor={option === tint ? palette.ink : TINT_COLORS[option].borderColor}
+                  borderColor={option === tint ? palette.ink : palette.line2}
                 />
               ))}
             </View>

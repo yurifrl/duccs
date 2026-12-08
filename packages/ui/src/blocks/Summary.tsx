@@ -34,7 +34,7 @@ export function SummaryBlock({ title, items }: SummaryProps) {
                 {index + 1}
               </Text>
             </View>
-            <Text flex={1} fontFamily="sans" fontSize={12.5} lineHeight="19.4px" color="#3f3a32">
+            <Text flex={1} fontFamily="sans" fontSize={12.5} lineHeight="19.4px" color={palette.slate}>
               {item}
             </Text>
           </View>

@@ -33,20 +33,6 @@ const TINT_FG: Record<Tint, string> = {
   arc: palette.arc,
 }
 
-/** The left rule of an agent card carries the duck's family colour (§6). */
-const TINT_RULE: Record<Tint, string> = {
-  you: palette.youLine,
-  duck: palette.line2,
-  syn: "#dcc8a8",
-  dat: "#c3d8e5",
-  wat: "#ecdfc2",
-  can: "#d9c8e6",
-  htm: "#ead3e0",
-  tra: "#e4c9c2",
-  edg: "#d6dabc",
-  arc: "#e2d3b6",
-}
-
 function clock(at: number): string {
   const date = new Date(at)
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
@@ -125,9 +111,9 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
             paddingVertical={3}
             paddingHorizontal={7}
             borderWidth={1}
-            borderColor={duck ? "#e4d9c7" : palette.line}
+            borderColor={palette.line}
             borderRadius={6}
-            backgroundColor={duck ? "#fbf6ec" : palette.card}
+            backgroundColor={palette.card}
           >
             <Text
               fontFamily="mono"
@@ -136,7 +122,7 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
               fontWeight="600"
               letterSpacing={0.6}
               textTransform="uppercase"
-              color={duck ? "#b09472" : palette.faint}
+              color={duck ? palette.syn : palette.faint}
             >
               {duck ? "@" : ref.kind}
             </Text>
@@ -219,11 +205,11 @@ function Head({
           fontWeight="600"
           letterSpacing={0.75}
           textTransform="uppercase"
-          color="#8d8474"
+          color={palette.muted}
           borderWidth={1}
           borderColor={palette.line}
           borderRadius={4}
-          backgroundColor="#faf7f1"
+          backgroundColor={palette.sendOff}
           paddingVertical={3}
           paddingHorizontal={5}
           aria-label="never reads the code or the thread; answers one message"
@@ -328,7 +314,15 @@ export function Message({
   const blind = author?.blind === true && edit === undefined
 
   return (
-    <View display="grid" gridTemplateColumns="25px minmax(0,1fr)" gap={10} alignItems="start">
+    <View
+      display="grid"
+      gridTemplateColumns="25px minmax(0,1fr)"
+      gap={12}
+      alignItems="start"
+      paddingVertical={8}
+      borderRadius={4}
+      backgroundColor={{ default: "transparent", hover: palette.paper2 }}
+    >
       {system ? <View /> : <Avatar name={author?.name ?? "you"} tint={author?.tint ?? "you"} />}
       <View minWidth={0}>
         <Head
@@ -339,22 +333,15 @@ export function Message({
           system={system}
         />
         {mine ? (
-          <View
-            backgroundColor={palette.bubble}
-            borderWidth={1}
-            borderColor="#dbe5d9"
-            borderRadius={12}
-            paddingVertical={10}
-            maxWidth={560}
-          >
-            <Text fontFamily="sans" fontSize={13} lineHeight="20.8px" color="#3c443a">
+          <View maxWidth={560}>
+            <Text fontFamily="sans" fontSize={13} lineHeight="20.8px" color={palette.slate}>
               <Mentions text={textOf(message.parts)} names={names} />
             </Text>
             <Refs refs={message.refs ?? []} />
           </View>
         ) : edit === undefined ? (
           message.parts.length === 0 ? null : (
-            <View borderLeftWidth={2} borderColor={TINT_RULE[author?.tint ?? "duck"]} paddingLeft={13} paddingVertical={1}>
+            <>
               {message.parts.map((part, index) =>
                 index === 0 && isText(part) ? (
                   <Lead key={index} text={part.text} />
@@ -363,7 +350,7 @@ export function Message({
                 ),
               )}
               <Refs refs={message.refs ?? []} />
-            </View>
+            </>
           )
         ) : (
           <DiffBlock data={edit.data} framed={false} />
@@ -387,7 +374,7 @@ export function Message({
             {...pressable(onReply, "reply in thread")}
             display={live ? "none" : "flex"}
             borderWidth={1}
-            borderColor={replies > 0 ? "#d3e3d7" : "transparent"}
+            borderColor={replies > 0 ? palette.accentLine : "transparent"}
             backgroundColor={replies > 0 ? palette.accentSoft : "transparent"}
             borderRadius={6}
             paddingVertical={3}
@@ -417,7 +404,7 @@ export function Message({
   )
 }
 
-/** A duck's opening paragraph: the serif lead the room reads first (§6). */
+/** A duck's opening paragraph: the lead the room reads first (§6). */
 function Lead({ text }: { text: string }) {
   return (
     <View maxWidth="70ch">
@@ -437,7 +424,7 @@ export function SystemLine({ text }: { text: string }) {
         fontWeight="500"
         letterSpacing={0.47}
         color={palette.faint}
-        backgroundColor="rgba(0,0,0,0.045)"
+        backgroundColor={palette.card}
         borderRadius={20}
         paddingVertical={4}
         paddingHorizontal={10}

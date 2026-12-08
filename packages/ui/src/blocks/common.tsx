@@ -38,10 +38,8 @@ export function Block({
 }) {
   return (
     <View
-      borderWidth={1}
-      borderColor={palette.line}
-      borderRadius={11}
-      backgroundColor={palette.codeBg}
+      borderRadius={8}
+      backgroundColor={palette.paper2}
       padding={13}
       marginTop={13}
     >

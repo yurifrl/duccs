@@ -42,7 +42,7 @@ export function HiddenBlock({
           fontWeight="600"
           letterSpacing={0.75}
           textTransform="uppercase"
-          color={palette.faint}
+          color={palette.muted}
           backgroundColor={palette.card}
           borderWidth={1}
           borderColor={palette.line2}

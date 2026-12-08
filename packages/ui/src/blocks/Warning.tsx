@@ -5,9 +5,9 @@ import { Block } from "./common"
 import type { WarningProps } from "./types"
 
 const LOOK = {
-  info: { badge: palette.datSoft, mark: palette.dat, border: "#c3d8e5", background: "#eef4f8", text: "#2f4f63" },
-  warn: { badge: "#f3dcc4", mark: "#a2701f", border: "#e6d3c9", background: "#fbf2ed", text: "#5c3a2e" },
-  danger: { badge: "#f4d6d0", mark: "#a2483d", border: "#e5c5bd", background: "#fbf0ed", text: "#7a3228" },
+  info: { badge: palette.infoBg, mark: palette.infoFg, border: palette.infoLine, background: palette.infoBg, text: palette.infoFg },
+  warn: { badge: palette.warnBg, mark: palette.warnFg, border: palette.warnLine, background: palette.warnBg, text: palette.warnFg },
+  danger: { badge: palette.delBg, mark: palette.delFg, border: palette.delFg, background: palette.delBg, text: palette.delFg },
 } as const
 
 /** A warning: one badge, a bold lead and the reason, nothing else. */

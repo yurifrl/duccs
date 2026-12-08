@@ -31,7 +31,7 @@ export type SidebarDuck = {
 
 function Kicker({ children }: { children: string }) {
   return (
-    <Text {...marks.kicker} margin={0}>
+    <Text {...marks.kicker} margin={0} fontFamily="sans" fontWeight="700" color={palette.faint}>
       {children}
     </Text>
   )
@@ -102,7 +102,7 @@ function Chats({
             lineHeight="17px"
             paddingVertical={3}
             paddingHorizontal={7}
-            backgroundColor="#fff"
+            backgroundColor={palette.railBg}
             borderWidth={1}
             borderColor={palette.line2}
             borderRadius={6}
@@ -127,7 +127,7 @@ function Chats({
               fontWeight="600"
               letterSpacing={0.5}
               textTransform="uppercase"
-              color="#f7f4ea"
+              color={palette.sendOn}
             >
               create
             </Text>
@@ -149,11 +149,8 @@ function Chats({
                 paddingVertical={8}
                 paddingLeft={10}
                 paddingRight={9}
-                borderRadius={9}
-                borderWidth={1}
+                borderRadius={8}
                 backgroundColor={{ default: on ? palette.card : "transparent", hover: palette.hoverRow }}
-                borderColor={on ? palette.line : "transparent"}
-                boxShadow={on ? `0 1px 0 rgba(33,29,22,0.03)` : undefined}
                 {...pressable(() => onOpenRoom(room.id), `open ${room.name}${room.unread ? ", unread" : ""}`, on)}
               >
                 <View flexDirection="row" alignItems="center" gap={6}>
@@ -180,7 +177,7 @@ function Chats({
                     lineHeight="12px"
                     fontWeight="500"
                     color={palette.faint}
-                    backgroundColor="rgba(0,0,0,0.04)"
+                    backgroundColor={palette.card}
                     borderRadius={5}
                     paddingHorizontal={5}
                     paddingVertical={1}
@@ -397,10 +394,10 @@ export function Sidebar({
     >
       <View paddingHorizontal={8} paddingTop={2} paddingBottom={14}>
         <View flexDirection="row" alignItems="baseline" aria-label="duck">
-          <Text fontFamily="serif" fontSize={27} lineHeight="27px" fontWeight="500" letterSpacing={-0.27} color={palette.ink}>
+          <Text fontFamily="sans" fontSize={27} lineHeight="27px" fontWeight="700" letterSpacing={-0.27} color={palette.ink}>
             duck
           </Text>
-          <Text fontFamily="serif" fontSize={27} lineHeight="27px" fontWeight="500" color={palette.accent}>
+          <Text fontFamily="sans" fontSize={27} lineHeight="27px" fontWeight="700" color={palette.accent}>
             .
           </Text>
         </View>
@@ -431,7 +428,7 @@ export function Sidebar({
           paddingHorizontal={8}
           paddingBottom={2}
         >
-          <View width={5} height={5} borderRadius={2.5} backgroundColor={palette.accent} boxShadow={`0 0 0 3px rgba(46,106,78,0.1)`} />
+          <View width={5} height={5} borderRadius={2.5} backgroundColor={palette.accent} boxShadow={`0 0 0 3px ${palette.accentSoft}`} />
           <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="500" letterSpacing={0.38} color={palette.faint}>
             local · .rubber-duck
           </Text>

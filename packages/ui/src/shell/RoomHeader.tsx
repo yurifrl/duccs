@@ -28,18 +28,18 @@ export function RoomHeader({ name, project }: { name: string; project?: string }
           display="flex"
           flexDirection="row"
           alignItems="baseline"
-          fontFamily="serif"
+          fontFamily="sans"
           fontSize={27}
           lineHeight="29.7px"
-          fontWeight="500"
+          fontWeight="700"
           letterSpacing={-0.27}
           color={palette.ink}
         >
           <Text
-            fontFamily="serif"
+            fontFamily="sans"
             fontSize={27}
             lineHeight="29.7px"
-            fontWeight="400"
+            fontWeight="700"
             letterSpacing={-0.27}
             color={palette.faint}
             marginRight={1}
