@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { createSdkMcpServer, query, type Query, tool } from "@anthropic-ai/claude-agent-sdk"
+import { toolFields, turnText } from "@duck/contracts"
 import type { CoreServices, DuckDriver, DuckInput, HarnessTool, HarnessTurn, MessagePart } from "@duck/contracts"
 import type { z } from "zod"
 
@@ -46,7 +47,7 @@ export function createClaudeDriver(services: CoreServices, run: RunQuery = query
 
       try {
         const stream = run({
-          prompt: promptOf(input),
+          prompt: turnText(input),
           options: {
             systemPrompt: turn.system,
             tools: [],
@@ -86,11 +87,6 @@ export function createClaudeDriver(services: CoreServices, run: RunQuery = query
   }
 }
 
-/** What the turn is about: the instruction, and the room's digest for a duck that is shown it (§3). */
-function promptOf(input: DuckInput): string {
-  return input.blind || input.digest === "" ? input.instruction : `${input.digest}\n\n${input.instruction}`
-}
-
 /**
  * Leaves the models the account answered with for the provider list, once per turn: what the agent
  * says it can run is the only honest list, and the next turn costs nothing to read (§3).
@@ -112,7 +108,7 @@ function toolServer(turn: HarnessTurn, parts: MessagePart[]) {
   return createSdkMcpServer({
     name: SERVER,
     tools: turn.tools.flatMap((offered) => {
-      const shape = shapeOf(offered)
+      const shape = toolFields(offered)
       if (shape === undefined) return []
       return [
         tool(offered.name, offered.description, shape, async (args) => {
@@ -126,13 +122,4 @@ function toolServer(turn: HarnessTurn, parts: MessagePart[]) {
       ]
     }),
   })
-}
-
-/**
- * The fields of a tool's argument object, which is what the SDK registers a tool with. Every tool
- * in the app takes an object; one that does not cannot be offered to this agent and is left out.
- */
-function shapeOf(offered: HarnessTool): Record<string, z.ZodTypeAny> | undefined {
-  const shape = (offered.parameters as { shape?: unknown }).shape
-  return typeof shape === "object" && shape !== null ? (shape as Record<string, z.ZodTypeAny>) : undefined
 }

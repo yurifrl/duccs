@@ -187,6 +187,15 @@ export interface DuckInput {
   blind: boolean
 }
 
+/**
+ * What the turn says to the agent in its own message: the instruction, and the room's digest for a
+ * duck that is shown it (§3). Every driver that brings its own loop opens with this text, so the
+ * one rule for how a turn reads lives here rather than in each of them.
+ */
+export function turnText(input: Pick<DuckInput, "blind" | "digest" | "instruction">): string {
+  return input.blind || input.digest === "" ? input.instruction : `${input.digest}\n\n${input.instruction}`
+}
+
 /** How a duck runs: the bundled model loop, or code a plugin registers (§2, §3). */
 export interface DuckDriver {
   id: string
