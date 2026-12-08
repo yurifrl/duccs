@@ -19,11 +19,14 @@ import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import {
+  Card,
+  CardRow,
+  Chevron,
   EMPTY,
+  EnvRows,
   FIELD,
   Field,
   KICKER,
-  LABEL,
   META,
   MONO,
   NAME,
@@ -158,49 +161,46 @@ function ProviderList({
               value={query}
               onChangeText={setQuery}
               rows={1}
-              width={190}
+              width={200}
               {...FIELD}
             />
           </View>
         }
       >
-        {connected.length === 0 && others.length === 0 ? (
+        {connected.length === 0 ? (
           <Text {...EMPTY}>
             {catalog.providers.length === 0
               ? "no provider is registered"
               : "nothing matches that search"}
           </Text>
-        ) : null}
-        {connected.length === 0 ? null : (
-          <View role="list" aria-label="connected providers">
-            {connected.map((provider) => (
+        ) : (
+          <Card list="connected providers">
+            {connected.map((provider, index) => (
               <ProviderRow
                 key={provider.id}
                 provider={provider}
+                first={index === 0}
                 onOpen={() => onOpen(provider.id)}
               />
             ))}
-          </View>
-        )}
-        {others.length === 0 ? null : (
-          <View
-            marginTop={connected.length === 0 ? 0 : 14}
-            role="list"
-            aria-label="other providers"
-          >
-            <Text {...LABEL} marginLeft={2} marginBottom={8}>
-              other providers
-            </Text>
-            {others.map((provider) => (
-              <ProviderRow
-                key={provider.id}
-                provider={provider}
-                onOpen={() => onOpen(provider.id)}
-              />
-            ))}
-          </View>
+          </Card>
         )}
       </Section>
+
+      {others.length === 0 ? null : (
+        <Section kicker="other providers">
+          <Card list="other providers">
+            {others.map((provider, index) => (
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                first={index === 0}
+                onOpen={() => onOpen(provider.id)}
+              />
+            ))}
+          </Card>
+        </Section>
+      )}
 
       {scanning ? (
         <FoundSection
@@ -238,17 +238,18 @@ function ProviderList({
           {agents.length === 0 ? (
             <Text {...EMPTY}>no custom agent yet</Text>
           ) : (
-            <View role="list" aria-label="custom agents">
-              {agents.map((agent) => (
+            <Card list="custom agents">
+              {agents.map((agent, index) => (
                 <AgentRow
                   key={agent.id}
                   agent={agent}
+                  first={index === 0}
                   busy={busy}
                   onEdit={() => onEditAgent(agent)}
                   onDelete={() => onDeleteAgent(agent)}
                 />
               ))}
-            </View>
+            </Card>
           )}
         </Section>
       ) : null}
@@ -258,17 +259,19 @@ function ProviderList({
           kicker="local detection"
           note="Where the app looks for local model servers and ACP agents."
         >
-          <View flexDirection="row" alignItems="center" gap={10}>
-            <Text {...NOTE} flex={1}>
-              Look for local models and agents
-            </Text>
-            <Toggle
-              label="Look for local models and agents"
-              checked={settings?.localDetection ?? true}
-              onToggle={() => onLocalDetection(!(settings?.localDetection ?? true))}
-              disabled={busy || settings === undefined}
-            />
-          </View>
+          <Card>
+            <CardRow first>
+              <Text {...NOTE} flex={1}>
+                Look for local models and agents
+              </Text>
+              <Toggle
+                label="Look for local models and agents"
+                checked={settings?.localDetection ?? true}
+                onToggle={() => onLocalDetection(!(settings?.localDetection ?? true))}
+                disabled={busy || settings === undefined}
+              />
+            </CardRow>
+          </Card>
         </Section>
       ) : null}
     </View>
@@ -276,59 +279,50 @@ function ProviderList({
 }
 
 /** One provider in the list: its mark, its name, the line its status carries, and its update. */
-function ProviderRow({ provider, onOpen }: { provider: Provider; onOpen: () => void }) {
+function ProviderRow({
+  provider,
+  first,
+  onOpen,
+}: {
+  provider: Provider
+  first: boolean
+  onOpen: () => void
+}) {
   return (
-    <View role="listitem">
-      <View
-        {...pressable(onOpen, `open ${provider.name}`)}
-        flexDirection="row"
-        alignItems="center"
-        gap={12}
-        paddingVertical={10}
-        paddingHorizontal={8}
-        borderRadius={8}
-        backgroundColor={{ hover: palette.hoverRow }}
-      >
-        <ProviderMark name={provider.name} />
-        <View flex={1} minWidth={0}>
-          <Text {...NAME} {...LINE}>
-            {provider.name}
-          </Text>
-          <Text {...META} {...LINE} marginTop={3}>
-            {provider.status.line}
-          </Text>
-        </View>
-        {provider.version?.available === undefined ? null : (
-          <Pill label="Update available" tone="accent" />
-        )}
+    <CardRow first={first} press={{ run: onOpen, label: `open ${provider.name}` }}>
+      <ProviderMark name={provider.name} />
+      <View flex={1} minWidth={0}>
+        <Text {...NAME} {...LINE}>
+          {provider.name}
+        </Text>
+        <Text {...META} {...LINE} marginTop={3}>
+          {provider.status.line}
+        </Text>
       </View>
-    </View>
+      {provider.version?.available === undefined ? null : (
+        <Pill label="Update available" tone="accent" />
+      )}
+      <Chevron />
+    </CardRow>
   )
 }
 
 /** One ACP agent the person added by hand: what starts it, and the verbs that change that (§3). */
 function AgentRow({
   agent,
+  first,
   busy,
   onEdit,
   onDelete,
 }: {
   agent: CustomAgent
+  first: boolean
   busy: boolean
   onEdit: () => void
   onDelete: () => void
 }) {
   return (
-    <View
-      role="listitem"
-      flexDirection="row"
-      alignItems="center"
-      gap={12}
-      paddingVertical={10}
-      paddingHorizontal={8}
-      borderTopWidth={1}
-      borderTopColor={palette.line}
-    >
+    <CardRow first={first}>
       <ProviderMark name={agent.name} />
       <View flex={1} minWidth={0}>
         <Text {...NAME} {...LINE}>
@@ -342,7 +336,7 @@ function AgentRow({
         <Verb label="edit" onPress={onEdit} disabled={busy} />
         <Verb label="delete" onPress={onDelete} disabled={busy} danger />
       </View>
-    </View>
+    </CardRow>
   )
 }
 
@@ -372,21 +366,11 @@ function FoundSection({
       {found.length === 0 ? (
         <Text {...EMPTY}>nothing found yet</Text>
       ) : (
-        <View role="list" aria-label="found on this computer">
-          {found.map((row) => {
+        <Card list="found on this computer">
+          {found.map((row, index) => {
             const agent = agents.find((entry) => entry.id === row.id)
             return (
-              <View
-                key={row.id}
-                role="listitem"
-                flexDirection="row"
-                alignItems="center"
-                gap={12}
-                paddingVertical={10}
-                paddingHorizontal={8}
-                borderTopWidth={1}
-                borderTopColor={palette.line}
-              >
+              <CardRow key={row.id} first={index === 0}>
                 <ProviderMark name={row.name} />
                 <View flex={1} minWidth={0}>
                   <Text {...NAME} {...LINE}>
@@ -402,10 +386,10 @@ function FoundSection({
                     <Verb label="edit" onPress={() => onEditAgent(agent)} disabled={busy} />
                   </View>
                 )}
-              </View>
+              </CardRow>
             )
           })}
-        </View>
+        </Card>
       )}
     </Section>
   )
@@ -445,7 +429,7 @@ function RegistrySection({
       note="Install agents on this server. Remove runtime keeps agent settings, credentials, and conversations."
     >
       <View flexDirection="row" alignItems="flex-end" gap={8}>
-        <Field label="search registry">
+        <Field label="search registry" fill>
           <TextArea
             aria-label="search registry"
             placeholder="Search registry"
@@ -456,53 +440,45 @@ function RegistrySection({
             {...FIELD}
           />
         </Field>
-        <Verb label="search registry" onPress={() => void search()} disabled={busy || asking} />
+        <Verb label="search" onPress={() => void search()} disabled={busy || asking} />
       </View>
       {entries === undefined ? null : entries.length === 0 ? (
         <Text {...EMPTY} marginTop={10}>
           nothing matches that search
         </Text>
       ) : (
-        <View marginTop={12} role="list" aria-label="registry entries">
-          {entries.map((entry) => (
-            <View
-              key={`${entry.source}/${entry.id}`}
-              role="listitem"
-              flexDirection="row"
-              alignItems="center"
-              gap={12}
-              paddingVertical={10}
-              paddingHorizontal={8}
-              borderTopWidth={1}
-              borderTopColor={palette.line}
-            >
-              <View flex={1} minWidth={0}>
-                <Text {...NAME} {...LINE}>
-                  {entry.name}
-                </Text>
-                <Text {...META} {...LINE} marginTop={3}>
-                  {entry.description}
-                </Text>
-              </View>
-              {taken.has(entry.id) ? (
-                <View flexDirection="row" alignItems="center" gap={8}>
-                  <Pill label="Added" />
-                  <Verb
-                    label="remove"
-                    onPress={() => onRemove(entry.source, entry.id)}
-                    disabled={busy}
-                    danger
-                  />
+        <View marginTop={12}>
+          <Card list="registry entries">
+            {entries.map((entry, index) => (
+              <CardRow key={`${entry.source}/${entry.id}`} first={index === 0}>
+                <View flex={1} minWidth={0}>
+                  <Text {...NAME} {...LINE}>
+                    {entry.name}
+                  </Text>
+                  <Text {...META} {...LINE} marginTop={3}>
+                    {entry.description}
+                  </Text>
                 </View>
-              ) : (
-                <PrimaryButton
-                  label="add"
-                  onPress={() => onInstall(entry.source, entry.id)}
-                  disabled={busy}
-                />
-              )}
-            </View>
-          ))}
+                {taken.has(entry.id) ? (
+                  <View flexDirection="row" alignItems="center" gap={8}>
+                    <Pill label="Added" />
+                    <Verb
+                      label="remove"
+                      onPress={() => onRemove(entry.source, entry.id)}
+                      disabled={busy}
+                      danger
+                    />
+                  </View>
+                ) : (
+                  <PrimaryButton
+                    label="add"
+                    onPress={() => onInstall(entry.source, entry.id)}
+                    disabled={busy}
+                  />
+                )}
+              </CardRow>
+            ))}
+          </Card>
         </View>
       )}
     </Section>
@@ -586,46 +562,38 @@ function ProviderPage({
             </View>
           }
         >
-          <View flexDirection="row" alignItems="center" gap={12}>
-            <Text {...LABEL} width={96}>
-              version
-            </Text>
-            <Text {...MONO} flex={1}>
-              {provider.version.version}
-              {provider.version.installedBy === undefined
-                ? ""
-                : ` · installed by ${provider.version.installedBy}`}
-            </Text>
-          </View>
-          {!verbs.includes("restart") ? null : (
-            <View flexDirection="row" alignItems="center" gap={12} marginTop={10}>
-              <Text {...LABEL} width={96}>
-                restart
-              </Text>
+          <Card>
+            <CardRow first>
               <Text {...NOTE} flex={1}>
-                Starts this provider's runtime again; a turn already running finishes first.
+                {provider.version.version}
+                {provider.version.installedBy === undefined
+                  ? ""
+                  : ` · installed by ${provider.version.installedBy}`}
               </Text>
-              <Verb label="restart" onPress={() => onRestart(provider.id)} disabled={busy} />
-            </View>
-          )}
+            </CardRow>
+            {!verbs.includes("restart") ? null : (
+              <CardRow>
+                <Text {...NOTE} flex={1}>
+                  Starts this provider's runtime again; a turn already running finishes first.
+                </Text>
+                <Verb label="restart" onPress={() => onRestart(provider.id)} disabled={busy} />
+              </CardRow>
+            )}
+          </Card>
         </Section>
       )}
 
       {provider.configSchema === undefined ? null : (
-        <Section
-          kicker="settings"
-          note="What this provider itself reads, in the shape its source declares."
-        >
-          <SchemaForm
-            schema={provider.configSchema}
-            value={entry?.config}
-            onChange={(next) =>
-              write(ProviderEntrySchema.parse({ ...(entry ?? emptyEntry()), config: next }))
-            }
-            disabled={!editable}
-            emptyNote="this provider takes no settings"
-          />
-        </Section>
+        <SchemaForm
+          separated
+          schema={provider.configSchema}
+          value={entry?.config}
+          onChange={(next) =>
+            write(ProviderEntrySchema.parse({ ...(entry ?? emptyEntry()), config: next }))
+          }
+          disabled={!editable}
+          emptyNote="this provider takes no settings"
+        />
       )}
 
       {provider.models.length === 0 ? null : (
@@ -640,41 +608,40 @@ function ProviderPage({
       />
 
       <Section kicker="use">
-        <View flexDirection="row" alignItems="center" gap={12}>
-          <View flex={1} minWidth={0}>
-            <Text {...MONO}>Default for new ducks</Text>
-            <Text {...NOTE} marginTop={3}>
-              {first === undefined
-                ? `New ducks start with the app default; ${provider.name} lists no model to start with.`
-                : `New ducks start with ${provider.name}.`}
+        <Card>
+          <CardRow first>
+            <View flex={1} minWidth={0}>
+              <Text {...MONO}>Default for new ducks</Text>
+              <Text {...NOTE} marginTop={3}>
+                {first === undefined
+                  ? `New ducks start with the app default; ${provider.name} lists no model to start with.`
+                  : isDefault
+                    ? `New ducks start with ${provider.name}.`
+                    : `New ducks start with another provider; ${provider.name}'s first model would take over.`}
+              </Text>
+            </View>
+            {isDefault || first === undefined ? null : (
+              <Verb
+                label="Make default"
+                onPress={() => onDefaultModel({ provider: provider.id, model: first.id })}
+                disabled={!editable}
+              />
+            )}
+          </CardRow>
+          <CardRow>
+            <Text {...MONO} flex={1}>
+              Use {provider.name}
             </Text>
-          </View>
-          <Toggle
-            label="Default for new ducks"
-            checked={isDefault}
-            onToggle={() =>
-              onDefaultModel(
-                isDefault || first === undefined
-                  ? undefined
-                  : { provider: provider.id, model: first.id },
-              )
-            }
-            disabled={!editable || first === undefined}
-          />
-        </View>
-        <View flexDirection="row" alignItems="center" gap={12}>
-          <Text {...MONO} flex={1}>
-            Use {provider.name}
-          </Text>
-          <Toggle
-            label={`Use ${provider.name}`}
-            checked={entry?.enabled ?? true}
-            onToggle={() =>
-              write({ ...(entry ?? emptyEntry()), enabled: !(entry?.enabled ?? true) })
-            }
-            disabled={!editable}
-          />
-        </View>
+            <Toggle
+              label={`Use ${provider.name}`}
+              checked={entry?.enabled ?? true}
+              onToggle={() =>
+                write({ ...(entry ?? emptyEntry()), enabled: !(entry?.enabled ?? true) })
+              }
+              disabled={!editable}
+            />
+          </CardRow>
+        </Card>
       </Section>
     </View>
   )
@@ -730,28 +697,19 @@ function ModelsSection({
         value={query}
         onChangeText={setQuery}
         rows={1}
-        marginBottom={8}
+        marginBottom={10}
         {...FIELD}
       />
-      <View role="list" aria-label={`models of ${provider.id}`}>
-        {listed.map((model) => {
+      <Card list={`models of ${provider.id}`}>
+        {listed.map((model, index) => {
           const on = !hidden.includes(model.id)
           return (
-            <View
-              key={model.id}
-              role="listitem"
-              flexDirection="row"
-              alignItems="center"
-              gap={12}
-              paddingVertical={8}
-              borderTopWidth={1}
-              borderTopColor={palette.line}
-            >
+            <CardRow key={model.id} first={index === 0}>
               <View flex={1} minWidth={0}>
                 <Text {...NAME} {...LINE}>
                   {model.name}
                 </Text>
-                <Text {...MONO} {...LINE} marginTop={2}>
+                <Text {...META} {...LINE} marginTop={3}>
                   {model.id}
                 </Text>
               </View>
@@ -766,18 +724,17 @@ function ModelsSection({
                 }
                 disabled={disabled}
               />
-            </View>
+            </CardRow>
           )
         })}
-      </View>
+      </Card>
     </Section>
   )
 }
 
 /**
  * The environment a provider's process gets (§3): named values the person sets here, which the
- * commands that ducks run can read. A name is edited by writing the row again, so a half-typed name
- * never becomes a key.
+ * commands that ducks run can read.
  */
 function EnvironmentSection({
   provider,
@@ -790,104 +747,20 @@ function EnvironmentSection({
   disabled: boolean
   onEntry: (entry: ProviderEntry) => void
 }) {
-  const [name, setName] = useState("")
-  const [value, setValue] = useState("")
-  const [adding, setAdding] = useState(false)
-  const vars = entry?.env ?? {}
-  const named = Object.entries(vars)
-  const key = name.trim()
-
-  const add = () => {
-    if (key === "") return
-    onEntry({ ...(entry ?? emptyEntry()), env: { ...vars, [key]: value } })
-    setName("")
-    setValue("")
-    setAdding(false)
-  }
-
   return (
     <Section
       kicker="environment"
-      action={
-        <Verb label="+ add variable" onPress={() => setAdding(true)} disabled={disabled || adding} />
-      }
       note={`API keys, base URLs and other settings that each ${provider.name} process gets. A change applies when the current turns end. The commands that ducks run can read these values.`}
     >
-      <Text {...LABEL} marginBottom={6}>
-        variables
-      </Text>
-      {named.length === 0 && !adding ? <Text {...NOTE}>no variable is set</Text> : null}
-      {named.map(([variable, held]) => (
-        <View
-          key={variable}
-          flexDirection="row"
-          alignItems="flex-end"
-          gap={8}
-          paddingVertical={4}
-        >
-          <Text {...MONO} width={150} {...LINE}>
-            {variable}
-          </Text>
-          <TextArea
-            aria-label={`value for ${variable}`}
-            placeholder="value"
-            value={held}
-            onChangeText={(next) =>
-              onEntry({ ...(entry ?? emptyEntry()), env: { ...vars, [variable]: next } })
-            }
-            rows={1}
-            flex={1}
-            disabled={disabled}
-            {...FIELD}
-          />
-          <Verb
-            label="remove"
-            onPress={() => {
-              const kept = Object.entries(vars).filter(([other]) => other !== variable)
-              onEntry({ ...(entry ?? emptyEntry()), env: Object.fromEntries(kept) })
-            }}
-            disabled={disabled}
-            danger
-          />
-        </View>
-      ))}
-      {!adding ? null : (
-        <View flexDirection="row" alignItems="flex-end" gap={8} paddingVertical={4}>
-          <Field label="name">
-            <TextArea
-              aria-label="variable name"
-              placeholder="NAME"
-              value={name}
-              onChangeText={setName}
-              rows={1}
-              width={150}
-              disabled={disabled}
-              {...FIELD}
-            />
-          </Field>
-          <Field label="value">
-            <TextArea
-              aria-label="variable value"
-              placeholder="value"
-              value={value}
-              onChangeText={setValue}
-              rows={1}
-              disabled={disabled}
-              {...FIELD}
-            />
-          </Field>
-          <Verb label="add variable" onPress={add} disabled={disabled || key === ""} />
-          <Verb
-            label="cancel"
-            onPress={() => {
-              setAdding(false)
-              setName("")
-              setValue("")
-            }}
-            disabled={disabled}
-          />
-        </View>
-      )}
+      <Card>
+        <EnvRows
+          entries={Object.entries(entry?.env ?? {})}
+          onChange={(next) =>
+            onEntry({ ...(entry ?? emptyEntry()), env: Object.fromEntries(next) })
+          }
+          disabled={disabled}
+        />
+      </Card>
     </Section>
   )
 }

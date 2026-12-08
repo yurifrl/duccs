@@ -15,7 +15,7 @@ import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { initials, TINT_COLORS, type Tint } from "./Avatar"
-import { META, NAME, ProviderMark } from "./page-parts"
+import { Card, CloseButton, META, NAME, ProviderMark } from "./page-parts"
 import { PromptEditor } from "./PromptEditor"
 import { pressable, switchable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
@@ -214,21 +214,15 @@ function newRoutineId(): string {
   return `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 }
 
+/** A section of the sheet: the app's card, named by its kicker (§3, §11). */
 function Section({ kicker, children }: { kicker: string; children: ReactNode }) {
   return (
-    <View
-      backgroundColor={palette.card}
-      borderWidth={1}
-      borderColor={palette.line}
-      borderRadius={10}
-      paddingVertical={13}
-      paddingHorizontal={13}
-    >
+    <Card pad={13}>
       <Text {...KICKER}>{kicker}</Text>
       <View marginTop={11} gap={11}>
         {children}
       </View>
-    </View>
+    </Card>
   )
 }
 
@@ -324,6 +318,7 @@ function Chip({
   selected,
   disabled,
   dot,
+  mark,
   onPress,
 }: {
   label: string
@@ -332,6 +327,8 @@ function Chip({
   selected: boolean
   disabled: boolean
   dot?: string
+  /** The provider whose initial the chip carries, when it names one. */
+  mark?: string
   onPress: () => void
 }) {
   return (
@@ -355,6 +352,7 @@ function Chip({
       backgroundColor={selected ? palette.accentSoft : palette.card}
       borderRadius={20}
     >
+      {mark === undefined ? null : <ProviderMark name={mark} size={14} />}
       {dot === undefined ? null : (
         <View width={7} height={7} borderRadius={4} backgroundColor={dot} aria-hidden />
       )}
@@ -1082,10 +1080,19 @@ export function DuckSheet(props: DuckSheetProps) {
               </View>
 
               {picking ? (
-                <View marginTop={8} flexDirection="column" gap={10} role="group" aria-label="model picker">
-                  <View>
+                <Card list="model picker">
+                  <View flexDirection="row" alignItems="center" gap={8} paddingVertical={9} paddingHorizontal={12}>
+                    <Text {...LABEL} flex={1}>
+                      model
+                    </Text>
+                    <Text {...META} {...LINE} flexShrink={1}>
+                      {pickedLine}
+                    </Text>
+                  </View>
+
+                  <View borderTopWidth={1} borderTopColor={palette.line} paddingVertical={10} paddingHorizontal={12}>
                     <Text {...LABEL}>provider</Text>
-                    <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                    <View marginTop={7} flexDirection="row" flexWrap="wrap" gap={5}>
                       <Chip
                         label="app default"
                         selected={draft.model === undefined}
@@ -1097,6 +1104,7 @@ export function DuckSheet(props: DuckSheetProps) {
                           key={provider.id}
                           label={provider.name}
                           name={`provider ${provider.name}`}
+                          mark={provider.name}
                           selected={draft.model?.provider === provider.id}
                           disabled={busy}
                           onPress={() =>
@@ -1115,7 +1123,7 @@ export function DuckSheet(props: DuckSheetProps) {
                       ))}
                     </View>
                     {providers.length === 0 ? (
-                      <Text {...NOTE} marginTop={5}>
+                      <Text {...NOTE} marginTop={6}>
                         no provider is configured yet
                       </Text>
                     ) : null}
@@ -1123,37 +1131,64 @@ export function DuckSheet(props: DuckSheetProps) {
 
                   {draft.model === undefined ? null : (
                     <>
-                      <View>
+                      <View borderTopWidth={1} borderTopColor={palette.line} paddingVertical={10} paddingHorizontal={12}>
                         <Text {...LABEL}>model</Text>
-                        <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                        <View marginTop={7}>
                           {(picked?.models ?? []).length === 0 ? (
                             <Text {...NOTE}>this provider lists no models</Text>
                           ) : (
-                            (picked?.models ?? []).map((model) => (
-                              <Chip
-                                key={model.id}
-                                label={model.name}
-                                name={`model ${model.name}`}
-                                selected={draft.model?.model === model.id}
-                                disabled={busy}
-                                onPress={() =>
-                                  onChange({
-                                    model: {
-                                      provider: draft.model?.provider ?? "",
-                                      model: model.id,
-                                      thinking: draft.model?.thinking,
+                            (picked?.models ?? []).map((model) => {
+                              const on = draft.model?.model === model.id
+                              return (
+                                <View
+                                  key={model.id}
+                                  {...pressable(
+                                    () => {
+                                      if (busy) return
+                                      onChange({
+                                        model: {
+                                          provider: draft.model?.provider ?? "",
+                                          model: model.id,
+                                          thinking: draft.model?.thinking,
+                                        },
+                                      })
                                     },
-                                  })
-                                }
-                              />
-                            ))
+                                    `model ${model.name}`,
+                                    on,
+                                  )}
+                                  aria-disabled={busy}
+                                  flexDirection="row"
+                                  alignItems="center"
+                                  gap={9}
+                                  borderRadius={6}
+                                  paddingVertical={6}
+                                  paddingHorizontal={6}
+                                  backgroundColor={on ? palette.accentSoft : "transparent"}
+                                >
+                                  <Text
+                                    flex={1}
+                                    minWidth={0}
+                                    fontSize={12.5}
+                                    lineHeight="16px"
+                                    fontWeight={on ? "600" : "500"}
+                                    color={on ? palette.accentDark : palette.ink}
+                                    {...LINE}
+                                  >
+                                    {model.name}
+                                  </Text>
+                                  <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" color={palette.faint}>
+                                    {model.id}
+                                  </Text>
+                                </View>
+                              )
+                            })
                           )}
                         </View>
                       </View>
 
-                      <View>
+                      <View borderTopWidth={1} borderTopColor={palette.line} paddingVertical={10} paddingHorizontal={12}>
                         <Text {...LABEL}>thinking</Text>
-                        <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={5}>
+                        <View marginTop={7} flexDirection="row" flexWrap="wrap" gap={5}>
                           {THINKING.map((option) => (
                             <Chip
                               key={option.label}
@@ -1176,7 +1211,7 @@ export function DuckSheet(props: DuckSheetProps) {
                       </View>
                     </>
                   )}
-                </View>
+                </Card>
               ) : null}
             </>
           ) : (
@@ -1621,24 +1656,11 @@ export function DuckSheet(props: DuckSheetProps) {
                   ? `system duck · part of the app, always on, in every channel`
                   : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${runsOn}`}
             </Text>
-            <View
-              {...pressable(() => {
-                if (!saving) onCancel()
-              }, page ? "close the duck and go back to the library" : "close the duck sheet")}
-              aria-disabled={saving}
-              width={22}
-              height={22}
-              alignItems="center"
-              justifyContent="center"
-              borderRadius={11}
-              borderWidth={1}
-              borderColor={palette.line2}
-              backgroundColor={palette.card}
-            >
-              <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.muted}>
-                ×
-              </Text>
-            </View>
+            <CloseButton
+              label={page ? "close the duck and go back to the library" : "close the duck sheet"}
+              onPress={onCancel}
+              disabled={saving}
+            />
           </View>
 
           <View flexDirection="row" alignItems="flex-start" gap={12} marginTop={9}>

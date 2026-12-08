@@ -3,36 +3,53 @@ import { useState } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { CHIP, EMPTY, Field, FIELD, LABEL, NOTE, PrimaryButton, Verb } from "./page-parts"
-import { pressable } from "./pressable"
+import {
+  Card,
+  CloseButton,
+  EMPTY,
+  EnvRows,
+  Field,
+  FIELD,
+  LABEL,
+  PrimaryButton,
+} from "./page-parts"
 
 /**
  * The arguments of a command line, as the dialog reads them (§3): spaces separate them, and quotes
- * keep a space inside one. Nothing is unquoted twice; a quoted run keeps its inner text as typed.
+ * keep a run of words together. A quote starts a run; the same quote ends it.
  */
 export function splitArguments(text: string): string[] {
   const args: string[] = []
   let held = ""
-  let quoted = false
-  for (const character of text.trim()) {
-    if (character === '"') {
-      quoted = !quoted
+  let quoted: string | undefined
+  let started = false
+  for (const letter of text) {
+    if (quoted !== undefined) {
+      if (letter === quoted) quoted = undefined
+      else held += letter
       continue
     }
-    if (character === " " && !quoted) {
-      if (held !== "") args.push(held)
+    if (letter === '"' || letter === "'") {
+      quoted = letter
+      started = true
+      continue
+    }
+    if (letter === " " || letter === "\t") {
+      if (started) args.push(held)
       held = ""
+      started = false
       continue
     }
-    held += character
+    held += letter
+    started = true
   }
-  if (held !== "") args.push(held)
+  if (started) args.push(held)
   return args
 }
 
-/** The arguments a person typed, back in one line, so an edit shows what was saved (§3). */
+/** The same arguments, back on one line, quoted only where a value would otherwise split. */
 export function joinArguments(args: readonly string[]): string {
-  return args.map((arg) => (arg.includes(" ") ? `"${arg}"` : arg)).join(" ")
+  return args.map((arg) => (arg === "" || /[\s"']/.test(arg) ? `"${arg}"` : arg)).join(" ")
 }
 
 export type CustomAgentDialogProps = {
@@ -45,38 +62,29 @@ export type CustomAgentDialogProps = {
 }
 
 /**
- * "Custom ACP agent" (§3): the one place a person points the app at an agent by hand. It knows no
- * storage of its own; it emits the value its fields describe, and the id it emits is the id the
- * provider that appears gets, so it cannot change once written.
+ * "Custom ACP agent" (§3): the one place a person points the app at an agent it was not built with.
+ * It emits exactly a `CustomAgent` and nothing else — the page that opened it decides where one is
+ * saved — and the id rule is the contract's own, so no second copy of it lives here.
  */
 export function CustomAgentDialog({ agent, busy, onSubmit, onCancel }: CustomAgentDialogProps) {
   const [name, setName] = useState(agent?.name ?? "")
   const [id, setId] = useState(agent?.id ?? "")
   const [command, setCommand] = useState(agent?.command ?? "")
-  const [args, setArgs] = useState(joinArguments(agent?.args ?? []))
+  const [argumentText, setArgumentText] = useState(joinArguments(agent?.args ?? []))
   const [usage, setUsage] = useState(agent?.usageCommand ?? "")
-  const [env, setEnv] = useState<Record<string, string>>(agent?.env ?? {})
-  const [variable, setVariable] = useState("")
-  const [value, setValue] = useState("")
+  const [env, setEnv] = useState<Array<[string, string]>>(Object.entries(agent?.env ?? {}))
 
+  const usageCommand = usage.trim()
   const candidate: CustomAgent = {
-    id: id.trim(),
-    name: name.trim(),
-    command: command.trim(),
-    args: splitArguments(args),
-    env,
-    ...(usage.trim() === "" ? {} : { usageCommand: usage.trim() }),
+    id,
+    name,
+    command,
+    args: splitArguments(argumentText),
+    env: Object.fromEntries(env.filter(([held]) => held.trim() !== "")),
+    ...(usageCommand === "" ? {} : { usageCommand: usageCommand }),
   }
   // The id rule is the contract's, not a second copy of it: a value it refuses cannot be submitted.
   const valid = CustomAgentSchema.safeParse(candidate).success
-
-  const addVariable = () => {
-    const key = variable.trim()
-    if (key === "") return
-    setEnv({ ...env, [key]: value })
-    setVariable("")
-    setValue("")
-  }
 
   return (
     <View
@@ -96,169 +104,138 @@ export function CustomAgentDialog({ agent, busy, onSubmit, onCancel }: CustomAge
     >
       <View
         flexDirection="column"
-        width={520}
+        width={560}
         maxWidth="100%"
-        maxHeight="100%"
-        overflow="scroll"
-        gap={14}
-        padding={22}
+        maxHeight="90vh"
+        overflow="hidden"
         borderWidth={1}
         borderColor={palette.line2}
-        borderRadius={10}
+        borderRadius={12}
         backgroundColor={palette.paper}
+        boxShadow="0 24px 60px rgba(0,0,0,0.45)"
       >
-        <View>
-          <Text fontSize={17} lineHeight="22px" fontWeight="700" color={palette.ink}>
-            Custom ACP agent
-          </Text>
-          <Text fontSize={15} lineHeight="21px" color={palette.muted} marginTop={5}>
-            Any agent that speaks the Agent Client Protocol.
-          </Text>
-        </View>
-
-        <Field label="Display name">
-          <TextArea
-            aria-label="display name"
-            value={name}
-            onChangeText={setName}
-            rows={1}
-            disabled={busy}
-            placeholder="a name to show in the list"
-            {...FIELD}
-          />
-        </Field>
-
-        <Field label="Agent ID">
-          <TextArea
-            aria-label="agent id"
-            value={id}
-            onChangeText={setId}
-            rows={1}
-            disabled={busy || agent !== undefined}
-            placeholder="lowercase-letters-numbers-hyphens"
-            opacity={agent === undefined ? 1 : 0.6}
-            {...FIELD}
-          />
-        </Field>
-        <Text {...NOTE} marginTop={-8}>
-          Lowercase letters, numbers, or hyphens. You cannot change it later.
-        </Text>
-
-        <Field label="Command *">
-          <TextArea
-            aria-label="command"
-            value={command}
-            onChangeText={setCommand}
-            rows={1}
-            disabled={busy}
-            placeholder="/usr/local/bin/an-agent"
-            {...FIELD}
-          />
-        </Field>
-        <Text {...NOTE} marginTop={-8}>
-          The program to start. The app looks for it on your PATH.
-        </Text>
-
-        <Field label="Arguments">
-          <TextArea
-            aria-label="arguments"
-            value={args}
-            onChangeText={setArgs}
-            rows={2}
-            disabled={busy}
-            placeholder="acp --port 0"
-            {...FIELD}
-          />
-        </Field>
-        <Text {...NOTE} marginTop={-8}>
-          Separate arguments with spaces. Put quotes around an argument that has spaces.
-        </Text>
-
-        <View>
-          <Text {...LABEL} marginBottom={6}>
-            environment variables
-          </Text>
-          {Object.entries(env).map(([held, heldValue]) => (
-            <View key={held} flexDirection="row" alignItems="center" gap={8} paddingVertical={3}>
-              <Text fontFamily="mono" fontSize={11} lineHeight="15px" color={palette.muted} width={150}>
-                {held}
-              </Text>
-              <TextArea
-                aria-label={`value for ${held}`}
-                value={heldValue}
-                onChangeText={(next) => setEnv({ ...env, [held]: next })}
-                rows={1}
-                flex={1}
-                disabled={busy}
-                {...FIELD}
-              />
-              <Verb
-                label="remove"
-                onPress={() =>
-                  setEnv(Object.fromEntries(Object.entries(env).filter(([other]) => other !== held)))
-                }
-                disabled={busy}
-                danger
-              />
-            </View>
-          ))}
-          <View flexDirection="row" alignItems="center" gap={8} marginTop={6}>
-            <TextArea
-              aria-label="variable name"
-              value={variable}
-              onChangeText={setVariable}
-              rows={1}
-              width={150}
-              disabled={busy}
-              placeholder="NAME"
-              {...FIELD}
-            />
-            <TextArea
-              aria-label="variable value"
-              value={value}
-              onChangeText={setValue}
-              rows={1}
-              flex={1}
-              disabled={busy}
-              placeholder="value"
-              {...FIELD}
-            />
-            <Verb
-              label="add variable"
-              onPress={addVariable}
-              disabled={busy || variable.trim() === ""}
-            />
+        <View
+          flexDirection="row"
+          alignItems="flex-start"
+          gap={12}
+          paddingTop={20}
+          paddingBottom={14}
+          paddingHorizontal={20}
+          borderBottomWidth={1}
+          borderBottomColor={palette.line}
+          flexShrink={0}
+        >
+          <View flex={1} minWidth={0}>
+            <Text fontSize={17} lineHeight="22px" fontWeight="700" color={palette.ink}>
+              Custom ACP agent
+            </Text>
+            <Text fontSize={13} lineHeight="19px" color={palette.muted} marginTop={4}>
+              Any agent that speaks the Agent Client Protocol.
+            </Text>
           </View>
+          <CloseButton label="close the dialog" onPress={onCancel} disabled={busy} />
         </View>
 
-        <Field label="Usage command">
-          <TextArea
-            aria-label="usage command"
-            value={usage}
-            onChangeText={setUsage}
-            rows={1}
-            disabled={busy}
-            placeholder="/usage"
-            {...FIELD}
-          />
-        </Field>
-        <Text {...NOTE} marginTop={-8}>
-          The app sends it at most every 5 minutes and shows the last answer. Use a command that the
-          agent answers itself, such as /usage.
-        </Text>
+        <View flexDirection="column" gap={16} overflow="scroll" padding={20} flexShrink={1}>
+          <Field label="Display name" required>
+            <TextArea
+              aria-label="display name"
+              value={name}
+              onChangeText={setName}
+              rows={1}
+              disabled={busy}
+              placeholder="OhMyPi"
+              {...FIELD}
+            />
+          </Field>
 
-        <View flexDirection="row" alignItems="center" gap={10} marginTop={4}>
+          <Field
+            label="Agent ID"
+            required
+            hint="Lowercase letters, numbers, or hyphens. You cannot change it later."
+          >
+            <TextArea
+              aria-label="agent id"
+              value={id}
+              onChangeText={setId}
+              rows={1}
+              disabled={busy || agent !== undefined}
+              placeholder="omp"
+              opacity={agent === undefined ? 1 : 0.6}
+              {...FIELD}
+            />
+          </Field>
+
+          <Field label="Command" required hint="The program to start. The app looks for it on your PATH.">
+            <TextArea
+              aria-label="command"
+              value={command}
+              onChangeText={setCommand}
+              rows={1}
+              disabled={busy}
+              placeholder="/usr/local/bin/an-agent"
+              {...FIELD}
+            />
+          </Field>
+
+          <Field
+            label="Arguments"
+            hint="Separate arguments with spaces. Put quotes around an argument that has spaces."
+          >
+            <TextArea
+              aria-label="arguments"
+              value={argumentText}
+              onChangeText={setArgumentText}
+              rows={2}
+              disabled={busy}
+              placeholder="acp --port 0"
+              {...FIELD}
+            />
+          </Field>
+
+          <View flexDirection="column" gap={6}>
+            <Text {...LABEL}>environment variables</Text>
+            <Card>
+              <EnvRows
+                entries={env}
+                onChange={setEnv}
+                disabled={busy}
+              />
+            </Card>
+          </View>
+
+          <Field
+            label="Usage command"
+            hint="The app sends it at most every 5 minutes and shows the last answer. Use a command that the agent answers itself, such as /usage."
+          >
+            <TextArea
+              aria-label="usage command"
+              value={usage}
+              onChangeText={setUsage}
+              rows={1}
+              disabled={busy}
+              placeholder="/usage"
+              {...FIELD}
+            />
+          </Field>
+        </View>
+
+        <View
+          flexDirection="column"
+          gap={8}
+          paddingVertical={14}
+          paddingHorizontal={20}
+          borderTopWidth={1}
+          borderTopColor={palette.line}
+          flexShrink={0}
+        >
+          {valid ? null : <Text {...EMPTY}>a name, an id, and a command are needed</Text>}
           <PrimaryButton
             label={agent === undefined ? "add agent" : "save agent"}
             onPress={() => onSubmit(candidate)}
             disabled={busy || !valid}
+            fill
           />
-          <View {...pressable(onCancel, "cancel")} paddingVertical={6} paddingHorizontal={8}>
-            <Text {...CHIP} color={palette.muted}>
-              cancel
-            </Text>
-          </View>
-          {valid ? null : <Text {...EMPTY}>a name, an id, and a command are needed</Text>}
         </View>
       </View>
     </View>
