@@ -54,6 +54,11 @@ export interface Provider {
   configSchema?: JsonSchema
   /** The person added it, so it can be edited and deleted. */
   custom?: boolean
+  /**
+   * The last answer to the provider's own usage command (§3): what an agent says about its plan,
+   * kept so the page shows it without asking again on every read.
+   */
+  usage?: string
 }
 
 /** A provider its source found on this computer but has not added (§3): "Found on this computer". */
