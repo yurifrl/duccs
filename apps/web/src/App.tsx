@@ -274,6 +274,9 @@ function draftOf(spec: DuckSpec | undefined): DuckDraft {
   }
 }
 
+/** The page's top padding; what sticks to the top of a channel covers it (§4). */
+const PAGE_TOP = 22
+
 /** The surface a tab shows: its own when the tab names one, else its duck's tab surface (§6). */
 function surfaceOfTab(surfaces: readonly Surface[], tab: Tab): Surface | undefined {
   return tab.surfaceId === undefined
@@ -874,8 +877,9 @@ export function App() {
         flexDirection="column"
         minWidth={0}
         height="100vh"
-        overflow="auto"
-        paddingTop={22}
+        overflowY="auto"
+        overflowX="hidden"
+        paddingTop={PAGE_TOP}
         paddingBottom={0}
         paddingHorizontal={30}
       >
@@ -940,8 +944,10 @@ export function App() {
             }
           />
         ) : (
-          <View flexDirection="row" alignItems="flex-start" gap={26} flex={1} minHeight={0}>
+          <View flexDirection="row" alignItems="flex-start" gap={26} flexGrow={1} flexShrink={0} marginTop={-PAGE_TOP}>
             <View flexDirection="column" flex={1} minWidth={0} minHeight="100%">
+              {/* The channel's name and its tabs stay in view while the log scrolls under them. */}
+              <View position="sticky" top={-PAGE_TOP} zIndex={2} backgroundColor={palette.paper} paddingTop={PAGE_TOP}>
               <RoomHeader name={room.name} />
 
               <TabStrip
@@ -953,6 +959,7 @@ export function App() {
                   setReadAt((current) => ({ ...current, [tabId]: Date.now() }))
                 }
               />
+              </View>
 
               {notice === undefined ? null : (
                 <Text
@@ -967,7 +974,7 @@ export function App() {
               )}
 
               {tab === "chat" ? (
-                <View flexDirection="column" flex={1} minHeight={0} width="100%">
+                <View flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
                   <View
                     role="log"
                     aria-label="room log"
@@ -1211,6 +1218,7 @@ export function App() {
               onAdd={(duckId) => void setInChannel(duckId, true)}
               onRemove={(duckId) => void setInChannel(duckId, false)}
               onOpen={openDuck}
+              pageTop={PAGE_TOP}
             />
           </View>
         )}

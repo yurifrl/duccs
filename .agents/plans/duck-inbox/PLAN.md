@@ -116,6 +116,11 @@ rendered elements, and I can chat with them there.
   app, shipped by a plugin; the file watcher is one. It is in every channel and cannot be removed, it
   cannot be switched off, and its tabs are there from the moment the channel exists. The interface
   lists system ducks apart from yours.
+- **Adding a file or folder to a channel posts one message saying so** (2026-12-08), and nothing for
+  what is already in it. Only a later save is a change.
+- **No horizontal scrolling.** Words fit the screen; a long path is shortened or wrapped.
+- **A channel's name and tabs stay at the top while the log scrolls**, and the ducks column beside it
+  is opaque.
 - **A duck can have as many capabilities as it wants**, including more than one canvas renderer. This
   replaces the earlier "one canvas renderer per duck".
 - **Debug controls live in one small round floating button** that is clearly not part of the layout,

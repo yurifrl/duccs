@@ -308,6 +308,24 @@ describe("core", () => {
     expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "drawings" }])
   })
 
+  test("adding to the watch list posts one message naming what was added, and no more", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const room = await core.rooms.create({ name: "the room" })
+    const texts = async () =>
+      (await core.roomLog.messages(room.id)).flatMap((message) =>
+        message.parts.flatMap((part) => ("text" in part ? [part.text] : [])),
+      )
+
+    await core.commands.handle("watch.set", { roomId: room.id, paths: [folder.root] }, STUB_CLIENT)
+    expect(await texts()).toEqual([`Now watching the folder \`${folder.root}\`.`])
+
+    // The same list again adds nothing, so it says nothing.
+    await core.commands.handle("watch.set", { roomId: room.id, paths: [folder.root] }, STUB_CLIENT)
+    await core.commands.handle("watch.set", { roomId: room.id, paths: [] }, STUB_CLIENT)
+    expect(await texts()).toHaveLength(1)
+  })
+
   test("watch.set keeps full paths, drops duplicates, and refuses a relative one (§7)", async () => {
     const folder = project()
     const core = await coreFor(folder)

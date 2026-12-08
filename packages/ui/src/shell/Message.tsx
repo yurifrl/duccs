@@ -246,21 +246,43 @@ function Head({
             borderRadius={5}
             paddingVertical={3}
             paddingHorizontal={6}
+            minWidth={0}
+            flexShrink={1}
+            aria-label={`file ${editFile}`}
           >
             <Text fontFamily="mono" fontSize={7.5} lineHeight="7.5px" fontWeight="600" letterSpacing={0.6} textTransform="uppercase" color={palette.faint}>
               file
             </Text>
-            <Text fontFamily="mono" fontSize={10} lineHeight="10px" fontWeight="500" color={palette.slate}>
-              {editFile}
+            <Text
+              fontFamily="mono"
+              fontSize={10}
+              lineHeight="12px"
+              fontWeight="500"
+              color={palette.slate}
+              minWidth={0}
+              whiteSpace="nowrap"
+              overflow="hidden"
+              textOverflow="ellipsis"
+            >
+              {tailOfPath(editFile)}
             </Text>
           </View>
         </>
       )}
-      <Text marginLeft="auto" fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="500" color={palette.faint}>
+      <Text marginLeft="auto" flexShrink={0} fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="500" color={palette.faint}>
         {clock(when)}
       </Text>
     </View>
   )
+}
+
+/**
+ * The end of a path, which is the part that tells two files apart: the file and the folder it is
+ * in. The card under the header carries the whole path, so the chip only has to name the file.
+ */
+function tailOfPath(path: string): string {
+  const parts = path.split("/").filter((part) => part.length > 0)
+  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`
 }
 
 /** A text part, and only a text part: `tool-*` parts share the `type` string field. */

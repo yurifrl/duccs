@@ -46,7 +46,14 @@ interface RoomRuntime {
   roomId: string
   watch: RoomWatch
   rules: WatchRules
+  /** The list's entries as the rules were compiled from, so a changed list is noticed. */
+  entries: string
   files: Map<string, RecordedFile>
+  /**
+   * When each remembered file was last written, as of the read that recorded it. Kept in memory
+   * only: it tells an event that wrote nothing from a save, before anything is read (§4).
+   */
+  written: Map<string, number>
   loaded: boolean
 }
 
@@ -83,6 +90,11 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
   const grouping: Grouping = createGrouping({
     open(roomId, path, at) {
       if (closed) return
+      // The card that says "reading the file" is a promise that a change is coming. While a
+      // room's baseline is still being taken no event is a change yet, and a file the room
+      // does not report never becomes one, so neither opens a card (§4).
+      const room = runtime.get(roomId)
+      if (room === undefined || !room.loaded || silent(room, path) || untouched(room, path)) return
       const key = groupKey(roomId, path)
       running.set(
         key,
@@ -120,15 +132,26 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
   async function ensureRoom(watch: RoomWatch): Promise<RoomRuntime> {
     const existing = runtime.get(watch.roomId)
     if (existing) {
+      const entries = watch.watch.paths.join("\n")
+      const changed = existing.entries !== entries
+      existing.entries = entries
       existing.watch = watch
       existing.rules = watchRules(watch.watch.paths)
+      // What an added entry covers was there before the room watched it: it is recorded
+      // silently, as the first baseline is, so only a later save is a change (§4).
+      if (changed) {
+        existing.loaded = false
+        await enqueueAndWait(existing.roomId, () => recordBaseline(existing))
+      }
       return existing
     }
     const room: RoomRuntime = {
       roomId: watch.roomId,
       watch,
       rules: watchRules(watch.watch.paths),
+      entries: watch.watch.paths.join("\n"),
       files: new Map(),
+      written: new Map(),
       loaded: false,
     }
     runtime.set(room.roomId, room)
@@ -147,24 +170,72 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
   async function load(room: RoomRuntime): Promise<void> {
     const state = await port.state(room.roomId)
     room.files = new Map(state.files.map((file) => [file.path, file]))
-    room.loaded = true
     if (state.cursor === undefined && state.files.length === 0) {
       await recordBaseline(room)
       return
     }
+    room.loaded = true
     await catchUp(room)
   }
 
-  /** The first start of a watch: every matching file is recorded whole, and no card is posted (§4). */
+  /**
+   * The baseline of a watch, taken when it starts and again when its list changes: every matching
+   * file the room does not remember yet is recorded whole, what the list no longer covers is
+   * forgotten, and no card is posted (§4). A file already remembered keeps its record, so a save
+   * that has not settled yet is still a change.
+   */
   async function recordBaseline(room: RoomRuntime): Promise<void> {
     const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
     const files = new Map<string, RecordedFile>()
     for (const path of paths) {
+      const known = room.files.get(path)
+      if (known !== undefined) {
+        files.set(path, known)
+        continue
+      }
       const snap = await snapshot(path)
-      if (snap.exists) files.set(path, recordedFrom(path, snap))
+      if (!snap.exists) continue
+      files.set(path, recordedFrom(path, snap))
+      if (snap.mtimeMs !== undefined) room.written.set(path, snap.mtimeMs)
     }
     room.files = files
+    room.loaded = true
     await saveState(room)
+  }
+
+  /**
+   * Whether a file is one the room keeps quiet about (§4): a file that is not text has no diff
+   * to show and nothing a duck can read, so inside a watched folder or glob its saves are
+   * remembered and not reported. A file the list names itself is always reported.
+   */
+  function quiet(room: RoomRuntime, path: string, text: boolean): boolean {
+    return !text && !room.watch.watch.paths.includes(path)
+  }
+
+  /**
+   * Whether an event left the file as the room last read it: the operating system reports a
+   * folder's files when a watcher is armed on it, and those are not saves (§4).
+   */
+  function untouched(room: RoomRuntime, path: string): boolean {
+    const written = room.written.get(path)
+    if (written === undefined) return false
+    try {
+      return statSync(path).mtimeMs === written
+    } catch {
+      return false
+    }
+  }
+
+  /** Keeps what one read found, and when the file was written as of that read. */
+  function remember(room: RoomRuntime, path: string, snap: FileSnapshot): void {
+    room.files.set(path, recordedFrom(path, snap))
+    if (snap.mtimeMs !== undefined) room.written.set(path, snap.mtimeMs)
+  }
+
+  /** `quiet`, from what the room already remembers of the file; an unknown file is not silent. */
+  function silent(room: RoomRuntime, path: string): boolean {
+    const known = room.files.get(path)
+    return known !== undefined && known.hash !== "" && quiet(room, path, known.content !== undefined)
   }
 
   /** After a reopen: what moved while the window was closed, most recently changed first (§4). */
@@ -240,6 +311,12 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       return
     }
     if (before !== undefined && before.hash === snap.hash) {
+      remember(room, path, snap)
+      await port.settleCard({ kind: "unchanged", roomId: room.roomId, at, runningCard })
+      return
+    }
+    if (quiet(room, path, snap.content !== undefined)) {
+      remember(room, path, snap)
       await port.settleCard({ kind: "unchanged", roomId: room.roomId, at, runningCard })
       return
     }
@@ -275,7 +352,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       at,
       hash: snap.hash,
     }
-    room.files.set(path, recordedFrom(path, snap))
+    remember(room, path, snap)
     if (snap.tooLarge) return { ...base, tooLarge: true }
     if (snap.binary || snap.content === undefined) return base
     if (before?.content === undefined) {

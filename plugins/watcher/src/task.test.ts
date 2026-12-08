@@ -77,6 +77,58 @@ describe("the watcher task", () => {
     stop()
   })
 
+  test("adding a folder posts no card for what is in it, only for a later save", async () => {
+    const dir = tempDir()
+    const added = tempDir()
+    writeFileSync(join(dir, "a.txt"), "one\n")
+    writeFileSync(join(added, "old.txt"), "already here\n")
+    writeFileSync(join(added, "other.txt"), "already here too\n")
+    const port = createFakePort()
+    port.watchRoom("room", [join(dir, "*.txt")])
+    const stop = start(port)
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+
+    await port.setList({ roomId: "room", paths: [join(dir, "*.txt"), added] })
+    await port.waitFor(
+      () => port.states.get("room")?.files.some((file) => file.path === join(added, "old.txt")) === true,
+      "the added folder's baseline",
+    )
+    expect(port.opened).toEqual([])
+    expect(cards(port)).toEqual([])
+
+    writeFileSync(join(added, "old.txt"), "already here\nand edited\n")
+    await port.waitFor(() => cards(port).length === 1, "the card for the save")
+    expect(cards(port)[0]?.change.diff).toContain("+and edited")
+    expect(cards(port)[0]?.change.diff).not.toContain("+already here")
+    stop()
+  })
+
+  test("a file that is not text stays quiet in a watched folder, and is reported when named", async () => {
+    const dir = tempDir()
+    const binary = Buffer.from([0, 1, 2, 3, 0, 255])
+    writeFileSync(join(dir, "cache.db"), binary)
+    writeFileSync(join(dir, "named.db"), binary)
+    writeFileSync(join(dir, "a.txt"), "one\n")
+    const port = createFakePort()
+    port.watchRoom("room", [dir, join(dir, "named.db")])
+    const stop = start(port)
+    await port.waitFor(() => port.states.has("room"), "the watch to load")
+
+    writeFileSync(join(dir, "cache.db"), Buffer.from([0, 9, 9, 9]))
+    writeFileSync(join(dir, "fresh.db"), Buffer.from([0, 7, 7, 7]))
+    writeFileSync(join(dir, "named.db"), Buffer.from([0, 5, 5, 5]))
+    writeFileSync(join(dir, "a.txt"), "one\ntwo\n")
+    await port.waitFor(() => cards(port).length === 2, "the two cards")
+    await Bun.sleep(400)
+
+    expect(cards(port).map((settle) => settle.change.path).sort()).toEqual([
+      join(dir, "a.txt"),
+      join(dir, "named.db"),
+    ])
+    expect(port.opened.map((card) => card.path)).not.toContain(join(dir, "cache.db"))
+    stop()
+  })
+
   test("catch-up after a gap reads what moved while the app was closed", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "a.txt"), "one\n")

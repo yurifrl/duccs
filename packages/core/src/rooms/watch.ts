@@ -16,7 +16,7 @@ import {
   type WatchList,
   WatchListSchema,
 } from "@duck/contracts"
-import { isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
+import { isFolder, isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "../client/commands"
 
 import type { HookBus } from "../hooks/bus"
@@ -104,6 +104,13 @@ export interface WatchStore {
   noteDigest(digest: Digest): Promise<void>
   /** A watcher failure, logged with the context it happened in (§4). */
   report(context: string, error: unknown): void
+}
+
+/** The one line a list change posts: what the room now watches (§4). */
+function watchingLine(added: readonly string[]): string {
+  const named = (path: string) => `${isFolder(path) ? "folder" : "file"} \`${path}\``
+  if (added.length === 1) return `Now watching the ${named(added[0] as string)}.`
+  return `Now watching ${added.length} more: ${added.map(named).join(", ")}.`
 }
 
 export function openWatchStore(options: WatchStoreOptions): WatchStore {
@@ -206,6 +213,8 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
 
     async setList(list) {
       const stored = storedList(list)
+      const before = new Set((await this.get(stored.roomId)).paths)
+      const added = stored.paths.filter((path) => !before.has(path))
       await documents.write([
         {
           kind: "room-watch",
@@ -213,6 +222,17 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           body: { roomId: stored.roomId, watch: stored },
         },
       ])
+      // Adding to the list says so once, in one message, whatever the entry covers (§4): the
+      // files already there are a baseline, and none of them is a change to report.
+      if (added.length > 0) {
+        await roomLog.append({
+          roomId: stored.roomId,
+          author: CARD_AUTHOR,
+          at: (options.now ?? Date.now)(),
+          parts: [{ type: "text", text: watchingLine(added) }],
+          unreadTabs: [],
+        })
+      }
       for (const listener of listeners) listener()
     },
 

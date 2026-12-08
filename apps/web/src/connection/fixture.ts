@@ -136,7 +136,7 @@ const ONEPASS_MESSAGES: Message[] = [
     parts: [
       {
         type: "text",
-        text: "7 system ducks in #one-pass — pair programmer, syntax helper, canvas, explainer, file watcher, docs, html · installed: data structure",
+        text: "7 ducks in #one-pass — pair programmer, syntax helper, data structure, canvas, explainer, docs, html · always here: file watcher",
       },
     ],
   },

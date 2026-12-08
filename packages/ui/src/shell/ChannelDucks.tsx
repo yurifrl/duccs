@@ -30,7 +30,10 @@ export function ChannelDucks({
   onAdd,
   onRemove,
   onOpen,
+  pageTop,
 }: {
+  /** The page's own top padding, which the column covers so nothing shows above it as it sticks. */
+  pageTop: number
   /** The ducks in the channel, in the order the channel lists them. */
   members: readonly ChannelDuck[]
   /** The ducks you have that are not in the channel. */
@@ -51,12 +54,14 @@ export function ChannelDucks({
       width={CHANNEL_DUCKS_WIDTH}
       flexShrink={0}
       position="sticky"
-      top={0}
+      top={-pageTop}
+      zIndex={2}
+      backgroundColor={palette.paper}
       alignSelf="flex-start"
       borderLeftWidth={1}
       borderLeftColor={palette.line}
       paddingLeft={16}
-      paddingTop={4}
+      paddingTop={pageTop}
       paddingBottom={20}
       gap={8}
     >

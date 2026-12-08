@@ -41,7 +41,7 @@ export function normalizeWatchPath(entry: string): string | undefined {
 }
 
 /** Whether an entry names a folder on disk; a path that is not there yet names a file. */
-function isFolder(path: string): boolean {
+export function isFolder(path: string): boolean {
   try {
     return statSync(path).isDirectory()
   } catch {
