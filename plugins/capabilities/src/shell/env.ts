@@ -18,17 +18,40 @@ export function mountEnvName(mount: string): string {
 }
 
 /**
- * The environment one `bash` call runs in (§7): the core's own environment, plus every folder the
- * duck earned under its mount name, plus the shim folder at the front of `PATH` and the Bun the
- * core runs on named for that shim — so `node` is Bun even when the command's own `PATH` names no
- * Node at all.
+ * What a duck's shell inherits from the app's environment (§7), and all it inherits: a command needs
+ * to know where it is, who it is and what language it speaks. Every other variable belongs to the
+ * person who started the core — the provider keys the model catalog reads among them — and a shell a
+ * duck writes must never see them.
+ */
+export const SHELL_ENV_INHERITED = [
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TERM",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TZ",
+] as const
+
+/**
+ * The environment one `bash` call runs in (§7): the variables above, taken from the app's
+ * environment where it has them, plus every folder the duck earned under its mount name, plus the
+ * shim folder at the front of `PATH` and the Bun the core runs on named for that shim — so `node`
+ * is Bun even when the command's own `PATH` names no Node at all.
  */
 export function shellEnv(
   mounts: Readonly<Record<string, string>>,
   base: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const [name, value] of Object.entries(base)) {
+  for (const name of SHELL_ENV_INHERITED) {
+    const value = base[name]
     if (value !== undefined) env[name] = value
   }
   for (const [mount, hostDir] of Object.entries(mounts)) env[mountEnvName(mount)] = hostDir

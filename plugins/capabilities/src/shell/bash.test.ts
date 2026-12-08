@@ -44,6 +44,19 @@ describe("bash", () => {
     expect(result.output).toContain(`stdout:\n${root}`)
   })
 
+  test("a command that prints its environment finds PATH and no key the app holds", async () => {
+    const saved = process.env.AIHUB_API_KEY
+    process.env.AIHUB_API_KEY = "sk-live-from-the-app"
+    try {
+      const result = await bash.execute({ command: "env" }, context())
+      expect(result.output).toMatch(/^PATH=/m)
+      expect(result.output).not.toContain("sk-live-from-the-app")
+    } finally {
+      if (saved === undefined) delete process.env.AIHUB_API_KEY
+      else process.env.AIHUB_API_KEY = saved
+    }
+  })
+
   test("a command printing 200k characters reaches the model cut, with the marker", async () => {
     const big = await bash.execute({ command: "yes x | head -c 200000" }, context())
     expect(big.output).toContain(`[output truncated at ${MAX_TOOL_OUTPUT_BYTES} bytes of 200000]`)
@@ -110,7 +123,7 @@ describe("shellEnv", () => {
     expect(mountEnvName("/home")).toBe("DUCC_HOME")
   })
 
-  test("exports the mounts, keeps the base environment, and puts the shim first on PATH", () => {
+  test("exports the mounts, keeps what a shell needs, and puts the shim first on PATH", () => {
     const env = shellEnv(
       { "/work": "/tmp/x", "/skills/node-docs": "/tmp/y" },
       { PATH: "/usr/bin", HOME: "/home/dana" },
@@ -120,6 +133,16 @@ describe("shellEnv", () => {
     expect(env.HOME).toBe("/home/dana")
     expect(env.PATH).toBe(`${SHELL_BIN_DIR}:/usr/bin`)
     expect(env.BUN_SHIM_TARGET).toBe(process.execPath)
+  })
+
+  test("keeps only the variables a shell needs from the base environment", () => {
+    const env = shellEnv(
+      {},
+      { PATH: "/usr/bin", LANG: "pt_BR.UTF-8", AIHUB_API_KEY: "sk-live", GITHUB_TOKEN: "ghp_live" },
+    )
+    expect(env.LANG).toBe("pt_BR.UTF-8")
+    expect(env).not.toHaveProperty("AIHUB_API_KEY")
+    expect(env).not.toHaveProperty("GITHUB_TOKEN")
   })
 
   test("a duck's shell gets its own home, not the person's", () => {
