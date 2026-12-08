@@ -1,5 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test"
-import { WIRE_VERSION, type WireEvent } from "@duck/contracts"
+import {
+  WIRE_CLOSE_GOING_AWAY,
+  WIRE_CLOSE_POLICY_VIOLATION,
+  WIRE_VERSION,
+  type WireEvent,
+} from "@duck/contracts"
 
 import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
 
@@ -9,7 +14,7 @@ class FakeSocket implements SocketLike {
   closed = false
   onopen: (() => void) | null = null
   onmessage: ((message: { data: unknown }) => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((event: { code: number; reason?: string }) => void) | null = null
   onerror: (() => void) | null = null
 
   send(data: string) {
@@ -17,9 +22,14 @@ class FakeSocket implements SocketLike {
   }
 
   close() {
+    this.closeAs(1006)
+  }
+
+  /** The socket ends with the code the peer gave it: 1006 when the connection just dropped. */
+  closeAs(code: number, reason?: string) {
     if (this.closed) return
     this.closed = true
-    this.onclose?.()
+    this.onclose?.({ code, reason })
   }
 
   open() {
@@ -124,6 +134,43 @@ describe("openLink", () => {
     expect(JSON.parse(sockets[1]!.sent[0]!).payload).toEqual({ token: "tok" })
     sockets[1]!.deliver(SNAPSHOT)
     expect(events).toHaveLength(2)
+    link.close()
+  })
+
+  test("a refused handshake stops the loop and says so", async () => {
+    const { link, sockets, pending, states } = harness()
+    sockets[0]!.open()
+    const waiting = link.request("settings.get", {})
+
+    const warned = spyOn(console, "warn")
+    try {
+      sockets[0]!.closeAs(WIRE_CLOSE_POLICY_VIOLATION, "auth refused")
+
+      // The core refused this client rather than lost it, so a retry would only be refused
+      // again: the link stops, names the refusal, and leaves no command waiting (§11).
+      expect(states.at(-1)).toBe("refused")
+      expect(pending).toHaveLength(0)
+      expect(await waiting).toMatchObject({ ok: false, error: { code: "offline" } })
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said.filter((line) => line.includes("auth refused"))).toHaveLength(1)
+    } finally {
+      warned.mockRestore()
+    }
+    link.close()
+  })
+
+  test("any other close code is still a lost socket", async () => {
+    const { link, sockets, pending, states } = harness()
+    sockets[0]!.open()
+
+    // The core closing its doors says nothing about this client: the next attempt may find
+    // them open, so the link backs off and connects again.
+    sockets[0]!.closeAs(WIRE_CLOSE_GOING_AWAY, "the core is closing")
+    expect(states.at(-1)).toBe("offline")
+    expect(pending).toHaveLength(1)
+
+    pending[0]!.callback()
+    expect(sockets).toHaveLength(2)
     link.close()
   })
 

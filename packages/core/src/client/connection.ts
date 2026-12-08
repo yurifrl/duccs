@@ -8,6 +8,8 @@ import {
   type ReplyError,
   type ReplyFrame,
   WAITS_FOR_PERSON,
+  WIRE_CLOSE_GOING_AWAY,
+  WIRE_CLOSE_POLICY_VIOLATION,
   WIRE_VERSION,
   type WireEvent,
   WireFrameSchema,
@@ -68,9 +70,6 @@ export interface ClientHub {
   closeAll(code?: number, reason?: string): void
 }
 
-/** A policy violation: the frame the socket sent cannot be obeyed. */
-const POLICY_VIOLATION = 1008
-
 type Phase = "auth" | "open" | "closed"
 
 export function createClientHub(options: ClientHubOptions): ClientHub {
@@ -99,7 +98,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         log.warn("client", "socket closed before it could be served", { reason })
         phase = "closed"
         live.delete(socket)
-        socket.close(POLICY_VIOLATION, reason)
+        socket.close(WIRE_CLOSE_POLICY_VIOLATION, reason)
       }
 
       async function sendSnapshot(roomId?: string): Promise<void> {
@@ -243,7 +242,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
 
     connections: () => live.size,
 
-    closeAll(code = 1001, reason = "the core is closing") {
+    closeAll(code = WIRE_CLOSE_GOING_AWAY, reason = "the core is closing") {
       for (const socket of live) socket.close(code, reason)
       live.clear()
     },

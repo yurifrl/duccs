@@ -3,11 +3,13 @@ import {
   COMMAND_TIMEOUT_MS,
   EVENT_PAYLOAD_SCHEMAS,
   ReplyFrameSchema,
+  WIRE_CLOSE_POLICY_VIOLATION,
   WIRE_VERSION,
   WireFrameSchema,
   type CommandName,
   type CommandPayloads,
   type CommandReplies,
+  type ConnectionState,
   type EventName,
   type ReplyError,
   type WireEvent,
@@ -18,7 +20,7 @@ import {
  * after it, patches forever after, and a reconnect that re-reads a snapshot.
  * Every command carries an `id` and is answered by a `reply` frame with it.
  */
-export type LinkState = "connecting" | "live" | "offline"
+export type LinkState = ConnectionState
 
 /** The bit of `WebSocket` this module uses; tests supply their own. */
 export interface SocketLike {
@@ -26,7 +28,7 @@ export interface SocketLike {
   close(): void
   onopen: (() => void) | null
   onmessage: ((message: { data: unknown }) => void) | null
-  onclose: (() => void) | null
+  onclose: ((event: { code: number; reason?: string }) => void) | null
   onerror: (() => void) | null
 }
 
@@ -215,10 +217,19 @@ export function openLink(options: LinkOptions): Link {
     }
     // A transport error is followed by a close; the close path owns the retry.
     next.onerror = () => next.close()
-    next.onclose = () => {
+    // A refusal is the core turning this client away, not a socket that slipped: the same
+    // handshake would be refused the same way, so the link stops rather than retrying.
+    next.onclose = (event) => {
       if (socket === next) socket = undefined
       authed = false
       failPending()
+      if (event.code === WIRE_CLOSE_POLICY_VIOLATION) {
+        const reason = event.reason === "" ? "no reason given" : event.reason
+        closed = true
+        console.warn(`the core refused this client: ${reason}`)
+        options.onState("refused", reason)
+        return
+      }
       options.onState("offline")
       schedule()
     }

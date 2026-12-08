@@ -61,6 +61,20 @@ export const WIRE_TOKEN_PARAM = "token"
  */
 export const WIRE_LAUNCH_PREFIX = "ducc: "
 
+/**
+ * The close codes the core uses when it ends a socket itself (§11). A policy
+ * violation is a refusal: the client must not answer it with a retry. A going-away
+ * is the core closing its doors, which a later attempt may find open again.
+ */
+export const WIRE_CLOSE_POLICY_VIOLATION = 1008
+export const WIRE_CLOSE_GOING_AWAY = 1001
+
+/**
+ * What a browser's link to the core reports, and the rail's one light shows (§11).
+ * `refused` is the core rejecting this client: the link stops for good, because the
+ * same handshake would be refused the same way.
+ */
+export type ConnectionState = "connecting" | "live" | "offline" | "refused"
 
 /**
  * Where a plugin's own files are served: `${PLUGIN_FILE_PATH}/<pluginId>/<path>`

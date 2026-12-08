@@ -1,3 +1,5 @@
+import type { ConnectionState } from "@duck/contracts"
+
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -6,19 +8,18 @@ import { pressable } from "./pressable"
 /** The four sections the rail switches between (§11). */
 export type RailSection = "channels" | "library" | "market" | "settings"
 
-/** What the connection module reports; the rail's dot is the only place it shows. */
-export type Connection = "live" | "connecting" | "offline"
-
-const DOT_COLOR: Record<Connection, string> = {
+const DOT_COLOR: Record<ConnectionState, string> = {
   live: palette.dotOn,
   connecting: palette.faint,
   offline: palette.dangerFg,
+  refused: palette.warnFg,
 }
 
-const CONNECTION_LABEL: Record<Connection, string> = {
+const CONNECTION_LABEL: Record<ConnectionState, string> = {
   live: "connected",
   connecting: "connecting",
   offline: "not connected",
+  refused: "refused: the core will not serve this client",
 }
 
 const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
@@ -69,7 +70,7 @@ export function Rail({
   onSection,
 }: {
   section: RailSection
-  connection: Connection
+  connection: ConnectionState
   onSection: (next: RailSection) => void
 }) {
   return (

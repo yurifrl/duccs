@@ -86,7 +86,7 @@ export {
 
 export { Avatar, initials, TINT_COLORS, type Tint } from "./shell/Avatar"
 export { pressable } from "./shell/pressable"
-export { Rail, RAIL_BAR_HEIGHT, type RailSection, type Connection } from "./shell/Rail"
+export { Rail, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
 export {
   Sidebar,
   type SidebarRoom,
