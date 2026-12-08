@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
-import { Text, View } from "tamagui"
+import { useState, type ReactNode } from "react"
+import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import { pressable, switchable } from "./pressable"
@@ -110,7 +110,9 @@ export const TITLE = {
 
 /**
  * A section of the page: a mono kicker, an optional line of plain speech, a hairline above. A
- * section whose verb exists carries it on the right of its kicker ("Scan again", "Hide all").
+ * section whose verb exists carries it on the right of its kicker ("Scan again", "Hide all"). A
+ * section whose name is the provider's own schema's heading draws no kicker, only the hairline,
+ * so its fields stand as rows of a card under nothing.
  */
 export function Section({
   kicker,
@@ -118,19 +120,27 @@ export function Section({
   action,
   children,
 }: {
-  kicker: string
+  kicker?: string
   note?: string
   action?: ReactNode
   children: ReactNode
 }) {
+  const headed = kicker !== undefined || action !== undefined
   return (
     <View borderTopWidth={1} borderTopColor={palette.line} paddingTop={14} marginTop={20}>
-      <View flexDirection="row" alignItems="center" gap={8} marginBottom={note === undefined ? 12 : 5}>
-        <Text {...KICKER} flex={1}>
-          {kicker}
-        </Text>
-        {action}
-      </View>
+      {headed ? (
+        <View
+          flexDirection="row"
+          alignItems="center"
+          gap={8}
+          marginBottom={note === undefined ? 12 : 5}
+        >
+          <Text {...KICKER} flex={1}>
+            {kicker ?? ""}
+          </Text>
+          {action}
+        </View>
+      ) : null}
       {note === undefined ? null : (
         <Text {...NOTE} marginBottom={12} maxWidth={560}>
           {note}
@@ -141,13 +151,357 @@ export function Section({
   )
 }
 
-/** A labelled field: the visible name above the control, which also carries it in the tree. */
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A labelled field: the visible name above the control, the schema's own words under it, and a red
+ * star when the schema requires it. It keeps the height it needs, so a card of fields never
+ * compresses one; `fill` is how a field inside a row takes the row's leftover width.
+ */
+export function Field({
+  label,
+  hint,
+  required = false,
+  fill = false,
+  children,
+}: {
+  label: string
+  hint?: string
+  required?: boolean
+  fill?: boolean
+  children: ReactNode
+}) {
   return (
-    <View flexDirection="column" gap={5} flex={1} minWidth={0}>
-      <Text {...LABEL}>{label}</Text>
+    <View flexDirection="column" gap={6} flexShrink={0} minWidth={0} flex={fill ? 1 : undefined}>
+      <Text {...LABEL}>
+        {label}
+        {required ? <Text color={palette.tra}> *</Text> : null}
+      </Text>
+      {children}
+      {hint === undefined ? null : <Text {...NOTE}>{hint}</Text>}
+    </View>
+  )
+}
+
+/**
+ * The card every block of these pages is drawn in (§3, §11): the same box a duck sheet's section
+ * uses, so a provider's rows, its models and its fields read as one kind of furniture. A card of
+ * rows is a list, and says so.
+ */
+export function Card({
+  pad = 0,
+  list,
+  children,
+}: {
+  pad?: number
+  list?: string
+  children: ReactNode
+}) {
+  return (
+    <View
+      {...(list === undefined ? {} : { role: "list" as const, "aria-label": list })}
+      paddingVertical={pad}
+      paddingHorizontal={pad}
+      backgroundColor={palette.card}
+      borderWidth={1}
+      borderColor={palette.line}
+      borderRadius={10}
+      overflow="hidden"
+    >
       {children}
     </View>
+  )
+}
+
+/**
+ * One row of a card. The hairline between rows is the row's own top border, so the first row has
+ * none; a row that opens something carries the pointer, Enter and Space contract of a button.
+ */
+export function CardRow({
+  first = false,
+  press,
+  children,
+}: {
+  first?: boolean
+  press?: { run: () => void; label: string }
+  children: ReactNode
+}) {
+  const shell = {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderTopWidth: first ? 0 : 1,
+    borderTopColor: palette.line,
+  }
+  return (
+    <View role="listitem">
+      {press === undefined ? (
+        <View {...shell}>{children}</View>
+      ) : (
+        <View
+          {...shell}
+          {...pressable(press.run, press.label)}
+          backgroundColor={{ hover: palette.paper2 }}
+        >
+          {children}
+        </View>
+      )}
+    </View>
+  )
+}
+
+/** The marker a row that opens a page carries at its end. */
+export function Chevron() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={14}
+      height={14}
+      fill="none"
+      stroke={palette.faint}
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M6 3.5 10.5 8 6 12.5" />
+    </svg>
+  )
+}
+
+/** The round "×" that closes a sheet or a dialog, in the one size the app draws it. */
+export function CloseButton({
+  label,
+  onPress,
+  disabled = false,
+}: {
+  label: string
+  onPress: () => void
+  disabled?: boolean
+}) {
+  return (
+    <View
+      {...pressable(() => {
+        if (!disabled) onPress()
+      }, label)}
+      aria-disabled={disabled}
+      width={22}
+      height={22}
+      flexShrink={0}
+      alignItems="center"
+      justifyContent="center"
+      borderRadius={11}
+      borderWidth={1}
+      borderColor={palette.line2}
+      backgroundColor={palette.card}
+      opacity={disabled ? 0.45 : 1}
+    >
+      <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.muted}>
+        ×
+      </Text>
+    </View>
+  )
+}
+
+/** A row's removal: the trash the duck sheet's memories draw, in the same 26px target. */
+export function TrashButton({
+  label,
+  onPress,
+  disabled = false,
+}: {
+  label: string
+  onPress: () => void
+  disabled?: boolean
+}) {
+  return (
+    <View
+      {...pressable(() => {
+        if (!disabled) onPress()
+      }, label)}
+      aria-disabled={disabled}
+      width={26}
+      height={26}
+      flexShrink={0}
+      alignItems="center"
+      justifyContent="center"
+      borderRadius={7}
+      opacity={disabled ? 0.45 : 1}
+      backgroundColor={{ hover: palette.line }}
+    >
+      <svg
+        viewBox="0 0 16 16"
+        width={14}
+        height={14}
+        fill="none"
+        stroke={palette.faint}
+        strokeWidth={1.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        <path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.7 7v3.8M9.3 7v3.8" />
+      </svg>
+    </View>
+  )
+}
+
+/**
+ * The variables a provider's process starts with, in the app's one row shape (§3): a name, a value,
+ * and the trash that drops the row; "Add variable" is a centred row under them. The entries are an
+ * ordered list of pairs because a name is a row's own key — renaming one renames the variable, and a
+ * name that is still blank when the row loses focus is not a variable yet.
+ */
+export function EnvRows({
+  entries,
+  onChange,
+  disabled,
+}: {
+  entries: ReadonlyArray<readonly [string, string]>
+  onChange: (next: Array<[string, string]>) => void
+  disabled: boolean
+}) {
+  const [adding, setAdding] = useState(false)
+  const [draftName, setDraftName] = useState("")
+  const [draftValue, setDraftValue] = useState("")
+
+  const commit = () => {
+    const name = draftName.trim()
+    if (name === "") return
+    onChange([...entries.map(([held, value]) => [held, value] as [string, string]), [name, draftValue]])
+    setAdding(false)
+    setDraftName("")
+    setDraftValue("")
+  }
+
+  const replace = (index: number, next: [string, string]) =>
+    onChange(entries.map((entry, at) => (at === index ? next : ([entry[0], entry[1]] as [string, string]))))
+
+  return (
+    <>
+      {entries.map(([name, value], index) => (
+        <CardRow key={`${name}:${index}`} first={index === 0}>
+          <NameInput
+            label={`name of ${name}`}
+            value={name}
+            disabled={disabled}
+            onChange={(next) => replace(index, [next, value])}
+          />
+          <ValueInput
+            label={`value for ${name}`}
+            value={value}
+            disabled={disabled}
+            onChange={(next) => replace(index, [name, next])}
+          />
+          <TrashButton
+            label={`remove ${name}`}
+            disabled={disabled}
+            onPress={() => onChange(entries.filter((_, at) => at !== index).map(([held, heldValue]) => [held, heldValue]))}
+          />
+        </CardRow>
+      ))}
+      {!adding ? null : (
+        <CardRow first={entries.length === 0}>
+          <NameInput
+            label="variable name"
+            value={draftName}
+            disabled={disabled}
+            onChange={setDraftName}
+            onBlur={commit}
+          />
+          <ValueInput
+            label="variable value"
+            value={draftValue}
+            disabled={disabled}
+            onChange={setDraftValue}
+            onBlur={commit}
+          />
+          <TrashButton
+            label="cancel this variable"
+            disabled={disabled}
+            onPress={() => {
+              setAdding(false)
+              setDraftName("")
+              setDraftValue("")
+            }}
+          />
+        </CardRow>
+      )}
+      <View
+        {...pressable(() => {
+          if (!disabled) setAdding(true)
+        }, "add variable")}
+        aria-disabled={disabled || adding}
+        justifyContent="center"
+        paddingVertical={11}
+        borderTopWidth={entries.length === 0 && !adding ? 0 : 1}
+        borderTopColor={palette.line}
+        opacity={disabled || adding ? 0.45 : 1}
+        backgroundColor={{ hover: palette.paper2 }}
+      >
+        <Text {...LINK} color={palette.muted}>
+          + add variable
+        </Text>
+      </View>
+    </>
+  )
+}
+
+/** The name half of a variable row: a mono control, so a NAME reads as code. */
+function NameInput({
+  label,
+  value,
+  disabled,
+  onChange,
+  onBlur,
+}: {
+  label: string
+  value: string
+  disabled: boolean
+  onChange: (next: string) => void
+  onBlur?: () => void
+}) {
+  return (
+    <TextArea
+      aria-label={label}
+      value={value}
+      onChangeText={onChange}
+      onBlur={onBlur}
+      placeholder="NAME"
+      rows={1}
+      width={150}
+      flexShrink={0}
+      disabled={disabled}
+      {...FIELD}
+    />
+  )
+}
+
+/** The value half of a variable row. */
+function ValueInput({
+  label,
+  value,
+  disabled,
+  onChange,
+  onBlur,
+}: {
+  label: string
+  value: string
+  disabled: boolean
+  onChange: (next: string) => void
+  onBlur?: () => void
+}) {
+  return (
+    <TextArea
+      aria-label={label}
+      value={value}
+      onChangeText={onChange}
+      onBlur={onBlur}
+      placeholder="value"
+      rows={1}
+      flex={1}
+      disabled={disabled}
+      {...FIELD}
+    />
   )
 }
 
@@ -219,15 +573,17 @@ export function Verb({
   )
 }
 
-/** The one filled control of the page. */
+/** The one filled control of the page; `fill` stretches it across the width it is given. */
 export function PrimaryButton({
   label,
   onPress,
   disabled,
+  fill = false,
 }: {
   label: string
   onPress: () => void
   disabled: boolean
+  fill?: boolean
 }) {
   return (
     <View
@@ -235,7 +591,8 @@ export function PrimaryButton({
         if (!disabled) onPress()
       }, label)}
       aria-disabled={disabled}
-      alignSelf="flex-start"
+      alignSelf={fill ? "stretch" : "flex-start"}
+      alignItems={fill ? "center" : undefined}
       borderWidth={1}
       borderColor={palette.accentLine}
       borderRadius={7}
