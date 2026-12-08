@@ -40,6 +40,33 @@ describe("PluginManifestSchema", () => {
   test("rejects a manifest without the app version range (§2)", () => {
     expect(() => PluginManifestSchema.parse({ id: "x", name: "X", version: "1.0.0" })).toThrow()
   })
+
+  test("refuses an app version that is not a range, naming the field (§2)", () => {
+    const base = { id: "x", name: "X", version: "1.0.0" }
+    for (const appVersion of ["not-a-range", "", ">= ", ">>1.0.0", "1.0.0 ||"]) {
+      const parsed = PluginManifestSchema.safeParse({ ...base, appVersion })
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.issues[0]?.path).toEqual(["appVersion"])
+    }
+  })
+
+  test("accepts the range forms a plugin may state (§2)", () => {
+    const base = { id: "x", name: "X", version: "1.0.0" }
+    for (const appVersion of [
+      ">=0.1.0",
+      "^1.0.0",
+      "~1.2.0",
+      "1.0.0",
+      "1.x",
+      "*",
+      ">=1.0.0 <2.0.0",
+      ">=1.0.0 || >=2.0.0",
+      "1.2.3 - 2.3.4",
+      "v1.2.3",
+    ]) {
+      expect(PluginManifestSchema.parse({ ...base, appVersion }).appVersion).toBe(appVersion)
+    }
+  })
 })
 
 describe("PLUGIN_REGISTRATION_KINDS", () => {

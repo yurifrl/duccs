@@ -77,6 +77,22 @@ describe("plugin host", () => {
     expect(report.failures[0]?.pluginId).toBeUndefined()
   })
 
+  test("a manifest whose app version is no range is refused at the manifest stage", async () => {
+    for (const appVersion of ["not-a-range", ""]) {
+      const project = projectWithPlugin(
+        "echo",
+        { ...MANIFEST, appVersion },
+        "export default () => ({})",
+      )
+
+      const report = await hostFor(project).load()
+
+      expect(report.plugins).toEqual([])
+      expect(report.failures[0]?.stage).toBe("manifest")
+      expect(report.failures[0]?.reason).toContain("appVersion")
+    }
+  })
+
   test("the gate reads a range, not an exact version", async () => {
     const project = projectWithPlugin(
       "echo",

@@ -25,6 +25,44 @@ import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
 
 /**
+ * One version a range may name: `1`, `1.2`, `1.2.3`, each part a number or `x`
+ * for "any", with the `v` prefix and the prerelease and build suffixes the range
+ * parser accepts (§2).
+ */
+const RANGE_VERSION =
+  /^v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+
+/** The operators a comparator may start with; a bare version needs none (§2). */
+const RANGE_OPERATOR = /^(?:>=|<=|>|<|=|\^|~)/
+
+/**
+ * True when `value` is a semver range rather than merely some text: one or more
+ * branches joined with `||`, each branch a set of comparators or one `low - high`
+ * pair. The host reads the requirement with a parser that answers "satisfied" for
+ * text it cannot parse, so a requirement that is not a range would admit every
+ * build; it is refused here, at the manifest, naming the field (§2).
+ */
+export function isVersionRange(value: string): boolean {
+  return value.split("||").every(isRangeBranch)
+}
+
+/** One `||` branch: comparators, or the one `low - high` form beside them (§2). */
+function isRangeBranch(branch: string): boolean {
+  const parts = branch.trim().split(/\s+/).filter((part) => part !== "")
+  const [low, hyphen, high] = parts
+  if (parts.length === 3 && hyphen === "-") {
+    return RANGE_VERSION.test(low ?? "") && RANGE_VERSION.test(high ?? "")
+  }
+  return parts.length > 0 && parts.every(isRangeComparator)
+}
+
+/** One comparator: `*`, a bare version, or an operator and a version (§2). */
+function isRangeComparator(comparator: string): boolean {
+  if (comparator === "*") return true
+  return RANGE_VERSION.test(comparator.replace(RANGE_OPERATOR, ""))
+}
+
+/**
  * A plugin is a folder with a `plugin.json` manifest and one module that returns
  * its registrations (§2). The manifest names the plugin, its version and the app
  * version it needs; the host refuses a plugin whose requirement it does not meet.
@@ -33,7 +71,10 @@ export const PluginManifestSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   version: z.string().min(1),
-  appVersion: z.string().min(1),
+  appVersion: z
+    .string()
+    .min(1)
+    .refine(isVersionRange, "appVersion must be a semver range, such as >=0.1.0"),
   /** The one prebuilt browser ES module the client loads with `import()` (§6). */
   view: z.string().min(1).optional(),
 })
