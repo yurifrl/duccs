@@ -1,0 +1,550 @@
+{
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "scroll": {
+  "scrolled": true,
+  "scrollHeight": 1063,
+  "clientHeight": 900,
+  "top": 0
+ },
+ "overlaps": 0,
+ "first": [],
+ "boxes": [
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "channels",
+   "x": 4,
+   "y": 64,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "library of ducks",
+   "x": 4,
+   "y": 112,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "marketplace",
+   "x": 4,
+   "y": 160,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "settings",
+   "x": 4,
+   "y": 208,
+   "w": 40,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "back to providers",
+   "x": 322,
+   "y": 22,
+   "w": 64,
+   "h": 12
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "2.4.1 · installed by the Claude Agent SDK",
+   "x": 323,
+   "y": 156,
+   "w": 718,
+   "h": 40
+  },
+  {
+   "tag": "div",
+   "role": "switch",
+   "label": "Use my Claude Code setup",
+   "x": 992,
+   "y": 267,
+   "w": 35,
+   "h": 20
+  },
+  {
+   "tag": "textarea",
+   "label": "Context",
+   "x": 337,
+   "y": 349,
+   "w": 690,
+   "h": 30
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "Hide all",
+   "x": 983,
+   "y": 440,
+   "w": 59,
+   "h": 20
+  },
+  {
+   "tag": "textarea",
+   "label": "search models",
+   "x": 322,
+   "y": 493,
+   "w": 720,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "role": "list",
+   "label": "models of claude",
+   "x": 322,
+   "y": 535,
+   "w": 720,
+   "h": 177
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "Claude Haiku 5.5claude-haiku-5-5on",
+   "x": 323,
+   "y": 536,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "switch",
+   "label": "show Claude Haiku 5.5",
+   "x": 1000,
+   "y": 555,
+   "w": 29,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "Claude Sonnet 5claude-sonnet-5on",
+   "x": 323,
+   "y": 593,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "div",
+   "role": "switch",
+   "label": "show Claude Sonnet 5",
+   "x": 1000,
+   "y": 613,
+   "w": 29,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "Claude Opus 5.5claude-opus-5-5off",
+   "x": 323,
+   "y": 652,
+   "w": 718,
+   "h": 59
+  },
+  {
+   "tag": "div",
+   "role": "switch",
+   "label": "show Claude Opus 5.5",
+   "x": 994,
+   "y": 672,
+   "w": 35,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "ANTHROPIC_LOGwarn",
+   "x": 323,
+   "y": 808,
+   "w": 718,
+   "h": 56
+  },
+  {
+   "tag": "textarea",
+   "label": "name of ANTHROPIC_LOG",
+   "x": 335,
+   "y": 820,
+   "w": 150,
+   "h": 32
+  },
+  {
+   "tag": "textarea",
+   "label": "value for ANTHROPIC_LOG",
+   "x": 497,
+   "y": 820,
+   "w": 494,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "remove ANTHROPIC_LOG",
+   "x": 1003,
+   "y": 823,
+   "w": 26,
+   "h": 26
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "add variable",
+   "x": 323,
+   "y": 864,
+   "w": 718,
+   "h": 35
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "Default for new ducksNew ducks start with Claude.",
+   "x": 323,
+   "y": 960,
+   "w": 718,
+   "h": 58
+  },
+  {
+   "tag": "div",
+   "role": "listitem",
+   "label": "Use Claudeon",
+   "x": 323,
+   "y": 1018,
+   "w": 718,
+   "h": 45
+  },
+  {
+   "tag": "div",
+   "role": "switch",
+   "label": "Use Claude",
+   "x": 1000,
+   "y": 1031,
+   "w": 29,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "role": "button",
+   "label": "debug actions",
+   "x": 1404,
+   "y": 864,
+   "w": 22,
+   "h": 22
+  },
+  {
+   "tag": "span",
+   "label": "d",
+   "x": 19,
+   "y": 20,
+   "w": 10,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "duck",
+   "x": 70,
+   "y": 20,
+   "w": 62,
+   "h": 27
+  },
+  {
+   "tag": "span",
+   "label": ".",
+   "x": 132,
+   "y": 20,
+   "w": 8,
+   "h": 27
+  },
+  {
+   "tag": "span",
+   "label": "local",
+   "x": 82,
+   "y": 871,
+   "w": 31,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "providers",
+   "x": 322,
+   "y": 22,
+   "w": 64,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "› Claude",
+   "x": 392,
+   "y": 22,
+   "w": 57,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "C",
+   "x": 332,
+   "y": 54,
+   "w": 9,
+   "h": 15
+  },
+  {
+   "tag": "span",
+   "label": "Claude",
+   "x": 364,
+   "y": 49,
+   "w": 67,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "Connected",
+   "x": 446,
+   "y": 57,
+   "w": 51,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Default for new ducks · 8 ducks use it",
+   "x": 322,
+   "y": 82,
+   "w": 720,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "runtime",
+   "x": 322,
+   "y": 130,
+   "w": 712,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "2.4.1 · installed by the Claude Agent SDK",
+   "x": 335,
+   "y": 168,
+   "w": 694,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "Use my Claude Code setup",
+   "x": 337,
+   "y": 257,
+   "w": 645,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "Ducks load your CLAUDE.md, skills, agents, hooks and plugins from ~/.claude. Off, each tur",
+   "x": 337,
+   "y": 270,
+   "w": 645,
+   "h": 26
+  },
+  {
+   "tag": "span",
+   "label": "off",
+   "x": 1000,
+   "y": 272,
+   "w": 19,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Context",
+   "x": 337,
+   "y": 319,
+   "w": 690,
+   "h": 9
+  },
+  {
+   "tag": "span",
+   "label": "How many tokens of a chat stay in the cache between turns.",
+   "x": 337,
+   "y": 331,
+   "w": 690,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "models",
+   "x": 322,
+   "y": 444,
+   "w": 653,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Hide all",
+   "x": 988,
+   "y": 444,
+   "w": 49,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "2 of 3 models show in the model picker.",
+   "x": 322,
+   "y": 465,
+   "w": 560,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "Claude Haiku 5.5",
+   "x": 335,
+   "y": 548,
+   "w": 653,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "claude-haiku-5-5",
+   "x": 335,
+   "y": 568,
+   "w": 653,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "on",
+   "x": 1008,
+   "y": 560,
+   "w": 13,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Claude Sonnet 5",
+   "x": 335,
+   "y": 606,
+   "w": 653,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "claude-sonnet-5",
+   "x": 335,
+   "y": 627,
+   "w": 653,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "on",
+   "x": 1008,
+   "y": 618,
+   "w": 13,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "Claude Opus 5.5",
+   "x": 335,
+   "y": 665,
+   "w": 647,
+   "h": 18
+  },
+  {
+   "tag": "span",
+   "label": "claude-opus-5-5",
+   "x": 335,
+   "y": 685,
+   "w": 647,
+   "h": 13
+  },
+  {
+   "tag": "span",
+   "label": "off",
+   "x": 1002,
+   "y": 677,
+   "w": 19,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "environment",
+   "x": 322,
+   "y": 746,
+   "w": 720,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "API keys, base URLs and other settings that each Claude process gets. A change applies whe",
+   "x": 322,
+   "y": 764,
+   "w": 560,
+   "h": 31
+  },
+  {
+   "tag": "span",
+   "label": "+ add variable",
+   "x": 323,
+   "y": 876,
+   "w": 718,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "use",
+   "x": 322,
+   "y": 935,
+   "w": 720,
+   "h": 12
+  },
+  {
+   "tag": "span",
+   "label": "Default for new ducks",
+   "x": 335,
+   "y": 972,
+   "w": 694,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "New ducks start with Claude.",
+   "x": 335,
+   "y": 990,
+   "w": 694,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "Use Claude",
+   "x": 335,
+   "y": 1033,
+   "w": 653,
+   "h": 16
+  },
+  {
+   "tag": "span",
+   "label": "on",
+   "x": 1008,
+   "y": 1036,
+   "w": 13,
+   "h": 10
+  },
+  {
+   "tag": "span",
+   "label": "sample data, not the app · nothing here is saved and a refresh resets it · start the app w",
+   "x": 539,
+   "y": 4,
+   "w": 655,
+   "h": 12
+  }
+ ]
+}
