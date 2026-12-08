@@ -35,8 +35,8 @@ export type DuckDraft = {
   model: ModelRef | undefined
   skills: string[]
   capabilities: GrantedCapability[]
-  tabTypes: string[]
-  tabMax: number
+  /** What the duck calls the tabs it opens, by tab type; an empty name is left to the duck (§6). */
+  tabNames: Record<string, string>
   caresAbout: string[]
   routines: Routine[]
   limits: DuckLimits
@@ -577,8 +577,10 @@ export function DuckSheet({
   const knownCapabilityIds = new Set(registered.keys())
   const extraGrants = draft.capabilities.filter((grant) => !knownCapabilityIds.has(grant.id))
 
-  const knownTabIds = new Set(tabTypes.map((tab) => tab.id))
-  const extraTabs = draft.tabTypes.filter((id) => !knownTabIds.has(id))
+  /** The tab types this duck can open: the ones its granted capabilities bring, in grant order. */
+  const openable = [
+    ...new Set(draft.capabilities.flatMap((grant) => registered.get(grant.id)?.tabTypes ?? [])),
+  ]
   const knownSkills = new Set<string>(skills)
   const extraSkills = draft.skills.filter((skill) => !knownSkills.has(skill))
 
@@ -701,7 +703,7 @@ export function DuckSheet({
             <Text marginTop={4} fontFamily="mono" fontSize={9} lineHeight="13.5px" color={palette.muted}>
               {`${wordCount} ${wordCount === 1 ? "word" : "words"} of instruction · ${draft.capabilities.length} ${
                 draft.capabilities.length === 1 ? "capability" : "capabilities"
-              } · ${draft.tabTypes.length} ${draft.tabTypes.length === 1 ? "tab type" : "tab types"}`}
+              }`}
             </Text>
           </View>
         </View>
@@ -1069,36 +1071,35 @@ export function DuckSheet({
           )}
         </Section>
 
-        <Section kicker="tabs it may keep">
-          <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="tab types">
-            {[...tabTypes.map((tab) => tab.id), ...extraTabs].map((id) => {
-              const on = draft.tabTypes.includes(id)
-              const registeredTab = tabTypes.find((tab) => tab.id === id)
-              return (
-                <Chip
-                  key={id}
-                  label={registeredTab?.title === undefined || registeredTab.title.length === 0 ? id : registeredTab.title}
-                  name={`tab ${id}`}
-                  selected={on}
-                  disabled={busy}
-                  onPress={() => onChange({ tabTypes: toggleInList(draft.tabTypes, id, !on) })}
-                />
-              )
-            })}
-          </View>
-          {tabTypes.length === 0 && extraTabs.length === 0 ? (
-            <Text {...NOTE}>no plugin registered a tab type yet</Text>
-          ) : null}
-          <NumberField
-            label="at most"
-            hint="how many tabs this duck may own at once"
-            value={draft.tabMax}
-            min={1}
-            whole
-            disabled={busy}
-            onChange={(next) => onChange({ tabMax: next })}
-          />
-        </Section>
+        {openable.length === 0 ? null : (
+          <Section kicker="its tabs">
+            <Text {...NOTE}>
+              A tab appears in a channel the first time this duck has something to show there. Name each
+              one here; left empty, the duck names it when it writes.
+            </Text>
+            <View gap={10} marginTop={10}>
+              {openable.map((id) => {
+                const kind = tabTypes.find((tab) => tab.id === id)?.title
+                const label = kind === undefined || kind.length === 0 ? id : kind
+                return (
+                  <Field key={id} label={`${label} tab`}>
+                    <TextArea
+                      aria-label={`name of the ${label} tab`}
+                      value={draft.tabNames[id] ?? ""}
+                      onChangeText={(next: string) =>
+                        onChange({ tabNames: { ...draft.tabNames, [id]: singleLine(next) } })
+                      }
+                      disabled={busy}
+                      placeholder="named by the duck"
+                      rows={1}
+                      {...FIELD}
+                    />
+                  </Field>
+                )
+              })}
+            </View>
+          </Section>
+        )}
 
         <Section kicker="when it wakes">
           <Check

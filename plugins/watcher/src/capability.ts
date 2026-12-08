@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { Capability, Tool, ToolContext, ToolResult, WatchList } from "@duck/contracts"
 
+import { FILES_TAB_TYPE } from "./duck"
 import { isInternal } from "./match"
 
 /**
@@ -84,7 +85,7 @@ export const filesWatch: Capability = {
   configSchema: z.object({}),
   tools: watchTools,
   promptSection: PROMPT,
-  tabTypes: ["files"],
+  tabTypes: [FILES_TAB_TYPE],
   replay: "recorded",
 }
 

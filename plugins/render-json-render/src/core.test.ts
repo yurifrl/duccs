@@ -121,7 +121,7 @@ describe("the registration", () => {
 
   test("claims the tab type the canvas map names for its renderer", () => {
     expect(registers.tabTypes).toEqual([
-      { id: tabTypeOf("json-render"), title: "Canvas", renderer: "json-render" },
+      { id: tabTypeOf("json-render"), title: "json-render canvas", renderer: "json-render" },
     ])
   })
 })

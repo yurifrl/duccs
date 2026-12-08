@@ -41,12 +41,21 @@ export const RoutineSchema = z.object({
 })
 export type Routine = z.infer<typeof RoutineSchema>
 
-/** The tab types a duck may own, and how many (§3, §6). */
+/**
+ * What the duck calls the tabs it opens, by tab type (§3, §6). A duck owns no tab until one of its
+ * calls has something to show there; the tab then carries the name set here. A type left out takes
+ * the title the duck gave what it wrote.
+ */
 export const DuckTabsSchema = z.object({
-  types: z.array(z.string().min(1)),
-  max: z.number().int().positive(),
+  names: z.record(z.string().min(1), z.string()).default({}),
 })
 export type DuckTabs = z.infer<typeof DuckTabsSchema>
+
+/** The name a duck's config gives its tab of one type; undefined when it sets none (§3, §6). */
+export function tabNameOf(spec: { tabs: DuckTabs }, type: string): string | undefined {
+  const name = spec.tabs.names[type]?.trim()
+  return name === undefined || name === "" ? undefined : name
+}
 
 /** Loop bounds, not permissions (§3). */
 export const DuckLimitsSchema = z.object({

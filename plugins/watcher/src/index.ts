@@ -1,7 +1,7 @@
 import type { CoreServices, PluginRegistrations } from "@duck/contracts"
 
 import { filesWatch, watchTools } from "./capability"
-import { watcherDriver, watcherDuck } from "./duck"
+import { FILES_TAB_TYPE, watcherDriver, watcherDuck } from "./duck"
 import { filesSearchHook } from "./search"
 import { createWatcherTask } from "./task"
 
@@ -21,7 +21,7 @@ export default function register(services: CoreServices): PluginRegistrations {
     capabilities: [filesWatch],
     tools: watchTools,
     ducks: [watcherDuck],
-    tabTypes: [{ id: "files", title: "Files" }],
+    tabTypes: [{ id: FILES_TAB_TYPE, title: "files" }],
     drivers: [watcherDriver],
     hooks: [filesSearchHook(services)],
   }

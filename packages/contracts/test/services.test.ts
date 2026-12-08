@@ -20,7 +20,7 @@ const SPEC: DuckSpec = {
   capabilities: [],
   caresAbout: [],
   routines: [],
-  tabs: { types: [], max: 0 },
+  tabs: { names: {} },
   limits: {
     maxTurns: 1,
     duckCallDepth: 1,

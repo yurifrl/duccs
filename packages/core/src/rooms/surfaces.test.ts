@@ -83,6 +83,7 @@ describe("surfaces", () => {
       duckId: DUCK,
       type: "html",
       renderer: "html",
+      surfaceId: canvas.surface.id,
       title: "Heap vs stack",
     })
 

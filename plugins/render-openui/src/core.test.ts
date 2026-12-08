@@ -34,7 +34,7 @@ describe("the plugin", () => {
     const registered = register(services)
     expect(registered.renderers?.map((renderer) => renderer.id)).toEqual(["render-openui"])
     expect(registered.tabTypes).toEqual([
-      { id: "canvas.openui", title: "Canvas", renderer: "openui" },
+      { id: "canvas.openui", title: "OpenUI canvas", renderer: "openui" },
     ])
   })
 

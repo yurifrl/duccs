@@ -12,7 +12,7 @@ export default function register(): PluginRegistrations {
   return {
     renderers: [jsonRenderCore],
     tabTypes: [
-      { id: tabTypeOf("json-render"), title: "Canvas", renderer: "json-render" },
+      { id: tabTypeOf("json-render"), title: "json-render canvas", renderer: "json-render" },
     ],
   }
 }

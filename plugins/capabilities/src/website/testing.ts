@@ -26,7 +26,7 @@ export function siteDuck(config: unknown): DocumentWrite {
       capabilities: [{ id: "website", config }],
       caresAbout: [],
       routines: [],
-      tabs: { types: [], max: 1 },
+      tabs: { names: {} },
       limits: {
         maxTurns: 1,
         duckCallDepth: 0,

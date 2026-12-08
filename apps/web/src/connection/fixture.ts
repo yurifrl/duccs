@@ -1,4 +1,11 @@
-import type { DocumentEnvelope, Message, Project, RoomLogSegmentHeader } from "@duck/contracts"
+import type {
+  DocumentEnvelope,
+  Message,
+  Project,
+  RegisteredCapability,
+  RegisteredTabType,
+  RoomLogSegmentHeader,
+} from "@duck/contracts"
 
 export const MOCK_PROJECT: Project = { name: "rubber-duck", root: "/Users/yuri/src/rubber-duck" }
 
@@ -815,7 +822,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       capabilities: [{ id: "workspace", config: {} }],
       caresAbout: ["main.go"],
       routines: [],
-      tabs: { types: [], max: 1 },
+      tabs: { names: {} },
       limits: DUCK_LIMITS,
     },
   },
@@ -840,7 +847,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       capabilities: [],
       caresAbout: [],
       routines: [],
-      tabs: { types: [], max: 1 },
+      tabs: { names: {} },
       limits: DUCK_LIMITS,
     },
   },
@@ -865,7 +872,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       capabilities: [],
       caresAbout: [],
       routines: [],
-      tabs: { types: [], max: 1 },
+      tabs: { names: {} },
       limits: DUCK_LIMITS,
     },
   },
@@ -887,10 +894,10 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       model: MODEL,
       blind: false,
       skills: ["canvas-rebuild"],
-      capabilities: [{ id: "canvas", config: {} }],
+      capabilities: [{ id: "canvas", config: { renderer: "json-render" } }],
       caresAbout: [],
       routines: [],
-      tabs: { types: ["canvas"], max: 1 },
+      tabs: { names: { "canvas.json-render": "walkthrough" } },
       limits: DUCK_LIMITS,
     },
   },
@@ -912,10 +919,10 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       model: MODEL,
       blind: false,
       skills: [],
-      capabilities: [{ id: "files", config: {} }],
+      capabilities: [{ id: "files.watch", config: {} }],
       caresAbout: ["main.go", "notes/loop.md"],
       routines: [],
-      tabs: { types: ["files"], max: 1 },
+      tabs: { names: { files: "files" } },
       limits: DUCK_LIMITS,
     },
   },
@@ -946,7 +953,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       ],
       caresAbout: [],
       routines: [],
-      tabs: { types: ["files"], max: 1 },
+      tabs: { names: {} },
       limits: DUCK_LIMITS,
     },
   },
@@ -971,7 +978,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       capabilities: [{ id: "markdown", config: {} }],
       caresAbout: [],
       routines: [],
-      tabs: { types: ["explain"], max: 1 },
+      tabs: { names: { markdown: "notes" } },
       limits: DUCK_LIMITS,
     },
   },
@@ -997,7 +1004,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       capabilities: [{ id: "html", config: {} }],
       caresAbout: [],
       routines: [],
-      tabs: { types: ["page"], max: 1 },
+      tabs: { names: { html: "sketch" } },
       limits: DUCK_LIMITS,
     },
   },
@@ -1006,7 +1013,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "tab",
     id: "tab/one-pass-canvas",
     version: 1,
-    body: { id: "one-pass-canvas", roomId: "one-pass", duckId: "canvas", type: "canvas.json-render", title: "canvas" },
+    body: { id: "one-pass-canvas", roomId: "one-pass", duckId: "canvas", type: "canvas.json-render", title: "walkthrough" },
   },
   {
     kind: "tab",
@@ -1018,13 +1025,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "tab",
     id: "tab/one-pass-explain",
     version: 1,
-    body: { id: "one-pass-explain", roomId: "one-pass", duckId: "explainer", type: "markdown", title: "explain" },
+    body: { id: "one-pass-explain", roomId: "one-pass", duckId: "explainer", type: "markdown", title: "notes" },
   },
   {
     kind: "tab",
     id: "tab/one-pass-page",
     version: 1,
-    body: { id: "one-pass-page", roomId: "one-pass", duckId: "html", type: "html", title: "page" },
+    body: { id: "one-pass-page", roomId: "one-pass", duckId: "html", type: "html", title: "sketch" },
   },
   {
     kind: "tab",
@@ -1035,7 +1042,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       roomId: "messages-catalog",
       duckId: "canvas",
       type: "canvas.json-render",
-      title: "canvas",
+      title: "walkthrough",
     },
   },
   {
@@ -1053,14 +1060,14 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       roomId: "messages-catalog",
       duckId: "explainer",
       type: "markdown",
-      title: "explain",
+      title: "notes",
     },
   },
   {
     kind: "tab",
     id: "tab/messages-catalog-page",
     version: 1,
-    body: { id: "messages-catalog-page", roomId: "messages-catalog", duckId: "html", type: "html", title: "page" },
+    body: { id: "messages-catalog-page", roomId: "messages-catalog", duckId: "html", type: "html", title: "sketch" },
   },
 
   {
@@ -1204,4 +1211,37 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: { roomId: "messages-catalog", index: 1, messages: CATALOG_MESSAGES },
   },
+]
+
+/** The capabilities the bundled plugins register, as the snapshot lists them for a duck's page (§3). */
+export const MOCK_CAPABILITIES: RegisteredCapability[] = [
+  ["blocks", "Post a rendered block or canvas into the room."],
+  ["ask", "Ask the person a question and wait for their answer."],
+  ["ducks", "Read the roster and call another duck, inside the chain limits."],
+  ["memory", "Keep short facts across compaction and restarts."],
+  ["canvas", "Build and revise the canvas tab beside the chat.", ["canvas.json-render", "canvas.openui"]],
+  ["html", "Publish a page it built, and show it in a message or its HTML tab.", ["html"]],
+  ["markdown", "Write explanations into a markdown tab beside the chat.", ["markdown"]],
+  ["website", "Know one website: its page list, and showing its pages."],
+  ["docs", "Read and quote the documentation its config names."],
+  ["workspace", "Your own folders: read, write, edit, list and search files."],
+  ["files.read", "Read the room's watched files, read-only."],
+  ["files.watch", "Watch files anywhere on the computer and tell the room what changed.", ["files"]],
+  ["shell", "Run shell commands in the duck's /work folder."],
+  ["save", "Save a message or a surface into the person's folder through a save target."],
+  ["mcp", "Call the tools an MCP server offers."],
+].map(([id, description, tabTypes]) => ({
+  id: id as string,
+  description: description as string,
+  configSchema: { type: "object", properties: {} },
+  tabTypes: (tabTypes as string[] | undefined) ?? [],
+}))
+
+/** The tab types the bundled plugins register (§6). */
+export const MOCK_TAB_TYPES: RegisteredTabType[] = [
+  { id: "canvas.json-render", title: "json-render canvas", renderer: "json-render" },
+  { id: "canvas.openui", title: "OpenUI canvas", renderer: "openui" },
+  { id: "html", title: "page", renderer: "html" },
+  { id: "markdown", title: "markdown", renderer: "markdown" },
+  { id: "files", title: "files" },
 ]

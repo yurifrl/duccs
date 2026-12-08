@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Settings, Tab } from "@duck/contracts"
+import type { ChangeRecord, CommandName, CommandPayloads, CommandReplies, DuckSpec, FileMatch, MarketInspection, MarketQuery, MarketTarget, Message, MessagePart, ReactionRecord, PluginViewRef, ReplayResult, ResolvedPrompt, Room, SaveTargetInfo, Settings, Surface, Tab } from "@duck/contracts"
 import { isEnabled, tabTypeOf } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
@@ -81,8 +81,7 @@ const BLANK: DuckDraft = {
   model: undefined,
   skills: [],
   capabilities: [],
-  tabTypes: [],
-  tabMax: 1,
+  tabNames: {},
   // A new duck answers the file changes of the channels it is in; the sheet can switch that off.
   caresAbout: ["**/*"],
   routines: [],
@@ -243,12 +242,18 @@ function draftOf(spec: DuckSpec | undefined): DuckDraft {
       id: capability.id,
       config: capability.config,
     })),
-    tabTypes: [...spec.tabs.types],
-    tabMax: spec.tabs.max,
+    tabNames: { ...spec.tabs.names },
     caresAbout: [...spec.caresAbout],
     routines: spec.routines.map((routine) => ({ ...routine })),
     limits: { ...spec.limits, compaction: { ...spec.limits.compaction } },
   }
+}
+
+/** The surface a tab shows: its own when the tab names one, else its duck's tab surface (§6). */
+function surfaceOfTab(surfaces: readonly Surface[], tab: Tab): Surface | undefined {
+  return tab.surfaceId === undefined
+    ? surfaces.find((item) => item.placement === "tab" && item.ownerDuckId === tab.duckId)
+    : surfaces.find((item) => item.id === tab.surfaceId)
 }
 
 /** The draft as the spec `duck.save` writes, keeping the origin it was installed with (§3). */
@@ -274,7 +279,13 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
     })),
     caresAbout: [...draft.caresAbout],
     routines: draft.routines.map((routine) => ({ ...routine })),
-    tabs: { types: [...draft.tabTypes], max: draft.tabMax > 0 ? Math.round(draft.tabMax) : 1 },
+    tabs: {
+      names: Object.fromEntries(
+        Object.entries(draft.tabNames)
+          .map(([type, name]) => [type, name.trim()] as const)
+          .filter(([, name]) => name.length > 0),
+      ),
+    },
     limits: {
       maxTurns: draft.limits.maxTurns > 0 ? Math.round(draft.limits.maxTurns) : 8,
       duckCallDepth: Math.max(0, Math.round(draft.limits.duckCallDepth)),
@@ -702,9 +713,7 @@ export function App() {
         status[item.id] = { count: watched.length, dot, ...owner }
         continue
       }
-      const surface = surfaces.find(
-        (item2) => item2.placement === "tab" && item2.ownerDuckId === item.duckId,
-      )
+      const surface = surfaceOfTab(surfaces, item)
       status[item.id] = { ...(surface === undefined ? {} : { version: surface.version }), dot, ...owner }
     }
     return status
@@ -1016,9 +1025,7 @@ export function App() {
               }
 
               // Duck-owned surface tab: show the surface in a frame.
-              const surface = surfaces.find(
-                (s) => s.placement === "tab" && s.ownerDuckId === activeTab.duckId,
-              )
+              const surface = surfaceOfTab(surfaces, activeTab)
               if (surface !== undefined) {
                 return (
                   <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
@@ -1044,13 +1051,8 @@ export function App() {
                   <PageHero
                     tab={activeTab.type}
                     roomName={room.name}
-                    title={
-                      surfaces.find(
-                        (surface) =>
-                          surface.placement === "tab" && surface.ownerDuckId === activeTab.duckId,
-                      )?.title ?? `no ${activeTab.type} surface yet`
-                    }
-                    deck="The surface is committed by the duck that owns this tab. Its renderer arrives with stage 4; the document is already the source of truth."
+                    title="nothing here yet"
+                    deck="The duck that owns this tab has not written into it."
                     owner={{
                       name: findDuck(store, activeTab.duckId)?.name ?? "duck",
                       tint: "duck",

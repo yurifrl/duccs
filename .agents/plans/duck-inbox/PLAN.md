@@ -110,6 +110,8 @@ rendered elements, and I can chat with them there.
 - **Editing a duck from the library takes the whole page.** The side sheet is for opening a duck from a
   channel. The prompt is the most important input: a proper markdown editor, not a plain text box.
 - **Tab names are set in the duck's config.** A tab is not named after its type.
+- **A tab appears only once its duck has something to show there** (2026-12-07): the duck's tool call
+  creates it. Adding a duck to a channel creates no tab.
 - **A duck can have as many capabilities as it wants**, including more than one canvas renderer. This
   replaces the earlier "one canvas renderer per duck".
 - **Debug controls live in one small round floating button** that is clearly not part of the layout,

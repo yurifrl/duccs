@@ -15,8 +15,8 @@ export default function register(): PluginRegistrations {
   return {
     renderers: [htmlRenderer],
     tabTypes: [
-      { id: "html", title: "Page", renderer: "html" },
-      { id: "canvas.html", title: "Page", renderer: "html" },
+      { id: "html", title: "page", renderer: "html" },
+      { id: "canvas.html", title: "page", renderer: "html" },
     ],
   }
 }

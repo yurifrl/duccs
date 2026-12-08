@@ -9,7 +9,7 @@ const req = async (type: string, payload: unknown) => { const id = "r" + ++n; ws
 const docs = (kind: string) => { const m = new Map<string, any>(); for (const f of frames) for (const c of f.payload?.changes ?? f.payload?.documents ?? []) if (c.kind === kind) m.set(c.id, c); return [...m.values()] }
 let roomId = ""
 const msgs = () => docs("room-log-segment").filter((d) => d.body?.roomId === roomId).sort((a, b) => a.body.index - b.body.index).flatMap((d) => d.body.messages ?? [])
-const duck = (id: string, name: string, description: string, instructions: string, capabilities: any[]) => ({ id, name, title: name, description, color: "#3b6ea5", origin: "custom", driver: "model", instructions, blind: false, skills: [], capabilities, caresAbout: [], routines: [], tabs: { types: [], max: 1 },
+const duck = (id: string, name: string, description: string, instructions: string, capabilities: any[]) => ({ id, name, title: name, description, color: "#3b6ea5", origin: "custom", driver: "model", instructions, blind: false, skills: [], capabilities, caresAbout: [], routines: [], tabs: { names: {} },
   limits: { maxTurns: 10, duckCallDepth: 2, turnTimeoutMs: 90000, budgetUsd: 1, compaction: { reserveTokens: 0, keepRecentTokens: 0 } } })
 const save = async (spec: any) => { const r = await req("duck.save", { duckId: spec.id, spec }); if (!r.ok) throw new Error("duck.save: " + JSON.stringify(r.error)) }
 const dump = () => { console.log("messages:"); for (const m of msgs().slice(-6)) console.log("  ", m.author, JSON.stringify(m.parts).slice(0, 500)) }

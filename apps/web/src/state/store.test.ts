@@ -38,7 +38,7 @@ const duckSpec: DocumentEnvelope = {
     capabilities: [],
     caresAbout: [],
     routines: [],
-    tabs: { types: [], max: 1 },
+    tabs: { names: {} },
     limits: {
       maxTurns: 6,
       duckCallDepth: 1,

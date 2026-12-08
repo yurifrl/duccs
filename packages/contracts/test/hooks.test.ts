@@ -60,7 +60,7 @@ describe("HookSubscription", () => {
             capabilities: [],
             caresAbout: [],
             routines: [],
-            tabs: { types: [], max: 1 },
+            tabs: { names: {} },
             limits: {
               maxTurns: 1,
               duckCallDepth: 1,

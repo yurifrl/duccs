@@ -35,7 +35,7 @@ const spec: DuckSpec = {
       on: { kind: "file", pattern: "src/**/*.ts" },
     },
   ],
-  tabs: { types: ["canvas.json-render"], max: 1 },
+  tabs: { names: {} },
   limits: {
     maxTurns: 8,
     duckCallDepth: 2,

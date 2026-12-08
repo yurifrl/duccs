@@ -380,6 +380,15 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     },
     unload: () => {},
     engine,
+    tabs: {
+      open: async (input) => ({
+        id: `tab_${input.duckId}_${input.type}`,
+        roomId: input.roomId,
+        duckId: input.duckId,
+        type: input.type,
+        title: input.type,
+      }),
+    },
     harness: {
       open: async () => ({
         system: "",
@@ -481,7 +490,7 @@ export function duckSpec(overrides: Partial<DuckSpec> = {}): DuckSpec {
     capabilities: [],
     caresAbout: [],
     routines: [],
-    tabs: { types: [], max: 1 },
+    tabs: { names: {} },
     limits: {
       maxTurns: 4,
       duckCallDepth: 1,

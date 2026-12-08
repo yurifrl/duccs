@@ -34,7 +34,7 @@ afterEach(() => {
 })
 
 function start(port: FakePort): () => void {
-  return createWatcherTask().start({ watch: port } as unknown as CoreServices, {} as unknown as StatePort)
+  return createWatcherTask().start({ watch: port, tabs: { open: async (input: { type: string }) => ({ title: input.type }) } } as unknown as CoreServices, {} as unknown as StatePort)
 }
 
 type ChangeSettle = Extract<CardSettle, { kind: "change" }>

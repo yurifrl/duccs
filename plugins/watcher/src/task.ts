@@ -12,7 +12,7 @@ import {
 } from "@duck/contracts"
 
 import { createDiffer, type Differ } from "./diff-pool"
-import { WATCHER_DUCK_ID } from "./duck"
+import { FILES_TAB_TYPE, WATCHER_DUCK_ID } from "./duck"
 import { editBlock } from "./edit-card"
 import { snapshot, type FileSnapshot } from "./file"
 import { createGrouping, type Grouping } from "./group"
@@ -297,6 +297,11 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
   async function syncLists(): Promise<void> {
     const lists = await port.lists()
     for (const list of lists) await ensureRoom(list)
+    // The files tab appears once a room watches something: there is nothing to show before (§6).
+    for (const list of lists) {
+      if (list.watch.paths.length === 0) continue
+      await services.tabs.open({ roomId: list.roomId, duckId: WATCHER_DUCK_ID, type: FILES_TAB_TYPE })
+    }
     const live = new Set(lists.map((list) => list.roomId))
     for (const roomId of [...runtime.keys()]) if (!live.has(roomId)) runtime.delete(roomId)
     compiled = roomRules(lists, root)

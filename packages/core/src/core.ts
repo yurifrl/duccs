@@ -11,6 +11,8 @@ import {
   type PluginCommandName,
   COMMAND_NAMES,
   isEnabled,
+  tabNameOf,
+  type DocumentWrite,
   type CoreServices,
   DOCUMENT_KINDS,
   type DocumentEnvelope,
@@ -200,7 +202,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       now,
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
     })
-    const surfaces = openSurfaceStore({ documents, host })
+    const surfaces = openSurfaceStore({
+      documents,
+      host,
+      tabName: (duckId, type) => tabTitle(duckId, type),
+    })
     const registry = openDuckRegistry({ documents })
 
     const hooks = createHookBus({
@@ -296,6 +302,16 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       turns: ports.turns,
       harness: ports.harness,
       surfaces,
+      tabs: {
+        open: async (input) =>
+          rooms.openTab({
+            ...input,
+            title:
+              (await tabTitle(input.duckId, input.type)) ??
+              tables.tabTypes[input.type]?.title ??
+              input.type,
+          }),
+      },
       paths,
       renderers: { get: (id: string) => tables.renderers[id] },
       tabTypes: { get: (id: string) => tables.tabTypes[id] },
@@ -579,28 +595,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     }
 
     /**
-     * One tab per tab type a member duck names, up to the duck's own max (§6):
-     * a duck owns its tab, so the room gains the tab when the duck joins it.
+     * The name a duck's config gives its tab of one type (§3, §6); undefined when it sets none,
+     * and the tab then takes the title of what the duck wrote.
      */
-    async function ensureTabs(room: Room): Promise<void> {
-      const held = await rooms.tabs(room.id)
-      const known = plugins.registrations().tabTypes
-      for (const duckId of room.duckIds) {
-        const spec = await registry.get(duckId)
-        if (spec === undefined) continue
-        const own = held.filter((tab) => tab.duckId === duckId).length
-        for (const type of spec.tabs.types.slice(0, Math.max(0, spec.tabs.max - own))) {
-          if (held.some((tab) => tab.duckId === duckId && tab.type === type)) continue
-          held.push(
-            await rooms.createTab({
-              roomId: room.id,
-              type,
-              title: known[type]?.title ?? spec.name,
-              duckId,
-            }),
-          )
+    async function tabTitle(duckId: string, type: string): Promise<string | undefined> {
+      const spec = await registry.get(duckId)
+      return spec === undefined ? undefined : tabNameOf(spec, type)
+    }
+
+    /** Carries a renamed tab into the tabs the duck already opened (§3, §6). */
+    async function renameTabs(spec: DuckSpec): Promise<void> {
+      const writes: DocumentWrite[] = []
+      for (const room of await rooms.list()) {
+        for (const tab of await rooms.tabs(room.id)) {
+          if (tab.duckId !== spec.id) continue
+          const name = tabNameOf(spec, tab.type)
+          if (name === undefined || name === tab.title) continue
+          writes.push({ kind: "tab", id: tab.id, body: { ...tab, title: name } })
         }
       }
+      if (writes.length > 0) await documents.write(writes)
     }
 
     function registerCommands(): void {
@@ -609,7 +623,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const duckIds =
           payload.duckIds ?? (await registry.list()).filter(isEnabled).map((spec) => spec.id)
         const room = await rooms.create({ name: payload.name, duckIds })
-        await ensureTabs(room)
         return room
       })
 
@@ -626,7 +639,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       commands.on("room.roster.add", async (payload) => {
         const room = await rooms.addDuck(payload.roomId, payload.duckId)
-        await ensureTabs(room)
         return room
       })
 
@@ -720,6 +732,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
         }
         await registry.save(payload.spec)
+        await renameTabs(payload.spec)
         return null
       })
 

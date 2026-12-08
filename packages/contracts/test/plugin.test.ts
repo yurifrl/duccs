@@ -69,7 +69,7 @@ describe("ducks registration", () => {
         capabilities: [],
         caresAbout: ["src/**"],
         routines: [],
-        tabs: { types: ["files"], max: 1 },
+        tabs: { names: {} },
         limits: {
           maxTurns: 1,
           duckCallDepth: 0,

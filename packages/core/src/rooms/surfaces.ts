@@ -61,14 +61,15 @@ export function surfaceDraftId(surfaceId: string): string {
 }
 
 /** The tab a surface is drawn in, as the client lists it (§6). */
-function tabOf(surface: Surface): Tab {
+function tabOf(surface: Surface, name: string | undefined): Tab {
   return TabSchema.parse({
     id: surfaceTabId(surface.id),
     roomId: surface.roomId,
     duckId: surface.ownerDuckId,
     type: tabTypeOf(surface.renderer),
     renderer: surface.renderer,
-    title: surface.title,
+    surfaceId: surface.id,
+    title: name ?? surface.title,
   })
 }
 
@@ -76,6 +77,11 @@ export interface SurfaceStoreOptions {
   documents: DocumentStore
   host: HostDatabase
   now?: () => number
+  /**
+   * The name the owning duck's config gives a tab of this type (§3, §6). Left out, or answering
+   * undefined, the tab takes the title of the surface it shows.
+   */
+  tabName?: (duckId: string, type: string) => Promise<string | undefined>
 }
 
 /**
@@ -149,12 +155,15 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
   }
 
   /** The documents a version writes: itself, and the tab it lives in, marked unseen (§6). */
-  function versionWrites(surface: Surface, at: number): DocumentWrite[] {
+  async function versionWrites(surface: Surface, at: number): Promise<DocumentWrite[]> {
     const writes: DocumentWrite[] = [
       { kind: "surface", id: surfaceDocumentId(surface.id, surface.version), body: surface },
     ]
     if (surface.placement === "tab") {
-      const tab = tabOf(surface)
+      const tab = tabOf(
+        surface,
+        await options.tabName?.(surface.ownerDuckId, tabTypeOf(surface.renderer)),
+      )
       writes.push({ kind: "tab", id: tab.id, body: tab })
       writes.push({
         kind: "unread",
@@ -171,7 +180,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
   ): Promise<StoredSurface> {
     const sourceHash = await putSource(input.source)
     const stored: Surface = SurfaceSchema.parse({ ...surface, sourceHash })
-    await documents.commit({ documents: versionWrites(stored, now()) })
+    await documents.commit({ documents: await versionWrites(stored, now()) })
     return hydrate(stored)
   }
 
@@ -252,7 +261,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
           version: published.version + 1,
           sourceHash: held.draft.sourceHash,
         })
-        writes.push(...versionWrites(next, at))
+        writes.push(...(await versionWrites(next, at)))
         // The draft document stops claiming a draft, so a reader shows the new
         // version from the moment the result lands (§6 step 4).
         writes.push({ kind: "surface", id: surfaceDraftId(surfaceId), body: next })

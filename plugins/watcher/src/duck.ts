@@ -10,6 +10,9 @@ import { editBlock } from "./edit-card"
 
 export const WATCHER_DUCK_ID = "watcher"
 
+/** The tab the watcher shows a room's watched files in (§4, §6). */
+export const FILES_TAB_TYPE = "files"
+
 export const watcherDriver: DuckDriver = {
   id: WATCHER_DUCK_ID,
   async run(input: DuckInput): Promise<MessagePart[]> {
@@ -62,7 +65,7 @@ export const watcherDuck: DuckSpec = {
   capabilities: [{ id: "files.watch", config: {} }],
   caresAbout: ["**/*"],
   routines: [],
-  tabs: { types: ["files"], max: 1 },
+  tabs: { names: { [FILES_TAB_TYPE]: "files" } },
   limits: {
     maxTurns: 1,
     duckCallDepth: 0,

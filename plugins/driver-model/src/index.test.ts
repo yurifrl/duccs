@@ -25,7 +25,7 @@ const SPEC = DuckSpecSchema.parse({
   capabilities: [],
   caresAbout: ["src/**"],
   routines: [],
-  tabs: { types: [], max: 1 },
+  tabs: { names: {} },
   limits: {
     maxTurns: 8,
     duckCallDepth: 2,
@@ -57,6 +57,15 @@ function fakeCore(entries: ConversationEntry[] = []) {
     engine,
     watch: {} as CoreServices["watch"],
     ducks: {} as CoreServices["ducks"],
+    tabs: {
+      open: async (input) => ({
+        id: `tab_${input.duckId}_${input.type}`,
+        roomId: input.roomId,
+        duckId: input.duckId,
+        type: input.type,
+        title: input.type,
+      }),
+    },
     harness: {
       open: async () => ({
         system: "",

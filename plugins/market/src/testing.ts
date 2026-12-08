@@ -195,7 +195,7 @@ export function duckSpec(id: string, name = id): DuckSpec {
     capabilities: [],
     caresAbout: [],
     routines: [],
-    tabs: { types: [], max: 1 },
+    tabs: { names: {} },
     limits: {
       maxTurns: 4,
       duckCallDepth: 0,

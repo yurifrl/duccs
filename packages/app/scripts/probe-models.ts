@@ -122,7 +122,7 @@ const DUCK: DuckSpec = DuckSpecSchema.parse({
   capabilities: [{ id: "blocks", config: {} }],
   caresAbout: ["*.go"],
   routines: [],
-  tabs: { types: [], max: 1 },
+  tabs: { names: {} },
   limits: {
     maxTurns: 4,
     duckCallDepth: 0,

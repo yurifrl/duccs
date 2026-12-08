@@ -212,9 +212,9 @@ JSON.stringify({
     })
   })
 
-  test("a room created by command gains one tab per tab type its ducks name", async () => {
+  test("a duck joining a room opens no tab: a tab waits for the duck to have something to show", async () => {
     const core = await coreFor(project())
-    const spec = duckSpec({ id: "watcher", tabs: { types: ["files"], max: 1 } })
+    const spec = duckSpec({ id: "watcher", tabs: { names: { files: "sources" } } })
     await core.registry.save(spec)
 
     const answer = await core.commands.handle(
@@ -224,9 +224,30 @@ JSON.stringify({
     )
 
     expect(answer.handled).toBe(true)
-    const [room] = await core.rooms.list()
-    const tabs = await core.rooms.tabs(room!.id)
-    expect(tabs).toMatchObject([{ type: "files", duckId: spec.id }])
+    const room = (await core.rooms.list())[0]
+    if (room === undefined) throw new Error("room.create made no room")
+    expect(await core.rooms.tabs(room.id)).toEqual([])
+  })
+
+  test("a duck's tab carries the name its config sets, and a rename reaches the open tab", async () => {
+    const core = await coreFor(project())
+    const spec = duckSpec({ id: "painter", tabs: { names: { html: "sketches" } } })
+    await core.registry.save(spec)
+    const room = await core.rooms.create({ name: "the room", duckIds: [spec.id] })
+
+    await core.surfaces.create({
+      roomId: room.id,
+      duckId: spec.id,
+      renderer: "html",
+      placement: "tab",
+      title: "Heap vs stack",
+      source: { html: "<p>v1</p>" },
+    })
+    expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "sketches" }])
+
+    const renamed = { ...spec, tabs: { names: { html: "drawings" } } }
+    await core.commands.handle("duck.save", { duckId: spec.id, spec: renamed }, STUB_CLIENT)
+    expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "drawings" }])
   })
 
   test("the watch list is a room-watch document, and lists() reads it back", async () => {

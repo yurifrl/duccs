@@ -10,6 +10,6 @@ import { openuiRenderer } from "./core"
 export default function register(_services: CoreServices): PluginRegistrations {
   return {
     renderers: [openuiRenderer],
-    tabTypes: [{ id: tabTypeOf("openui"), title: "Canvas", renderer: "openui" }],
+    tabTypes: [{ id: tabTypeOf("openui"), title: "OpenUI canvas", renderer: "openui" }],
   }
 }

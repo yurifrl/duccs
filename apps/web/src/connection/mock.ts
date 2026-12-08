@@ -7,6 +7,8 @@ import {
   RoomSchema,
   SurfaceSchema,
   TabSchema,
+  isEnabled,
+  tabNameOf,
   WatchListSchema,
   WIRE_VERSION,
   type CommandName,
@@ -21,7 +23,15 @@ import {
   type WireEvent,
 } from "@duck/contracts"
 
-import { MOCK_DOCUMENTS, MOCK_PATHS, MOCK_PROJECT, MOCK_WATCHES, segmentHeader } from "./fixture"
+import {
+  MOCK_CAPABILITIES,
+  MOCK_DOCUMENTS,
+  MOCK_PATHS,
+  MOCK_PROJECT,
+  MOCK_TAB_TYPES,
+  MOCK_WATCHES,
+  segmentHeader,
+} from "./fixture"
 import type { Link, LinkState, Reply } from "./socket"
 
 /**
@@ -101,8 +111,8 @@ export function openMock(
         project: MOCK_PROJECT,
         documents: all(),
         views: [],
-        capabilities: [],
-        tabTypes: [],
+        capabilities: MOCK_CAPABILITIES,
+        tabTypes: MOCK_TAB_TYPES,
         renderers: [],
       },
     })
@@ -133,11 +143,6 @@ export function openMock(
     const body = held("room", `room/${roomId}`)?.body
     const room = RoomSchema.safeParse(body)
     return room.success ? room.data : undefined
-  }
-
-  const duckSpec = (duckId: string): DuckSpec | undefined => {
-    const spec = DuckSpecSchema.safeParse(held("duck-spec", `duck-spec/${duckId}`)?.body)
-    return spec.success ? spec.data : undefined
   }
 
   const tabsOf = (roomId: string): Tab[] => {
@@ -237,31 +242,6 @@ export function openMock(
     commitMessage(message(roomId, duckId, parts), true)
   }
 
-  /** The tabs a room gains from its members: one per type a duck names, up to its max (§6). */
-  const tabsFor = (room: Room): Held[] => {
-    const writes: Held[] = []
-    const existing = tabsOf(room.id)
-    const added: Tab[] = []
-    for (const duckId of room.duckIds) {
-      const spec = duckSpec(duckId)
-      if (spec === undefined) continue
-      const mine = [...existing, ...added].filter((tab) => tab.duckId === duckId)
-      for (const type of spec.tabs.types.slice(0, Math.max(0, spec.tabs.max - mine.length))) {
-        if (mine.some((tab) => tab.type === type)) continue
-        const tab: Tab = {
-          id: `tab_${crypto.randomUUID()}`,
-          roomId: room.id,
-          duckId,
-          type,
-          title: spec.name,
-        }
-        added.push(tab)
-        writes.push(wrote("tab", `tab/${tab.id}`, tab))
-      }
-    }
-    return writes
-  }
-
   /**
    * The watcher's path (§4): an edit card now, the marks each tab's cursor
    * moves to, and the duck's answer — stats, then code — a breath later.
@@ -357,7 +337,14 @@ export function openMock(
       const created = RoomSchema.safeParse({
         id: `room_${crypto.randomUUID()}`,
         name,
-        duckIds: duckIds ?? [],
+        // A new channel starts with the ducks that are enabled, as the core's does (§3).
+        duckIds:
+          duckIds ??
+          all().flatMap((document) => {
+            if (document.kind !== "duck-spec") return []
+            const spec = DuckSpecSchema.safeParse(document.body)
+            return spec.success && isEnabled(spec.data) ? [spec.data.id] : []
+          }),
         fanOutPerSave: 4,
       })
       if (!created.success) {
@@ -371,7 +358,6 @@ export function openMock(
       commitAll([
         wrote("room", `room/${room.id}`, room),
         ...logWrites(room.id, [opened]),
-        ...tabsFor(room),
       ])
       return { ok: true, payload: room }
     },
@@ -395,7 +381,7 @@ export function openMock(
         ...room,
         duckIds: room.duckIds.includes(duckId) ? room.duckIds : [...room.duckIds, duckId],
       }
-      commitAll([wrote("room", `room/${roomId}`, next), ...tabsFor(next)])
+      commitAll([wrote("room", `room/${roomId}`, next)])
       return { ok: true, payload: next }
     },
     "room.roster.remove": ({ roomId, duckId }) => {
@@ -438,7 +424,17 @@ export function openMock(
       }
       const versions = history.get(save.duckId) ?? []
       history.set(save.duckId, [...versions, spec.data])
-      commit("duck-spec", `duck-spec/${save.duckId}`, spec.data)
+      // A renamed tab reaches the tabs the duck already opened, as the core does (§6).
+      const renamed: Held[] = []
+      for (const document of all()) {
+        if (document.kind !== "tab") continue
+        const tab = TabSchema.safeParse(document.body)
+        if (!tab.success || tab.data.duckId !== save.duckId) continue
+        const name = tabNameOf(spec.data, tab.data.type)
+        if (name === undefined || name === tab.data.title) continue
+        renamed.push(wrote("tab", document.id, { ...tab.data, title: name }))
+      }
+      commitAll([wrote("duck-spec", `duck-spec/${save.duckId}`, spec.data), ...renamed])
       return { ok: true, payload: null }
     },
     "duck.versions": ({ duckId }) => ({

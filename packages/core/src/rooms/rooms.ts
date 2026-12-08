@@ -49,6 +49,8 @@ export interface RoomStore {
   addDuck(roomId: string, duckId: string): Promise<Room>
   removeDuck(roomId: string, duckId: string): Promise<Room>
   createTab(input: CreateTabInput): Promise<Tab>
+  /** The duck's tab of one type, created on the first call and renamed when the title changed (§6). */
+  openTab(input: CreateTabInput & { duckId: string }): Promise<Tab>
   tabs(roomId: string): Promise<Tab[]>
   unread(roomId: string): Promise<Unread[]>
   /** Moves every tab's cursor of one room to now. */
@@ -125,6 +127,17 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
       })
       await documents.write([{ kind: "tab", id: tab.id, body: tab }])
       return tab
+    },
+
+    async openTab(input) {
+      const held = (await tabsOf(input.roomId)).find(
+        (tab) => tab.duckId === input.duckId && tab.type === input.type && tab.surfaceId === undefined,
+      )
+      if (held === undefined) return this.createTab(input)
+      if (held.title === input.title) return held
+      const renamed = TabSchema.parse({ ...held, title: input.title })
+      await documents.write([{ kind: "tab", id: renamed.id, body: renamed }])
+      return renamed
     },
 
     tabs: tabsOf,

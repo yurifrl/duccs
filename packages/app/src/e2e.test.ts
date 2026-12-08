@@ -208,7 +208,7 @@ const SPEC = {
   capabilities: [],
   caresAbout: ["**/*"],
   routines: [],
-  tabs: { types: [], max: 1 },
+  tabs: { names: {} },
   limits: {
     maxTurns: 3,
     duckCallDepth: 1,

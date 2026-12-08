@@ -28,6 +28,8 @@ export const TabSchema = z.object({
    * core writes the tab so no client reads it back out of `type` (§6).
    */
   renderer: SurfaceRendererSchema.optional(),
+  /** Set on a tab that shows a surface: which one, so a duck may keep several tabs (§6). */
+  surfaceId: z.string().min(1).optional(),
   title: z.string(),
 })
 export type Tab = z.infer<typeof TabSchema>

@@ -21,7 +21,7 @@ const spec = (id: string, name: string, title: string, description: string): Doc
     capabilities: [],
     caresAbout: [],
     routines: [],
-    tabs: { types: [], max: 1 },
+    tabs: { names: {} },
     limits: {
       maxTurns: 8,
       duckCallDepth: MAX_DUCK_CALL_DEPTH,
