@@ -77,6 +77,7 @@ function fakeCore(entries: ConversationEntry[] = []) {
     surfaces: {} as CoreServices["surfaces"],
     paths: {} as CoreServices["paths"],
     state: {} as CoreServices["state"],
+    log: {} as CoreServices["log"],
     commands: {} as CoreServices["commands"],
     save: {} as CoreServices["save"],
     skills: {} as CoreServices["skills"],

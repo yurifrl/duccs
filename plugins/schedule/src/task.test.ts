@@ -8,6 +8,9 @@ import {
   type DuckInput,
   type DuckSpec,
   type EngineReader,
+  type LogEntry,
+  type LogLevel,
+  type LogPort,
   type Routine,
   type StatePort,
   type StoredDocument,
@@ -80,16 +83,34 @@ function fakeState(): StatePort {
   }
 }
 
+/** One line the plugin wrote, without the scope and clock the host adds (§11). */
+type LogLine = Omit<LogEntry, "scope" | "at">
+
+/** The plugin's log as the host scopes it, keeping the lines a case reads back (§11). */
+function recordedLog(): { port: LogPort; lines: LogLine[] } {
+  const lines: LogLine[] = []
+  const write =
+    (level: LogLevel) =>
+    (message: string, data?: Record<string, unknown>): void => {
+      lines.push({ level, message, ...(data === undefined ? {} : { data }) })
+    }
+  return {
+    port: { debug: write("debug"), info: write("info"), warn: write("warn"), error: write("error") },
+    lines,
+  }
+}
+
 /**
  * The host the task and the hook read: a reader over the seeded documents, a turn
- * port that records what it was asked to run, and the plugin's key-value. Every
- * other service is out of this plugin's reach, so the fake is the ports it earned
- * (§2).
+ * port that records what it was asked to run, the plugin's key-value and its log.
+ * Every other service is out of this plugin's reach, so the fake is the ports it
+ * earned (§2).
  */
 function fakeHost(
   seedWrites: DocumentWrite[],
   state: StatePort = fakeState(),
-): { services: CoreServices; turns: DuckInput[]; state: StatePort } {
+  log: { port: LogPort; lines: LogLine[] } = recordedLog(),
+): { services: CoreServices; turns: DuckInput[]; log: LogLine[]; state: StatePort } {
   const stored = new Map<string, StoredDocument>(
     seedWrites.map((write) => [
       `${write.kind}/${write.id}`,
@@ -134,6 +155,7 @@ function fakeHost(
     },
     engine: { reader },
     state,
+    log: log.port,
     turns: {
       async run(input: DuckInput) {
         turns.push(input)
@@ -142,7 +164,7 @@ function fakeHost(
     },
   } as unknown as CoreServices
 
-  return { services, turns, state }
+  return { services, turns, log: log.lines, state }
 }
 
 interface Entry {
@@ -364,6 +386,86 @@ describe("a turn that fails", () => {
       disarm()
     }
   })
+
+  test("leaves a line in the log naming the routine and the window", async () => {
+    const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
+    const host = fakeHost(seed([tidyRoutine("5m")]))
+    host.services.turns.run = async () => {
+      throw new Error("the engine could not run the turn")
+    }
+
+    const disarm = createScheduleTask({
+      now: clock.now,
+      timers: clock.timers,
+      claims: createFiredClaims(),
+    }).start(host.services, host.state)
+    try {
+      await clock.advance(10 * MINUTE)
+
+      expect(host.log).toEqual([
+        {
+          level: "error",
+          message: "a scheduled turn failed",
+          data: {
+            key: "room-1/dana/0",
+            due: new Date(2026, 0, 5, 9, 5, 0).getTime(),
+            roomId: "room-1",
+            duckId: "dana",
+            error: "the engine could not run the turn",
+          },
+        },
+        {
+          level: "error",
+          message: "a scheduled turn failed",
+          data: {
+            key: "room-1/dana/0",
+            due: new Date(2026, 0, 5, 9, 10, 0).getTime(),
+            roomId: "room-1",
+            duckId: "dana",
+            error: "the engine could not run the turn",
+          },
+        },
+      ])
+    } finally {
+      disarm()
+    }
+  })
+})
+
+describe("a store that refuses a stamp", () => {
+  test("the window still fires, and the refusal is logged with its key", async () => {
+    const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
+    const host = fakeHost(seed([tidyRoutine("5m")]), {
+      ...fakeState(),
+      async set() {
+        throw new Error("the store is read-only")
+      },
+    })
+
+    const disarm = createScheduleTask({
+      now: clock.now,
+      timers: clock.timers,
+      claims: createFiredClaims(),
+    }).start(host.services, host.state)
+    try {
+      await clock.advance(5 * MINUTE)
+
+      expect(host.turns).toHaveLength(1)
+      expect(host.log).toEqual([
+        {
+          level: "warn",
+          message: "the store refused a fired window's stamp",
+          data: {
+            key: "room-1/dana/0",
+            due: new Date(2026, 0, 5, 9, 5, 0).getTime(),
+            error: "the store is read-only",
+          },
+        },
+      ])
+    } finally {
+      disarm()
+    }
+  })
 })
 
 describe("the app.opened hook", () => {
@@ -418,6 +520,31 @@ describe("the app.opened hook", () => {
     } finally {
       disarm()
     }
+  })
+
+  test("a stamp the store refuses is logged with the window it lost", async () => {
+    const clock = drivenClock(new Date(2026, 0, 5, 12, 0, 0).getTime())
+    const host = fakeHost(seed([tidyRoutine("5m")]), {
+      ...fakeState(),
+      async set() {
+        throw new Error("the store is read-only")
+      },
+    })
+    const hook = appOpenedHook(host.services, clock.now, createFiredClaims())
+
+    // Twelve minutes closed still owes the duck one wake, whether or not the store
+    // keeps the stamp that says the window ran (§3).
+    const answer = await hook.handler(
+      { cursor: { roomId: "room-1", files: {}, at: 0 }, awayMs: 12 * MINUTE },
+      emptyDraft("app.opened"),
+    )
+    expect(answer?.wake).toHaveLength(1)
+    expect(host.log).toHaveLength(1)
+    expect(host.log[0]).toMatchObject({
+      level: "warn",
+      message: "the store refused a missed window's stamp",
+      data: { key: "room-1/dana/0", window: 1767614280000, error: "the store is read-only" },
+    })
   })
 
   test("a restart reads its stamps back, so a window the last run fired wakes nobody", async () => {

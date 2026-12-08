@@ -22,7 +22,7 @@ import type {
 
 import { DuckSpecSchema } from "@duck/contracts"
 
-import { createLogger, type Logger } from "./log"
+import { createLogger, type Logger, scopedLog } from "./log"
 
 /**
  * What the tests share: a throwaway folder for one test's data, a logger that writes nothing
@@ -392,6 +392,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       tasks: [],
     },
     unload: () => {},
+    log: scopedLog(quietLogger(), "fake"),
     engine,
     harness: {
       open: async () => ({

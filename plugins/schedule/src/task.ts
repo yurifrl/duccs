@@ -255,13 +255,16 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
         // The window is recorded before the turn runs, so a slow turn cannot make
         // the next check fire the same window a second time, and what is stamped
         // is the boundary rather than the moment the check came back (§5). A store
-        // that refuses the write is not reported: a plugin has no log route yet,
-        // and the loss is durability only — the window did fire, and the next one
-        // is still armed.
+        // that refuses the write costs durability only — the window did fire and the
+        // next one is armed — but the loss is the plugin's to report (§2, §11).
         try {
           await recordFired(state, plan.key, due)
-        } catch {
-          // Stamped nowhere but claimed in memory, which is enough to keep the grid.
+        } catch (error) {
+          services.log.warn("the store refused a fired window's stamp", {
+            key: plan.key,
+            due,
+            error: error instanceof Error ? error.message : String(error),
+          })
         }
         try {
           await services.turns.run({
@@ -272,9 +275,16 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
             digest: "",
             blind: plan.duck.blind,
           })
-        } catch {
-          // The engine records the failed turn; the timer still owes the next
-          // window, and this task has no report channel of its own (§5).
+        } catch (error) {
+          // The engine records the failed turn; the timer still owes the next window,
+          // so the failure is reported and the check goes on (§5, §11).
+          services.log.error("a scheduled turn failed", {
+            key: plan.key,
+            due,
+            roomId: plan.roomId,
+            duckId: plan.duck.id,
+            error: error instanceof Error ? error.message : String(error),
+          })
         }
         arm(plan, due)
       }
@@ -288,9 +298,12 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
       // `start` answers the disarm synchronously; the stamps and the engine are
       // read meanwhile, and the first check is armed once the store is in, so a
       // restart never fires a window the store says already ran (§2, §5).
-      void armAll().catch(() => {
-        // A store or an engine that cannot be read leaves nothing to arm; the
-        // next `app.opened` asks again, so there is nothing to retry here (§2).
+      void armAll().catch((error: unknown) => {
+        // A store or an engine that cannot be read leaves nothing to arm; the next
+        // `app.opened` asks again, so the failure is reported rather than retried (§2, §11).
+        services.log.error("the schedule could not be read, so nothing is armed", {
+          error: error instanceof Error ? error.message : String(error),
+        })
       })
 
       return disarm

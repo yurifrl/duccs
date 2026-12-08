@@ -372,6 +372,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
       },
       surfaces: memorySurfaces(),
       state,
+      log: { debug() {}, info() {}, warn() {}, error() {} },
       commands,
       skills: {
         installed: async () => [],

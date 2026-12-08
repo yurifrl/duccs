@@ -28,8 +28,7 @@ function projectWithPlugin(
   return project
 }
 
-function hostFor(project: TempProject, appVersion = "1.0.0"): PluginHost {
-  const log = quietLogger()
+function hostFor(project: TempProject, appVersion = "1.0.0", log = quietLogger()): PluginHost {
   const route = new Map<string, PluginCommandHandler>()
   return createPluginHost({
     log,
@@ -152,5 +151,37 @@ describe("capability tools", () => {
 
     expect(report.plugins).toEqual([])
     expect(report.failures[0]?.reason).toContain("registered twice")
+  })
+
+  test("a plugin's log is scoped to its id, wherever it is written from", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      MANIFEST,
+      `export default (services) => {
+        services.log.info("the plugin loaded")
+        return {
+          capabilities: [
+            { id: "echo", tools: [{ name: "echo" }], promptSection: "", replay: "recorded" },
+          ],
+        }
+      }`,
+    )
+    const log = quietLogger()
+    const host = hostFor(project, "1.0.0", log)
+    await host.load()
+
+    // The name a plugin minted reaches that plugin's own services, and the tool a call
+    // runs is handed these: a line it writes is the plugin's, under the plugin's id (§2, §5).
+    host.servicesFor("echo")?.log.warn("the tool ran")
+
+    expect(
+      log
+        .entries()
+        .filter((entry) => entry.scope === "echo")
+        .map((entry) => [entry.level, entry.message]),
+    ).toEqual([
+      ["info", "the plugin loaded"],
+      ["warn", "the tool ran"],
+    ])
   })
 })

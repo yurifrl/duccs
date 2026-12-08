@@ -67,12 +67,17 @@ export function appOpenedHook(
         if (window === undefined) continue
         if (!claims.take(plan, window)) continue
 
-        // A failed write is not reported: a plugin has no log route yet, and the
-        // wake is owed whether or not the store kept the window (§3).
+        // A refused write costs durability only — the wake is owed whether or not
+        // the store kept the window — but the loss is the plugin's to report (§3, §11).
         try {
           await recordFired(services.state, plan.key, window)
-        } catch {
+        } catch (error) {
           // Claimed in memory, so the task does not fire it again in this run.
+          services.log.warn("the store refused a missed window's stamp", {
+            key: plan.key,
+            window,
+            error: error instanceof Error ? error.message : String(error),
+          })
         }
         const routines = missed.get(plan.duck.id)
         if (routines === undefined) missed.set(plan.duck.id, [plan])

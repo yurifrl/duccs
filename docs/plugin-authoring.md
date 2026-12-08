@@ -110,6 +110,7 @@ path to absolute folder) and `services`.
 | member | what it is |
 | --- | --- |
 | `ids` | the ids your plugin registered, per kind |
+| `log` | the core's log, with the scope already set to your plugin's id (§11) |
 | `engine` | the engine port: conversations, entries, signals, commits |
 | `watch` | the watch tables behind the watcher (§4) |
 | `ducks` | the room's roster, and `call` to ask another duck (§3, §5) |

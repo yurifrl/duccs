@@ -4,22 +4,19 @@
  * so the config page can show what happened without a log file to parse.
  */
 
-export type LogLevel = "debug" | "info" | "warn" | "error"
+import type { LogEntry, LogLevel, LogPort } from "@duck/contracts"
 
-/** One line the core wrote. `data` carries whatever the caller attaches. */
-export interface LogEntry {
-  level: LogLevel
-  scope: string
-  message: string
-  at: number
-  data?: Record<string, unknown>
-}
+export type { LogEntry, LogLevel }
 
+/** Writes one line under the scope the caller names (§2, §11). */
+export type LogMethod = (scope: string, message: string, data?: Record<string, unknown>) => void
+
+/** The core's log: a level per line kind, each taking the scope it is written under. */
 export interface Logger {
-  debug(scope: string, message: string, data?: Record<string, unknown>): void
-  info(scope: string, message: string, data?: Record<string, unknown>): void
-  warn(scope: string, message: string, data?: Record<string, unknown>): void
-  error(scope: string, message: string, data?: Record<string, unknown>): void
+  debug: LogMethod
+  info: LogMethod
+  warn: LogMethod
+  error: LogMethod
   /** The entries kept so far, oldest first. */
   entries(): LogEntry[]
 }
@@ -31,8 +28,6 @@ export interface LoggerOptions {
   keep?: number
   now?: () => number
 }
-
-export type LogMethod = (scope: string, message: string, data?: Record<string, unknown>) => void
 
 const DEFAULT_KEEP = 500
 
@@ -73,5 +68,18 @@ export function createLogger(options: LoggerOptions = {}): Logger {
     warn: write("warn"),
     error: write("error"),
     entries: () => kept.slice(),
+  }
+}
+
+/**
+ * The same log with the scope fixed: what the host hands a plugin, so every line a plugin
+ * writes is read back as that plugin's (§2, §11).
+ */
+export function scopedLog(log: Logger, scope: string): LogPort {
+  return {
+    debug: (message, data) => log.debug(scope, message, data),
+    info: (message, data) => log.info(scope, message, data),
+    warn: (message, data) => log.warn(scope, message, data),
+    error: (message, data) => log.error(scope, message, data),
   }
 }
