@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -7,41 +8,52 @@ import type { MarketEntrySource } from "@duck/contracts"
 
 import { fetchTree } from "./cache"
 
-const SOURCE: MarketEntrySource = { git: "https://example.invalid/x.git", ref: "main" }
+/** Runs git for the fixture only; the product's own call is what the test watches. */
+function git(cwd: string, args: readonly string[]): void {
+  const result = spawnSync("git", [...args], { cwd, encoding: "utf8" })
+  if (result.status !== 0) throw new Error(`fixture git ${args[0]} failed: ${result.stderr}`)
+}
 
-const FAKE_GIT = ["#!/bin/sh", "sleep 0.15", "echo 'no such repository' >&2", "exit 1", ""].join("\n")
+/** One source as the catalog pins it, cloned out of a repository a test just made. */
+function origin(root: string): string {
+  const repo = join(root, "origin")
+  mkdirSync(repo)
+  git(repo, ["init", "--quiet", "--initial-branch", "main"])
+  writeFileSync(join(repo, "ENTRY.md"), "the entry\n")
+  git(repo, ["add", "-A"])
+  git(repo, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "one"])
+  return repo
+}
 
-/**
- * The market's git runs through `spawnSync` (F14): the clone happens inside the
- * caller's stack, blocking the thread for the clone's whole length, with no
- * timeout and no way to yield.
- *
- * The measurement is real elapsed time on purpose. A fake clock cannot tell a
- * blocking clone from an awaited one — virtual time advances either way — so the
- * only honest evidence is how long the synchronous part of the call holds the
- * caller. Nothing here waits: the fake git's 150 ms is the clone under test, and
- * the assertion reads a clock the runtime already keeps.
- */
-describe("the market fetch (F14)", () => {
-  test("a clone runs git synchronously, holding the caller for its whole length", async () => {
+describe("the market fetch", () => {
+  test("checks out the pinned ref and answers the commit it resolved to", async () => {
     const root = mkdtempSync(join(tmpdir(), "duck-market-"))
-    const bin = join(root, "bin")
-    mkdirSync(bin)
-    writeFileSync(join(bin, "git"), FAKE_GIT, { mode: 0o755 })
-    const marketDir = join(root, "market")
-    const before = process.env.PATH
-    process.env.PATH = `${bin}:${before ?? ""}`
     try {
-      const startedAt = performance.now()
-      const attempt = fetchTree(SOURCE, marketDir)
-      const held = performance.now() - startedAt
+      const source: MarketEntrySource = { git: origin(root), ref: "main" }
+      const market = join(root, "market")
 
-      // The clone is over before the caller gets its stack back: the call spent
-      // the git's whole run inside itself rather than awaiting it.
-      expect(held).toBeGreaterThan(100)
-      await expect(attempt).rejects.toThrow(/git clone failed: no such repository/)
+      const tree = await fetchTree(source, market)
+
+      expect(tree.commit).toMatch(/^[0-9a-f]{40}$/)
+      // The ref was checked out, not just cloned: the tree holds what main holds.
+      expect(readFileSync(join(tree.root, "ENTRY.md"), "utf8")).toBe("the entry\n")
+
+      // A second fetch of the same pair is the same hit, from the stamp.
+      const again = await fetchTree(source, market)
+      expect(again).toEqual(tree)
     } finally {
-      process.env.PATH = before
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("reports git's own reason when the address does not answer", async () => {
+    const root = mkdtempSync(join(tmpdir(), "duck-market-"))
+    try {
+      const missing: MarketEntrySource = { git: "file:///no-such-duck-source/x.git", ref: "main" }
+
+      await expect(fetchTree(missing, join(root, "market"))).rejects.toThrow(/git clone failed/)
+      expect(existsSync(join(root, "market"))).toBe(true)
+    } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })

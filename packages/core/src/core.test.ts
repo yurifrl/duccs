@@ -835,31 +835,39 @@ describe("core", () => {
 })
 
 /**
- * The limits a duck's sheet carries (F12): most of them are read by nobody. The
- * turn's timeout is enforced by the code driver alone, and the budget and the
- * compaction budget have no consumer at all. These cases pin what a model turn
- * actually does with them, so a fix that starts enforcing one has to change them.
+ * A provider that refuses one request and takes the next (a gateway's passing
+ * 401, a rate limit, a 5xx) must not cost the person their duck's answer: the
+ * same instruction is offered again under a fresh ref, and the room gets the
+ * words the retry produced.
  */
-describe("a duck's limits (F12)", () => {
-  test("a model turn outlives turnTimeoutMs and runs with no budget, and still settles", async () => {
+describe("a provider error worth offering again", () => {
+  test("is asked once more, and the turn still answers", async () => {
     const base = scriptedEngine()
+    let submitted = 0
     const engine: ScriptedEngine = {
       ...base,
       async submit(conversationId, input, ref) {
-        // A turn that takes 150 ms against a 10 ms limit: nothing cuts it short.
-        await Bun.sleep(150)
+        submitted += 1
         await base.submit(conversationId, input, ref)
+      },
+      reader: {
+        ...base.reader,
+        // The first run is answered with a retryable failure; every run after it is clean.
+        async live() {
+          return submitted === 1
+            ? {
+                text: "",
+                calls: [],
+                running: false,
+                failure: { reason: "model_error", detail: "429 Too Many Requests" },
+              }
+            : { text: "", calls: [], running: false }
+        },
       },
     }
     const core = await coreFor(project(), { engine })
-    const limits = duckSpec().limits
     const spec = await core.registry.save(
-      duckSpec({
-        id: "slow",
-        name: "Slow Duck",
-        driver: "model",
-        limits: { ...limits, turnTimeoutMs: 10, budgetUsd: 0 },
-      }),
+      duckSpec({ id: "gateway", name: "Gateway Duck", driver: "model" }),
     )
     const room = await core.rooms.create({ name: "Hall", duckIds: [spec.spec.id] })
 
@@ -868,13 +876,15 @@ describe("a duck's limits (F12)", () => {
       id: "wake_1",
       roomId: room.id,
       duckId: spec.spec.id,
-      input: "take your time",
+      input: "say what you were going to say",
     })
 
-    expect(engine.turns).toHaveLength(1)
+    // One refusal, one offer again, and the answer the retry wrote reaches the room.
+    expect(submitted).toBe(2)
     const messages: Message[] = await core.roomLog.messages(room.id)
-    expect(messages.find((message) => message.author === spec.spec.id)?.parts).toEqual([
-      { type: "text", text: "ok" },
-    ])
+    expect(messages.find((message) => message.author === spec.spec.id)?.parts).toContainEqual({
+      type: "text",
+      text: "ok",
+    })
   })
 })

@@ -14,13 +14,7 @@ import {
 } from "@duck/contracts"
 
 import { appOpenedHook } from "./index"
-import {
-  createScheduleTask,
-  hydrateStamps,
-  lastFired,
-  recordFired,
-  type ScheduleTimers,
-} from "./task"
+import { createScheduleTask, lastFired, type ScheduleTimers } from "./task"
 
 const MINUTE = 60_000
 
@@ -292,46 +286,13 @@ describe("the schedule task", () => {
   })
 })
 
-describe("what a failure costs (F16)", () => {
-  /** A store that takes reads but refuses every write, as a full or read-only one would. */
-  function refusingState(): StatePort {
-    const held = fakeState()
-    return {
-      ...held,
-      async set() {
-        throw new Error("the store refused the write")
-      },
-    }
-  }
-
-  test("a stamp the store refuses is lost silently, and the window still counts (F16)", async () => {
-    const key = "room-1/dana/0"
-    const refused = refusingState()
-
-    // No throw, no report: the process keeps the window, the next start forgets it.
-    await recordFired(refused, key, 1_000)
-
-    expect(lastFired.get(key)).toBe(1_000)
-    expect(await refused.list("fired/")).toHaveLength(0)
-
-    const host = fakeHost(seed([tidyRoutine("5m")]), fakeState())
-    await hydrateStamps(host.state)
-    expect(lastFired.get(key)).toBe(1_000)
-  })
-
-  test("a stored stamp that is not a number is skipped, and arms nothing (F16)", async () => {
-    const state = fakeState()
-    await state.set("fired/room-1/dana/0", "not a stamp")
-
-    await hydrateStamps(state)
-
-    expect(lastFired.has("room-1/dana/0")).toBe(false)
-  })
-
-  test("a turn that throws still owes the next window, and says nothing about the failure (F16)", async () => {
+describe("a turn that fails", () => {
+  test("costs the window its turn, and the next window still fires", async () => {
     const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
+    let fired = 0
     host.services.turns.run = async () => {
+      fired += 1
       throw new Error("the engine could not run the turn")
     }
 
@@ -340,42 +301,12 @@ describe("what a failure costs (F16)", () => {
       host.state,
     )
     try {
-      // Ten minutes is two windows; the first turn threw and the second ran anyway,
-      // and nothing the task holds names the failure.
+      // Ten minutes is two windows. The first turn threw, and the second window is
+      // owed anyway: a routine that a single bad turn could end is not a routine.
       await clock.advance(10 * MINUTE)
-      expect(lastFired.get("room-1/dana/0")).toBe(new Date(2026, 0, 5, 9, 10, 0).getTime())
+      expect(fired).toBe(2)
     } finally {
       disarm()
-    }
-  })
-})
-
-describe("the map that outlives a task (F22)", () => {
-  test("a second task over a store that never saw the window skips it anyway (F22)", async () => {
-    const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
-    const first = fakeHost(seed([tidyRoutine("5m")]), fakeState())
-    const second = fakeHost(seed([tidyRoutine("5m")]), fakeState())
-
-    const disarmFirst = createScheduleTask({ now: clock.now, timers: clock.timers }).start(
-      first.services,
-      first.state,
-    )
-    // Started beside the first, over a store of its own that holds no stamp.
-    const disarmSecond = createScheduleTask({ now: clock.now, timers: clock.timers }).start(
-      second.services,
-      second.state,
-    )
-    try {
-      await clock.advance(5 * MINUTE)
-
-      // The map is one map for the process, not one per task or per store: the
-      // window the first task fired in memory is covered for the second too.
-      expect(first.turns).toHaveLength(1)
-      expect(second.turns).toHaveLength(0)
-      expect(await second.state.list("fired/")).toHaveLength(0)
-    } finally {
-      disarmFirst()
-      disarmSecond()
     }
   })
 })

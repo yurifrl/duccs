@@ -76,22 +76,23 @@ describe("the mcp capability", () => {
   })
 })
 
-describe("the sessions this module opened (F22)", () => {
-  const serverFile = fileURLToPath(new URL("./fixture-server.ts", import.meta.url))
-
-  /** A server that leaves a mark every time it is spawned, so a test can count its children. */
-  function marking(marks: string): McpServerConfig {
-    return {
-      transport: "stdio",
-      command: "/bin/sh",
-      args: ["-c", `printf . >> '${marks}'; exec '${process.execPath}' '${serverFile}'`],
-      env: {},
-    }
-  }
-
-  test("a stopped session is forgotten, and a reconnected one is never tracked again (F22)", async () => {
+describe("the sessions this module opens", () => {
+  test("starts a server on first use, reuses it, and ends it on request", async () => {
     const dir = mkdtempSync(join(tmpdir(), "duck-mcp-"))
     const marks = join(dir, "spawns")
+    const pidFile = join(dir, "pid")
+    const serverFile = fileURLToPath(new URL("./fixture-server.ts", import.meta.url))
+    // The child records its pid and leaves a mark as it starts, so the test can count
+    // its children and ask whether each one is still running.
+    const config: McpServerConfig = {
+      transport: "stdio",
+      command: "/bin/sh",
+      args: [
+        "-c",
+        `echo $$ > '${pidFile}'; printf . >> '${marks}'; exec '${process.execPath}' '${serverFile}'`,
+      ],
+      env: {},
+    }
     const spawned = (): number => {
       try {
         return readFileSync(marks, "utf8").length
@@ -99,33 +100,37 @@ describe("the sessions this module opened (F22)", () => {
         return 0
       }
     }
+    const running = (): boolean => {
+      try {
+        process.kill(Number(readFileSync(pidFile, "utf8").trim()), 0)
+        return true
+      } catch {
+        return false
+      }
+    }
 
-    const link = createMcpServer(marking(marks))
+    const link = createMcpServer(config)
     try {
-      // The set holds this link by object identity, once, at creation.
+      // Nothing runs until a tool needs the server.
       expect(spawned()).toBe(0)
 
       await link.tools()
       expect(spawned()).toBe(1)
+      expect(running()).toBe(true)
 
       // A second call reuses the session the first started.
       await link.tools()
       expect(spawned()).toBe(1)
 
-      // Stop ends that session and empties the set.
+      // A stop ends that server, and the next use starts one of its own.
       await stopMcp()
-
-      // The handle still works: it starts a fresh child the module will never see.
+      expect(running()).toBe(false)
       await link.tools()
       expect(spawned()).toBe(2)
-
-      // And the second stop closes nothing, because the reconnected session
-      // left the set behind when it was first emptied.
-      await stopMcp()
-      await link.tools()
-      expect(spawned()).toBe(2)
+      expect(running()).toBe(true)
     } finally {
-      // The leaked session is still this test's to end, or its child outlives the run.
+      // Trailing sessions are this test's to end, or their children outlive the run.
+      await stopMcp()
       await link.close()
       rmSync(dir, { recursive: true, force: true })
     }

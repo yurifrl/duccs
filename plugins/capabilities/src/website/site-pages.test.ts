@@ -73,22 +73,27 @@ describe("site_pages", () => {
 })
 
 /**
- * The website tools' real network call (F14): `fetchText` hands the platform a
- * bare `fetch(url)` — no timeout, no redirect policy — while the docs tools'
- * sibling passes both. Pinning the call shape is what a fix has to change.
+ * The website tools' real network call: a page comes back as its words, and a
+ * non-2xx answer is a failure that names the address and the status. How the
+ * call is bounded is a fix's business (§F14); what a duck sees is these two.
  */
-describe("fetchText (F14)", () => {
-  test("asks the network with no timeout and no redirect policy", async () => {
+describe("fetchText", () => {
+  test("answers a page with its words, and a non-2xx answer with a failure naming both", async () => {
     const real = globalThis.fetch
-    const inits: Array<RequestInit | undefined> = []
-    globalThis.fetch = ((_url: string, init?: RequestInit) => {
-      inits.push(init)
-      return Promise.resolve(new Response("page", { status: 200 }))
-    }) as typeof fetch
+    globalThis.fetch = (() =>
+      Promise.resolve(new Response("page", { status: 200 }))) as unknown as typeof fetch
     try {
       expect(await fetchText("https://walk.example/docs/walk")).toBe("page")
-      // A bare call: nothing to abort it, and no word on how a redirect is treated.
-      expect(inits).toEqual([undefined])
+    } finally {
+      globalThis.fetch = real
+    }
+
+    globalThis.fetch = (() =>
+      Promise.resolve(new Response("gone", { status: 404 }))) as unknown as typeof fetch
+    try {
+      await expect(fetchText("https://walk.example/docs/gone")).rejects.toThrow(
+        "https://walk.example/docs/gone answered 404.",
+      )
     } finally {
       globalThis.fetch = real
     }

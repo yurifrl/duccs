@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { EVENT_PAYLOAD_SCHEMAS } from "@duck/contracts"
 
 import { EMPTY_LIVE, addPart, liveTurnOf, liveTurnsIn, partsOf, settle, turnEdge } from "./live"
 
@@ -68,20 +67,24 @@ describe("live turns", () => {
 })
 
 /**
- * F15: the progress payload is declared twice on this side — here with an
- * optional `slot`, and in the socket's `LIVE_PART` — while the contract requires
- * one. This pins the drift: a slot-less part is accepted and appended, and the
- * contract's own schema refuses the same object.
+ * A part arriving at its slot (§11): the core names the index the part will keep
+ * in the message the turn posts, so the client fills that slot and leaves the
+ * ones before it empty. The row is later replaced in place, never appended to.
  */
-describe("the progress shape (F15)", () => {
-  test("accepts a part the contract refuses, and appends it when no slot is named", () => {
-    const payload = { roomId: ROOM, duckId: DUCK, turnId: TURN, part: text("half written") }
+describe("a part at its named slot", () => {
+  test("lands in the slot the core named, leaving the earlier ones empty", () => {
+    const opened = turnEdge(EMPTY_LIVE, { roomId: ROOM, duckId: DUCK, turnId: TURN, state: "started" }, 10)
+    const live = addPart(
+      opened,
+      { roomId: ROOM, duckId: DUCK, turnId: TURN, slot: 2, part: text("third") },
+      20,
+    )
 
-    expect(EVENT_PAYLOAD_SCHEMAS.progress.safeParse(payload).success).toBe(false)
-
-    const live = addPart(EMPTY_LIVE, payload, 10)
     const turn = liveTurnOf(live, ROOM, DUCK)
-    expect(turn?.parts).toHaveLength(1)
-    expect(partsOf(turn!)).toEqual([text("half written")])
+    expect(turn?.parts).toHaveLength(3)
+    expect(turn?.parts[0]).toBeUndefined()
+    expect(turn?.parts[1]).toBeUndefined()
+    // A reader sees the parts the core has written, in slot order, with the holes gone.
+    expect(partsOf(turn!)).toEqual([text("third")])
   })
 })
