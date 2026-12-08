@@ -775,7 +775,7 @@ Each with one line of reasoning. Ordered by how much they would change our desig
 
 | # | What OpenBot does | Why we should not |
 |---|---|---|
-| 1 | Drives three external CLI agent protocols (Codex app-server, Claude SDK, ACP) | Three runtimes means three sets of bugs, sessions, steering semantics and version blocks. Our `ARCH.md` §8 already chose one engine behind a port. |
+| 1 | Drives three external CLI agent protocols (Codex app-server, Claude SDK, ACP) | Three runtimes means three sets of bugs, sessions, steering semantics and version blocks. **Reversed in part:** one `ProviderSource` contract decides which loop a duck runs and a runtime is a plugin behind it — the Claude SDK is one such plugin today, an ACP driver the next. The sprawl stays out of the core; the extension point is shared. |
 | 2 | Host-owned tool registry, no user-defined capabilities | It fights our package architecture and makes a duck's powers opaque. Capabilities as code packages is the better unit. |
 | 3 | A second orchestration engine (Workflows canvas) beside routines | Two ways to express the same graph is a permanent tax on the UI, the docs and the model. Rooms + routines cover our cases. |
 | 4 | Webhook routines needing an account-registered relay, host admin, 64-per-host cap | Needs a hosted service we do not have. Our trigger is local file change; a local HTTP trigger is enough if we ever need one. |
@@ -783,7 +783,7 @@ Each with one line of reasoning. Ordered by how much they would change our desig
 | 6 | Mobile apps, Live Activities, voice, remote desktop | Most of the 649 MB and most of the notification complexity. Not our problem yet. |
 | 7 | Creating an agent by asking an agent | Makes the prompt invisible and unversionable — precisely the gap we want to close with the duck sheet. |
 | 8 | Catalog volume without a trust tier (29 / 41 / 259, no verified badge) | Volume without review is a liability. Ship few, curated, attributed. |
-| 9 | Per-agent provider account plumbing for six vendors | We need one provider path first. Six is a maintenance budget, not a feature. |
+| 9 | Per-agent provider account plumbing for six vendors | Six is a maintenance budget, not a feature. **Reversed in part:** providers are one concept the app lists, reads models from and lets you pick per duck; accounts stay out until one path (the machine's own Claude login) is proven. |
 | 10 | Silent-history-loss-free but summary-heavy context | Their packet is good, but the summary-as-reference rule only works if the transcript is the source of truth. Copy the rule, not the pipeline. |
 
 ---
