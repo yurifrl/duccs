@@ -14,7 +14,7 @@ import {
 } from "@duck/contracts"
 
 import { appOpenedHook } from "./index"
-import { createScheduleTask, lastFiredAt, type ScheduleTimers } from "./task"
+import { createFiredClaims, createScheduleTask, lastFiredAt, type ScheduleTimers } from "./task"
 
 const MINUTE = 60_000
 
@@ -220,13 +220,41 @@ function tidyRoutine(every: string): Routine {
   }
 }
 
+/**
+ * The plugin's store with its reads held on a gate the test opens: it is how the hook
+ * and the timer are made to ask "is this window covered" before either can answer,
+ * which is the instant the two branches race (§5).
+ */
+function gatedState(): { state: StatePort; hold: () => void; open: () => void } {
+  const held = fakeState()
+  let gate = Promise.withResolvers<void>()
+  gate.resolve()
+  return {
+    state: {
+      async get<T = unknown>(key: string) {
+        await gate.promise
+        return held.get<T>(key)
+      },
+      set: (key, value) => held.set(key, value),
+      delete: (key) => held.delete(key),
+      list: (prefix) => held.list(prefix),
+    },
+    hold() {
+      gate = Promise.withResolvers<void>()
+    },
+    open() {
+      gate.resolve()
+    },
+  }
+}
+
 
 describe("the schedule task", () => {
   test("a gap fires one turn per window, no more and no fewer", async () => {
     const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
 
-    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
+    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers, claims: createFiredClaims() }).start(host.services, host.state)
     try {
       // Four minutes in, the first window has not come: nothing runs.
       await clock.advance(4 * MINUTE)
@@ -259,7 +287,7 @@ describe("the schedule task", () => {
     const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
 
-    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
+    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers, claims: createFiredClaims() }).start(host.services, host.state)
     await clock.advance(5 * MINUTE)
     expect(host.turns).toHaveLength(1)
 
@@ -272,7 +300,7 @@ describe("the schedule task", () => {
     const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("10s")]))
 
-    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
+    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers, claims: createFiredClaims() }).start(host.services, host.state)
     try {
       await clock.advance(30 * MINUTE)
       expect(host.turns).toHaveLength(0)
@@ -284,7 +312,7 @@ describe("the schedule task", () => {
   test("a second core's windows are its own, whatever another core has fired", async () => {
     const late = drivenClock(new Date(2026, 0, 5, 12, 0, 0).getTime())
     const lateHost = fakeHost(seed([tidyRoutine("5m")]))
-    const lateTask = createScheduleTask({ now: late.now, timers: late.timers }).start(
+    const lateTask = createScheduleTask({ now: late.now, timers: late.timers, claims: createFiredClaims() }).start(
       lateHost.services,
       lateHost.state,
     )
@@ -299,7 +327,7 @@ describe("the schedule task", () => {
     // 09:00–09:05 window is its own to fire, whatever a sibling core stamped.
     const early = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const earlyHost = fakeHost(seed([tidyRoutine("5m")]))
-    const earlyTask = createScheduleTask({ now: early.now, timers: early.timers }).start(
+    const earlyTask = createScheduleTask({ now: early.now, timers: early.timers, claims: createFiredClaims() }).start(
       earlyHost.services,
       earlyHost.state,
     )
@@ -322,10 +350,11 @@ describe("a turn that fails", () => {
       throw new Error("the engine could not run the turn")
     }
 
-    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers }).start(
-      host.services,
-      host.state,
-    )
+    const disarm = createScheduleTask({
+      now: clock.now,
+      timers: clock.timers,
+      claims: createFiredClaims(),
+    }).start(host.services, host.state)
     try {
       // Ten minutes is two windows. The first turn threw, and the second window is
       // owed anyway: a routine that a single bad turn could end is not a routine.
@@ -341,7 +370,7 @@ describe("the app.opened hook", () => {
   test("two windows slept through wake the duck once, not twice", async () => {
     const clock = drivenClock(new Date(2026, 0, 5, 12, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
-    const hook = appOpenedHook(host.services, clock.now)
+    const hook = appOpenedHook(host.services, clock.now, createFiredClaims())
 
     // Twelve minutes closed is two windows at five minutes, and still one wake.
     const answer = await hook.handler(
@@ -364,9 +393,15 @@ describe("the app.opened hook", () => {
   test("a window the armed task is about to fire is not fired twice", async () => {
     const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
-    const hook = appOpenedHook(host.services, clock.now)
+    // One map, as the registration hands it: the hook and the task are two branches
+    // over the same windows (§5).
+    const claims = createFiredClaims()
+    const hook = appOpenedHook(host.services, clock.now, claims)
 
-    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
+    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers, claims }).start(
+      host.services,
+      host.state,
+    )
     try {
       // The machine slept past the window the timer was armed for: the clock
       // moved, the timer did not run.
@@ -389,7 +424,7 @@ describe("the app.opened hook", () => {
     const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
 
-    const first = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
+    const first = createScheduleTask({ now: clock.now, timers: clock.timers, claims: createFiredClaims() }).start(host.services, host.state)
     await clock.advance(5 * MINUTE)
     expect(host.turns).toHaveLength(1)
     first()
@@ -398,11 +433,15 @@ describe("the app.opened hook", () => {
     // knows the 09:05 window ran. The restart is at 09:07 with the app having
     // been closed for half an hour — without the stamp that window would be
     // woken again.
-    const second = createScheduleTask({ now: clock.now, timers: clock.timers }).start(host.services, host.state)
+    const restarted = createFiredClaims()
+    const second = createScheduleTask({ now: clock.now, timers: clock.timers, claims: restarted }).start(
+      host.services,
+      host.state,
+    )
     try {
       await clock.advance(0)
       clock.sleep(2 * MINUTE)
-      const hook = appOpenedHook(host.services, clock.now)
+      const hook = appOpenedHook(host.services, clock.now, restarted)
       const answer = await hook.handler(
         { cursor: { roomId: "room-1", files: {}, at: 0 }, awayMs: 30 * MINUTE },
         emptyDraft("app.opened"),
@@ -418,12 +457,48 @@ describe("the app.opened hook", () => {
   test("an app opened inside its window wakes nobody", async () => {
     const clock = drivenClock(new Date(2026, 0, 5, 12, 0, 0).getTime())
     const host = fakeHost(seed([tidyRoutine("5m")]))
-    const hook = appOpenedHook(host.services, clock.now)
+    const hook = appOpenedHook(host.services, clock.now, createFiredClaims())
 
     const answer = await hook.handler(
       { cursor: { roomId: "room-1", files: {}, at: 0 }, awayMs: MINUTE },
       emptyDraft("app.opened"),
     )
     expect(answer).toBeUndefined()
+  })
+
+  test("a window the hook and the timer come due for together fires once", async () => {
+    const clock = drivenClock(new Date(2026, 0, 5, 9, 0, 0).getTime())
+    const store = gatedState()
+    const host = fakeHost(seed([tidyRoutine("5m")]), store.state)
+
+    const claims = createFiredClaims()
+    const disarm = createScheduleTask({ now: clock.now, timers: clock.timers, claims }).start(
+      host.services,
+      host.state,
+    )
+    try {
+      // The 09:05 window runs, and the task arms the next check for 09:10.
+      await clock.advance(5 * MINUTE)
+      expect(host.turns).toHaveLength(1)
+
+      // The machine slept past 09:10: the clock moved and the check did not run. Reads
+      // are held from here, so both branches read the store before either writes it.
+      store.hold()
+      clock.sleep(5 * MINUTE)
+      const answering = appOpenedHook(host.services, clock.now, claims).handler(
+        { cursor: { roomId: "room-1", files: {}, at: 0 }, awayMs: 20 * MINUTE },
+        emptyDraft("app.opened"),
+      )
+      await clock.advance(0)
+      store.open()
+      const answer = await answering
+      await clock.advance(0)
+
+      // One window, one branch: either the turn ran or the wake was asked for.
+      const fired = host.turns.length - 1 + (answer === undefined ? 0 : 1)
+      expect(fired).toBe(1)
+    } finally {
+      disarm()
+    }
   })
 })

@@ -8,15 +8,15 @@ import {
   type TaskDefinition,
 } from "@duck/contracts"
 
-import { nextDue, parseEvery, type Every } from "./schedule"
+import { dueSince, nextDue, parseEvery, type Every } from "./schedule"
 
 /** The store prefix every stamp lives under, so the plugin lists its own family (§5). */
 const STAMP_PREFIX = "fired/"
 
 /**
- * The instant one routine last fired, read from the store the task is handed at
- * start. The store is the only copy: a map held beside it was shared by every
- * core in the process, so one core's firing covered another's window (§5).
+ * The instant one routine last fired, read from the store. The store is the durable
+ * copy of the fact; the claim map in front of it is what the two branches read and
+ * write while the process runs (§5).
  */
 export async function lastFiredAt(state: StatePort, key: string): Promise<number | undefined> {
   const stored = await state.get<number>(`${STAMP_PREFIX}${key}`)
@@ -125,11 +125,73 @@ function conversationFor(roomId: string, duckId: string): string {
   return `${roomId}#${duckId}`
 }
 
+/**
+ * The one owner of a window claim (§3, §5): the map the task and the `app.opened`
+ * hook both read and write, created once per plugin registration so each core has
+ * its own windows. A claim is taken in one synchronous step, so two branches that
+ * come due for the same window cannot both win it. The store is the durable copy of
+ * the same fact — read once to fill the map, written after a claim.
+ */
+export interface FiredClaims {
+  /**
+   * Fills the map from the store, once: a second caller waits on the first read
+   * rather than reading again. A read that fails leaves the map as it was and the
+   * next caller asks again (§2, §5).
+   */
+  load(state: StatePort, plans: readonly ScheduledRoutine[]): Promise<void>
+
+  /** The instant a routine last fired, as this core knows it; `undefined` for never. */
+  covered(key: string): number | undefined
+
+  /**
+   * Claims the window `from` is due into, at `at`: `true` when this branch won it,
+   * `false` when a branch already covered it. The check and the stamp happen before
+   * any await, so no second branch can slip between them (§3, §5).
+   */
+  take(plan: ScheduledRoutine, from: number, at: number): boolean
+}
+
+/** One claim map per registration, so one core's firing never covers another's (§5). */
+export function createFiredClaims(): FiredClaims {
+  const fired = new Map<string, number>()
+  let loaded: Promise<void> | undefined
+
+  const fill = async (state: StatePort, plans: readonly ScheduledRoutine[]): Promise<void> => {
+    for (const plan of plans) {
+      const at = await lastFiredAt(state, plan.key)
+      if (at !== undefined) fired.set(plan.key, at)
+    }
+  }
+
+  return {
+    load(state, plans) {
+      loaded ??= fill(state, plans).catch((error: unknown) => {
+        // A store that cannot be read leaves nothing claimed, and the next caller reads again.
+        loaded = undefined
+        throw error
+      })
+      return loaded
+    },
+    covered(key) {
+      return fired.get(key)
+    },
+    take(plan, from, at) {
+      const covered = fired.get(plan.key)
+      const seen = covered === undefined ? from : Math.max(covered, from)
+      if (!dueSince(plan.every, seen, at)) return false
+      fired.set(plan.key, at)
+      return true
+    },
+  }
+}
+
 /** What a schedule needs to run, with the clock and the timers injectable for tests (§5). */
 export interface ScheduleTaskOptions {
   now: () => number
   /** The event loop unless a test drives the clock itself. */
   timers?: ScheduleTimers
+  /** The windows this core has fired; the registration's own, shared with the hook (§5). */
+  claims: FiredClaims
 }
 
 /**
@@ -140,6 +202,7 @@ export interface ScheduleTaskOptions {
 export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition {
   const clock = options.now
   const timers = options.timers ?? eventLoop
+  const claims = options.claims
 
   return {
     id: "schedule",
@@ -153,13 +216,13 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
         armed.clear()
       }
 
-      /** Arms one check for the window `due`, whichever path computed it (§5). */
-      const check = (plan: ScheduledRoutine, due: number): void => {
+      /** Arms one check for the window `due`, counted from `from` (§5). */
+      const check = (plan: ScheduledRoutine, from: number, due: number): void => {
         if (stopped) return
         let cancel = (): void => {}
         cancel = timers.after(Math.max(0, due - clock()), () => {
           armed.delete(cancel)
-          void settle(plan, due)
+          void settle(plan, from, due)
         })
         armed.add(cancel)
       }
@@ -169,26 +232,26 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
         // A cron expression can name an instant that never comes (31 February);
         // such a routine has no next check rather than a check every second.
         const due = nextDue(plan.every, from)
-        if (due !== undefined) check(plan, due)
+        if (due !== undefined) check(plan, from, due)
       }
 
       /** One check: fire the window that went by, then arm the one after it (§5). */
-      const settle = async (plan: ScheduledRoutine, due: number): Promise<void> => {
+      const settle = async (plan: ScheduledRoutine, from: number, due: number): Promise<void> => {
         if (stopped) return
         const now = clock()
         // A timer that came back early keeps its window: re-arming from the
         // clock would walk an interval schedule forward on every rounding (§5).
         if (now < due) {
-          check(plan, due)
+          check(plan, from, due)
           return
         }
 
-        // A window another branch already covered — the `app.opened` hook waking
-        // for the sleep this timer slept through — is not fired again, so one
-        // window is one turn however the app came back (§3, §5).
-        const covered = await lastFiredAt(state, plan.key)
-        if (covered !== undefined && covered >= due) {
-          arm(plan, covered)
+        // The claim is taken before anything is awaited, so a window the
+        // `app.opened` hook came due for at this instant is fired by one branch
+        // rather than both (§3, §5).
+        if (!claims.take(plan, from, now)) {
+          // A branch already covered it; the next check counts from its claim.
+          arm(plan, claims.covered(plan.key) ?? now)
           return
         }
 
@@ -212,9 +275,9 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
       }
 
       const armAll = async (): Promise<void> => {
-        for (const plan of await scheduledRoutines(services)) {
-          arm(plan, (await lastFiredAt(state, plan.key)) ?? clock())
-        }
+        const plans = await scheduledRoutines(services)
+        await claims.load(state, plans)
+        for (const plan of plans) arm(plan, claims.covered(plan.key) ?? clock())
       }
 
       // `start` answers the disarm synchronously; the stamps and the engine are

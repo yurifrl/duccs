@@ -1,11 +1,11 @@
 import type { CoreServices, HookSubscription, PluginRegistrations } from "@duck/contracts"
 
-import { dueSince } from "./schedule"
 import {
+  createFiredClaims,
   createScheduleTask,
-  lastFiredAt,
   recordFired,
   scheduledRoutines,
+  type FiredClaims,
   type ScheduledRoutine,
 } from "./task"
 import { scheduleTrigger } from "./trigger"
@@ -16,10 +16,13 @@ import { scheduleTrigger } from "./trigger"
  * turns the windows a closed app slept through into one wake.
  */
 export default function register(services: CoreServices): PluginRegistrations {
+  // One claim map per registration, so each core owns its own windows and the task
+  // and the hook cannot both fire the same one (§5).
+  const claims = createFiredClaims()
   return {
     triggers: [scheduleTrigger],
-    tasks: [createScheduleTask({ now: Date.now })],
-    hooks: [appOpenedHook(services)],
+    tasks: [createScheduleTask({ now: Date.now, claims })],
+    hooks: [appOpenedHook(services, Date.now, claims)],
   }
 }
 
@@ -35,13 +38,14 @@ export type AppOpenedHook = Extract<HookSubscription, { hook: "app.opened" }>
  * duck rather than one per window — the duck needs to know work went by, not to
  * count the windows it missed.
  *
- * It stamps the store for what it wakes: the task armed on load is about to
- * fire the same window, and the store is how the two branches tell each other
- * the window is covered (§5).
+ * It claims the windows it wakes in the registration's claim map, which the armed
+ * task reads too: the window the task is about to fire is then fired once, by
+ * whichever branch came due first, and the store keeps the claim across a restart (§5).
  */
 export function appOpenedHook(
   services: CoreServices,
-  now: () => number = Date.now,
+  now: () => number,
+  claims: FiredClaims,
 ): AppOpenedHook {
   return {
     hook: "app.opened",
@@ -52,10 +56,10 @@ export function appOpenedHook(
       const closedFrom = at - payload.awayMs
       const missed = new Map<string, ScheduledRoutine[]>()
 
-      for (const plan of await scheduledRoutines(services)) {
-        const covered = await lastFiredAt(services.state, plan.key)
-        const from = covered === undefined ? closedFrom : Math.max(covered, closedFrom)
-        if (!dueSince(plan.every, from, at)) continue
+      const plans = await scheduledRoutines(services)
+      await claims.load(services.state, plans)
+      for (const plan of plans) {
+        if (!claims.take(plan, closedFrom, at)) continue
 
         await recordFired(services.state, plan.key, at)
         const routines = missed.get(plan.duck.id)
