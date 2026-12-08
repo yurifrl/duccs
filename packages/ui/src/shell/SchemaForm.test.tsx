@@ -6,7 +6,7 @@ import { UiProvider } from "../provider"
 import { SchemaForm } from "./SchemaForm"
 
 /**
- * The form's depth cap (F12): `MAX_DEPTH` is `limits.ts`'s 3, and below it a nested
+ * The form's depth cap (F12): `SCHEMA_FORM_MAX_DEPTH` is `limits.ts`'s 3, and below it a nested
  * object stops being a form and becomes one text field holding `String(value)`.
  * This net pins where the cap bites, so a fix that raises the limit — wherever it
  * is stated — has to say so here.

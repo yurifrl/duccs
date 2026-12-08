@@ -1,4 +1,4 @@
-import { MAX_DEPTH } from "@duck/contracts"
+import { SCHEMA_FORM_MAX_DEPTH } from "@duck/contracts"
 
 import { Text, TextArea, View } from "tamagui"
 
@@ -230,7 +230,7 @@ function SchemaField({
 
   const nested = type === "object" || (type === undefined && asNode(schema.properties) !== undefined)
 
-  if (nested && depth < MAX_DEPTH) {
+  if (nested && depth < SCHEMA_FORM_MAX_DEPTH) {
     const fields = propertiesOf(schema)
     const group = asRecord(value)
     const innerRequired = requiredOf(schema)

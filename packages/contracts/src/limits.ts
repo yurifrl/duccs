@@ -62,7 +62,7 @@ export const CATCH_UP_FILES_PER_ROOM = 20
 export const MAX_DIFF_FILE_BYTES = 1_048_576
 
 /** How deep a nested object schema of a duck's sheet is drawn as fields; deeper is one text field of raw JSON (§3). */
-export const MAX_DEPTH = 3
+export const SCHEMA_FORM_MAX_DEPTH = 3
 
 /** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
 export const MAX_EDIT_FILE_BYTES = 1_048_576
