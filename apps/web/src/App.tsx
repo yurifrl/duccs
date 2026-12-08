@@ -1272,6 +1272,30 @@ export function App() {
         />
       )}
 
+      {/* No core is behind this page: it runs on sample data that lives in memory, so nothing a
+          person does here is kept. It is said where it cannot be missed, in the page's own top
+          margin, so it moves nothing. */}
+      {launch.mock ? (
+        <View
+          role="status"
+          position="fixed"
+          top={0}
+          left={292}
+          right={0}
+          height={PAGE_TOP - 2}
+          zIndex={5}
+          alignItems="center"
+          justifyContent="center"
+          backgroundColor={palette.warnBg}
+          borderBottomWidth={1}
+          borderBottomColor={palette.warnLine}
+        >
+          <Text fontFamily="mono" fontSize={9.5} lineHeight="12px" fontWeight="600" letterSpacing={0.4} color={palette.warnFg}>
+            sample data, not the app · nothing here is saved and a refresh resets it · start the app with `bun run dev`
+          </Text>
+        </View>
+      ) : null}
+
       <DebugDot
         state={launch.mock ? "mock core" : state}
         actions={[
