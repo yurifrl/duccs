@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { SURFACE_FRAME_SANDBOX, type Surface } from "@duck/contracts"

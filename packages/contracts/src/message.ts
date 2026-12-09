@@ -40,7 +40,9 @@ export type MessageAuthor = "you" | DuckId
  */
 export function roomLine(message: Message): string {
   const text = message.parts
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    // `in` rather than `type === "text"`: a tool part's type is any `tool-…` string, so the
+    // union does not narrow on the literal and `part.text` stays possibly absent.
+    .flatMap((part) => ("text" in part ? [part.text] : []))
     .join(" ")
     .trim()
   const block = message.parts.find((part) => "data" in part)

@@ -71,7 +71,9 @@ describe("the frame around a surface", () => {
 
     const frame = container.querySelector("iframe")
     if (frame === null) throw new Error("the surface drew no frame")
-    expect(frame.getAttribute("src")).toBe(surface.frame?.url)
+    const drawn = surface.frame
+    if (drawn === undefined) throw new Error("a site surface names its frame")
+    expect(frame.getAttribute("src")).toBe(drawn.url)
     expect(frame.getAttribute("sandbox")).toBe(SURFACE_FRAME_SANDBOX)
 
     act(() => root.unmount())

@@ -2,15 +2,20 @@ import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
 import {
+  duckFromDefinition,
+  DuckDefinitionSchema,
+  type EventName,
+  type EventPayloads,
   pageHost,
   PluginManifestSchema,
+  type PluginView,
   SURFACE_BRIDGE_CHANNEL,
   SurfaceSchema,
 } from "@duck/contracts"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import {
+import HtmlTabView, {
   acceptFrameMessage,
   frameAddress,
   frameOf,
@@ -37,7 +42,7 @@ describe("the frame a page is drawn in", () => {
   test("sandboxes a page on its own origin, so it never shares the app's", () => {
     const frame = pageFrame(PAGES, "room-1", "surf-1", 2)
     const html = renderToStaticMarkup(
-      createElement(HtmlFrame, { frame, title: "walk", version: 2 }),
+      createElement(HtmlFrame, { frame, surfaceId: "surf-1", title: "walk", version: 2 }),
     )
     expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-forms"')
     // The page's origin is its own, on the listener's port: never the app's (§6).
@@ -83,6 +88,45 @@ describe("the frame a page is drawn in", () => {
       }),
     )
     expect(html).toContain(`height:${INLINE_HEIGHT_PX}px`)
+  })
+})
+
+/** A reply nobody reads: the tab only posts, and a test has no core to answer it. */
+const NO_REPLY = undefined as never
+
+/** The duck whose page this tab shows, as a definition file would write it (§3, §9). */
+const SCOUT = duckFromDefinition(
+  DuckDefinitionSchema.parse({ name: "Scout", instructions: "Read the room." }),
+  "scout",
+  "installed",
+)
+
+/** The duck's own tab, before any page has reached its surface. */
+function tabView(overrides: Partial<PluginView> = {}): PluginView {
+  return {
+    pluginId: "render-html",
+    room: { id: "room-1", name: "DUCC", duckIds: ["scout"], fanOutPerSave: 1 },
+    tab: {
+      id: "tab_surf-1",
+      roomId: "room-1",
+      duckId: "scout",
+      type: "html",
+      renderer: "html",
+      title: "guide",
+    },
+    ducks: [SCOUT],
+    pagesOrigin: PAGES,
+    send: async () => NO_REPLY,
+    subscribe: <K extends EventName>(_event: K, _handler: (payload: EventPayloads[K]) => void) =>
+      () => undefined,
+    ...overrides,
+  }
+}
+
+describe("the duck's own tab", () => {
+  test("names the duck from the roster while it has published no page", () => {
+    const html = renderToStaticMarkup(createElement(HtmlTabView, tabView()))
+    expect(html).toContain("Scout has not published a page yet.")
   })
 })
 

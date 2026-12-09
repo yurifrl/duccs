@@ -26,6 +26,8 @@ export interface PluginView {
    * out for a tab, where the view draws the surface its tab's duck owns.
    */
   readonly surfaceId?: string
+  /** The room's roster, resolved so the header can name each duck (§3, §6). */
+  readonly ducks: DuckSpec[]
   /**
    * The pages listener's address (§6, §11), from the launch URL, the way the
    * token comes. Left out when the URL names none: a renderer then shows that it

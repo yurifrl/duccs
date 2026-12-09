@@ -259,10 +259,13 @@ export function frameOf(
  * shape, carry this mount's nonce, and name the surface and version this frame
  * shows. A site that never received a nonce cannot get past the third, and the
  * page never chooses which surface it speaks for.
+ *
+ * Both windows are opaque to this gate: it compares them by identity and reads
+ * nothing else, so a caller can hand in whatever handle it holds.
  */
 export function acceptFrameMessage(
-  event: Pick<MessageEvent, "source" | "origin" | "data">,
-  frameWindow: Window | null,
+  event: { readonly source: unknown; readonly origin: string; readonly data: unknown },
+  frameWindow: unknown,
   shown: { nonce: string; origin: string; surfaceId: string; version: number },
 ): SurfaceBridgeMessage | undefined {
   if (frameWindow === null || event.source !== frameWindow) return undefined

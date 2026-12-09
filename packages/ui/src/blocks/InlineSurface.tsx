@@ -21,6 +21,8 @@ export function InlineSurface({
   surface: Surface
   /** Every version of this surface, newest first, for the frame's picker. */
   versions: readonly Surface[]
+  /** Opens the surface's own tab, which is the one way out of the log (§6). */
+  onOpen: (surfaceId: string, version?: number) => void
   height?: number
   /** The surface as its renderer draws it; without it the frame says nothing drew it. */
   children?: ReactNode

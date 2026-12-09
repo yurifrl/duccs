@@ -3,6 +3,8 @@ import { PAGES_ORIGIN_PARAM, WIRE_SOCKET_PATH, WIRE_TOKEN_PARAM } from "@duck/co
 /** What the page's own URL says about reaching the core (§11). */
 export interface Launch {
   socketUrl: string
+  /** The core's token, from the URL (§11): the socket's first credential. */
+  token: string
   /**
    * The pages listener's address (§6): left out when the URL names none, and then
    * no page can be framed.
