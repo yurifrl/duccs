@@ -299,13 +299,14 @@ describe("core", () => {
     expect(patched(socketB, own.b, "tab")).toBe(false)
 
     /*
-     * A segment is painted for every room: the sidebar reads a room's last message and its count
-     * before that room is opened, so its segments and their headers stay every client's (§11).
+     * Another room's messages never travel: the sidebar reads the index, which carries the room's
+     * count and its last line, and the segments stay with the room that is open (§11, §12).
      */
     const listed = { a: socketA.frames.length, b: socketB.frames.length }
-    await say(roomA.id, "for the sidebar too")
-    await waitFor(() => patched(socketA, listed.a, "room-log-segment"), "room A's segment")
-    expect(patched(socketB, listed.b, "room-log-segment")).toBe(true)
+    await say(roomA.id, "for the sidebar")
+    await waitFor(() => patched(socketB, listed.b, "room-log-index"), "room A's index on B")
+    expect(patched(socketB, listed.b, "room-log-segment")).toBe(false)
+    expect(patched(socketA, listed.a, "room-log-segment")).toBe(true)
 
     // A document that names no room is every client's, whoever's room it wrote in.
     const shared = { a: socketA.frames.length, b: socketB.frames.length }
@@ -337,6 +338,121 @@ describe("core", () => {
     await waitFor(() => patched(socketB, beside.b, "duck-memory"), "the memory beside the skill")
     expect(patched(socketA, beside.a, "skill")).toBe(false)
     expect(patched(socketB, beside.b, "skill")).toBe(false)
+  })
+
+  test("another room's sidebar line arrives as a summary of its log, not its messages", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const roomA = await core.rooms.create({ name: "room A" })
+    const roomB = await core.rooms.create({ name: "room B" })
+
+    const socket = testSocket()
+    const client = core.clients.attach(socket)
+    client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+    client.receive(JSON.stringify({ v: 1, type: "room.open", payload: { roomId: roomA.id } }))
+    await waitFor(() => socket.frames.length === 2, "room A's snapshot")
+
+    /** The newest body one socket's patches from `from` on carried, of a kind, for one room. */
+    const carried = (from: number, kind: string, roomId: string): unknown => {
+      let body: unknown
+      for (const frame of socket.frames.slice(from)) {
+        if (frame.type !== "patch") continue
+        for (const change of payloadOf(frame, "patch").changes) {
+          if (change.kind !== kind) continue
+          const named = change.body as { roomId?: unknown } | undefined
+          if (named?.roomId !== roomId) continue
+          body = change.body
+        }
+      }
+      return body
+    }
+    /** What the sidebar reads for a room it has not opened: the count, and the last line. */
+    const line = (from: number, roomId: string) => {
+      const index = carried(from, "room-log-index", roomId) as
+        | { segments: { count: number }[]; last?: unknown }
+        | undefined
+      if (index === undefined) return undefined
+      return {
+        count: index.segments.reduce((sum, header) => sum + header.count, 0),
+        last: index.last,
+      }
+    }
+    const lastOf = (from: number, roomId: string) =>
+      line(from, roomId)?.last as { at: number; preview?: string } | undefined
+
+    const from = socket.frames.length
+    const posted = await core.roomLog.append({
+      roomId: roomB.id,
+      author: "you",
+      parts: [{ type: "text", text: "the line B shows" }],
+    })
+    await waitFor(() => line(from, roomB.id) !== undefined, "room B's index")
+    expect(line(from, roomB.id)).toEqual({
+      count: 1,
+      last: { at: posted.at, preview: "the line B shows" },
+    })
+    expect(carried(from, "room-log-segment", roomB.id)).toBeUndefined()
+
+    // A running card raises the time the room is unread against, and leaves the line alone.
+    const card = await core.roomLog.append({
+      roomId: roomB.id,
+      author: "system",
+      parts: [{ type: "text", text: "reading the code" }],
+    })
+    await waitFor(() => lastOf(from, roomB.id)?.at === card.at, "the card's time")
+    expect(line(from, roomB.id)).toEqual({
+      count: 2,
+      last: { at: card.at, preview: "the line B shows" },
+    })
+
+    // Editing the message the line shows rewrites the line.
+    await core.roomLog.update({
+      roomId: roomB.id,
+      messageId: posted.id,
+      parts: [{ type: "text", text: "the line B now shows" }],
+    })
+    await waitFor(
+      () => lastOf(from, roomB.id)?.preview === "the line B now shows",
+      "the edited line",
+    )
+
+    // A room log emptied of messages leaves no line, and its count goes back to nothing.
+    await core.roomLog.remove({ roomId: roomB.id, messageId: posted.id })
+    await core.roomLog.remove({ roomId: roomB.id, messageId: card.id })
+    await waitFor(() => line(from, roomB.id)?.count === 0, "the emptied index")
+    expect(line(from, roomB.id)).toEqual({ count: 0, last: undefined })
+
+    // An index stored before the summary existed gets one the next time the log is read.
+    const roomC = await core.rooms.create({ name: "room C" })
+    await core.documents.write([
+      {
+        kind: "room-log-segment",
+        id: `${roomC.id}:1`,
+        body: {
+          roomId: roomC.id,
+          index: 1,
+          messages: [
+            {
+              id: "msg_c",
+              roomId: roomC.id,
+              author: "you",
+              at: 7,
+              parts: [{ type: "text", text: "kept from before" }],
+            },
+          ],
+        },
+      },
+      {
+        kind: "room-log-index",
+        id: roomC.id,
+        body: { roomId: roomC.id, segments: [{ index: 1, count: 1, bytes: 200 }] },
+      },
+    ])
+    expect((await core.roomLog.index(roomC.id)).last).toEqual({
+      at: 7,
+      preview: "kept from before",
+    })
   })
 
   test("duck.save writes a new versioned spec and patches it to the client", async () => {

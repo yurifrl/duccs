@@ -37,7 +37,7 @@ import {
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
   mockDuckSpec,
-  segmentHeader,
+  roomLogIndexBody,
 } from "./fixture"
 import type { Link, LinkState, Reply } from "./socket"
 
@@ -232,10 +232,7 @@ export function openMock(
     const id = segment?.document.id ?? `${roomId}:${index}`
     return [
       wrote("room-log-segment", id, { roomId, index, messages }),
-      wrote("room-log-index", `room-log-index/${roomId}`, {
-        roomId,
-        segments: [segmentHeader(index, messages)],
-      }),
+      wrote("room-log-index", `room-log-index/${roomId}`, roomLogIndexBody(roomId, index, messages)),
     ]
   }
 

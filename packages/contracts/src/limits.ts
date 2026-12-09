@@ -94,6 +94,12 @@ export const CHANGE_RECORDS_PER_ROOM = 50
 /** A routine's interval schedule never fires more often than this, in ms (§3). */
 export const MIN_SCHEDULE_MS = 60_000
 
+/**
+ * A room's last line is cut at this many characters: the line sits in the log index, which every
+ * connection holds for every room, so it stays short enough to travel with each patch (§11, §12).
+ */
+export const MAX_ROOM_LINE_CHARS = 120
+
 /** A tool that builds a surface commits progress at most once per this interval, in ms (§6). */
 export const SURFACE_PROGRESS_MIN_CALL_MS = 1000
 

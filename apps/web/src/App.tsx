@@ -102,6 +102,7 @@ import {
   messagesOfRoom,
   pluginsOf,
   rooms,
+  roomListings,
   type Store,
   skillsOf,
   surfacesOfRoom,
@@ -883,24 +884,20 @@ export function App() {
       ? undefined
       : authorOfId(store, message.author)
 
-  const lastText = (message: Message | undefined): string => {
-    if (message === undefined) return "nothing yet"
-    const text = textOf(message.parts).trim()
-    if (text.length > 0) return text
-    const block = message.parts.find((part) => "data" in part)
-    return block === undefined ? "—" : block.type.replace(/^data-/, "")
-  }
-
+  /*
+   * The sidebar paints every room, and only the room that is open has its messages here: the
+   * count, the line and the dot come from each room's index and the summary the core keeps on it
+   * (§6, §11, §12).
+   */
+  const listings = roomListings(store)
   const sidebarRooms: SidebarRoom[] = allRooms.map((item) => {
-    const roomMessages = messagesOfRoom(store, item.id)
+    const listing = listings.get(item.id)
     return {
       id: item.id,
       name: item.name,
-      preview: lastText(roomMessages.filter((message) => message.author !== "system").at(-1)),
-      count: roomMessages.length,
-      unread: [...unreadOfRoom(store, item.id).values()].some((at) =>
-        isUnread(at, roomMessages.at(-1)),
-      ),
+      preview: listing?.preview ?? "nothing yet",
+      count: listing?.count ?? 0,
+      unread: listing?.unread ?? false,
     }
   })
 
@@ -948,7 +945,7 @@ export function App() {
       const dot =
         mark !== undefined &&
         (stamp === undefined || stamp < mark) &&
-        isUnread(mark, messages.at(-1))
+        isUnread(mark, messages.at(-1)?.at)
       const spec = findDuck(store, item.duckId)
       const owner =
         spec === undefined

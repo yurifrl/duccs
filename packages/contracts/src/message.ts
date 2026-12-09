@@ -1,7 +1,9 @@
 import { z } from "zod"
 
 import { MessagePartSchema } from "./catalog"
+import type { RoomLogLast } from "./documents"
 import type { DuckId } from "./duck"
+import { MAX_ROOM_LINE_CHARS } from "./limits"
 import { MessageRefSchema } from "./part"
 
 export { type MessagePart, MessagePartSchema } from "./catalog"
@@ -28,3 +30,35 @@ export type Message = z.infer<typeof MessageSchema>
 
 /** Who wrote a message: you, or a duck. */
 export type MessageAuthor = "you" | DuckId
+
+/**
+ * The one line a room's entry shows for a message (§6): its text, or, with no text, the type name
+ * of its first block, or a dash when it carries neither. The line travels in the log index, which
+ * every connection holds for every room, so a longer one is cut and marked cut rather than sent
+ * whole (§11). The core fills the index with it and the client reads the same line, so the rule
+ * is stated once, here.
+ */
+export function roomLine(message: Message): string {
+  const text = message.parts
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join(" ")
+    .trim()
+  const block = message.parts.find((part) => "data" in part)
+  const line = text.length > 0 ? text : (block?.type.replace(/^data-/, "") ?? "—")
+  return line.length <= MAX_ROOM_LINE_CHARS
+    ? line
+    : `${line.slice(0, MAX_ROOM_LINE_CHARS - 1)}…`
+}
+
+/**
+ * A room's last line as its index records it (§6, §12): the time of the room's newest message,
+ * cards included, which a tab's unread mark is compared with, and the line of the newest message
+ * a person or duck wrote, which the sidebar shows. A room holding only cards has a time and no
+ * line; a room holding nothing has neither.
+ */
+export function roomLast(messages: readonly Message[]): RoomLogLast | undefined {
+  const newest = messages.at(-1)
+  if (newest === undefined) return undefined
+  const shown = messages.findLast((message) => message.author !== "system")
+  return shown === undefined ? { at: newest.at } : { at: newest.at, preview: roomLine(shown) }
+}

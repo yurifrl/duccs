@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
-import { type Message, type MessagePart, MessagePartSchema, MessageSchema } from "../src/message"
+import { MAX_ROOM_LINE_CHARS } from "../src/limits"
+import {
+  type Message,
+  type MessagePart,
+  MessagePartSchema,
+  MessageSchema,
+  roomLast,
+  roomLine,
+} from "../src/message"
 
 describe("MessagePart", () => {
   test("accepts text", () => {
@@ -47,5 +55,63 @@ describe("Message", () => {
 
   test("rejects a message with no parts", () => {
     expect(() => MessageSchema.parse({ id: "m1", roomId: "r1", author: "you", at: 1 })).toThrow()
+  })
+})
+
+describe("roomLine", () => {
+  const lineOf = (parts: MessagePart[]): string =>
+    roomLine({ id: "m1", roomId: "r1", author: "you", at: 1, parts })
+
+  test("a message's text is its line, trimmed (§6)", () => {
+    expect(lineOf([{ type: "text", text: "  the files changed  " }])).toBe("the files changed")
+  })
+
+  test("with no text, its first data part stands in by its type name (§6)", () => {
+    expect(
+      lineOf([
+        {
+          type: "data-source",
+          data: { domain: "example.com", url: "https://example.com/a", quote: "the quote" },
+        },
+      ]),
+    ).toBe("source")
+    expect(lineOf([{ type: "data-hidden", data: { title: "reading", wraps: [] } }])).toBe("hidden")
+  })
+
+  test("with neither, the line says there is nothing to show (§6)", () => {
+    expect(lineOf([{ type: "tool-bash", state: "done", output: "ok" }])).toBe("—")
+  })
+
+  test("a line too long for every connection's index is cut, and says so (§6, §11)", () => {
+    const line = lineOf([{ type: "text", text: "x".repeat(MAX_ROOM_LINE_CHARS + 40) }])
+    expect(line).toHaveLength(MAX_ROOM_LINE_CHARS)
+    expect(line.endsWith("…")).toBe(true)
+    expect(line.slice(0, -1)).toBe("x".repeat(MAX_ROOM_LINE_CHARS - 1))
+  })
+})
+
+describe("roomLast", () => {
+  const message = (at: number, author: string, text: string): Message => ({
+    id: `m${at}`,
+    roomId: "r1",
+    author,
+    at,
+    parts: [{ type: "text", text }],
+  })
+
+  test("a room with no message has no last line (§6, §12)", () => {
+    expect(roomLast([])).toBeUndefined()
+  })
+
+  test("the time is the newest message's, and the line the newest one a person or duck wrote (§6)", () => {
+    expect(roomLast([message(1, "you", "the first")])).toEqual({ at: 1, preview: "the first" })
+    expect(roomLast([message(1, "you", "the first"), message(2, "system", "reading…")])).toEqual({
+      at: 2,
+      preview: "the first",
+    })
+  })
+
+  test("a room holding only cards has a time to compare marks with and no line (§4, §6)", () => {
+    expect(roomLast([message(3, "system", "reading…")])).toEqual({ at: 3 })
   })
 })

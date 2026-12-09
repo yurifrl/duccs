@@ -1,17 +1,19 @@
-import type {
-  CustomAgent,
-  DocumentEnvelope,
-  FoundProvider,
-  DuckSpec,
-  MarketEntry,
-  Message,
-  Provider,
-  ProviderSourceInfo,
-  RegisteredCapability,
-  RegisteredTabType,
-  RegistryEntry,
-  RoomLogSegmentHeader,
-  Settings,
+import {
+  type CustomAgent,
+  type DocumentEnvelope,
+  type DuckSpec,
+  type FoundProvider,
+  type MarketEntry,
+  type Message,
+  type Provider,
+  type ProviderSourceInfo,
+  type RegisteredCapability,
+  type RegisteredTabType,
+  type RegistryEntry,
+  type RoomLogIndexBody,
+  type RoomLogSegmentHeader,
+  type Settings,
+  roomLast,
 } from "@duck/contracts"
 
 /** The demo's home folder, so every path the fixture names is absolute (§7). */
@@ -52,6 +54,21 @@ export const segmentHeader = (index: number, messages: Message[]): RoomLogSegmen
     (total, message) => total + new TextEncoder().encode(JSON.stringify(message)).length,
     0,
   ),
+})
+
+/**
+ * One room's index body (§11, §12): the one segment it lists, and the room's last line, so a
+ * connection that has another room open still paints this one's count and preview. The mock and
+ * the demo fixture both write through it, so neither invents a summary the core would not make.
+ */
+export const roomLogIndexBody = (
+  roomId: string,
+  index: number,
+  messages: Message[],
+): RoomLogIndexBody => ({
+  roomId,
+  segments: [segmentHeader(index, messages)],
+  last: roomLast(messages),
 })
 
 const DUCK_LIMITS = {
@@ -1261,13 +1278,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "room-log-index",
     id: "room-log-index/one-pass",
     version: 1,
-    body: { roomId: "one-pass", segments: [segmentHeader(1, ONEPASS_MESSAGES)] },
+    body: roomLogIndexBody("one-pass", 1, ONEPASS_MESSAGES),
   },
   {
     kind: "room-log-index",
     id: "room-log-index/messages-catalog",
     version: 1,
-    body: { roomId: "messages-catalog", segments: [segmentHeader(1, CATALOG_MESSAGES)] },
+    body: roomLogIndexBody("messages-catalog", 1, CATALOG_MESSAGES),
   },
 
   {

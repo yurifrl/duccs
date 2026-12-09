@@ -243,8 +243,8 @@ export function unreadOfRoom(store: Store, roomId: string | undefined): Map<stri
  * read, so a tab is unread while the room's last message is at or after the
  * mark (§4).
  */
-export function isUnread(at: number, last: Message | undefined): boolean {
-  return last !== undefined && last.at >= at
+export function isUnread(at: number, lastAt: number | undefined): boolean {
+  return lastAt !== undefined && lastAt >= at
 }
 
 export function findSurface(store: Store, surfaceId: string | undefined): Surface | undefined {
@@ -296,9 +296,40 @@ export function messagesOfRoom(store: Store, roomId: string | undefined): Messag
   return ordered
 }
 
-/** A room's last message, for the sidebar's preview line (§6). */
-export function lastMessageOfRoom(store: Store, roomId: string): Message | undefined {
-  return messagesOfRoom(store, roomId).at(-1)
+/** The three values the sidebar paints for a room: how much it holds, the line it ends on, its dot (§4, §6). */
+export interface RoomListing {
+  count: number
+  /** The newest message a person or duck wrote, cut to one line; absent from a room that holds none. */
+  preview?: string
+  unread: boolean
+}
+
+/**
+ * The sidebar's values for every room, read from each room's log index alone: the headers' counts,
+ * the summary's line, and its newest time against each tab's mark. A room nobody has open has no
+ * segments in the store, which is what the summary on the index is for (§11, §12), so one pass
+ * over the documents answers the whole sidebar whatever room a connection holds open.
+ */
+export function roomListings(store: Store): Map<string, RoomListing> {
+  const listings = new Map<string, RoomListing>()
+  const newest = new Map<string, number>()
+  for (const index of bodiesOf(store, "room-log-index")) {
+    const listing: RoomListing = {
+      count: index.segments.reduce((total, header) => total + header.count, 0),
+      unread: false,
+    }
+    if (index.last !== undefined) {
+      newest.set(index.roomId, index.last.at)
+      if (index.last.preview !== undefined) listing.preview = index.last.preview
+    }
+    listings.set(index.roomId, listing)
+  }
+  for (const mark of bodiesOf(store, "unread")) {
+    if (!isUnread(mark.at, newest.get(mark.roomId))) continue
+    const listing = listings.get(mark.roomId)
+    if (listing !== undefined) listing.unread = true
+  }
+  return listings
 }
 
 /** The project's settings document; the sheet writes it whole (§11). */

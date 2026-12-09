@@ -50,12 +50,26 @@ export const RoomLogSegmentHeaderSchema = z.object({
 export type RoomLogSegmentHeader = z.infer<typeof RoomLogSegmentHeaderSchema>
 
 /**
+ * A room's last line, as the sidebar shows it for a room nobody has open: the time of the room's
+ * newest message, system cards included, which the unread dot compares each tab's mark with, and
+ * the one line of the newest message a person or duck wrote, which the entry shows (§4, §6).
+ */
+export const RoomLogLastSchema = z.object({
+  at: z.number().int().nonnegative(),
+  preview: z.string().min(1).optional(),
+})
+export type RoomLogLast = z.infer<typeof RoomLogLastSchema>
+
+/**
  * The log index's body: every segment a room has and what each holds, so a
- * reader opens only the segments it needs (§12).
+ * reader opens only the segments it needs, and the room's last line, so a
+ * connection that has another room open still shows it (§11, §12). The summary
+ * is optional because an index written before it existed has none (§12).
  */
 export const RoomLogIndexBodySchema = z.object({
   roomId: z.string().min(1),
   segments: z.array(RoomLogSegmentHeaderSchema),
+  last: RoomLogLastSchema.optional(),
 })
 export type RoomLogIndexBody = z.infer<typeof RoomLogIndexBodySchema>
 

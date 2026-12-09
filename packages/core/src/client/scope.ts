@@ -13,15 +13,14 @@ const ROOMLESS_KINDS: Partial<Record<DocumentEnvelope["kind"], true>> = {
 
 /**
  * The kinds the shell paints for rooms a connection has not opened (§11): the room list, each
- * room's unread dot, and the segment headers and segments the sidebar's count and preview line
- * read. They travel to every connection whatever room it holds open; every other room-scoped kind
- * does not.
+ * room's unread dot, and the index whose count, last line and newest time the sidebar reads. They
+ * travel to every connection whatever room it holds open; a room's messages reach only the
+ * connection that opened it.
  */
 const SHELL_WIDE_KINDS: Partial<Record<DocumentEnvelope["kind"], true>> = {
   room: true,
   unread: true,
   "room-log-index": true,
-  "room-log-segment": true,
 }
 
 /**
