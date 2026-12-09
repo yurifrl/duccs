@@ -47,9 +47,14 @@ export function roomLine(message: Message): string {
     .trim()
   const block = message.parts.find((part) => "data" in part)
   const line = text.length > 0 ? text : (block?.type.replace(/^data-/, "") ?? "—")
-  return line.length <= MAX_ROOM_LINE_CHARS
-    ? line
-    : `${line.slice(0, MAX_ROOM_LINE_CHARS - 1)}…`
+  if (line.length <= MAX_ROOM_LINE_CHARS) return line
+  // The cut is in code units, and a character outside the basic plane is two of them: cutting
+  // between the halves would leave half a character in every connection's index, so the line
+  // stops before the pair it would have split (§11).
+  const last = line.charCodeAt(MAX_ROOM_LINE_CHARS - 2)
+  const cut =
+    last >= 0xd800 && last <= 0xdbff ? MAX_ROOM_LINE_CHARS - 2 : MAX_ROOM_LINE_CHARS - 1
+  return `${line.slice(0, cut)}…`
 }
 
 /**

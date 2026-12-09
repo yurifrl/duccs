@@ -88,6 +88,18 @@ describe("roomLine", () => {
     expect(line.endsWith("…")).toBe(true)
     expect(line.slice(0, -1)).toBe("x".repeat(MAX_ROOM_LINE_CHARS - 1))
   })
+
+  test("a cut never splits a character in two, even where the pair straddles it (§6, §11)", () => {
+    // The cut lands inside the pair: 118 letters put the emoji on the 119th and 120th positions.
+    const straddling = lineOf([
+      { type: "text", text: `${"x".repeat(MAX_ROOM_LINE_CHARS - 2)}🚀${"y".repeat(40)}` },
+    ])
+    expect(straddling).toBe(`${"x".repeat(MAX_ROOM_LINE_CHARS - 2)}…`)
+
+    // A line of nothing but pairs: the cut still lands between characters, not inside one.
+    const emoji = lineOf([{ type: "text", text: "🚀".repeat(80) }])
+    expect(emoji).toBe(`${"🚀".repeat(59)}…`)
+  })
 })
 
 describe("roomLast", () => {

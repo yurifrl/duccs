@@ -197,6 +197,7 @@ export const PageManifestSchema = z.object({
   /** The origins it may frame (`frame-src`) — the site an html canvas shows. */
   frameSrc: z.array(OriginSchema).optional(),
 })
+export type PageManifest = z.infer<typeof PageManifestSchema>
 
 /**
  * The arguments of `canvas_create` (§5, §6). The capability replaces `source`
