@@ -9,7 +9,7 @@ import { PAGES_ORIGIN_PARAM, pageHost, WIRE_SOCKET_PATH } from "@duck/contracts"
 
 import { createWebHost, type HostConnection, type HostLog } from "./server"
 
-const quiet: HostLog = { info: () => {}, error: () => {} }
+const quiet: HostLog = { info: () => {}, warn: () => {}, error: () => {} }
 
 function folder(): string {
   return mkdtempSync(join(tmpdir(), "web-host-"))
@@ -300,6 +300,32 @@ describe("the pages origin", () => {
       headers: { upgrade: "websocket", connection: "upgrade" },
     })
     expect(socket.status).toBe(404)
+
+    host.close()
+  })
+
+  test("serves pages on the v4 loopback alone when the machine has no v6 one (§6)", async () => {
+    const root = folder()
+    folders.push(root)
+    const warned: string[] = []
+    const host = createWebHost({
+      appDist: appBuild(root),
+      pubDir: join(root, "pub"),
+      pluginFolders: () => [],
+      log: { ...quiet, warn: (_scope, message) => warned.push(message) },
+      bindPages: (hostname, port, fetch) => {
+        if (hostname === "::1") throw new Error("no v6 loopback on this machine")
+        return Bun.serve({ hostname, port, fetch })
+      },
+    })
+
+    host.pages.publish("surf_1", 1, { "index.html": "<h1>v4 alone</h1>" })
+    const address = new URL(host.pages.page("room_1", "surf_1", 1))
+
+    expect(await onFamily("127.0.0.1", address, "/page/room_1/surf_1/1")).toBe(200)
+    // Nothing answers on the family the host could not bind, and the host says why once.
+    await expect(onFamily("::1", address, "/page/room_1/surf_1/1")).rejects.toThrow()
+    expect(warned).toEqual(["serving pages on the v4 loopback only"])
 
     host.close()
   })

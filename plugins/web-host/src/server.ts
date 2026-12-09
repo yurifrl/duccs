@@ -41,8 +41,26 @@ import {
 /** The log lines the server writes; `@duck/core`'s logger fits as is. */
 export interface HostLog {
   info(scope: string, message: string, data?: Record<string, unknown>): void
+  /** Something the host works without: a page listener it could not bind (§6). */
+  warn(scope: string, message: string, data?: Record<string, unknown>): void
   error(scope: string, message: string, data?: Record<string, unknown>): void
 }
+
+/** One bound listener, as the host uses it: `Bun.serve`'s server fits as is (§6). */
+export interface HostListener {
+  readonly port?: number
+  stop(force?: boolean): void
+}
+
+/**
+ * Binds one pages listener on one loopback address, on the port it is given.
+ * `Bun.serve` fits as is; a test hands its own to make a bind fail (§6).
+ */
+export type PagesBind = (
+  hostname: string,
+  port: number,
+  fetch: (request: Request) => Response,
+) => HostListener
 
 /** What a socket must offer the client connection: Bun's `ServerWebSocket` fits as is. */
 export interface HostSocket {
@@ -76,6 +94,8 @@ export interface WebHostOptions {
   /** The loaded plugin folders, read lazily: a plugin loads after the server starts (§2). */
   pluginFolders: () => ReadonlyArray<PluginFolder>
   log: HostLog
+  /** How the pages listeners are bound; `Bun.serve` unless a test hands its own (§6). */
+  bindPages?: PagesBind
 }
 
 export interface WebHost {
@@ -346,9 +366,25 @@ export function createWebHost(options: WebHostOptions): WebHost {
    * that answers before it is set would serve a policy with an empty
    * `frame-ancestors`.
    */
-  const pagesV4 = Bun.serve({ hostname: LOOPBACK_V4, port: 0, fetch: pagesAnswer })
+  const bind: PagesBind =
+    options.bindPages ?? ((hostname, port, fetch) => Bun.serve({ hostname, port, fetch }))
+  const pagesV4 = bind(LOOPBACK_V4, 0, pagesAnswer)
   const pagesOrigin = `http://${LOOPBACK_V4}:${pagesV4.port ?? 0}`
-  const pagesV6 = Bun.serve({ hostname: LOOPBACK_V6, port: pagesV4.port ?? 0, fetch: pagesAnswer })
+  const pagesV6 = bindV6(pagesV4.port ?? 0)
+
+  /**
+   * The v6 listener, or nothing when this machine has no v6 loopback (§6): the pages
+   * still answer on v4, and the host says once why one family is missing instead of
+   * refusing to start.
+   */
+  function bindV6(port: number): HostListener | undefined {
+    try {
+      return bind(LOOPBACK_V6, port, pagesAnswer)
+    } catch (error) {
+      log.warn("web-host", "serving pages on the v4 loopback only", { error: String(error) })
+      return undefined
+    }
+  }
   log.info("web-host", built ? "serving the web app" : "the web app is not built", {
     origin,
     pagesOrigin,
@@ -391,7 +427,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
       mount = undefined
       server.stop(true)
       pagesV4.stop(true)
-      pagesV6.stop(true)
+      pagesV6?.stop(true)
     },
   }
 }
