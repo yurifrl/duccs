@@ -10,6 +10,7 @@ import {
   WAITS_FOR_PERSON,
   WIRE_CLOSE_GOING_AWAY,
   WIRE_CLOSE_POLICY_VIOLATION,
+  WIRE_CLOSE_PROTOCOL_ERROR,
   WIRE_VERSION,
   type WireEvent,
   WireFrameSchema,
@@ -95,12 +96,38 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         socket.send(JSON.stringify(event))
       }
 
-      function refuse(reason: string): void {
+      /** Ends this socket, once: the code says whether a retry could fare better (§11). */
+      function closeSocket(code: number, reason: string): void {
         if (phase === "closed") return
         log.warn("client", "socket closed before it could be served", { reason })
         phase = "closed"
         live.delete(socket)
-        socket.close(WIRE_CLOSE_POLICY_VIOLATION, reason)
+        socket.close(code, reason)
+      }
+
+      /** The handshake declines this client: the same attempt would be declined again. */
+      function refuse(reason: string): void {
+        closeSocket(WIRE_CLOSE_POLICY_VIOLATION, reason)
+      }
+
+      /** A frame this core could neither serve nor answer, which a later one may. */
+      function drop(reason: string): void {
+        closeSocket(WIRE_CLOSE_PROTOCOL_ERROR, reason)
+      }
+
+      /** A frame nobody can read: it declines the session at the gate, and is a protocol slip after it. */
+      function unreadable(reason: string): void {
+        if (phase === "auth") return refuse(reason)
+        drop(reason)
+      }
+
+      /**
+       * A bad frame the client can still learn about: a frame with no id leaves nothing to
+       * answer, so it ends the socket instead (§11).
+       */
+      function reject(id: string | undefined, error: ReplyError): void {
+        if (id === undefined) return drop(`${error.code}: ${error.message}`)
+        replyError(id, error)
       }
 
       /**
@@ -137,9 +164,19 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         payload: unknown
       }): Promise<void> {
         const name = CommandNameSchema.safeParse(frame.type)
-        if (!name.success) return refuse(`not a command: ${frame.type}`)
+        if (!name.success) {
+          return reject(frame.id, {
+            code: "unsupported",
+            message: `no command named ${frame.type}`,
+          })
+        }
         const payload = COMMAND_PAYLOAD_SCHEMAS[name.data].safeParse(frame.payload)
-        if (!payload.success) return refuse(`bad ${name.data} payload: ${payload.error.message}`)
+        if (!payload.success) {
+          return reject(frame.id, {
+            code: "refused",
+            message: `bad ${name.data} payload: ${payload.error.message}`,
+          })
+        }
 
         const client: CommandClient = { id: frame.id, send: emit, snapshot: sendSnapshot }
         let answer: { handled: boolean; payload?: unknown }
@@ -178,10 +215,10 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         try {
           raw = JSON.parse(text)
         } catch (error) {
-          return refuse(`unreadable frame: ${describeError(error)}`)
+          return unreadable(`unreadable frame: ${describeError(error)}`)
         }
         const frame = WireFrameSchema.safeParse(raw)
-        if (!frame.success) return refuse(`unreadable frame: ${frame.error.message}`)
+        if (!frame.success) return unreadable(`unreadable frame: ${frame.error.message}`)
 
         if (phase === "auth") {
           if (frame.data.type !== "auth") return refuse("the first frame must be auth")
@@ -220,7 +257,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
               log.error("client", "frame handling threw out of the protocol", {
                 error: describeError(error),
               })
-              refuse("the core could not read that frame")
+              drop("the core could not read that frame")
             })
         },
 

@@ -71,10 +71,14 @@ export const WIRE_LAUNCH_PREFIX = "ducc: "
 
 /**
  * The close codes the core uses when it ends a socket itself (§11). A policy
- * violation is a refusal: the client must not answer it with a retry. A going-away
- * is the core closing its doors, which a later attempt may find open again.
+ * violation is a refusal: the client must not answer it with a retry, because the
+ * same handshake would be refused the same way. A protocol error is a frame the
+ * core could neither serve nor answer, which a retry may well get past. A
+ * going-away is the core closing its doors, which a later attempt may find open
+ * again.
  */
 export const WIRE_CLOSE_POLICY_VIOLATION = 1008
+export const WIRE_CLOSE_PROTOCOL_ERROR = 1002
 export const WIRE_CLOSE_GOING_AWAY = 1001
 
 /**
@@ -575,10 +579,16 @@ export const ReplyFrameSchema = z.discriminatedUnion("ok", [
 ])
 export type ReplyFrame = z.infer<typeof ReplyFrameSchema>
 
-/** A command or event frame as it travels; a reply frame is `ReplyFrameSchema` (§11). */
+/**
+ * A command or event frame as it travels; a reply frame is `ReplyFrameSchema` (§11). The
+ * name is any string here, because each side must be able to read a frame naming something
+ * it does not know — to answer it, or to say it cannot — rather than drop the socket. Which
+ * names exist, and what each carries, is the `COMMAND_PAYLOAD_SCHEMAS`/`EVENT_PAYLOAD_SCHEMAS`
+ * question those maps answer.
+ */
 export const WireFrameSchema = z.object({
   v: z.literal(WIRE_VERSION),
-  type: z.union([CommandNameSchema, EventNameSchema]),
+  type: z.string().min(1),
   id: z.string().min(1).optional(),
   payload: z.unknown(),
 })

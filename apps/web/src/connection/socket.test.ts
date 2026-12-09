@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test"
 import {
   WIRE_CLOSE_GOING_AWAY,
   WIRE_CLOSE_POLICY_VIOLATION,
+  WIRE_CLOSE_PROTOCOL_ERROR,
   WIRE_VERSION,
   type WireEvent,
 } from "@duck/contracts"
@@ -159,19 +160,22 @@ describe("openLink", () => {
     link.close()
   })
 
-  test("any other close code is still a lost socket", async () => {
-    const { link, sockets, pending, states } = harness()
-    sockets[0]!.open()
+  test("any other close code is still a lost socket", () => {
+    // The core closing its doors, or dropping a frame it could not answer, says nothing
+    // about this client: the next attempt may get past it, so the link backs off and
+    // connects again.
+    for (const code of [WIRE_CLOSE_GOING_AWAY, WIRE_CLOSE_PROTOCOL_ERROR]) {
+      const { link, sockets, pending, states } = harness()
+      sockets[0]!.open()
 
-    // The core closing its doors says nothing about this client: the next attempt may find
-    // them open, so the link backs off and connects again.
-    sockets[0]!.closeAs(WIRE_CLOSE_GOING_AWAY, "the core is closing")
-    expect(states.at(-1)).toBe("offline")
-    expect(pending).toHaveLength(1)
+      sockets[0]!.closeAs(code, "the core closed this socket")
+      expect(states.at(-1)).toBe("offline")
+      expect(pending).toHaveLength(1)
 
-    pending[0]!.callback()
-    expect(sockets).toHaveLength(2)
-    link.close()
+      pending[0]!.callback()
+      expect(sockets).toHaveLength(2)
+      link.close()
+    }
   })
 
   test("close stops the loop and sends nothing more", () => {

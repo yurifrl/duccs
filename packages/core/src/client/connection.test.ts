@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import type { DocumentEnvelope } from "@duck/contracts"
+import { type DocumentEnvelope, WIRE_CLOSE_PROTOCOL_ERROR } from "@duck/contracts"
 
 import { quietLogger, testSocket, waitFor } from "../testing"
 import { CommandRefusedError, createCommandTable } from "./commands"
@@ -227,6 +227,47 @@ describe("client connection", () => {
     await waitFor(() => socket.frames.length === 2, "the reply")
     expect(socket.frames[1]).toMatchObject({ type: "reply", id: "req-2", ok: false })
     expect(socket.closes).toEqual([])
+  })
+
+  test("an unknown command from an authenticated client is answered, not closed", async () => {
+    const socket = testSocket()
+    const client = hubWith().attach(socket)
+    client.receive(authFrame())
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    client.receive(JSON.stringify({ v: 1, id: "req-3", type: "market.nope", payload: {} }))
+
+    await waitFor(() => socket.frames.length === 2, "the reply")
+    expect(socket.frames[1]).toMatchObject({ type: "reply", id: "req-3", ok: false })
+    expect(socket.closes).toEqual([])
+  })
+
+  test("a payload the contract will not carry is answered with its line, not a closed socket", async () => {
+    const socket = testSocket()
+    const client = hubWith().attach(socket)
+    client.receive(authFrame())
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    client.receive(JSON.stringify({ v: 1, id: "req-4", type: "room.open", payload: {} }))
+
+    await waitFor(() => socket.frames.length === 2, "the reply")
+    const reply = socket.frames[1] as { ok: boolean; error?: { code: string; message: string } }
+    expect(reply.ok).toBe(false)
+    expect(reply.error?.message).toStartWith("bad room.open payload")
+    expect(socket.closes).toEqual([])
+  })
+
+  test("a frame after auth with nothing to answer closes with the protocol code", async () => {
+    const socket = testSocket()
+    const client = hubWith().attach(socket)
+    client.receive(authFrame())
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+
+    client.receive("not json")
+
+    await waitFor(() => socket.closes.length === 1, "the socket to close")
+    expect(socket.closes[0]?.code).toBe(WIRE_CLOSE_PROTOCOL_ERROR)
+    expect(socket.frames).toHaveLength(1)
   })
 
   test("a first frame that is not auth is refused before any command runs", async () => {
