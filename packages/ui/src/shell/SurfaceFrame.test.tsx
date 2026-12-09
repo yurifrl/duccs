@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import type { Surface } from "@duck/contracts"
+import { SURFACE_FRAME_SANDBOX, type Surface } from "@duck/contracts"
 import { act, createElement } from "react"
 
 import { UiProvider } from "../provider"
@@ -26,11 +26,11 @@ function site(): Surface {
 
 let unregister: () => Promise<void>
 
-describe("the bridge around a framed page", () => {
+describe("the frame around a surface", () => {
   beforeAll(async () => {
     // Loaded here, and registered before `react-dom/client`, which reads the document once.
     const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
-    // The bridge only exists when the frame has a window of its own, and happy-dom does not
+    // A site's frame is only a frame when it has a window of its own, and happy-dom does not
     // give an iframe one unless page loading is turned on.
     await GlobalRegistrator.register({ settings: { enableIframePageLoading: true } })
     unregister = () => GlobalRegistrator.unregister()
@@ -41,12 +41,9 @@ describe("the bridge around a framed page", () => {
     await unregister()
   })
 
-  /** Renders one framed surface and hands back the frame and what reached the caller. */
+  /** Renders one framed surface and hands back the document it drew. */
   async function mount() {
     const { createRoot } = await import("react-dom/client")
-    const actions: { elementId: string; name: string; params: Record<string, unknown> }[] = []
-    const comments: { elementId: string; text: string }[] = []
-
     const container = document.createElement("div")
     document.body.append(container)
     const root = createRoot(container)
@@ -59,58 +56,44 @@ describe("the bridge around a framed page", () => {
           null,
           createElement(SurfaceFrame, {
             surface,
-            elementIds: ["el-1", "el-2"],
             versions: [surface],
-            comments: [],
             onPickVersion: () => {},
-            onComment: (comment) => comments.push(comment),
-            onAction: (action) => actions.push(action),
           }),
         ),
       )
     })
 
+    return { container, surface, root }
+  }
+
+  test("draws the site's own address under the sandbox every frame shares (§6)", async () => {
+    const { container, surface, root } = await mount()
+
     const frame = container.querySelector("iframe")
     if (frame === null) throw new Error("the surface drew no frame")
-    if (frame.contentWindow === null) throw new Error("the frame has no window")
-
-    return { actions, comments, frame, frameWindow: frame.contentWindow, root }
-  }
-
-  /** One message as a page posts it (§6): channel, kind, and a payload naming an element. */
-  function message(source: Window, data: unknown): void {
-    act(() => {
-      window.dispatchEvent(new MessageEvent("message", { data, source }))
-    })
-  }
-
-  test("a message from the framed page reaches the effect it names", async () => {
-    const { actions, frameWindow, root } = await mount()
-
-    message(frameWindow, {
-      channel: "duck-surface",
-      kind: "action",
-      payload: { elementId: "el-1", name: "press", params: { count: 2 } },
-    })
-
-    expect(actions).toEqual([{ elementId: "el-1", name: "press", params: { count: 2 } }])
+    expect(frame.getAttribute("src")).toBe(surface.frame?.url)
+    expect(frame.getAttribute("sandbox")).toBe(SURFACE_FRAME_SANDBOX)
 
     act(() => root.unmount())
   })
 
-  test("nothing else acts: another window, another channel, another element", async () => {
-    const { actions, frameWindow, root } = await mount()
+  /*
+   * One bridge, in the renderer that owns it: a page's words reach the client through the plugin
+   * view that drew the page, checked for source, origin, nonce and the surface it names. This
+   * frame wraps a site and hears nothing (§6).
+   */
+  test("listens for no message at all", async () => {
+    const added: string[] = []
+    const listen = window.addEventListener.bind(window)
+    window.addEventListener = ((type: string, ...rest: unknown[]) => {
+      added.push(type)
+      return listen(type, ...(rest as [EventListener]))
+    }) as typeof window.addEventListener
 
-    const payload = { elementId: "el-1", name: "press", params: {} }
-    message(window, { channel: "duck-surface", kind: "action", payload })
-    message(frameWindow, { channel: "somebody-else", kind: "action", payload })
-    message(frameWindow, {
-      channel: "duck-surface",
-      kind: "action",
-      payload: { elementId: "el-9", name: "press", params: {} },
-    })
+    const { root } = await mount()
+    window.addEventListener = listen
 
-    expect(actions).toEqual([])
+    expect(added).not.toContain("message")
 
     act(() => root.unmount())
   })

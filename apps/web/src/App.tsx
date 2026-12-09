@@ -244,7 +244,7 @@ function SurfaceInline({
   if (loading || surface === undefined || tab === undefined) return null
   const view = host.views.find((candidate) => candidate.tabTypes.includes(tab.type))
   return (
-    <InlineSurface surface={surface} versions={versions} onOpen={() => {}} onComment={() => {}}>
+    <InlineSurface surface={surface} versions={versions} onOpen={() => {}}>
       {view === undefined ? undefined : (
         // A framed page has no height of its own, so the message gives it one; a canvas keeps its own.
         <View height={surface.renderer === "html" ? INLINE_PAGE_HEIGHT : undefined}>
@@ -1397,27 +1397,8 @@ export function App() {
                       <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
                         <SurfaceFrame
                           surface={surface}
-                          elementIds={[]}
                           versions={[]}
-                          comments={[]}
                           onPickVersion={() => {}}
-                          onComment={({ elementId, text }) => {
-                            void request("surface.comment", {
-                              surfaceId: surface.id,
-                              version: surface.version,
-                              elementId,
-                              text,
-                            })
-                          }}
-                          onAction={({ elementId, name, params }) => {
-                            void request("surface.action", {
-                              surfaceId: surface.id,
-                              version: surface.version,
-                              elementId,
-                              name,
-                              params,
-                            })
-                          }}
                         />
                       </View>
                     )

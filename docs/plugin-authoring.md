@@ -168,14 +168,15 @@ and holds no data of its own. The built module is loaded with `import()` on firs
 ## Published pages
 
 `services.pages.publish(surfaceId, version, files)` writes a version's folder under the project's
-`pub/` directory and a `page.json` beside it. The page is served at
 `/page/<roomId>/<surfaceId>/<version>`, from the version's own folder, so an older version stays
 readable after a newer one lands.
 
-Pages answer on a loopback origin of their own, on a second port the core picks at start — never on
-the app's origin. That is what lets a page run its own scripts with a real origin and still share no
-storage, cookie or same-origin access with the app. The launch URL the core prints carries that
-origin as the `pages` parameter, and a view receives it as `pagesOrigin`.
+Every page answers on an origin of its own: a host derived from its surface's identity, on the port
+the core's pages listener picks at start — never the app's origin. A surface's versions share that
+host, because the version is not part of it, so a page keeps its own storage and cookies across the
+versions it has, and shares them with no other page and with nothing of the app's. The launch URL
+the core prints carries the pages listener as the `pages` parameter, a view receives it as
+`pagesOrigin`, and a page's address is built from it in `@duck/contracts`.
 
 The policy is minted from `page.json` at request time and frozen per version:
 
@@ -184,10 +185,14 @@ The policy is minted from `page.json` at request time and frozen per version:
 ```
 
 Each entry must be an origin — scheme, host and optional port, `http` or `https`, no wildcards and no
-path — and a `page.json` with anything else is refused when the page is published. `frame-ancestors`
-names the app's origin, so only the app frames a page. Absent, the page reaches no network at all
-(`connect-src 'none'`). Anything else the folder needs is a change to the manifest, never a runtime
-request for permission.
+path — and a `page.json` with anything else is refused when the page is published. A page reaches
+its own files (`connect-src 'self'`) and the origins its manifest declares; a page without the file
+reaches its own files and nothing else. `frame-ancestors` names the app's origin, so only the app
+frames a page. Anything else the folder needs is a change to the manifest, never a runtime request
+for permission.
+
+A market preview is content nobody has installed: it answers on a host of its own too, and its
+policy is fixed at `connect-src 'self'` and `frame-src 'none'`, whatever its `page.json` declares.
 
 ## Testing a plugin
 

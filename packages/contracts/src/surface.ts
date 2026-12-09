@@ -144,6 +144,15 @@ export const SurfaceFrameSchema = z.discriminatedUnion("kind", [
 ])
 export type SurfaceFrame = z.infer<typeof SurfaceFrameSchema>
 
+/**
+ * What a framed surface may do (§6), the one attribute both frames are drawn
+ * with: run its own scripts, keep storage on the origin it is served from, and
+ * submit forms. The origin is the part that matters: a page is served on a host
+ * of its own, and the app's origin is never it, so `allow-same-origin` grants a
+ * page its own storage and cookies and nothing of the app's.
+ */
+export const SURFACE_FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms"
+
 /** The file a published page opens with; every page folder has one at its root (§6). */
 export const PAGE_ENTRY = "index.html"
 

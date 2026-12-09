@@ -20,7 +20,7 @@ import type {
   TurnPort,
 } from "./services"
 import type { ProjectPaths } from "./settings"
-import type { SurfaceFrame, SurfaceRenderer } from "./surface"
+import type { SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
 

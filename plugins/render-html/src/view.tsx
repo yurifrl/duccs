@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react"
 
 import {
   pageUrl,
+  SURFACE_FRAME_SANDBOX,
   SurfaceBridgeMessageSchema,
   SurfaceSchema,
   type DocumentEnvelope,
@@ -18,17 +19,10 @@ import {
  *
  * The module holds no database handle: it reads the surfaces the wire already
  * ships and asks the frame for nothing. A page is a sandboxed frame on an origin
- * of its own, apart from the app's — it runs its own code and reaches neither the
- * app's DOM, its storage, nor the app's socket.
+ * of its own, apart from the app's — it runs its own code, keeps its own storage,
+ * may fetch its own files and the origins its `page.json` declares, and reaches
+ * neither the app's DOM, its storage, nor the app's socket.
  */
-
-/**
- * What a framed page may do (§6): run its own scripts, keep its own storage and
- * submit its own forms, on the pages origin. That origin shares nothing with the
- * app's, so `allow-same-origin` grants the page its own cookie jar and nothing of
- * ours.
- */
-export const FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms"
 
 /** How long a frame may stay blank before the view offers to open it elsewhere. */
 export const FRAME_LOAD_TIMEOUT_MS = 4000
@@ -174,7 +168,7 @@ export function HtmlFrame({
         ref={element}
         title={title}
         src={src}
-        sandbox={FRAME_SANDBOX}
+        sandbox={SURFACE_FRAME_SANDBOX}
         referrerPolicy="no-referrer"
         onLoad={() => setState("ready")}
         style={{ flex: 1, width: "100%", minHeight: 0, border: 0, background: CHROME.card }}
