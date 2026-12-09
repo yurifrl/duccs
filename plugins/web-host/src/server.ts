@@ -230,7 +230,8 @@ export function createWebHost(options: WebHostOptions): WebHost {
     if (version === undefined || !/^v?\d+$/.test(version)) return undefined
     const base = under(options.pubDir, surfaceId)
     if (base === undefined) return undefined
-    return pageResponse(join(base, `v${version.replace(/^v/, "")}`), path)
+    const folder = join(base, `v${version.replace(/^v/, "")}`)
+    return pageResponse(folder, path, pagePolicy(folder, origin))
   }
 
   /** One market entry's preview folder, framed the same way a page is (§9), on its own label. */
@@ -239,15 +240,19 @@ export function createWebHost(options: WebHostOptions): WebHost {
     if (entryId === undefined || entryId === "") return undefined
     if (host !== pageHost("preview", [entryId])) return undefined
     const folder = under(join(options.pubDir, "preview"), entryId)
-    return folder === undefined ? undefined : pageResponse(folder, path)
+    return folder === undefined ? undefined : pageResponse(folder, path, previewPolicy(origin))
   }
 
-  /** One file of a page folder, with the policy its manifest mints (§6). */
-  function pageResponse(folder: string, path: readonly string[]): Response | undefined {
+  /** One file of a page folder, served under the policy that folder's kind mints (§6, §9). */
+  function pageResponse(
+    folder: string,
+    path: readonly string[],
+    policy: string,
+  ): Response | undefined {
     const served = fileAt(under(folder, path.filter((part) => part !== "").join("/") || PAGE_ENTRY))
     if (served === undefined) return undefined
     const headers = new Headers(served.headers)
-    headers.set("content-security-policy", `${PAGE_CSP}; ${pagePolicy(folder, origin)}`)
+    headers.set("content-security-policy", `${PAGE_CSP}; ${policy}`)
     return new Response(served.body, { headers })
   }
 
@@ -383,26 +388,36 @@ function statSafe(path: string): boolean {
 }
 
 /**
- * The policy a published page's manifest mints, frozen with the version: the one
- * frame it may be drawn in (`frame-ancestors`, the app and nothing else), the
- * origins it may reach (`connect-src`) and the ones it may frame (`frame-src`)
- * (§6). A folder that names no origin reaches none, so its own bytes are all it
- * ever gets.
+ * The policy a published page is served under, minted from the manifest frozen
+ * with its version (§6): the app and nothing else may frame it
+ * (`frame-ancestors`), its own files plus the origins the manifest names may be
+ * reached (`connect-src`), and only the origins it names may be framed
+ * (`frame-src`).
  */
 function pagePolicy(folder: string, appOrigin: string): string {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(join(folder, PAGE_MANIFEST), "utf8"))
   } catch {
-    return `frame-ancestors ${appOrigin}; connect-src 'none'; frame-src 'none'`
+    return `frame-ancestors ${appOrigin}; connect-src 'self'; frame-src 'none'`
   }
   const manifest = PageManifestSchema.safeParse(parsed)
   const connect = manifest.success ? (manifest.data.connectSrc ?? []) : []
   const frame = manifest.success ? (manifest.data.frameSrc ?? []) : []
-  return `frame-ancestors ${appOrigin}; connect-src ${origins(connect)}; frame-src ${origins(frame)}`
+  const reachable = sources(["'self'", ...connect])
+  return `frame-ancestors ${appOrigin}; connect-src ${reachable}; frame-src ${sources(frame)}`
+}
+
+/**
+ * The policy a market preview is served under (§6, §9): its own files and nothing
+ * else, whatever its `page.json` asks — the person has not installed it, so it
+ * reaches no other origin and frames none.
+ */
+function previewPolicy(appOrigin: string): string {
+  return `frame-ancestors ${appOrigin}; connect-src 'self'; frame-src 'none'`
 }
 
 /** One directive's sources, or `'none'` when the folder asked for nothing (§6). */
-function origins(list: readonly string[]): string {
+function sources(list: readonly string[]): string {
   return list.length === 0 ? "'none'" : list.join(" ")
 }

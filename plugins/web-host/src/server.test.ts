@@ -133,7 +133,7 @@ describe("web host", () => {
     expect(page.status).toBe(200)
     expect(await page.text()).toContain("published")
     expect(page.headers.get("content-security-policy")).toContain(
-      "connect-src https://api.example.com",
+      "connect-src 'self' https://api.example.com",
     )
 
     const assetPath = new URL(url)
@@ -144,7 +144,8 @@ describe("web host", () => {
     writeFileSync(join(pageFolder, "index.html"), "<h1>a page with no manifest</h1>")
     rmSync(join(pageFolder, "page.json"))
     const closed = await fetch(url)
-    expect(closed.headers.get("content-security-policy")).toContain("connect-src 'none'")
+    const bare = closed.headers.get("content-security-policy") ?? ""
+    expect(bare).toContain("connect-src 'self'; frame-src 'none'")
 
     const missing = await fetch(`${host.origin}/page/room_1/surf_1/9`)
     expect(missing.status).toBe(404)
@@ -159,13 +160,19 @@ describe("web host", () => {
 
     const url = host.pages.preview("entry_1", {
       "index.html": "<h1>the entry</h1>",
-      "page.json": JSON.stringify({ connectSrc: [] }),
+      // A preview nobody installed reaches nothing it asks for (§9).
+      "page.json": JSON.stringify({
+        connectSrc: ["https://api.example.com"],
+        frameSrc: ["https://example.com"],
+      }),
     })
 
     const preview = await fetch(url)
     expect(preview.status).toBe(200)
     expect(await preview.text()).toContain("the entry")
-    expect(preview.headers.get("content-security-policy")).toContain("connect-src 'none'")
+    const policy = preview.headers.get("content-security-policy") ?? ""
+    expect(policy).toContain("connect-src 'self'; frame-src 'none'")
+    expect(policy).not.toContain("api.example.com")
 
     // A preview is served the way a page is, and every publish of one entry reuses its address.
     const again = host.pages.preview("entry_1", { "index.html": "<h1>the entry</h1>" })
@@ -294,9 +301,9 @@ describe("the pages origin", () => {
       "content-security-policy",
     )
     expect(policy).toContain(`frame-ancestors ${host.origin}`)
-    // The page's own origin is not in `connect-src`: the frozen policy test pins the declared
-    // sources alone, so a page still cannot fetch even itself. Reported, not changed here.
-    expect(policy).toContain("connect-src https://api.example.com")
+    // A page's own origin is in `connect-src` beside what it declares: its files are
+    // served from the page's own host, so without it a page could not fetch itself.
+    expect(policy).toContain("connect-src 'self' https://api.example.com")
 
     host.close()
   })
