@@ -62,17 +62,26 @@ export const RAIL_BAR_HEIGHT = 56
 
 /**
  * The icon rail: the app's sections and the one connection light. A column down the left edge,
- * and a bar along the top when the screen is narrow.
+ * and a bar along the top when the screen is narrow. A refused session says what the core gave
+ * as its reason, when it gave one (§11).
+ */
  */
 export function Rail({
   section,
   connection,
+  detail,
   onSection,
 }: {
   section: RailSection
   connection: ConnectionState
+  /** The core's own words for the state it reported, when it reported any (§11). */
+  detail?: string
   onSection: (next: RailSection) => void
 }) {
+  const label =
+    connection === "refused" && detail !== undefined && detail !== ""
+      ? `refused: ${detail}`
+      : CONNECTION_LABEL[connection]
   return (
     <View
       role="navigation"
@@ -154,7 +163,7 @@ export function Rail({
         justifyContent="center"
         width={32}
         height={26}
-        aria-label={CONNECTION_LABEL[connection]}
+        aria-label={label}
       >
         <View
           alignItems="center"

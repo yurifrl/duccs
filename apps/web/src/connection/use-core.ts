@@ -40,6 +40,8 @@ export interface Core {
   views: readonly PluginViewRef[]
   header: SnapshotHeader
   state: LinkState
+  /** The core's own words for that state, when the link reported any (§11). */
+  stateDetail?: string
   request<K extends CommandName>(command: K, payload: CommandPayloads[K]): Promise<Reply<K>>
   /**
    * Registers a handler for wire events. The cleanup function removes it.
@@ -59,6 +61,7 @@ export function useCore(launch: Launch): Core {
   const [store, setStore] = useState<Store>(EMPTY_STORE)
   const [live, setLive] = useState<Live>(EMPTY_LIVE)
   const [state, setState] = useState<LinkState>("connecting")
+  const [stateDetail, setStateDetail] = useState<string | undefined>(undefined)
   // `room.open` answers with that room's own documents, which merge rather than
   // replace the store; every other snapshot is the whole project.
   const scope = useRef<SnapshotScope>("all")
@@ -101,7 +104,10 @@ export function useCore(launch: Launch): Core {
         for (const handler of handlers) handler(event.payload)
       }
     }
-    const onState = (next: LinkState) => setState(next)
+    const onState = (next: LinkState, detail?: string) => {
+      setState(next)
+      setStateDetail(detail)
+    }
 
     const opened = launch.mock
       ? openMock(onEvent, onState)
@@ -179,6 +185,7 @@ export function useCore(launch: Launch): Core {
     views: store.header.views,
     header: store.header,
     state,
+    stateDetail,
     request,
     subscribe,
     send,

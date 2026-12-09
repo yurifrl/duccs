@@ -364,7 +364,7 @@ export function App() {
   const launch = useMemo(() => readLaunch(window.location.href), [])
   // Destructured so a dependency list can name one stable callback: the hook's
   // return object is rebuilt every render.
-  const { store, live, state, views, request, subscribe, simulateSave } = useCore(launch)
+  const { store, live, state, stateDetail, views, request, subscribe, simulateSave } = useCore(launch)
 
   const [section, setSection] = useState<RailSection>("channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
@@ -1045,7 +1045,7 @@ export function App() {
       minHeight="100vh"
       backgroundColor={palette.paper}
     >
-      <Rail section={section} connection={state} onSection={setSection} />
+      <Rail section={section} connection={state} detail={stateDetail} onSection={setSection} />
 
       <Sidebar
         section={section}
