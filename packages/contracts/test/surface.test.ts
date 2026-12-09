@@ -161,9 +161,41 @@ describe("bridge, frames and canvases", () => {
     expect(manifest.connectSrc).toEqual(["https://api.example.com"])
     expect(manifest.frameSrc).toEqual(["https://example.com"])
     expect(() => PageManifestSchema.parse({ frameSrc: [""] })).toThrow()
-    expect(() => PageManifestSchema.parse({ connectSrc: ["api.example.com"] })).toThrow()
-    expect(() => PageManifestSchema.parse({ connectSrc: ["https://api.example.com/v1"] })).toThrow()
-    expect(() => PageManifestSchema.parse({ frameSrc: ["*"] })).toThrow()
+  })
+
+  /*
+   * A manifest's source is an origin and nothing after it: the policy takes origins,
+   * so a value the browser would not read as one would quietly empty the directive
+   * (§6). `https://example.com:443` is refused with the rest: it is not its own
+   * origin, which is `https://example.com`.
+   */
+  test("a manifest's source is a scheme, a host and a port, and nothing after them (§6)", () => {
+    for (const origin of [
+      "https://example.com",
+      "http://example.com",
+      "https://api.example.com:8443",
+      "http://127.0.0.1:3000",
+    ]) {
+      expect(PageManifestSchema.parse({ connectSrc: [origin] }).connectSrc).toEqual([origin])
+    }
+
+    for (const source of [
+      "https://*.example.com",
+      "https://foo..bar",
+      "https://example.com:999999999999",
+      "https://example.com:0",
+      "https://example.com:443",
+      "https://example.com/",
+      "https://api.example.com/v1",
+      "https://example.com?q=1",
+      "https://example.com#top",
+      "https://user:pw@example.com",
+      "ftp://example.com",
+      "api.example.com",
+      "*",
+    ]) {
+      expect(() => PageManifestSchema.parse({ frameSrc: [source] })).toThrow()
+    }
   })
 })
 

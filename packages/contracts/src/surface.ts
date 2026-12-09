@@ -151,11 +151,30 @@ export const PAGE_ENTRY = "index.html"
 export const PAGE_MANIFEST = "page.json"
 
 /**
- * The origin a page's manifest may name: a scheme, a host and an optional port,
- * and nothing after them. A source the page's policy cannot read is refused here,
- * where the manifest is written, rather than narrowing a page by accident (§6).
+ * Whether a page's manifest may name this source (§6): an origin and nothing after
+ * it. A source the page's policy cannot read is refused here, where the manifest is
+ * written, rather than widening or emptying that policy by accident. Parsing it is
+ * the rule, not a pattern over the text: `new URL` already knows that a wildcard is
+ * not a host, that a port past 65535 fails, and what a value's own origin is.
  */
-const PAGE_ORIGIN = /^https?:\/\/(?:\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d+)?$/i
+function isOrigin(value: string): boolean {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false
+  if (url.hostname.includes("*") || url.hostname.split(".").includes("")) return false
+  const port = Number(url.port)
+  if (url.port !== "" && (port < 1 || port > 65535)) return false
+  return url.origin === value
+}
+
+/** One source a manifest names, refused with the same words wherever it appears (§6). */
+const OriginSchema = z
+  .string()
+  .refine(isOrigin, "not an origin, such as https://api.example.com")
 
 /**
  * A published page's `page.json`, written into its folder at publish time: the
@@ -165,9 +184,9 @@ const PAGE_ORIGIN = /^https?:\/\/(?:\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d
  */
 export const PageManifestSchema = z.object({
   /** The origins its scripts may fetch and post to (`connect-src`). */
-  connectSrc: z.array(z.string().regex(PAGE_ORIGIN, "not an origin, such as https://api.example.com")).optional(),
+  connectSrc: z.array(OriginSchema).optional(),
   /** The origins it may frame (`frame-src`) — the site an html canvas shows. */
-  frameSrc: z.array(z.string().regex(PAGE_ORIGIN, "not an origin, such as https://example.com")).optional(),
+  frameSrc: z.array(OriginSchema).optional(),
 })
 
 /**
