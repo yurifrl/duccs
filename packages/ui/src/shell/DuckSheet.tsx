@@ -13,7 +13,7 @@ import { MODEL_DRIVER_ID } from "@duck/contracts"
 import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
-import { palette } from "../theme"
+import { pageBleed, pageGutter, palette } from "../theme"
 import { initials, TINT_COLORS, type Tint } from "./Avatar"
 import { Markdown } from "../marks"
 import { Card, CloseButton, META, NAME, ProviderMark } from "./page-parts"
@@ -779,7 +779,10 @@ function MemoriesView({
 /** One section of the sheet: its name, and the fields under it. A dialog shows one at a time. */
 type SheetSection = { id: string; body: ReactNode }
 
-/** The dialog's list of the sheet's own sections, in the sheet's order, with the open one lit. */
+/**
+ * The dialog's list of the sheet's own sections, in the sheet's order, with the open one lit:
+ * a column beside the section, and on a phone a row above it that scrolls sideways.
+ */
 function SheetNav({
   sections,
   active,
@@ -791,15 +794,18 @@ function SheetNav({
 }) {
   return (
     <View
-      width={196}
+      width={{ default: 196, phone: "100%" }}
+      flexDirection={{ default: "column", phone: "row" }}
       flexShrink={0}
       overflow="auto"
       gap={2}
-      paddingVertical={13}
+      paddingVertical={{ default: 13, phone: 8 }}
       paddingHorizontal={10}
       backgroundColor={palette.paper2}
-      borderRightWidth={1}
+      borderRightWidth={{ default: 1, phone: 0 }}
       borderRightColor={palette.line}
+      borderBottomWidth={{ default: 0, phone: 1 }}
+      borderBottomColor={palette.line}
       role="navigation"
       aria-label="sheet sections"
     >
@@ -808,6 +814,7 @@ function SheetNav({
         return (
           <View
             key={section.id}
+            flexShrink={0}
             paddingVertical={8}
             paddingHorizontal={10}
             borderRadius={7}
@@ -1595,7 +1602,7 @@ export function DuckSheet(props: DuckSheetProps) {
       ) : null}
       <View
         {...(page
-          ? { flex: 1, minHeight: 0, marginHorizontal: -30, marginTop: -22 }
+          ? { flex: 1, minHeight: 0, marginHorizontal: pageBleed, marginTop: -22 }
           : dialog
             ? {
                 position: "fixed",
@@ -1605,13 +1612,14 @@ export function DuckSheet(props: DuckSheetProps) {
                 bottom: 0,
                 margin: "auto",
                 width: 1040,
-                height: 760,
-                maxWidth: "calc(100vw - 48px)",
-                maxHeight: "calc(100vh - 48px)",
+                height: { default: 760, phone: "100dvh" },
+                // A margin around it while there is room for one; a phone gives it the whole screen.
+                maxWidth: { default: "calc(100vw - 48px)", phone: "100vw" },
+                maxHeight: { default: "calc(100vh - 48px)", phone: "100dvh" },
                 zIndex: 42,
-                borderWidth: 1,
+                borderWidth: { default: 1, phone: 0 },
                 borderColor: palette.line,
-                borderRadius: 12,
+                borderRadius: { default: 12, phone: 0 },
                 overflow: "hidden",
                 boxShadow: "0 24px 64px -24px rgba(0,0,0,0.6)",
               }
@@ -1710,7 +1718,7 @@ export function DuckSheet(props: DuckSheetProps) {
         </View>
 
         {dialog ? (
-          <View flexDirection="row" flex={1} minHeight={0}>
+          <View flexDirection={{ default: "row", phone: "column" }} flex={1} minHeight={0}>
             <SheetNav sections={sections} active={shown.id} onSelect={setShownId} />
             <View flex={1} minWidth={0} overflow="auto" padding={15} gap={13}>
               <Section key={shown.id} kicker={shown.id}>
@@ -1725,12 +1733,13 @@ export function DuckSheet(props: DuckSheetProps) {
             {...(page
               ? {
                   display: "grid",
-                  gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
+                  // Two columns of sections, and one when there is no room for two.
+                  gridTemplateColumns: { default: "minmax(0,1fr) minmax(0,1fr)", narrow: "minmax(0,1fr)" },
                   gridAutoRows: "min-content",
                   alignItems: "start",
                   gap: 13,
                   paddingTop: 22,
-                  paddingHorizontal: 30,
+                  paddingHorizontal: pageGutter,
                   paddingBottom: 40,
                 }
               : { paddingTop: 15, paddingHorizontal: 15, paddingBottom: 26, gap: 13 })}

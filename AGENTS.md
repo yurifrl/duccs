@@ -1,0 +1,83 @@
+# Working in this repo
+
+## What matters here
+
+The value of this project is its code, not what the code does today. When the code is well structured
+and easy to extend, shipping a feature is cheap; when it is not, every feature costs more than the last.
+So a change is judged first by what it does to the structure, and only then by whether the feature works.
+
+This means you must not work in a "solve the problem at all costs" way. A change that makes the request
+work but adds a duplicate, a special case, or a shortcut across package boundaries is a bad change, even
+if every test passes. A smaller change that fits the design is better than a complete one that does not.
+
+## Think about architecture first
+
+Before writing any code, work out where the change belongs in the whole:
+
+1. Read how the concept is already modelled. Find the package that owns it and the contracts it goes
+   through.
+2. Look for an existing implementation, type, or extension point that already does this or nearly does.
+3. Decide where the change lives so that each rule has exactly one home.
+4. Only then write the code.
+
+If the request cannot be met cleanly within the current design, stop and say so. Describe the
+conflict and propose the structural change; do not patch around it. Architecture decisions are made
+with the user, not alone.
+
+## Principles
+
+**No duplication.** Each piece of knowledge (a rule, a type, a format, a constant, a piece of behavior)
+is defined once. Before creating anything, search for an existing one and reuse it, extending it in place
+if needed. Do not add a wrapper, entity, or abstraction that overlaps with one that exists. When you
+find duplication while working, remove it as part of the change.
+
+**SOLID.**
+- Single responsibility: a unit has one reason to change.
+- Open/closed: see below.
+- Liskov substitution: any implementation of a contract works wherever the contract is expected, with
+  no caller checking which one it got.
+- Interface segregation: contracts are small and specific; no unit depends on methods it does not use.
+- Dependency inversion: units depend on contracts, and receive their dependencies from above instead of
+  constructing or importing concrete ones.
+
+**Open/closed.** Add behavior by extending: a new plugin, a new implementation of a contract, a new
+registered handler. Do not add behavior by editing existing units with new branches, flags, or
+type checks. If a new case forces you to edit a `switch` or an `if` chain in existing code, the
+extension point is missing; add the extension point, then add the case through it.
+
+**Package-oriented architecture.** The code is a set of isolated packages, each with one clear purpose
+that its name states.
+- A package provides something; it is not a container for loosely related things. No `utils`, `common`,
+  or `helpers` dumping grounds.
+- Dependencies flow downward only. A package never imports a peer at its own level. When two peers need
+  to work together, they communicate through dependency injection, events, or a contract defined in the
+  layer below, and a package above them does the wiring.
+- Shared types and schemas live in `packages/contracts`, which everything else compiles against. Plugins
+  live in `plugins/`, clients in `apps/`.
+- Every package is testable on its own, with its dependencies passed in.
+- Policy (configuration, wiring, startup, deciding what to do on failure) belongs at the top, in the
+  application. Lower packages take what they need as arguments and return errors to the caller.
+
+**Locality of behavior.** The behavior of a unit should be as obvious as possible from reading only
+that unit. Keep configuration, wiring, and the declaration of what happens next to where it is used.
+Avoid behavior that is attached from a distance: hidden registration, global state, side effects on
+import, or a handler in another file that changes what this code does. Abstract the implementation, not
+the invocation: the call site should still show what is being done.
+
+## When principles conflict
+
+Removing duplication and separating concerns both move code away from where it is used, which works
+against locality. Weigh them case by case: the farther a behavior sits from the unit it affects, the
+more it costs. Share a rule that must stay the same everywhere; keep in place what is only similar by
+coincidence.
+
+## Before you call a change done
+
+- Is there now more than one place that defines the same thing?
+- Did you edit an existing unit where you could have extended through a contract?
+- Does any package import a peer, or reach past a contract into a concrete implementation?
+- Can a reader understand each unit you touched without opening other files?
+- If someone adds the next variant of this feature, can they do it without touching what you wrote?
+
+If any answer is wrong, fix the structure before finishing, or report it plainly if the fix needs a
+design decision.

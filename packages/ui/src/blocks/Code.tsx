@@ -4,7 +4,10 @@ import { palette } from "../theme"
 import { Block } from "./common"
 import type { CodeProps } from "./types"
 
-/** A code listing: a language label, numbered lines, and line notes. */
+/**
+ * A code listing: a language label, numbered lines, and line notes. A note sits beside its line;
+ * narrow, it drops under the line and the listing scrolls sideways instead of cutting long lines.
+ */
 export function CodeBlock({ lang, file, lines, notes }: CodeProps) {
   const noteAt = new Map((notes ?? []).map((note) => [note.line, note.text]))
   const label = [lang, file].filter(Boolean).join(" · ")
@@ -15,11 +18,12 @@ export function CodeBlock({ lang, file, lines, notes }: CodeProps) {
         borderRadius={8}
         paddingVertical={8}
         overflow="hidden"
+        overflowX={{ default: "hidden", narrow: "auto" }}
       >
         {lines.map((line, index) => {
           const note = noteAt.get(index + 1)
           return (
-            <View key={index} flexDirection="row" gap={10} paddingHorizontal={12}>
+            <View key={index} flexDirection="row" flexWrap={{ default: "nowrap", narrow: "wrap" }} columnGap={10} paddingHorizontal={12}>
               <Text
                 width={15}
                 textAlign="right"
@@ -41,7 +45,14 @@ export function CodeBlock({ lang, file, lines, notes }: CodeProps) {
                 {line}
               </Text>
               {note ? (
-                <Text fontFamily="mono" fontSize={8.5} color={palette.faint}>
+                <Text
+                  fontFamily="mono"
+                  fontSize={8.5}
+                  color={palette.faint}
+                  width={{ default: "auto", narrow: "100%" }}
+                  paddingLeft={{ default: 0, narrow: 25 }}
+                  paddingBottom={{ default: 0, narrow: 6 }}
+                >
                   {note}
                 </Text>
               ) : null}

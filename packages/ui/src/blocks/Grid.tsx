@@ -11,7 +11,7 @@ export function GridBlock({ layout, items }: GridProps) {
     <Block kind="grid" note={layout}>
       <View
         display="grid"
-        gridTemplateColumns={four ? "repeat(4,1fr)" : "1fr 1fr"}
+        gridTemplateColumns={four ? { default: "repeat(4,1fr)", phone: "1fr 1fr" } : "1fr 1fr"}
         gap={8}
       >
         {items.map((item, index) => (

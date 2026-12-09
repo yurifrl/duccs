@@ -47,13 +47,20 @@ export function ThreadPanel({ open, parent, roomName, replies, onReply, onClose 
   }
 
   return (
+    // Narrow, there is no column to give it, so it lies over the page at its own width; on a phone
+    // that is the whole screen, measured without the browser's own bars so the reply box shows.
     <View
-      height="100vh"
+      height={{ default: "100vh", narrow: "100dvh" }}
       minHeight={0}
       flexDirection="column"
       backgroundColor={palette.paper}
       borderLeftWidth={1}
       borderLeftColor={palette.line2}
+      position={{ default: "static", narrow: "fixed" }}
+      top={0}
+      right={0}
+      zIndex={{ default: "unset", narrow: 30 }}
+      width={{ default: "auto", narrow: THREAD_PANEL_WIDTH, phone: "100%" }}
     >
       <View
         flexDirection="row"

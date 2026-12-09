@@ -18,11 +18,21 @@ export type ChannelDuck = {
 /** How wide the roster's column is; the channel leaves this much room on its right. */
 export const CHANNEL_DUCKS_WIDTH = 218
 
+/** How each list of ducks lies: down the column, and across in the narrow strip. */
+const LIST = {
+  flexDirection: { default: "column", narrow: "row" },
+  flexShrink: 0,
+  gap: { default: 1, narrow: 6 },
+} as const
+
 /**
  * Who is in this channel (§3, §4): a column on the channel's right listing every duck it runs, each
  * removable, with one control that adds a duck from the ones you have. The system ducks are listed
  * apart, under "always here", with nothing to remove them by. This is the only place a
  * channel's ducks are managed, so what answers in a channel is always visible beside it.
+ *
+ * Narrow, there is no room for a column: it is one strip above the channel that scrolls sideways,
+ * each duck shown by its mark and name.
  */
 export function ChannelDucks({
   members,
@@ -51,21 +61,27 @@ export function ChannelDucks({
     <View
       role="complementary"
       aria-label="ducks in this channel"
-      width={CHANNEL_DUCKS_WIDTH}
+      width={{ default: CHANNEL_DUCKS_WIDTH, narrow: "100%" }}
       flexShrink={0}
-      position="sticky"
+      position={{ default: "sticky", narrow: "static" }}
       top={-pageTop}
       zIndex={2}
       backgroundColor={palette.paper}
       alignSelf="flex-start"
-      borderLeftWidth={1}
+      order={{ default: 0, narrow: -1 }}
+      flexDirection={{ default: "column", narrow: "row" }}
+      alignItems={{ default: "stretch", narrow: "center" }}
+      overflowX={{ default: "visible", narrow: "auto" }}
+      borderLeftWidth={{ default: 1, narrow: 0 }}
       borderLeftColor={palette.line}
-      paddingLeft={16}
-      paddingTop={pageTop}
-      paddingBottom={20}
-      gap={8}
+      borderBottomWidth={{ default: 0, narrow: 1 }}
+      borderBottomColor={palette.line}
+      paddingLeft={{ default: 16, narrow: 0 }}
+      paddingTop={{ default: pageTop, narrow: 12 }}
+      paddingBottom={{ default: 20, narrow: 10 }}
+      gap={{ default: 8, narrow: 12 }}
     >
-      <View flexDirection="row" alignItems="baseline" justifyContent="space-between">
+      <View flexDirection="row" alignItems="baseline" justifyContent="space-between" gap={6} flexShrink={0}>
         <Text {...marks.kicker} margin={0}>
           ducks here
         </Text>
@@ -74,7 +90,7 @@ export function ChannelDucks({
         </Text>
       </View>
 
-      <View role="list" aria-label="ducks in this channel" gap={1}>
+      <View role="list" aria-label="ducks in this channel" {...LIST}>
         {yours.length === 0 ? (
           <Text fontSize={11} lineHeight="16px" color={palette.faint}>
             No duck is in this channel, so nothing will answer here.
@@ -95,7 +111,8 @@ export function ChannelDucks({
       </View>
 
       <View
-        alignSelf="flex-start"
+        alignSelf={{ default: "flex-start", narrow: "center" }}
+        flexShrink={0}
         borderWidth={1}
         borderStyle="dashed"
         borderColor={adding ? palette.accent : palette.line2}
@@ -110,11 +127,17 @@ export function ChannelDucks({
       </View>
 
       {system.length === 0 ? null : (
-        <View gap={4} marginTop={10}>
-          <Text {...marks.kicker} margin={0}>
+        <View
+          flexDirection={{ default: "column", narrow: "row" }}
+          alignItems={{ default: "stretch", narrow: "center" }}
+          flexShrink={0}
+          gap={{ default: 4, narrow: 8 }}
+          marginTop={{ default: 10, narrow: 0 }}
+        >
+          <Text {...marks.kicker} margin={0} whiteSpace="nowrap">
             always here
           </Text>
-          <View role="list" aria-label="system ducks in this channel" gap={1}>
+          <View role="list" aria-label="system ducks in this channel" {...LIST}>
             {system.map((duck) => (
               <Row key={duck.id} duck={duck} onOpen={() => onOpen(duck.id)} openLabel={`open ${duck.name} settings`} />
             ))}
@@ -123,7 +146,7 @@ export function ChannelDucks({
       )}
 
       {adding ? (
-        <View role="list" aria-label="ducks you can add" gap={1}>
+        <View role="list" aria-label="ducks you can add" {...LIST}>
           {available.length === 0 ? (
             <Text fontSize={11} lineHeight="16px" color={palette.faint}>
               Every duck you have is already here. Create or install more in the library.
@@ -172,16 +195,17 @@ function Row({
       borderRadius={7}
       paddingVertical={4}
       paddingHorizontal={5}
-      marginHorizontal={-5}
+      marginHorizontal={{ default: -5, narrow: 0 }}
+      flexShrink={0}
       backgroundColor={{ default: "transparent", hover: palette.hoverRow }}
     >
-      <View flexDirection="row" alignItems="center" gap={7} flex={1} minWidth={0} {...pressable(onOpen, openLabel)}>
+      <View flexDirection="row" alignItems="center" gap={7} flexGrow={1} flexShrink={1} flexBasis={{ default: 0, narrow: "auto" }} minWidth={0} {...pressable(onOpen, openLabel)}>
         <Avatar name={duck.name} tint={duck.tint} size="sm" />
-        <View flex={1} minWidth={0}>
+        <View flexGrow={1} flexShrink={1} flexBasis={{ default: 0, narrow: "auto" }} minWidth={0}>
           <Text display="block" fontSize={11.5} lineHeight="15px" fontWeight="600" color={palette.ink} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
             {duck.name}
           </Text>
-          <Text display="block" fontSize={10} lineHeight="13px" color={palette.faint} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
+          <Text display={{ default: "block", narrow: "none" }} fontSize={10} lineHeight="13px" color={palette.faint} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
             {duck.title}
           </Text>
         </View>
