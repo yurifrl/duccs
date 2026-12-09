@@ -16,6 +16,8 @@ import {
 import { createCore } from "./core"
 import { SILENT_REPLY } from "./ducks/prompt"
 import { conversationFor } from "./ducks/resolve"
+import { segmentDocumentId } from "./rooms/log"
+import { openDocumentStore } from "./storage/documents"
 import { StorageLockError } from "./storage/lock"
 import { resolvePaths } from "./storage/paths"
 import {
@@ -423,37 +425,73 @@ describe("core", () => {
     await core.roomLog.remove({ roomId: roomB.id, messageId: card.id })
     await waitFor(() => line(from, roomB.id)?.count === 0, "the emptied index")
     expect(line(from, roomB.id)).toEqual({ count: 0, last: undefined })
+  })
 
-    // An index stored before the summary existed gets one the next time the log is read.
-    const roomC = await core.rooms.create({ name: "room C" })
-    await core.documents.write([
+  test("an index stored before the summary gets its last line as the core opens", async () => {
+    const folder = project()
+    const engine = scriptedEngine()
+    const roomA = { id: "room_a", name: "room A", duckIds: [], fanOutPerSave: 1 }
+    const roomB = { id: "room_b", name: "room B", duckIds: [], fanOutPerSave: 1 }
+    const at = 1_700_000_000_000
+    // The documents a build from before the summary left behind: both rooms, the message room A
+    // ends on, an index carrying the count and no line, and a tab's mark (§11, §12).
+    await openDocumentStore({ engine }).write([
+      { kind: "room", id: roomA.id, body: roomA },
+      { kind: "room", id: roomB.id, body: roomB },
       {
         kind: "room-log-segment",
-        id: `${roomC.id}:1`,
+        id: segmentDocumentId(roomA.id, 1),
         body: {
-          roomId: roomC.id,
+          roomId: roomA.id,
           index: 1,
           messages: [
             {
-              id: "msg_c",
-              roomId: roomC.id,
+              id: "message_1",
+              roomId: roomA.id,
               author: "you",
-              at: 7,
-              parts: [{ type: "text", text: "kept from before" }],
+              at,
+              parts: [{ type: "text", text: "written before the summary" }],
             },
           ],
         },
       },
       {
         kind: "room-log-index",
-        id: roomC.id,
-        body: { roomId: roomC.id, segments: [{ index: 1, count: 1, bytes: 200 }] },
+        id: roomA.id,
+        body: { roomId: roomA.id, segments: [{ index: 1, count: 1, bytes: 200 }] },
       },
+      { kind: "unread", id: `${roomA.id}:tab_1`, body: { roomId: roomA.id, tabId: "tab_1", at } },
     ])
-    expect((await core.roomLog.index(roomC.id)).last).toEqual({
-      at: 7,
-      preview: "kept from before",
-    })
+
+    const core = await coreFor(folder, { engine })
+    const socket = testSocket()
+    const client = core.clients.attach(socket)
+    client.receive(
+      JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }),
+    )
+    client.receive(JSON.stringify({ v: 1, type: "room.open", payload: { roomId: roomB.id } }))
+    await waitFor(
+      () => socket.frames.filter((frame) => frame.type === "snapshot").length === 2,
+      "the room's snapshot",
+    )
+
+
+    // Room B's snapshot carries room A's index, and the mark: the two documents the sidebar
+    // reads a room it has not opened from (§11).
+    const opened = socket.frames.filter((frame) => frame.type === "snapshot")[1]
+    const documents = payloadOf(opened, "snapshot").documents
+    expect(documents).toContainEqual(
+      expect.objectContaining({
+        kind: "room-log-index",
+        id: roomA.id,
+        body: expect.objectContaining({
+          last: { at, preview: "written before the summary" },
+        }),
+      }),
+    )
+    expect(documents).toContainEqual(
+      expect.objectContaining({ kind: "unread", id: `${roomA.id}:tab_1` }),
+    )
   })
 
   test("duck.save writes a new versioned spec and patches it to the client", async () => {

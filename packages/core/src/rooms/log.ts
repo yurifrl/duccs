@@ -103,8 +103,6 @@ export interface RoomLog {
   remove(input: RemoveMessageInput): Promise<boolean>
   /** Every message of a room, in post order, from `after` (exclusive) when given. */
   messages(roomId: string, options?: ReadOptions): Promise<Message[]>
-  /** The room's segment headers and their message counts, and the room's last line (§11). */
-  index(roomId: string): Promise<RoomLogIndex>
 }
 
 export function openRoomLog(options: RoomLogOptions): RoomLog {
@@ -113,25 +111,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
 
   async function readIndex(roomId: string): Promise<RoomLogIndex> {
     const document = await documents.read(INDEX_KIND, roomId)
-    if (document === undefined) return { roomId, segments: [] }
-    const index = document.body as RoomLogIndex
-    /*
-     * An index written before the summary existed carries none. It is filled here, the first time
-     * anything reads the room's index, rather than by a sweep of every room at start (§12).
-     */
-    if (index.last !== undefined || index.segments.length === 0) return index
-    await restate(roomId, index)
-    if (index.last === undefined) return index
-    await documents.commit({ documents: [{ kind: INDEX_KIND, id: roomId, body: index }] })
-    return index
-  }
-
-  async function readSegment(segment: SegmentHeader, roomId: string): Promise<SegmentBody> {
-    const document = await documents.read(SEGMENT_KIND, segmentDocumentId(roomId, segment.index))
-    if (document === undefined) {
-      return { roomId, index: segment.index, messages: [] }
-    }
-    return document.body as SegmentBody
+    return document === undefined ? { roomId, segments: [] } : (document.body as RoomLogIndex)
   }
 
   async function segmentsOf(roomId: string): Promise<SegmentBody[]> {
@@ -140,32 +120,6 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       .filter((document) => document.id.startsWith(`${roomId}:`))
       .map((document) => document.body as SegmentBody)
       .sort((a, b) => a.index - b.index)
-  }
-
-  /**
-   * Rewrites the index's last line from the log's own messages (§6), reading segments newest first
-   * and stopping at the first that holds a line, so a room whose tail is all cards costs only the
-   * segments it must. `edited` is a segment changed in memory, whose stored body still holds the
-   * message as it was before.
-   */
-  async function restate(
-    roomId: string,
-    index: RoomLogIndex,
-    edited?: SegmentBody,
-  ): Promise<void> {
-    const gathered: Message[] = []
-    let last: RoomLogLast | undefined
-    for (const header of [...index.segments].reverse()) {
-      const segment =
-        edited !== undefined && edited.index === header.index
-          ? edited
-          : await readSegment(header, roomId)
-      gathered.unshift(...segment.messages)
-      last = roomLast(gathered)
-      if (last?.preview !== undefined) break
-    }
-    if (last === undefined) delete index.last
-    else index.last = last
   }
 
   /** The unread marks one message raises, in the same commit as the message (§4). */
@@ -207,14 +161,14 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       } else {
         header = { ...last }
         index.segments[index.segments.length - 1] = header
-        segment = await readSegment(last, input.roomId)
+        segment = await readSegment(documents, last, input.roomId)
       }
 
       segment.messages.push(message)
       header.count += 1
       header.bytes += byteLength(message)
 
-      await restate(input.roomId, index, segment)
+      await restate(documents, input.roomId, index, segment)
 
       const writes: DocumentWrite[] = [
         { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
@@ -231,14 +185,14 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     async update(input) {
       const index = await readIndex(input.roomId)
       for (const header of index.segments) {
-        const segment = await readSegment(header, input.roomId)
+        const segment = await readSegment(documents, header, input.roomId)
         const at = segment.messages.findIndex((message) => message.id === input.messageId)
         if (at < 0) continue
         const before = segment.messages[at] as Message
         const after = MessageSchema.parse({ ...before, parts: input.parts })
         segment.messages[at] = after
         header.bytes += byteLength(after) - byteLength(before)
-        await restate(input.roomId, index, segment)
+        await restate(documents, input.roomId, index, segment)
         const writes: DocumentWrite[] = [
           { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
           { kind: INDEX_KIND, id: input.roomId, body: index },
@@ -253,14 +207,14 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     async remove(input) {
       const index = await readIndex(input.roomId)
       for (const header of index.segments) {
-        const segment = await readSegment(header, input.roomId)
+        const segment = await readSegment(documents, header, input.roomId)
         const at = segment.messages.findIndex((message) => message.id === input.messageId)
         if (at < 0) continue
         const [gone] = segment.messages.splice(at, 1)
         if (gone === undefined) return false
         header.count -= 1
         header.bytes -= byteLength(gone)
-        await restate(input.roomId, index, segment)
+        await restate(documents, input.roomId, index, segment)
         await documents.commit({
           documents: [
             { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
@@ -283,9 +237,64 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       const slice = all.slice(from)
       return readOptions.limit === undefined ? slice : slice.slice(0, readOptions.limit)
     },
-
-    index: readIndex,
   }
+}
+
+async function readSegment(
+  documents: DocumentStore,
+  segment: SegmentHeader,
+  roomId: string,
+): Promise<SegmentBody> {
+  const document = await documents.read(SEGMENT_KIND, segmentDocumentId(roomId, segment.index))
+  if (document === undefined) {
+    return { roomId, index: segment.index, messages: [] }
+  }
+  return document.body as SegmentBody
+}
+
+/**
+ * Rewrites the index's last line from the log's own messages (§6), reading segments newest first
+ * and stopping at the first that holds a line, so a room whose tail is all cards costs only the
+ * segments it must. `edited` is a segment changed in memory, whose stored body still holds the
+ * message as it was before.
+ */
+async function restate(
+  documents: DocumentStore,
+  roomId: string,
+  index: RoomLogIndex,
+  edited?: SegmentBody,
+): Promise<void> {
+  const gathered: Message[] = []
+  let last: RoomLogLast | undefined
+  for (const header of [...index.segments].reverse()) {
+    const segment =
+      edited !== undefined && edited.index === header.index
+        ? edited
+        : await readSegment(documents, header, roomId)
+    gathered.unshift(...segment.messages)
+    last = roomLast(gathered)
+    if (last?.preview !== undefined) break
+  }
+  if (last === undefined) delete index.last
+  else index.last = last
+}
+
+/**
+ * Fills the last line of every room index written before it existed (§12). The core does this once
+ * as it opens, in a single commit: an index is what every connection holds for every room whether
+ * it opened one or not, so the sidebar is whole on the first snapshot instead of repaired by
+ * whichever room something happens to read next.
+ */
+export async function fillSummaries(documents: DocumentStore): Promise<void> {
+  const writes: DocumentWrite[] = []
+  for (const stored of await documents.list(INDEX_KIND)) {
+    const index = stored.body as RoomLogIndex
+    if (index.last !== undefined || index.segments.length === 0) continue
+    await restate(documents, index.roomId, index)
+    if (index.last === undefined) continue
+    writes.push({ kind: INDEX_KIND, id: index.roomId, body: index })
+  }
+  if (writes.length > 0) await documents.commit({ documents: writes })
 }
 
 function byteLength(value: unknown): number {

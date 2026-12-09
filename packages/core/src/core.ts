@@ -74,7 +74,7 @@ import {
   emptyIds,
   type RegistrationTables,
 } from "./plugins/registrations"
-import { openRoomLog, type RoomLog } from "./rooms/log"
+import { fillSummaries, openRoomLog, type RoomLog } from "./rooms/log"
 import { openReactionStore, type ReactionStore } from "./rooms/reactions"
 import { openRoomStore, type RoomStore } from "./rooms/rooms"
 import {
@@ -240,6 +240,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     })
 
     const documents = openDocumentStore({ engine, log })
+    // An index written before the summary existed gets one as the core opens, so the first
+    // snapshot's sidebar is whole (§12).
+    await fillSummaries(documents)
     const rooms = openRoomStore({ documents, now })
     const roomLog = openRoomLog({
       documents,

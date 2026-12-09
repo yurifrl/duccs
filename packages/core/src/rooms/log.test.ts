@@ -3,13 +3,19 @@ import { describe, expect, test } from "bun:test"
 
 import { openDocumentStore, type DocumentStore } from "../storage/documents"
 import { scriptedEngine } from "../testing"
-import { openRoomLog, unreadDocumentId, type RoomLog } from "./log"
+import { openRoomLog, type RoomLog, type RoomLogIndex, unreadDocumentId } from "./log"
 
 const ROOM = "room_1"
 const AT = 1_000
 
 function text(value: string): MessagePart {
   return { type: "text", text: value }
+}
+
+/** The room's index as stored: what the sidebar reads, which the log itself does not expose (§11, §12). */
+async function indexOf(documents: DocumentStore, roomId: string): Promise<RoomLogIndex> {
+  const stored = await documents.read("room-log-index", roomId)
+  return stored?.body as RoomLogIndex
 }
 
 function logFor(tabIds: readonly string[] = []): {
@@ -31,7 +37,7 @@ function logFor(tabIds: readonly string[] = []): {
 
 describe("room log", () => {
   test("keeps messages in the order they were appended, and the index counts them", async () => {
-    const { log } = logFor()
+    const { log, documents } = logFor()
 
     const first = await log.append({ roomId: ROOM, author: "you", parts: [text("one")] })
     const second = await log.append({ roomId: ROOM, author: "duck_1", parts: [text("two")] })
@@ -41,7 +47,7 @@ describe("room log", () => {
     expect(messages.map((message) => message.id)).toEqual([first.id, second.id, third.id])
     expect(messages.map((message) => message.author)).toEqual(["you", "duck_1", "you"])
 
-    const index = await log.index(ROOM)
+    const index = await indexOf(documents, ROOM)
     expect(index.segments).toHaveLength(1)
     expect(index.segments[0]?.count).toBe(3)
     expect(index.segments[0]?.bytes).toBeGreaterThan(0)
@@ -72,13 +78,13 @@ describe("room log", () => {
   })
 
   test("closes a segment at the message cap and keeps reading across both", async () => {
-    const { log } = logFor()
+    const { log, documents } = logFor()
 
     for (let index = 0; index < SEGMENT_MAX_MESSAGES + 1; index += 1) {
       await log.append({ roomId: ROOM, author: "you", parts: [text(`message ${index}`)] })
     }
 
-    const index = await log.index(ROOM)
+    const index = await indexOf(documents, ROOM)
     expect(index.segments.map((segment) => segment.count)).toEqual([SEGMENT_MAX_MESSAGES, 1])
 
     const messages = await log.messages(ROOM)
@@ -88,7 +94,7 @@ describe("room log", () => {
   })
 
   test("rewrites a running card's parts in place, without adding a message", async () => {
-    const { log } = logFor()
+    const { log, documents } = logFor()
 
     const card = await log.append({ roomId: ROOM, author: "system", parts: [text("reading…")] })
     const settled = await log.update({
@@ -101,7 +107,7 @@ describe("room log", () => {
     const messages = await log.messages(ROOM)
     expect(messages).toHaveLength(1)
     expect(messages[0]?.parts).toEqual([text("done: +2 −1")])
-    expect((await log.index(ROOM)).segments[0]?.count).toBe(1)
+    expect((await indexOf(documents, ROOM)).segments[0]?.count).toBe(1)
   })
 
   test("reports a card that is no longer in the log instead of writing a new message", async () => {
@@ -114,7 +120,7 @@ describe("room log", () => {
   })
 
   test("a dropped card leaves the log, so the room never keeps a placeholder it cannot settle (§4 step 6)", async () => {
-    const { log } = logFor()
+    const { log, documents } = logFor()
 
     const card = await log.append({ roomId: ROOM, author: "system", parts: [text("reading…")] })
     const kept = await log.append({ roomId: ROOM, author: "system", parts: [text("a real card")] })
@@ -123,6 +129,6 @@ describe("room log", () => {
     expect(await log.remove({ roomId: ROOM, messageId: card.id })).toBe(false)
 
     expect((await log.messages(ROOM)).map((message) => message.id)).toEqual([kept.id])
-    expect((await log.index(ROOM)).segments[0]?.count).toBe(1)
+    expect((await indexOf(documents, ROOM)).segments[0]?.count).toBe(1)
   })
 })
