@@ -120,17 +120,21 @@ describe("the market fetch", () => {
       const bounded = Promise.withResolvers<Error>()
       const deadline = setTimeout(
         () => bounded.resolve(new Error("the fetch never settled")),
-        5_000,
+        15_000,
       )
       const outcome = await Promise.race([
-        fetchTree(source, join(root, "market"), { timeoutMs: 1_000 }).then(
+        // One limit covers the clone, the checkout and the rev-parse (§9), so it has to
+        // outlast a real clone on a busy machine: a limit a blink above the clone's own
+        // cost fires on the clone and never reaches the stall this test is about. The
+        // fixture's stall is minutes long, so the limit still lands on it.
+        fetchTree(source, join(root, "market"), { timeoutMs: 4_000 }).then(
           () => new Error("the fetch answered"),
           (error: Error) => error,
         ),
         bounded.promise,
       ])
       clearTimeout(deadline)
-      expect(outcome.message).toMatch(/git checkout failed: no answer within 1000 ms/)
+      expect(outcome.message).toMatch(/git checkout failed: no answer within 4000 ms/)
 
       // The helper was started before the stall and still holds the pipes the call is read
       // from; the limit settles the wait regardless, because the run kills git and destroys
@@ -143,7 +147,7 @@ describe("the market fetch", () => {
       else process.env.PATH = path
       rmSync(root, { recursive: true, force: true })
     }
-  })
+  }, 30_000)
 
   test("git runs in the app's own process group, so a Ctrl-C reaches a clone", async () => {
     const root = mkdtempSync(join(tmpdir(), "duck-market-"))
