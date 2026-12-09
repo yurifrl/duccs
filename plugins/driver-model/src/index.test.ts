@@ -72,7 +72,7 @@ function fakeCore(entries: ConversationEntry[] = []) {
         return entries
       },
     },
-    pages: { file: () => "", page: () => "", publish: () => {}, preview: () => ({ kind: "site", url: "" }) },
+    pages: { file: () => "", page: () => "", publish: () => {}, preview: () => "" },
     // The driver reads the turn port and nothing else; every other port is a stub it never calls (§2).
     surfaces: {} as CoreServices["surfaces"],
     paths: {} as CoreServices["paths"],

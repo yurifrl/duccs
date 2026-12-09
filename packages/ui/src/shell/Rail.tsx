@@ -65,7 +65,6 @@ export const RAIL_BAR_HEIGHT = 56
  * and a bar along the top when the screen is narrow. A refused session says what the core gave
  * as its reason, when it gave one (§11).
  */
- */
 export function Rail({
   section,
   connection,

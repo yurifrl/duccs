@@ -369,7 +369,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
         file: () => "",
         page: () => "",
         publish: () => {},
-        preview: (entryId) => ({ kind: "page", url: `preview://${entryId}`, nonce: "nonce-1" }),
+        preview: () => "",
       },
       surfaces: memorySurfaces(),
       state,
