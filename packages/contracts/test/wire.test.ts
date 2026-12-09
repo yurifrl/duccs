@@ -10,7 +10,6 @@ import {
   PLUGIN_FILE_PATH,
   REPLY_TYPE,
   ReplyFrameSchema,
-  SURFACE_PAGE_PATH,
   WIRE_SOCKET_PATH,
   WIRE_TOKEN_PARAM,
   type WireCommand,
@@ -259,9 +258,8 @@ describe("transport constants", () => {
     expect(WIRE_TOKEN_PARAM).toBe("token")
   })
 
-  test("the plugin view and published page routes are the ones the server serves (§6, §11)", () => {
+  test("the plugin view route is the one the server serves (§6, §11)", () => {
     expect(PLUGIN_FILE_PATH).toBe("/plugin")
-    expect(SURFACE_PAGE_PATH).toBe("/page")
   })
 
   test("a duck's memories are their own write, because they are not part of its spec (§3, §11)", () => {

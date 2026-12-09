@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, sep } from "node:path"
 
@@ -10,24 +9,29 @@ import {
   PAGE_MANIFEST,
   PAGES_ORIGIN_PARAM,
   PageManifestSchema,
+  pageHost,
   type PageServer,
+  pageUrl,
   PLUGIN_FILE_PATH,
+  PREVIEW_PREFIX,
+  previewUrl,
   SURFACE_PAGE_PATH,
-  type SurfaceFrame,
   WIRE_SOCKET_PATH,
   WIRE_TOKEN_PARAM,
 } from "@duck/contracts"
 
 /**
- * The product's HTTP servers (§11), and there are two of them, on two loopback
- * ports the OS hands out at start: the app's, which serves the one build of the
- * React app, its plugin view modules and the socket beside them, and the pages',
- * which serves published pages and market previews and nothing else.
+ * The product's HTTP servers (§11), and there are three of them: the app's, on a
+ * loopback port the OS hands out at start, serving the one build of the React
+ * app, its plugin view modules and the socket beside them; and two page listeners
+ * sharing a second port, one per loopback family, serving published pages and
+ * market previews and nothing else.
  *
  * The split is what lets a page be framed with `allow-same-origin` at all: a page
- * runs its own scripts on its own origin, so it keeps its storage and its forms
- * while reaching neither the app's DOM, the app's storage, nor the app's socket —
- * and a preview of an entry nobody installed is never served from the app's port.
+ * runs its own scripts on an origin of its own, so it keeps its storage and its
+ * forms while reaching neither the app's DOM, the app's storage, nor the app's
+ * socket — and a preview of an entry nobody installed is never served from the
+ * app's port.
  *
  * The client connection itself belongs to the core, so the app's server is handed
  * a hub to attach each upgraded socket to and nothing else: it decides where a
@@ -72,7 +76,6 @@ export interface WebHostOptions {
   /** The loaded plugin folders, read lazily: a plugin loads after the server starts (§2). */
   pluginFolders: () => ReadonlyArray<PluginFolder>
   log: HostLog
-  hostname?: string
 }
 
 export interface WebHost {
@@ -82,9 +85,10 @@ export interface WebHost {
   /** `http://127.0.0.1:<port>`, the origin the app and the socket share (§11). */
   readonly origin: string
   /**
-   * The second loopback origin, where published pages and market previews are
-   * framed from (§6, §9, §11): a page runs on an origin of its own, so it never
-   * shares one with the app that frames it.
+   * The pages listener's loopback address, `http://127.0.0.1:<port>`: the port its
+   * two loopback servers share. A page is not served from it — each is served on a
+   * host of its own at that port (`pageHost`, §6) — so nothing but a page's own
+   * address, which this base alone can be built from, names it.
    */
   readonly pagesOrigin: string
   /** The plugin files, published pages and previews a plugin hands the client (§6, §9). */
@@ -102,8 +106,7 @@ export interface WebHost {
 
 const PLUGIN_PREFIX = `${PLUGIN_FILE_PATH}/`
 const PAGE_PREFIX = `${SURFACE_PAGE_PATH}/`
-/** Where a market entry's preview folder is framed, before anything is installed (§9). */
-const PREVIEW_PREFIX = "/preview/"
+
 /** A page's own bytes are inline, so scripts and styles are allowed in place (§6). */
 const PAGE_CSP =
   "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
@@ -186,9 +189,12 @@ const NOT_BUILT = `<!doctype html>
 </body>
 `
 
+/** The two loopback addresses the host listens on: the app on the first, pages on both (§6). */
+const LOOPBACK_V4 = "127.0.0.1"
+const LOOPBACK_V6 = "::1"
+
 export function createWebHost(options: WebHostOptions): WebHost {
   const { appDist, log } = options
-  const hostname = options.hostname ?? "127.0.0.1"
   const built = statSafe(join(appDist, PAGE_ENTRY))
   let mount: HostMount | undefined
   /** The app's origin, read by a page's policy: the one frame a page may be drawn in (§6). */
@@ -212,20 +218,26 @@ export function createWebHost(options: WebHostOptions): WebHost {
    * publisher copied, its `page.json`, and the file this request names inside it
    * (§6). The policy is minted here from that manifest, so a folder that reaches
    * the network only does so because its own manifest said which origins.
+   *
+   * The request's host must be the page's own label: the label is the page, so an
+   * address that names this path on another label is another page's address, and
+   * answers nothing here.
    */
-  function pageFile(rest: string): Response | undefined {
+  function pageFile(rest: string, host: string): Response | undefined {
     const [roomId, surfaceId, version, ...path] = rest.split("/")
     if (roomId === undefined || surfaceId === undefined) return undefined
+    if (host !== pageHost("page", [roomId, surfaceId])) return undefined
     if (version === undefined || !/^v?\d+$/.test(version)) return undefined
     const base = under(options.pubDir, surfaceId)
     if (base === undefined) return undefined
     return pageResponse(join(base, `v${version.replace(/^v/, "")}`), path)
   }
 
-  /** One market entry's preview folder, framed the same way a page is (§9). */
-  function previewFile(rest: string): Response | undefined {
+  /** One market entry's preview folder, framed the same way a page is (§9), on its own label. */
+  function previewFile(rest: string, host: string): Response | undefined {
     const [entryId, ...path] = rest.split("/")
     if (entryId === undefined || entryId === "") return undefined
+    if (host !== pageHost("preview", [entryId])) return undefined
     const folder = under(join(options.pubDir, "preview"), entryId)
     return folder === undefined ? undefined : pageResponse(folder, path)
   }
@@ -256,15 +268,16 @@ export function createWebHost(options: WebHostOptions): WebHost {
     return new Response("not found", { status: 404 })
   }
 
-  /** The pages' port: published pages and market previews, and no app of any kind (§6, §9). */
+  /** The pages' listeners: published pages and market previews, and no app of any kind (§6, §9). */
   function pagesAnswer(request: Request): Response {
-    const pathname = decodeURIComponent(new URL(request.url).pathname)
+    const url = new URL(request.url)
+    const pathname = decodeURIComponent(url.pathname)
     if (pathname.startsWith(PAGE_PREFIX)) {
-      const served = pageFile(pathname.slice(PAGE_PREFIX.length))
+      const served = pageFile(pathname.slice(PAGE_PREFIX.length), url.hostname)
       return served ?? new Response("no published page", { status: 404 })
     }
     if (pathname.startsWith(PREVIEW_PREFIX)) {
-      const served = previewFile(pathname.slice(PREVIEW_PREFIX.length))
+      const served = previewFile(pathname.slice(PREVIEW_PREFIX.length), url.hostname)
       return served ?? new Response("no market preview", { status: 404 })
     }
     return new Response("not found", { status: 404 })
@@ -272,7 +285,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
 
   const connections = new WeakMap<object, HostConnection>()
   const server = Bun.serve<{ connection?: HostConnection }>({
-    hostname,
+    hostname: LOOPBACK_V4,
     port: 0,
     fetch(request, bun) {
       if (new URL(request.url).pathname === WIRE_SOCKET_PATH) {
@@ -301,11 +314,18 @@ export function createWebHost(options: WebHostOptions): WebHost {
       },
     },
   })
-  const pageServer = Bun.serve({ hostname, port: 0, fetch: pagesAnswer })
+
+  /**
+   * Two servers on one port, one per loopback family: a browser resolves
+   * `<label>.localhost` to whichever it prefers, and on this machine that is the
+   * v6 address first, so a v4-only listener answered no page at all (§6).
+   */
+  const pagesV4 = Bun.serve({ hostname: LOOPBACK_V4, port: 0, fetch: pagesAnswer })
+  const pagesOrigin = `http://${LOOPBACK_V4}:${pagesV4.port ?? 0}`
+  const pagesV6 = Bun.serve({ hostname: LOOPBACK_V6, port: pagesV4.port ?? 0, fetch: pagesAnswer })
 
   const port = server.port ?? 0
-  origin = `http://${hostname}:${port}`
-  const pagesOrigin = `http://${hostname}:${pageServer.port ?? 0}`
+  origin = `http://${LOOPBACK_V4}:${port}`
   log.info("web-host", built ? "serving the web app" : "the web app is not built", {
     origin,
     pagesOrigin,
@@ -321,23 +341,18 @@ export function createWebHost(options: WebHostOptions): WebHost {
         return `${origin}${PLUGIN_PREFIX}${encodeURIComponent(pluginId)}/${path}`
       },
       page(roomId, surfaceId, version) {
-        return `${pagesOrigin}${PAGE_PREFIX}${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
+        return pageUrl(pagesOrigin, roomId, surfaceId, version)
       },
       publish(surfaceId, version, files) {
         const base = under(options.pubDir, surfaceId)
         if (base === undefined) return
         writePageFolder(join(base, `v${version}`), files)
       },
-      preview(entryId, files): SurfaceFrame {
+      preview(entryId, files) {
         const folder = under(join(options.pubDir, "preview"), entryId)
         if (folder === undefined) throw new Error(`"${entryId}" is not a market entry id`)
         writePageFolder(folder, files)
-        const nonce = randomBytes(16).toString("hex")
-        return {
-          kind: "page",
-          url: `${pagesOrigin}${PREVIEW_PREFIX}${encodeURIComponent(entryId)}/`,
-          nonce,
-        }
+        return previewUrl(pagesOrigin, entryId)
       },
     },
     appUrl(token) {
@@ -352,7 +367,8 @@ export function createWebHost(options: WebHostOptions): WebHost {
     close() {
       mount = undefined
       server.stop(true)
-      pageServer.stop(true)
+      pagesV4.stop(true)
+      pagesV6.stop(true)
     },
   }
 }

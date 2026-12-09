@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
+import { pageHost } from "@duck/contracts"
 import { createCatalogSource } from "./source"
 import { entry, fixtures, skillFiles } from "./testing"
 import { publishPreview } from "./preview"
@@ -23,16 +24,15 @@ describe("a featured entry's preview (§9)", () => {
       }),
     ])
 
-    const frame = await publishPreview(
+    const url = await publishPreview(
       (await createCatalogSource(project.options).list())[0]!,
       project.paths.market,
       project.options.host.pages,
     )
 
-    expect(frame).toBeDefined()
-    expect(frame!.kind).toBe("page")
-    expect(new URL(frame!.url).origin).toBe("http://127.0.0.1:9")
-    expect(new URL(frame!.url).pathname).toBe("/preview/duck-notes/")
+    expect(url).toBeDefined()
+    expect(new URL(url!).origin).toBe(`http://${pageHost("preview", ["duck-notes"])}:9`)
+    expect(new URL(url!).pathname).toBe("/preview/duck-notes/")
   })
 
   test("writes nothing under skills, so looking is not installing", async () => {

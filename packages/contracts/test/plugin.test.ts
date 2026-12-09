@@ -125,7 +125,7 @@ describe("PageServer", () => {
       },
       preview: (entryId, files) => {
         published.set(`preview:${entryId}`, files)
-        return { kind: "page", url: `/preview/${entryId}`, nonce: "n-1" }
+        return `/preview/${entryId}`
       },
     }
 
@@ -134,7 +134,7 @@ describe("PageServer", () => {
     expect(server.page("room-1", "s1", 4)).toBe("/page/room-1/s1/4")
   })
 
-  test("a market preview is framed before anything is installed, with the nonce it needs (§6, §9)", () => {
+  test("a market preview is served before anything is installed, at an address of its own (§6, §9)", () => {
     const published = new Map<string, Readonly<Record<string, string>>>()
     const server: PageServer = {
       file: (pluginId, path) => `/plugin/${pluginId}/${path}`,
@@ -142,12 +142,12 @@ describe("PageServer", () => {
       publish: () => {},
       preview: (entryId, files) => {
         published.set(entryId, files)
-        return { kind: "page", url: `/preview/${entryId}`, nonce: "n-1" }
+        return `/preview/${entryId}`
       },
     }
 
-    const frame = server.preview("starter-duck", { "index.html": "<html></html>" })
-    expect(frame).toEqual({ kind: "page", url: "/preview/starter-duck", nonce: "n-1" })
+    const url = server.preview("starter-duck", { "index.html": "<html></html>" })
+    expect(url).toBe("/preview/starter-duck")
     expect(published.get("starter-duck")?.["index.html"]).toBe("<html></html>")
   })
 })

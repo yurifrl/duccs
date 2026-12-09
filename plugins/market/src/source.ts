@@ -42,7 +42,7 @@ interface Resolved {
 }
 
 export function createCatalogSource(options: CatalogSourceOptions): MarketSource {
-  /** The previews already published this run, so a second `market.list` frames nothing twice. */
+  /** The previews already published this run, so a second `market.list` serves nothing twice. */
   const framed = new Set<string>()
 
   async function resolve(target: MarketTarget): Promise<Resolved> {

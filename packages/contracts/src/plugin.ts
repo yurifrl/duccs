@@ -270,7 +270,7 @@ export interface TaskDefinition {
 export interface PageServer {
   /** One file from a plugin folder, as a URL the client can load. */
   file(pluginId: string, path: string): string
-  /** One published page version, as a URL the client can frame (§6). */
+  /** One published page version, as a URL the client can frame (§6), on the surface's own origin. */
   page(roomId: string, surfaceId: string, version: number): string
   /**
    * Publishes one version's page folder: the files are written under
@@ -285,11 +285,11 @@ export interface PageServer {
   /**
    * Serves a market entry's preview folder, before anything is installed (§9):
    * the files land under `<pubDir>/preview/<entryId>` and the answer is the
-   * frame the client mounts, with the nonce its bridge needs. Refused beyond
-   * the same page limits as `publish`, so a preview never frames what a page
-   * could not hold.
+   * address it can be framed at, on an origin of its own. Refused beyond the
+   * same page limits as `publish`, so a preview never frames what a page could
+   * not hold.
    */
-  preview(entryId: string, files: Readonly<Record<string, string>>): SurfaceFrame
+  preview(entryId: string, files: Readonly<Record<string, string>>): string
 }
 
 /** What the host hands a plugin, and nothing else (§2). */

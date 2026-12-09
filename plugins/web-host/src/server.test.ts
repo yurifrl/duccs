@@ -1,10 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { request } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { afterAll, describe, expect, test } from "bun:test"
 
-import { PAGES_ORIGIN_PARAM, WIRE_SOCKET_PATH } from "@duck/contracts"
+import { PAGES_ORIGIN_PARAM, pageHost, WIRE_SOCKET_PATH } from "@duck/contracts"
 
 import { createWebHost, type HostConnection, type HostLog } from "./server"
 
@@ -37,6 +38,21 @@ function hostWith(
   pubDir = join(appDist, "..", "pub"),
 ) {
   return createWebHost({ appDist, pubDir, pluginFolders: () => plugins, log: quiet })
+}
+
+/** The status one page request gets on one loopback family, with the host the page's address names. */
+function onFamily(family: string, address: URL, path: string): Promise<number | undefined> {
+  const { promise, resolve, reject } = Promise.withResolvers<number | undefined>()
+  const sent = request(
+    { host: family, port: Number(address.port), path, headers: { host: address.host } },
+    (answer) => {
+      answer.resume()
+      resolve(answer.statusCode)
+    },
+  )
+  sent.on("error", reject)
+  sent.end()
+  return promise
 }
 
 /** Waits until `ready` holds; throws with `label` once `timeoutMs` passes. */
@@ -120,7 +136,8 @@ describe("web host", () => {
       "connect-src https://api.example.com",
     )
 
-    const asset = await fetch(`${url}/app.js`)
+    const assetPath = new URL(url)
+    const asset = await fetch(`${assetPath.origin}${assetPath.pathname}/app.js`)
     expect(await asset.text()).toContain("export const ready")
 
     // Without a manifest a page reaches nothing but its own bytes.
@@ -135,27 +152,25 @@ describe("web host", () => {
     host.close()
   })
 
-  test("a market preview answers at the url the frame is handed (§9)", async () => {
+  test("a market preview answers at an address of its own (§9)", async () => {
     const root = folder()
     folders.push(root)
     const host = hostWith(appBuild(root), [])
 
-    const frame = host.pages.preview("entry_1", {
+    const url = host.pages.preview("entry_1", {
       "index.html": "<h1>the entry</h1>",
       "page.json": JSON.stringify({ connectSrc: [] }),
     })
-    if (frame.kind !== "page") throw new Error("a preview is a page")
 
-    const preview = await fetch(frame.url)
+    const preview = await fetch(url)
     expect(preview.status).toBe(200)
     expect(await preview.text()).toContain("the entry")
     expect(preview.headers.get("content-security-policy")).toContain("connect-src 'none'")
 
-    // A preview is framed the way a page is, and each one is handed a nonce of its own.
+    // A preview is served the way a page is, and every publish of one entry reuses its address.
     const again = host.pages.preview("entry_1", { "index.html": "<h1>the entry</h1>" })
-    if (again.kind !== "page") throw new Error("a preview is a page")
-    expect(again.url).toBe(frame.url)
-    expect(again.nonce).not.toBe(frame.nonce)
+    expect(again).toBe(url)
+
 
     const unanswered = await fetch(`${host.origin}/preview/`)
     expect(unanswered.status).toBe(404)
@@ -220,19 +235,35 @@ describe("web host", () => {
 })
 
 describe("the pages origin", () => {
-  test("serves a published page from its own port, and neither port serves the other's files", async () => {
+  test("serves a published page on a host of its own, on both loopback families", async () => {
     const root = folder()
     folders.push(root)
     const host = hostWith(appBuild(root), [plugin(root)])
 
     host.pages.publish("surf_1", 3, { "index.html": "<h1>its own port</h1>" })
     const url = host.pages.page("room_1", "surf_1", 3)
+    const address = new URL(url)
+    const listener = new URL(host.pagesOrigin)
 
-    expect(host.pagesOrigin).not.toBe(host.origin)
-    expect(new URL(url).origin).toBe(host.pagesOrigin)
+    // The page's host is the page's identity, on the pages listener's port: one origin per page,
+    // so two pages never share storage and no page shares the app's (§6).
+    expect(address.hostname).toBe(pageHost("page", ["room_1", "surf_1"]))
+    expect(address.port).toBe(listener.port)
+    expect(address.origin).not.toBe(host.pagesOrigin)
     const page = await fetch(url)
     expect(page.status).toBe(200)
     expect(await page.text()).toContain("its own port")
+
+    // `*.localhost` resolves to either loopback address, so the listener must answer on both.
+    for (const family of ["127.0.0.1", "::1"]) {
+      const status = await onFamily(family, address, "/page/room_1/surf_1/3")
+      expect(status).toBe(200)
+    }
+
+    // The same path on another page's host is another page's address, and answers nothing.
+    const elsewhere = new URL(url)
+    elsewhere.hostname = pageHost("page", ["room_2", "surf_1"])
+    expect((await fetch(elsewhere)).status).toBe(404)
 
     // The app's port answers no page, and the pages port answers no app: no shell, no
     // plugin view, no socket, no token.
@@ -241,10 +272,10 @@ describe("the pages origin", () => {
     expect((await fetch(`${host.pagesOrigin}/`)).status).toBe(404)
     expect((await fetch(`${host.pagesOrigin}/assets/app.js`)).status).toBe(404)
     expect((await fetch(`${host.pagesOrigin}/plugin/demo/view.js`)).status).toBe(404)
-    const upgrade = await fetch(`${host.pagesOrigin}${WIRE_SOCKET_PATH}`, {
+    const socket = await fetch(`${host.pagesOrigin}${WIRE_SOCKET_PATH}`, {
       headers: { upgrade: "websocket", connection: "upgrade" },
     })
-    expect(upgrade.status).toBe(404)
+    expect(socket.status).toBe(404)
 
     host.close()
   })

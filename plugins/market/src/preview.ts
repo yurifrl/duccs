@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { type MarketEntry, PAGE_ENTRY, type PageServer, type SurfaceFrame } from "@duck/contracts"
+import { type MarketEntry, PAGE_ENTRY, type PageServer } from "@duck/contracts"
 
 import { fetchTree, insideTree, walk } from "./cache"
 
 /**
- * Publishes a featured entry's preview and answers the frame the client mounts
+ * Publishes a featured entry's preview and answers the address it is served at
  * (§9). The files come from the pinned commit and the host serves them, so this
  * plugin never serves a page itself. A preview that is a single image has no
  * page to frame, and this build hands a plugin no way to publish bytes.
@@ -15,7 +15,7 @@ export async function publishPreview(
   entry: MarketEntry,
   marketDir: string,
   pages: PageServer,
-): Promise<SurfaceFrame | undefined> {
+): Promise<string | undefined> {
   const featured = entry.featured
   if (featured === undefined) return undefined
   if (featured.preview.source !== "page") {

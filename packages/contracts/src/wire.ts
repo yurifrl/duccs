@@ -55,10 +55,11 @@ export const WIRE_SOCKET_PATH = "/ws"
 export const WIRE_TOKEN_PARAM = "token"
 
 /**
- * The query parameter carrying the origin pages are served from (§6, §11).
- * Published pages live on a loopback port of their own, apart from the app's, so
- * a page runs its own scripts on an origin that still cannot reach the app; the
- * launch URL hands the client that origin, because the client is what frames them.
+ * The query parameter carrying the pages listener's address (§6, §11). Published
+ * pages live on a loopback port of their own, apart from the app's, and each is
+ * served on an origin of its own — a hostname label on this address's port
+ * (`pages.ts`). The launch URL hands the client that address, because the client
+ * is what frames them.
  */
 export const PAGES_ORIGIN_PARAM = "pages"
 
@@ -94,12 +95,6 @@ export type ConnectionState = "connecting" | "live" | "offline" | "refused"
  * plugin's folder.
  */
 export const PLUGIN_FILE_PATH = "/plugin"
-
-/**
- * Where one published page version is served, and framed:
- * `${SURFACE_PAGE_PATH}/<roomId>/<surfaceId>/<version>` (§6).
- */
-export const SURFACE_PAGE_PATH = "/page"
 
 /**
  * A command's name; the client sends one of these, the core answers (§11).

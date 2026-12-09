@@ -145,7 +145,7 @@ export function fakePageCore(seed: DocumentWrite[] = []): FakePageCore {
     },
     preview(entryId, files) {
       published.set(`preview/${entryId}`, files)
-      return { kind: "page", url: `/page/preview/${entryId}`, nonce: `preview-${entryId}` }
+      return `/page/preview/${entryId}`
     },
   }
 

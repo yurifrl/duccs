@@ -315,13 +315,13 @@ export function scriptedEngine(): ScriptedEngine {
   }
 }
 
-/** Page URLs for a plugin's files and a published page; `publish` has nothing to write to. */
+/** Page URLs for a plugin's files, a published page and a preview; `publish` writes nothing. */
 export function fakePages(): PageServer {
   return {
     file: (pluginId, path) => `core://${pluginId}/${path}`,
     page: (roomId, surfaceId, version) => `core://${roomId}/${surfaceId}/${version}`,
     publish: () => {},
-    preview: () => ({ kind: "page", url: "core://preview/test", nonce: "test-nonce" }),
+    preview: (entryId) => `core://preview/${entryId}`,
   }
 }
 

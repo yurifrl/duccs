@@ -3,23 +3,25 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import type {
-  DuckPort,
-  DuckSpec,
-  MarketEntry,
-  PageServer,
-  PluginPort,
-  ProjectPaths,
-  SkillPort,
-  StatePort,
+import {
+  pageUrl,
+  previewUrl,
+  type DuckPort,
+  type DuckSpec,
+  type MarketEntry,
+  type PageServer,
+  type PluginPort,
+  type ProjectPaths,
+  type SkillPort,
+  type StatePort,
 } from "@duck/contracts"
 import type { InstallHost } from "./install"
 
 import type { CatalogSourceOptions } from "./source"
 
 /**
- * The origin the stub's pages answer on: a page frame's url is absolute, on the
- * port pages live on, so a test frames what the real host would hand it (§6, §11).
+ * The origin the stub's pages answer on: a page's url is absolute, on the port
+ * pages live on, so a test reaches what the real host would hand it (§6, §11).
  */
 const MOCK_PAGES_ORIGIN = "http://127.0.0.1:9"
 
@@ -139,14 +141,9 @@ export function fixtures(): Fixtures {
     }
     const pages: PageServer = {
       file: (pluginId, path) => `/files/${pluginId}/${path}`,
-      page: (roomId, surfaceId, version) =>
-        `${MOCK_PAGES_ORIGIN}/page/${roomId}/${surfaceId}/${version}`,
+      page: (roomId, surfaceId, version) => pageUrl(MOCK_PAGES_ORIGIN, roomId, surfaceId, version),
       publish: () => {},
-      preview: (entryId, _files) => ({
-        kind: "page" as const,
-        url: `${MOCK_PAGES_ORIGIN}/preview/${entryId}/`,
-        nonce: `mock-${entryId}`,
-      }),
+      preview: (entryId) => previewUrl(MOCK_PAGES_ORIGIN, entryId),
     }
     return {
       host: { paths, state, ducks, skills, plugins, pages },
