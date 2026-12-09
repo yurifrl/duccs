@@ -95,11 +95,16 @@ export function HtmlChrome({ shown, version }: HtmlChromeProps): ReactElement {
 export interface HtmlFrameProps {
   /** What the frame is pointed at: a published page, or an outside site (§6). */
   frame: SurfaceFrame
+  /** The surface this frame draws: a message naming another surface is not this frame's (§6). */
+  surfaceId: string
   title: string
   version: number
   /** Height in px; `undefined` fills the tab. */
   height?: number
-  /** One message the frame posted, already checked for source, origin, channel and nonce. */
+  /**
+   * One message the frame posted, already checked for source, origin, channel,
+   * nonce, and the surface and version it names.
+   */
   onMessage?: (message: SurfaceBridgeMessage) => void
 }
 
@@ -111,6 +116,7 @@ export interface HtmlFrameProps {
  */
 export function HtmlFrame({
   frame,
+  surfaceId,
   title,
   version,
   height,
@@ -131,13 +137,14 @@ export function HtmlFrame({
 
   useEffect(() => {
     if (nonce === undefined || origin === undefined || onMessage === undefined) return
+    const shown = { nonce, origin, surfaceId, version }
     const handler = (event: MessageEvent): void => {
-      const message = acceptFrameMessage(event, element.current?.contentWindow ?? null, nonce, origin)
+      const message = acceptFrameMessage(event, element.current?.contentWindow ?? null, shown)
       if (message !== undefined) onMessage(message)
     }
     window.addEventListener("message", handler)
     return () => window.removeEventListener("message", handler)
-  }, [nonce, origin, onMessage])
+  }, [nonce, origin, surfaceId, version, onMessage])
 
   return (
     <div
@@ -245,20 +252,25 @@ export function frameOf(surface: Surface, pagesOrigin: string): SurfaceFrame | u
 /**
  * The one gate a frame's words pass (§6): they must come from this very frame's
  * window, from the origin that frame is on, carry the contract's channel and
- * shape, and carry this mount's nonce. A site that never received a nonce cannot
- * produce one, so its posts stop here.
+ * shape, carry this mount's nonce, and name the surface and version this frame
+ * shows. A site that never received a nonce cannot get past the third, and the
+ * page never chooses which surface it speaks for.
  */
 export function acceptFrameMessage(
-  event: { readonly source: unknown; readonly data: unknown; readonly origin: unknown },
-  frameWindow: unknown,
-  nonce: string,
-  origin: string,
+  event: Pick<MessageEvent, "source" | "origin" | "data">,
+  frameWindow: Window | null,
+  shown: { nonce: string; origin: string; surfaceId: string; version: number },
 ): SurfaceBridgeMessage | undefined {
   if (frameWindow === null || event.source !== frameWindow) return undefined
-  if (event.origin !== origin) return undefined
+  if (event.origin !== shown.origin) return undefined
   const parsed = SurfaceBridgeMessageSchema.safeParse(event.data)
-  if (!parsed.success || parsed.data.nonce !== nonce) return undefined
-  return parsed.data
+  if (!parsed.success || parsed.data.nonce !== shown.nonce) return undefined
+  // The page chooses the surface and version it names, so the one it is drawn in is the only
+  // pair accepted: a message naming another surface or another version is not this frame's (§6).
+  const named = parsed.data.kind === "comment" ? parsed.data.comment : parsed.data.action
+  return named.surfaceId === shown.surfaceId && named.version === shown.version
+    ? parsed.data
+    : undefined
 }
 
 /** The newest html surface this tab draws: the duck's own, in this room, on the tab (§6). */
@@ -352,6 +364,7 @@ export default function HtmlTabView(view: PluginView): ReactElement {
   return (
     <HtmlFrame
       frame={frame}
+      surfaceId={surface.id}
       title={surface.title.length > 0 ? surface.title : (duck?.name ?? "HTML page")}
       version={surface.version}
       onMessage={onMessage}

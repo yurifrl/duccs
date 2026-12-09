@@ -64,6 +64,7 @@ describe("the frame a page is drawn in", () => {
     const html = renderToStaticMarkup(
       createElement(HtmlFrame, {
         frame: { kind: "site", url: "https://example.test/guide" },
+        surfaceId: "surf-1",
         title: "guide",
         version: 1,
       }),
@@ -76,6 +77,7 @@ describe("the frame a page is drawn in", () => {
     const html = renderToStaticMarkup(
       createElement(InlineHtmlSurface, {
         frame: { kind: "site", url: "https://example.test" },
+        surfaceId: "surf-1",
         title: "site",
         version: 1,
       }),
@@ -127,6 +129,7 @@ describe("the frame a surface asks for", () => {
 
 describe("the bridge", () => {
   const nonce = "mount-nonce"
+  const shown = { nonce, origin: PAGES, surfaceId: "surf-1", version: 2 }
   const frameWindow = { name: "the frame" }
   const comment = {
     channel: SURFACE_BRIDGE_CHANNEL,
@@ -134,26 +137,32 @@ describe("the bridge", () => {
     nonce,
     comment: { surfaceId: "surf-1", version: 2, elementId: "hero", text: "why this step?" },
   }
+  const action = {
+    channel: SURFACE_BRIDGE_CHANNEL,
+    kind: "action" as const,
+    nonce,
+    action: { surfaceId: "surf-1", version: 2, elementId: "go", name: "press", params: {} },
+  }
 
-  test("forwards a message from the frame's own window", () => {
+  test("forwards a message from the frame's own window, naming the surface it draws", () => {
     const message = acceptFrameMessage(
       { source: frameWindow, data: comment, origin: PAGES },
       frameWindow,
-      nonce,
-      PAGES,
+      shown,
     )
     expect(message?.kind).toBe("comment")
+    const pressed = acceptFrameMessage(
+      { source: frameWindow, data: action, origin: PAGES },
+      frameWindow,
+      shown,
+    )
+    expect(pressed?.kind).toBe("action")
   })
 
   test("ignores a message from another window", () => {
     const other = { name: "another frame" }
     expect(
-      acceptFrameMessage(
-        { source: other, data: comment, origin: PAGES },
-        frameWindow,
-        nonce,
-        PAGES,
-      ),
+      acceptFrameMessage({ source: other, data: comment, origin: PAGES }, frameWindow, shown),
     ).toBeUndefined()
   })
 
@@ -162,8 +171,7 @@ describe("the bridge", () => {
       acceptFrameMessage(
         { source: frameWindow, data: comment, origin: "https://evil.example" },
         frameWindow,
-        nonce,
-        PAGES,
+        shown,
       ),
     ).toBeUndefined()
   })
@@ -173,16 +181,44 @@ describe("the bridge", () => {
       acceptFrameMessage(
         { source: frameWindow, data: { ...comment, nonce: "guessed" }, origin: PAGES },
         frameWindow,
-        nonce,
-        PAGES,
+        shown,
       ),
     ).toBeUndefined()
     expect(
       acceptFrameMessage(
         { source: frameWindow, data: { text: "hi" }, origin: PAGES },
         frameWindow,
-        nonce,
-        PAGES,
+        shown,
+      ),
+    ).toBeUndefined()
+  })
+
+  /*
+   * The page writes its own address's `surface` and `version` into what it posts, so without this
+   * check one page could act on another surface's tab, or on a version the person is not looking
+   * at (§6). A preview is content nobody installed: it names no surface, so nothing it posts passes.
+   */
+  test("ignores a message naming another surface, or another version", () => {
+    expect(
+      acceptFrameMessage(
+        {
+          source: frameWindow,
+          data: { ...comment, comment: { ...comment.comment, surfaceId: "surf-2" } },
+          origin: PAGES,
+        },
+        frameWindow,
+        shown,
+      ),
+    ).toBeUndefined()
+    expect(
+      acceptFrameMessage(
+        {
+          source: frameWindow,
+          data: { ...action, action: { ...action.action, version: 1 } },
+          origin: PAGES,
+        },
+        frameWindow,
+        shown,
       ),
     ).toBeUndefined()
   })
