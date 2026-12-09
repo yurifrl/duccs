@@ -104,10 +104,15 @@ describe("roomLast", () => {
   })
 
   test("the time is the newest message's, and the line the newest one a person or duck wrote (§6)", () => {
-    expect(roomLast([message(1, "you", "the first")])).toEqual({ at: 1, preview: "the first" })
+    expect(roomLast([message(1, "you", "the first")])).toEqual({
+      at: 1,
+      preview: "the first",
+      messageId: "m1",
+    })
     expect(roomLast([message(1, "you", "the first"), message(2, "system", "reading…")])).toEqual({
       at: 2,
       preview: "the first",
+      messageId: "m1",
     })
   })
 

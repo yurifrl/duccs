@@ -55,12 +55,15 @@ export function roomLine(message: Message): string {
 /**
  * A room's last line as its index records it (§6, §12): the time of the room's newest message,
  * cards included, which a tab's unread mark is compared with, and the line of the newest message
- * a person or duck wrote, which the sidebar shows. A room holding only cards has a time and no
- * line; a room holding nothing has neither.
+ * a person or duck wrote, which the sidebar shows, named by id so an edit or a removal knows
+ * whether it touches that message. A room holding only cards has a time and no line; a room
+ * holding nothing has neither.
  */
 export function roomLast(messages: readonly Message[]): RoomLogLast | undefined {
   const newest = messages.at(-1)
   if (newest === undefined) return undefined
   const shown = messages.findLast((message) => message.author !== "system")
-  return shown === undefined ? { at: newest.at } : { at: newest.at, preview: roomLine(shown) }
+  return shown === undefined
+    ? { at: newest.at }
+    : { at: newest.at, preview: roomLine(shown), messageId: shown.id }
 }

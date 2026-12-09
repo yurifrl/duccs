@@ -1,4 +1,9 @@
-import { SEGMENT_MAX_MESSAGES, type DocumentEnvelope, type MessagePart } from "@duck/contracts"
+import {
+  SEGMENT_MAX_MESSAGES,
+  type DocumentEnvelope,
+  type Message,
+  type MessagePart,
+} from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 
 import { openDocumentStore, type DocumentStore } from "../storage/documents"
@@ -130,5 +135,115 @@ describe("room log", () => {
 
     expect((await log.messages(ROOM)).map((message) => message.id)).toEqual([kept.id])
     expect((await indexOf(documents, ROOM)).segments[0]?.count).toBe(1)
+  })
+
+  test("a card posted after a line moves the time and keeps the line (§6)", async () => {
+    const { log, documents } = logFor()
+
+    const said = await log.append({
+      roomId: ROOM,
+      author: "you",
+      parts: [text("the line")],
+      at: AT,
+    })
+    await log.append({ roomId: ROOM, author: "system", parts: [text("reading…")], at: AT + 1 })
+
+    expect((await indexOf(documents, ROOM)).last).toEqual({
+      at: AT + 1,
+      preview: "the line",
+      messageId: said.id,
+    })
+  })
+
+  test("editing the message the line came from rewrites the line, even with a card after it (§6)", async () => {
+    const { log, documents } = logFor()
+
+    const said = await log.append({ roomId: ROOM, author: "you", parts: [text("before")], at: AT })
+    await log.append({ roomId: ROOM, author: "system", parts: [text("reading…")], at: AT + 1 })
+
+    await log.update({ roomId: ROOM, messageId: said.id, parts: [text("after")] })
+
+    expect((await indexOf(documents, ROOM)).last).toEqual({
+      at: AT + 1,
+      preview: "after",
+      messageId: said.id,
+    })
+  })
+
+  test("editing any other message leaves the line as it is (§6)", async () => {
+    const { log, documents } = logFor()
+
+    const older = await log.append({ roomId: ROOM, author: "you", parts: [text("older")], at: AT })
+    const newer = await log.append({
+      roomId: ROOM,
+      author: "you",
+      parts: [text("newer")],
+      at: AT + 1,
+    })
+
+    await log.update({ roomId: ROOM, messageId: older.id, parts: [text("rewritten")] })
+
+    expect((await indexOf(documents, ROOM)).last).toEqual({
+      at: AT + 1,
+      preview: "newer",
+      messageId: newer.id,
+    })
+  })
+
+  test("removing the newest message puts the line back on the one before it (§6)", async () => {
+    const { log, documents } = logFor()
+
+    const first = await log.append({ roomId: ROOM, author: "you", parts: [text("first")], at: AT })
+    const second = await log.append({
+      roomId: ROOM,
+      author: "you",
+      parts: [text("second")],
+      at: AT + 1,
+    })
+
+    expect(await log.remove({ roomId: ROOM, messageId: second.id })).toBe(true)
+
+    expect((await indexOf(documents, ROOM)).last).toEqual({
+      at: AT,
+      preview: "first",
+      messageId: first.id,
+    })
+  })
+
+  test("removing a room's only message leaves it with no line (§6)", async () => {
+    const { log, documents } = logFor()
+
+    const only = await log.append({ roomId: ROOM, author: "you", parts: [text("only")], at: AT })
+
+    expect(await log.remove({ roomId: ROOM, messageId: only.id })).toBe(true)
+
+    expect((await indexOf(documents, ROOM)).last).toBeUndefined()
+  })
+
+  test("a streamed update to a running card reads no segment but the one it edits (§6)", async () => {
+    const engine = scriptedEngine()
+    const store = openDocumentStore({ engine })
+    /** Every document the log asked for, so the test can say what one call cost. */
+    const reads: string[] = []
+    const documents: DocumentStore = {
+      ...store,
+      read: async (kind, id) => {
+        reads.push(`${kind}/${id}`)
+        return store.read(kind, id)
+      },
+    }
+    const log = openRoomLog({ documents, now: () => AT, tabIds: async () => [] })
+
+    // A room of cards only, long enough to close its first segment: what a watcher's room is.
+    let card: Message | undefined
+    for (let index = 0; index < SEGMENT_MAX_MESSAGES + 1; index += 1) {
+      card = await log.append({ roomId: ROOM, author: "system", parts: [text(`step ${index}`)] })
+    }
+    reads.length = 0
+
+    await log.update({ roomId: ROOM, messageId: (card as Message).id, parts: [text("done")] })
+
+    const segments = reads.filter((read) => read.startsWith("room-log-segment/"))
+    expect(segments).toEqual([`room-log-segment/${ROOM}:2`])
   })
 })

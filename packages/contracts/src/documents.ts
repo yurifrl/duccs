@@ -52,11 +52,14 @@ export type RoomLogSegmentHeader = z.infer<typeof RoomLogSegmentHeaderSchema>
 /**
  * A room's last line, as the sidebar shows it for a room nobody has open: the time of the room's
  * newest message, system cards included, which the unread dot compares each tab's mark with, and
- * the one line of the newest message a person or duck wrote, which the entry shows (§4, §6).
+ * the one line of the newest message a person or duck wrote, which the entry shows (§4, §6). The
+ * message that line came from is named too, so an edit or a removal can tell whether it is the
+ * message the line describes (§12).
  */
 export const RoomLogLastSchema = z.object({
   at: z.number().int().nonnegative(),
   preview: z.string().min(1).optional(),
+  messageId: z.string().min(1).optional(),
 })
 export type RoomLogLast = z.infer<typeof RoomLogLastSchema>
 

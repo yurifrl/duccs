@@ -10,6 +10,7 @@ import {
   type RoomLogIndexBody,
   type RoomLogLast,
   roomLast,
+  roomLine,
   type RoomLogSegmentHeader,
   SEGMENT_MAX_BYTES,
   SEGMENT_MAX_MESSAGES,
@@ -168,7 +169,9 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       header.count += 1
       header.bytes += byteLength(message)
 
-      await restate(documents, input.roomId, index, segment)
+      // The line the sidebar shows is the newest one a person or duck wrote, so it can be derived
+      // from the line before and the message that just arrived (§6).
+      index.last = summaryAfter(index.last, message)
 
       const writes: DocumentWrite[] = [
         { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
@@ -184,7 +187,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
 
     async update(input) {
       const index = await readIndex(input.roomId)
-      for (const header of index.segments) {
+      for (const header of [...index.segments].reverse()) {
         const segment = await readSegment(documents, header, input.roomId)
         const at = segment.messages.findIndex((message) => message.id === input.messageId)
         if (at < 0) continue
@@ -192,7 +195,11 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         const after = MessageSchema.parse({ ...before, parts: input.parts })
         segment.messages[at] = after
         header.bytes += byteLength(after) - byteLength(before)
-        await restate(documents, input.roomId, index, segment)
+        // The line describes the newest message a person or duck wrote: editing that one rewrites
+        // the line from the message itself, and editing any other leaves the summary alone (§6).
+        if (index.last !== undefined && index.last.messageId === after.id) {
+          index.last = { ...index.last, preview: roomLine(after) }
+        }
         const writes: DocumentWrite[] = [
           { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
           { kind: INDEX_KIND, id: input.roomId, body: index },
@@ -206,7 +213,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
 
     async remove(input) {
       const index = await readIndex(input.roomId)
-      for (const header of index.segments) {
+      for (const header of [...index.segments].reverse()) {
         const segment = await readSegment(documents, header, input.roomId)
         const at = segment.messages.findIndex((message) => message.id === input.messageId)
         if (at < 0) continue
@@ -214,7 +221,10 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         if (gone === undefined) return false
         header.count -= 1
         header.bytes -= byteLength(gone)
-        await restate(documents, input.roomId, index, segment)
+        // Removing the message the line came from, or the newest one, leaves the summary describing
+        // a message the log no longer ends at; only then is the log behind it read again (§6).
+        const ends = index.last?.messageId === gone.id || index.last?.at === gone.at
+        if (ends) await restate(documents, input.roomId, index, segment)
         await documents.commit({
           documents: [
             { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
@@ -253,6 +263,18 @@ async function readSegment(
 }
 
 /**
+ * The index's last line once `message` joins the log (§6): its time is the newest message's, and its
+ * line is the newest one a person or duck wrote, so a card arriving after a line moves the time and
+ * leaves the line where it was.
+ */
+function summaryAfter(before: RoomLogLast | undefined, message: Message): RoomLogLast {
+  if (message.author !== "system") {
+    return { at: message.at, preview: roomLine(message), messageId: message.id }
+  }
+  return before === undefined ? { at: message.at } : { ...before, at: message.at }
+}
+
+/**
  * Rewrites the index's last line from the log's own messages (§6), reading segments newest first
  * and stopping at the first that holds a line, so a room whose tail is all cards costs only the
  * segments it must. `edited` is a segment changed in memory, whose stored body still holds the
@@ -280,21 +302,30 @@ async function restate(
 }
 
 /**
- * Fills the last line of every room index written before it existed (§12). The core does this once
- * as it opens, in a single commit: an index is what every connection holds for every room whether
- * it opened one or not, so the sidebar is whole on the first snapshot instead of repaired by
- * whichever room something happens to read next.
+ * Gives every stored index the last line its sidebar entry needs (§6, §12), once, before the core
+ * answers anyone: an index written by a build that had no line, or whose line did not record the
+ * message it came from. Each room costs only the segments its line needs.
  */
 export async function fillSummaries(documents: DocumentStore): Promise<void> {
   const writes: DocumentWrite[] = []
   for (const stored of await documents.list(INDEX_KIND)) {
     const index = stored.body as RoomLogIndex
-    if (index.last !== undefined || index.segments.length === 0) continue
+    if (!unfilled(index)) continue
     await restate(documents, index.roomId, index)
     if (index.last === undefined) continue
     writes.push({ kind: INDEX_KIND, id: index.roomId, body: index })
   }
   if (writes.length > 0) await documents.commit({ documents: writes })
+}
+
+/**
+ * True when an index carries no line a connection can read whole: one written before the line
+ * existed, or before the line recorded the message it came from (§11, §12).
+ */
+function unfilled(index: RoomLogIndex): boolean {
+  if (index.segments.length === 0) return false
+  const last = index.last
+  return last === undefined || (last.preview !== undefined && last.messageId === undefined)
 }
 
 function byteLength(value: unknown): number {

@@ -382,7 +382,7 @@ describe("core", () => {
       }
     }
     const lastOf = (from: number, roomId: string) =>
-      line(from, roomId)?.last as { at: number; preview?: string } | undefined
+      line(from, roomId)?.last as { at: number; preview?: string; messageId?: string } | undefined
 
     const from = socket.frames.length
     const posted = await core.roomLog.append({
@@ -393,7 +393,7 @@ describe("core", () => {
     await waitFor(() => line(from, roomB.id) !== undefined, "room B's index")
     expect(line(from, roomB.id)).toEqual({
       count: 1,
-      last: { at: posted.at, preview: "the line B shows" },
+      last: { at: posted.at, preview: "the line B shows", messageId: posted.id },
     })
     expect(carried(from, "room-log-segment", roomB.id)).toBeUndefined()
 
@@ -406,7 +406,7 @@ describe("core", () => {
     await waitFor(() => lastOf(from, roomB.id)?.at === card.at, "the card's time")
     expect(line(from, roomB.id)).toEqual({
       count: 2,
-      last: { at: card.at, preview: "the line B shows" },
+      last: { at: card.at, preview: "the line B shows", messageId: posted.id },
     })
 
     // Editing the message the line shows rewrites the line.
@@ -475,7 +475,6 @@ describe("core", () => {
       "the room's snapshot",
     )
 
-
     // Room B's snapshot carries room A's index, and the mark: the two documents the sidebar
     // reads a room it has not opened from (§11).
     const opened = socket.frames.filter((frame) => frame.type === "snapshot")[1]
@@ -485,7 +484,7 @@ describe("core", () => {
         kind: "room-log-index",
         id: roomA.id,
         body: expect.objectContaining({
-          last: { at, preview: "written before the summary" },
+          last: { at, preview: "written before the summary", messageId: "message_1" },
         }),
       }),
     )
