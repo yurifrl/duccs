@@ -1,14 +1,18 @@
 import type { DocumentEnvelope } from "@duck/contracts"
 
 /**
- * The kinds whose body names no room because they belong to none (§11): the app's settings, and
- * each duck's spec, memories and spend. Every connection holds them whatever room it opened.
+ * The kinds whose body names no room because they belong to none (§9, §11): the app's settings,
+ * each duck's spec, memories and spend, and the library's skills, plugins and market catalog.
+ * Every connection holds them whatever room it opened.
  */
 const ROOMLESS_KINDS: Partial<Record<DocumentEnvelope["kind"], true>> = {
   "duck-spec": true,
   "duck-memory": true,
   "duck-budget": true,
   settings: true,
+  skill: true,
+  plugin: true,
+  "market-catalog": true,
 }
 
 /**

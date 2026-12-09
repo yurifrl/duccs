@@ -322,11 +322,11 @@ describe("core", () => {
     await waitFor(() => patched(socketB, switched, "tab"), "room A's tab on B")
 
     /*
-     * A document that names no room and that the shell does not paint for every room stays out of
-     * a room's connection: an installed skill is the library's, and opening room A never made it
-     * A's business (§9, §11).
+     * A document that names no room is the library's, not a room's: a skill or a plugin installed
+     * while a room is open reaches every connection, as it did before rooms scoped the stream
+     * (§9, §11).
      */
-    const beside = { a: socketA.frames.length, b: socketB.frames.length }
+    const library = { a: socketA.frames.length, b: socketB.frames.length }
     await core.documents.write([
       { kind: "duck-memory", id: "memory-beside-skill", body: { duckId: "shared", entries: [] } },
       {
@@ -335,9 +335,10 @@ describe("core", () => {
         body: { name: "beside", description: "", path: "/skills/beside", installedAt: 0 },
       },
     ])
-    await waitFor(() => patched(socketB, beside.b, "duck-memory"), "the memory beside the skill")
-    expect(patched(socketA, beside.a, "skill")).toBe(false)
-    expect(patched(socketB, beside.b, "skill")).toBe(false)
+    await waitFor(() => patched(socketA, library.a, "skill"), "the skill on A")
+    await waitFor(() => patched(socketB, library.b, "skill"), "the skill on B")
+    expect(patched(socketA, library.a, "duck-memory")).toBe(true)
+    expect(patched(socketB, library.b, "duck-memory")).toBe(true)
   })
 
   test("another room's sidebar line arrives as a summary of its log, not its messages", async () => {
