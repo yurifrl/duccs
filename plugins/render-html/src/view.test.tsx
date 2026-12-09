@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { PluginManifestSchema, SURFACE_BRIDGE_CHANNEL, SurfaceSchema } from "@duck/contracts"
+import {
+  pageHost,
+  PluginManifestSchema,
+  SURFACE_BRIDGE_CHANNEL,
+  SurfaceSchema,
+} from "@duck/contracts"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
@@ -29,13 +34,16 @@ describe("the render-html manifest", () => {
 })
 
 describe("the frame a page is drawn in", () => {
-  test("sandsboxes a page on its own origin, so it never shares the app's", () => {
+  test("sandboxes a page on its own origin, so it never shares the app's", () => {
     const frame = pageFrame(PAGES, "room-1", "surf-1", 2)
     const html = renderToStaticMarkup(
       createElement(HtmlFrame, { frame, title: "walk", version: 2 }),
     )
     expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-forms"')
-    expect(html).toContain(`${PAGES}/page/room-1/surf-1/2`)
+    // The page's origin is its own, on the listener's port: never the app's (§6).
+    const { origin } = new URL(frame.url)
+    expect(origin).not.toBe(PAGES)
+    expect(html).toContain(`${origin}/page/room-1/surf-1/2`)
     expect(html).not.toContain('src="http://app.test')
     expect(html).toContain("v2")
   })
@@ -47,7 +55,7 @@ describe("the frame a page is drawn in", () => {
     expect(new URL(frame.url).searchParams.get("nonce")).toBeNull()
 
     const address = new URL(frameAddress(frame))
-    expect(address.origin).toBe(PAGES)
+    expect(address.hostname).toBe(pageHost("page", ["room-1", "surf-1"]))
     expect(address.pathname).toBe("/page/room-1/surf-1/2")
     expect(address.searchParams.get("nonce")).toBe(frame.nonce)
   })
@@ -93,7 +101,9 @@ describe("the frame a surface asks for", () => {
   test("frames a published page at the version it shows", () => {
     const frame = frameOf(surface(), PAGES)
     expect(frame?.kind).toBe("page")
-    expect(frame?.url).toContain(`${PAGES}/page/room-1/surf-1/3`)
+    if (frame === undefined) throw new Error("a page surface is a page frame")
+    expect(new URL(frame.url).hostname).toBe(pageHost("page", ["room-1", "surf-1"]))
+    expect(frame.url).toContain("/page/room-1/surf-1/3")
   })
 
   test("frames a site surface at its own address, under the origin it allows", () => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react"
 
 import {
-  SURFACE_PAGE_PATH,
+  pageUrl,
   SurfaceBridgeMessageSchema,
   SurfaceSchema,
   type DocumentEnvelope,
@@ -172,22 +172,6 @@ export function HtmlFrame({
       />
     </div>
   )
-}
-
-/**
- * The address a published page version is served at (§6), on the origin pages
- * live on: the page reads `surface` and `version` back out of its
- * `location.search` to build an action or a comment.
- */
-export function pageUrl(
-  pagesOrigin: string,
-  roomId: string,
-  surfaceId: string,
-  version: number,
-): string {
-  const path = `${SURFACE_PAGE_PATH}/${encodeURIComponent(roomId)}/${encodeURIComponent(surfaceId)}/${version}`
-  const query = new URLSearchParams({ surface: surfaceId, version: String(version) })
-  return `${pagesOrigin}${path}?${query.toString()}`
 }
 
 /**

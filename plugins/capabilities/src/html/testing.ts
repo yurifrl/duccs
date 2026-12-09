@@ -1,4 +1,6 @@
 import {
+  pageUrl,
+  previewUrl,
   type CoreServices,
   type DocumentWrite,
   type PageServer,
@@ -137,15 +139,17 @@ export function fakePageCore(seed: DocumentWrite[] = []): FakePageCore {
     },
   }
 
+  /** The origin a stub page answers on: absolute, on the port pages live on (§6). */
+  const PAGES_ORIGIN = "http://127.0.0.1:9"
   const pages: PageServer = {
     file: (pluginId, path) => `/plugin/${pluginId}/${path}`,
-    page: (roomId, surfaceId, version) => `/page/${roomId}/${surfaceId}/${version}`,
+    page: (roomId, surfaceId, version) => pageUrl(PAGES_ORIGIN, roomId, surfaceId, version),
     publish(surfaceId, version, files) {
       published.set(`${surfaceId}/v${version}`, files)
     },
     preview(entryId, files) {
       published.set(`preview/${entryId}`, files)
-      return `/page/preview/${entryId}`
+      return previewUrl(PAGES_ORIGIN, entryId)
     },
   }
 
