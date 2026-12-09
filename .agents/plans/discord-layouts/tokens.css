@@ -1,0 +1,67 @@
+/* Discord's visual identity (dark greys, blurple, bold sans, flat rows) on Duck Legion's own screens.
+ * Token names follow packages/ui/src/theme.ts `palette` keys so a chosen variant ports straight over. */
+:root {
+  --color-rail: #1e1f22;        /* palette.railBg */
+  --color-paper-2: #2b2d31;     /* palette.paper2: sidebar */
+  --color-paper: #313338;       /* palette.paper: room */
+  --color-card: #383a40;        /* palette.card: composer, hover */
+  --color-card-2: #404249;      /* selected row */
+  --color-line: #3f4147;        /* palette.line */
+  --color-line-soft: #26272b;
+  --color-line-2: #4e5058;      /* palette.line2: input, switch and dashed-control borders */
+  --color-ink: #f2f3f5;         /* palette.ink */
+  --color-slate: #dbdee1;       /* palette.slate: body text */
+  --color-muted: #b5bac1;       /* palette.muted */
+  --color-faint: #949ba4;       /* palette.faint */
+  --color-accent: #5865f2;      /* palette.accent */
+  --color-accent-hover: #4752c4;/* palette.accentDark */
+  --color-accent-soft: rgba(88, 101, 242, 0.3);
+  --color-accent-text: #c9cdfb;
+  --color-on-accent: #ffffff;
+  --color-accent-line: rgba(88, 101, 242, 0.6);      /* palette.accentLine: switch + pill edges */
+  --color-accent-line-soft: rgba(88, 101, 242, 0.4); /* palette.accentLineSoft */
+  --color-focus: #00a8fc;
+  --color-unread: #f23f43;
+  --color-dot-on: #23a559;      /* palette.dotOn */
+  /* one colour per duck, as theme.ts has (duck, syn, dat, can, wat, arc, edg, htm) */
+  --color-duck: #57d28f;
+  --color-syn: #f0b232;
+  --color-dat: #5cc0f0;
+  --color-can: #c79bf2;
+  --color-wat: #d8c36a;
+  --color-arc: #6ed0c8;
+  --color-edg: #f29bc4;
+  --color-htm: #f2906b;
+  --color-you: #f2f3f5;
+  --color-add: #57d28f;
+  --color-add-bg: rgba(35, 165, 89, 0.15);
+  --color-del: #f58b8d;
+  --color-del-bg: rgba(242, 63, 67, 0.15);
+  --shadow-pop: 0 8px 16px rgba(0, 0, 0, 0.24);
+
+  --font-display: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-body: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Menlo, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --rule-hair: 1px solid var(--color-line-soft);
+  --dur-fast: 120ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

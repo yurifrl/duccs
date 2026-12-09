@@ -6,6 +6,9 @@
  */
 export { Text, View, TextArea } from "tamagui"
 export {
+  media,
+  pageBleed,
+  pageGutter,
   palette,
   paletteCss,
   modes,
@@ -83,7 +86,7 @@ export {
 
 export { Avatar, initials, TINT_COLORS, type Tint } from "./shell/Avatar"
 export { pressable } from "./shell/pressable"
-export { Rail, type RailSection, type Connection } from "./shell/Rail"
+export { Rail, RAIL_BAR_HEIGHT, type RailSection, type Connection } from "./shell/Rail"
 export {
   Sidebar,
   type SidebarRoom,

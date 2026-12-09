@@ -39,6 +39,27 @@ function PanelKicker({ children }: { children: string }) {
   )
 }
 
+/**
+ * How every list in the sidebar lies: down the column, and across when the sidebar is a narrow
+ * band, where it scrolls sideways so a long list still costs one row.
+ */
+const ACROSS = {
+  flexDirection: { default: "column", narrow: "row" },
+  overflowX: { default: "visible", narrow: "auto" },
+  gap: { default: 2, narrow: 6 },
+} as const
+
+/** A note under a heading: explained in the column, dropped in the narrow band. */
+const NOTE = { display: { default: "block", narrow: "none" } } as const
+
+/** Fills the column under the brand; in the narrow band it is as tall as what it holds. */
+const FILL = {
+  flexGrow: 1,
+  flexShrink: { default: 1, narrow: 0 },
+  flexBasis: { default: 0, narrow: "auto" },
+  minHeight: 0,
+} as const
+
 function Chats({
   rooms,
   activeRoomId,
@@ -51,7 +72,7 @@ function Chats({
   onCreateRoom: () => void
 }) {
   return (
-    <View marginTop={18}>
+    <View marginTop={{ default: 18, narrow: 0 }}>
       <View
         flexDirection="row"
         alignItems="center"
@@ -76,7 +97,7 @@ function Chats({
           </Text>
         </View>
       </View>
-      <View role="navigation" aria-label="channels" gap={2}>
+      <View role="navigation" aria-label="channels" {...ACROSS}>
         {rooms.length === 0 ? (
           <Text fontFamily="mono" fontSize={10.5} color={palette.faint} paddingHorizontal={8}>
             no channels yet
@@ -87,7 +108,8 @@ function Chats({
             return (
               <View
                 key={room.id}
-                width="100%"
+                width={{ default: "100%", narrow: 196 }}
+                flexShrink={0}
                 paddingVertical={8}
                 paddingLeft={10}
                 paddingRight={9}
@@ -161,7 +183,7 @@ function Library({
   onToggleDuck: (duckId: string) => void
 }) {
   return (
-    <View flexDirection="column" flex={1} minHeight={0}>
+    <View flexDirection="column" {...FILL}>
       <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={8} paddingHorizontal={8} paddingBottom={6}>
         <PanelKicker>ducks</PanelKicker>
         <View
@@ -180,10 +202,10 @@ function Library({
           </Text>
         </View>
       </View>
-      <Text marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
+      <Text {...NOTE} marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
         Your ducks. A duck that is on joins each new channel; a channel's own ducks are added and removed in the channel. Open a row to edit it.
       </Text>
-      <View role="list" aria-label="your ducks" gap={2}>
+      <View role="list" aria-label="your ducks" {...ACROSS}>
         {ducks
           .filter((duck) => !duck.system)
           .map((duck) => (
@@ -204,13 +226,13 @@ function Library({
       </View>
       {ducks.some((duck) => duck.system) ? (
         <>
-          <View paddingHorizontal={8} paddingTop={18} paddingBottom={6}>
+          <View paddingHorizontal={8} paddingTop={{ default: 18, narrow: 10 }} paddingBottom={6}>
             <PanelKicker>system</PanelKicker>
           </View>
-          <Text marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
+          <Text {...NOTE} marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
             Part of the app. Always on and in every channel.
           </Text>
-          <View role="list" aria-label="system ducks" gap={2}>
+          <View role="list" aria-label="system ducks" {...ACROSS}>
             {ducks
               .filter((duck) => duck.system)
               .map((duck) => (
@@ -238,14 +260,14 @@ function Market({
   onKind: (kind: MarketListKind) => void
 }) {
   return (
-    <View flexDirection="column" flex={1} minHeight={0}>
+    <View flexDirection="column" {...FILL}>
       <View paddingHorizontal={8} paddingBottom={6}>
         <PanelKicker>marketplace</PanelKicker>
       </View>
-      <Text marginHorizontal={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
+      <Text {...NOTE} marginHorizontal={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
         Ducks and skills publish from a marketplace source; entries install into this project.
       </Text>
-      <View role="group" aria-label="what the marketplace lists" flexDirection="column" gap={1} marginTop={16}>
+      <View role="group" aria-label="what the marketplace lists" {...ACROSS} gap={{ default: 1, narrow: 6 }} marginTop={{ default: 16, narrow: 2 }}>
         {MARKET_LIST_KINDS.map((next) => {
           const on = next === kind
           const label = next === "duck" ? "ducks" : "skills"
@@ -256,6 +278,7 @@ function Market({
               flexDirection="row"
               alignItems="center"
               gap={8}
+              minWidth={{ default: 0, narrow: 120 }}
               paddingVertical={5}
               paddingHorizontal={8}
               borderRadius={8}
@@ -309,17 +332,21 @@ export function Sidebar({
       role="complementary"
       aria-label="library"
       flexDirection="column"
-      borderRightWidth={1}
+      // Narrow, the column is a band under the rail holding only the section's list: the rail
+      // already carries the mark and the connection light, and a section with no list has no band.
+      display={{ default: "flex", narrow: section === "settings" ? "none" : "flex" }}
+      borderRightWidth={{ default: 1, narrow: 0 }}
+      borderBottomWidth={{ default: 0, narrow: 1 }}
       borderColor={palette.line}
       backgroundColor={palette.paper2}
-      paddingTop={18}
+      paddingTop={{ default: 18, narrow: 14 }}
       paddingBottom={14}
-      paddingHorizontal={14}
-      minHeight="100vh"
-      width={244}
+      paddingHorizontal={{ default: 14, narrow: 12 }}
+      minHeight={{ default: "100vh", narrow: 0 }}
+      width={{ default: 244, narrow: "100%" }}
       flexShrink={0}
     >
-      <View paddingHorizontal={8} paddingTop={2} paddingBottom={14}>
+      <View display={{ default: "flex", narrow: "none" }} paddingHorizontal={8} paddingTop={2} paddingBottom={14}>
         <View flexDirection="row" alignItems="baseline" aria-label="duck">
           <Text fontFamily="sans" fontSize={27} lineHeight="27px" fontWeight="700" letterSpacing={-0.27} color={palette.ink}>
             duck
@@ -330,7 +357,7 @@ export function Sidebar({
         </View>
       </View>
 
-      <View flexDirection="column" flex={1} minHeight={0}>
+      <View flexDirection="column" {...FILL}>
         {section === "channels" ? (
           <Chats
             rooms={rooms}
@@ -344,6 +371,7 @@ export function Sidebar({
           <Market kind={marketKind} counts={marketCounts} onKind={onMarketKind} />
         ) : undefined}
         <View
+          display={{ default: "flex", narrow: "none" }}
           flexDirection="row"
           alignItems="center"
           gap={7}

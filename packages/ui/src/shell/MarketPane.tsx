@@ -220,7 +220,7 @@ function Rows({ label, children }: { label: string; children: ReactNode }) {
       role="list"
       aria-label={label}
       display="grid"
-      gridTemplateColumns="repeat(2, minmax(0, 1fr))"
+      gridTemplateColumns={{ default: "repeat(2, minmax(0, 1fr))", narrow: "minmax(0, 1fr)" }}
       columnGap={24}
       borderTopWidth={1}
       borderTopColor={palette.line}
@@ -375,7 +375,12 @@ export function MarketPane({
   return (
     <View flexDirection="column" maxWidth={940} width="100%" paddingBottom={80}>
       <View borderBottomWidth={1} borderBottomColor={palette.line} paddingBottom={16}>
-        <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={16}>
+        <View
+          flexDirection={{ default: "row", phone: "column" }}
+          alignItems={{ default: "center", phone: "flex-start" }}
+          justifyContent="space-between"
+          gap={{ default: 16, phone: 12 }}
+        >
           <Text
             role="heading"
             aria-level={1}
@@ -508,7 +513,7 @@ export function MarketPane({
       {featured.length === 0 ? null : (
         <>
           <SectionHead title="featured" note="picked for you" />
-          <View display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" gap={12} role="list" aria-label="featured">
+          <View display="grid" gridTemplateColumns={{ default: "repeat(3, minmax(0, 1fr))", narrow: "repeat(2, minmax(0, 1fr))", phone: "minmax(0, 1fr)" }} gap={12} role="list" aria-label="featured">
             {featured.map((entry) => (
               <View
                 key={entry.id}

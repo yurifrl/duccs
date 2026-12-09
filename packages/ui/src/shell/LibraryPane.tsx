@@ -162,7 +162,7 @@ export function LibraryPane({ skills, plugins, busy, onCreateSkill }: LibraryPan
         library
       </Text>
       <Text {...NOTE} marginHorizontal={8} marginBottom={8}>
-        What your ducks can be taught and what the app is extended with. Ducks are in the list on the left.
+        What your ducks can be taught and what the app is extended with. Ducks are in their own list, under “ducks”.
       </Text>
 
       <Section

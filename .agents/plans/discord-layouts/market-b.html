@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duck. · marketplace</title>
+<link rel="stylesheet" href="./kit.css">
+<style>
+/* market · variant B: tabs and search in one bar */
+.shell {
+  display: grid;
+  grid-template-columns: 48px 244px minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0 var(--space-md);
+  background: var(--color-rail);
+}
+.rail .spacer { flex: 1; }
+.rail-btn.logo {
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.rail-live {
+  width: 32px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+.rail-live i {
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-dot-on);
+  opacity: 0.18;
+}
+.rail-live i::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-dot-on);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-dot-on);
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--space-sm);
+  background: var(--color-paper-2);
+  overflow: hidden;
+}
+.side-head {
+  padding: var(--space-lg) var(--space-sm) 0;
+}
+.side-sub {
+  margin-top: var(--space-2xs);
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+}
+.side-label,
+.market-head {
+  display: flex;
+  align-items: center;
+}
+/* the real screen's labels are uppercase mono, not the kit's display face */
+.label {
+  font-family: var(--font-mono);
+  letter-spacing: 0.12em;
+}
+.side-label .label {
+  flex: 1;
+}
+.side-note {
+  margin: 0 var(--space-sm);
+  color: var(--color-faint);
+  font-size: var(--text-xs);
+}
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-sm) var(--space-lg);
+  color: var(--color-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.market {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-lg) var(--space-xl);
+  gap: var(--space-md);
+}
+.market-head .label {
+  padding: 0 var(--space-sm);
+}
+.source {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
+}
+.field {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.field::placeholder {
+  color: var(--color-faint);
+}
+.verb {
+  flex: none;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.verb:hover:not(:disabled) {
+  background: var(--color-card);
+  color: var(--color-ink);
+}
+.verb:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* the line: two kind tabs at the left, the search field at the right */
+.kindbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 0 var(--space-sm);
+}
+.kinds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-weight: 600;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.kind:hover {
+  background: var(--color-card);
+  color: var(--color-slate);
+}
+.kind.is-on {
+  background: var(--color-card-2);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+.kind .count {
+  color: var(--color-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.kindbar .search {
+  flex: 1;
+  min-width: 0;
+}
+.empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--color-faint);
+  font-size: var(--text-sm);
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail" aria-label="sections">
+    <button class="rail-btn logo" type="button">d</button>
+    <button class="rail-btn" type="button" aria-label="channels">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 5.2A2.2 2.2 0 0 1 5.7 3h8.6a2.2 2.2 0 0 1 2.2 2.2v6.1a2.2 2.2 0 0 1-2.2 2.2H9l-3.4 2.6v-2.6h-.1a2.2 2.2 0 0 1-2-2.2z"/>
+        <path d="M6.4 7.2h7.2M6.4 10h4.6"/>
+      </svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="library of ducks">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 5.2A1.7 1.7 0 0 1 5.7 3.5h4.8v13H5.7A1.7 1.7 0 0 1 4 14.8z"/>
+        <path d="M10.5 3.5h3.8A1.7 1.7 0 0 1 16 5.2v9.6a1.7 1.7 0 0 1-1.7 1.7h-3.8"/>
+      </svg>
+    </button>
+    <button class="rail-btn is-on" type="button" aria-label="marketplace" aria-current="page">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4.4 7h11.2l-1 8.2a1.6 1.6 0 0 1-1.6 1.4H7a1.6 1.6 0 0 1-1.6-1.4z"/>
+        <path d="M7.4 7V5.6a2.6 2.6 0 0 1 5.2 0V7"/>
+      </svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="settings">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7"/>
+        <path d="M10.5 6.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5.5 13.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0"/>
+      </svg>
+    </button>
+    <span class="spacer"></span>
+    <div class="rail-live"><i></i></div>
+  </nav>
+
+  <aside class="sidebar" aria-label="library">
+    <div class="side-head">
+      <h1>duck.</h1>
+    </div>
+    <div class="side-label">
+      <span class="label">marketplace</span>
+    </div>
+    <p class="side-note">Ducks and skills publish from a marketplace source; entries install into this project.</p>
+    <div class="side-foot">
+      <span class="dot" aria-hidden="true"></span>
+      <span>local · .rubber-duck</span>
+    </div>
+  </aside>
+
+  <main class="market">
+    <header class="market-head">
+      <p class="label">marketplace</p>
+    </header>
+
+    <div class="source">
+      <input class="field" type="text" placeholder="owner/repo or a source url" aria-label="owner/repo or a source url">
+      <button class="verb" type="button" disabled>inspect</button>
+    </div>
+
+    <div class="kindbar">
+      <div class="kinds" role="tablist" aria-label="kinds">
+        <button class="kind is-on" type="button" role="tab" aria-selected="true">
+          ducks
+          <span class="count">0</span>
+        </button>
+        <button class="kind" type="button" role="tab" aria-selected="false">
+          skills
+          <span class="count">0</span>
+        </button>
+      </div>
+      <input class="field search" type="text" placeholder="search ducks" aria-label="search the marketplace">
+    </div>
+
+    <p class="empty">nothing in this catalog yet</p>
+  </main>
+</div>
+</body>
+</html>

@@ -60,9 +60,11 @@ import {
   Message as MessageRow,
   PageHero,
   PluginTab,
+  pageGutter,
   palette,
   ProvidersPane,
   Rail,
+  RAIL_BAR_HEIGHT,
   type RailSection,
   type RequestFn,
   RoomHeader,
@@ -1029,7 +1031,10 @@ export function App() {
 
   return (
     <View
-      display="grid"
+      // Narrow, the columns stack: the rail, the section's list, then the page, which grows to
+      // fill the screen and scrolls with the window.
+      display={{ default: "grid", narrow: "flex" }}
+      flexDirection="column"
       gridTemplateColumns={
         threadOpen
           ? `48px 244px minmax(0,1fr) ${THREAD_PANEL_WIDTH}px`
@@ -1058,12 +1063,13 @@ export function App() {
       <View
         flexDirection="column"
         minWidth={0}
-        height="100vh"
-        overflowY="auto"
-        overflowX="hidden"
+        flexGrow={1}
+        height={{ default: "100vh", narrow: "auto" }}
+        overflowY={{ default: "auto", narrow: "visible" }}
+        overflowX={{ default: "hidden", narrow: "visible" }}
         paddingTop={PAGE_TOP}
         paddingBottom={0}
-        paddingHorizontal={30}
+        paddingHorizontal={pageGutter}
       >
         {/* One notice for every screen: settings and the library set it too, so it cannot live in
             the room branch alone (§F18). */}
@@ -1155,10 +1161,33 @@ export function App() {
             }
           />
         ) : (
-          <View flexDirection="row" alignItems="flex-start" gap={26} flexGrow={1} flexShrink={0} marginTop={-PAGE_TOP}>
-            <View flexDirection="column" flex={1} minWidth={0} minHeight="100%">
-              {/* The channel's name and its tabs stay in view while the log scrolls under them. */}
-              <View position="sticky" top={-PAGE_TOP} zIndex={2} backgroundColor={palette.paper} paddingTop={PAGE_TOP}>
+          <View
+            flexDirection={{ default: "row", narrow: "column" }}
+            alignItems={{ default: "flex-start", narrow: "stretch" }}
+            gap={{ default: 26, narrow: 0 }}
+            flexGrow={1}
+            flexShrink={0}
+            marginTop={-PAGE_TOP}
+          >
+            {/* Beside the roster it takes the width that is left; stacked under it, it is as tall as
+                its log, so the window has the whole page to scroll. */}
+            <View
+              flexDirection="column"
+              flexGrow={1}
+              flexShrink={1}
+              flexBasis={{ default: 0, narrow: "auto" }}
+              minWidth={0}
+              minHeight="100%"
+            >
+              {/* The channel's name and its tabs stay in view while the log scrolls under them;
+                  narrow, the window scrolls and the rail's bar is above them. */}
+              <View
+                position="sticky"
+                top={{ default: -PAGE_TOP, narrow: RAIL_BAR_HEIGHT - PAGE_TOP }}
+                zIndex={2}
+                backgroundColor={palette.paper}
+                paddingTop={PAGE_TOP}
+              >
               <RoomHeader name={room.name} />
 
               <TabStrip

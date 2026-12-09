@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duck. · #one-pass · files — variant C</title>
+<link rel="stylesheet" href="./kit.css">
+<style>
+/* files · variant C: the page splits into two columns — heading, watched-files list and
+   the add-a-file field on the left; the duck card, generated line and closing paragraph
+   on the right.
+
+   Shell, type and spacing are traced from the running app at 1440x900 (rail 48,
+   sidebar 244, content 844, ducks column 218). Colours come from tokens.css;
+   duck tints come from kit's [data-duck] rules. Kit parts reused as-is:
+   .rail-btn (+ .is-on), .scroll. Everything else here is layout + the type sizes
+   the app uses, so the screen reads like the app, not like the chat mockups. */
+
+/* ---------- shell ---------- */
+button { text-align: left; }
+/* the app's body copy is the system UI stack; its display face and mono come from kit */
+body { font-family: ui-sans-serif, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+.shell { display: grid; grid-template-columns: 48px 244px minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+
+/* rail */
+.rail { display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); padding: 8px 0 12px; background: var(--color-rail); }
+.rail-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-lg); color: var(--color-muted); background: var(--color-paper); }
+.rail-btn.is-on { border-radius: var(--radius-md); color: var(--color-on-accent); background: var(--color-accent); }
+.rail-btn.logo { font-family: var(--font-display); font-size: 16px; font-weight: 700; line-height: 16px; color: var(--color-ink); }
+.rail .spacer { flex: 1; }
+.rail-live { width: 32px; height: 26px; display: grid; place-items: center; }
+.rail-live i { width: 12px; height: 12px; display: grid; place-items: center; border-radius: 50%; background: var(--color-dot-on); opacity: 0.18; }
+.rail-live i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--color-dot-on); }
+
+/* sidebar */
+.sidebar { display: flex; flex-direction: column; min-height: 0; padding: 18px 14px 14px; background: var(--color-paper-2); border-right: 1px solid var(--color-line); }
+.brand { padding: 2px 8px 14px; }
+.brand .wordmark { display: flex; align-items: baseline; font-family: var(--font-display); font-size: 27px; font-weight: 700; line-height: 27px; color: var(--color-ink); }
+.brand .wordmark b { font-weight: 700; letter-spacing: -0.27px; }
+.brand .wordmark i { font-style: normal; color: var(--color-accent); }
+.sections { flex: 1; min-height: 0; }
+.sect-head { margin-top: 18px; display: flex; align-items: center; justify-content: space-between; height: 22px; padding: 0 8px; }
+.sect-head .cap { font-family: var(--font-display); font-size: 9.5px; font-weight: 700; line-height: 14.7px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--color-faint); }
+.plus { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--color-line-2); border-radius: 6px; background: var(--color-card); font-family: var(--font-mono); font-size: 13px; font-weight: 600; line-height: 15px; color: var(--color-faint); }
+.chan-list { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.chan-row { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px 8px 10px; border-radius: 8px; }
+.chan-row.is-on { background: var(--color-card); }
+.chan-row .line { display: flex; align-items: center; gap: 6px; }
+.chan-row .hash { flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 400; line-height: 16px; color: var(--color-faint); }
+.chan-row .title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 19.4px; letter-spacing: 0.1px; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chan-row .count { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--color-card); font-family: var(--font-mono); font-size: 9.5px; font-weight: 500; line-height: 12px; color: var(--color-faint); }
+.chan-row .unread { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--color-accent); }
+.chan-row .sub { margin-left: 17px; font-size: 10.5px; line-height: 16.3px; color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { margin-top: auto; display: flex; align-items: center; gap: 7px; padding: 14px 8px 2px; }
+.who i { width: 5px; height: 5px; border-radius: 50%; background: var(--color-accent); }
+.who span { font-family: var(--font-mono); font-size: 9.5px; font-weight: 500; line-height: 13px; letter-spacing: 0.38px; color: var(--color-faint); }
+
+/* main column: channel header, tabs, page */
+.stage { display: flex; flex-direction: column; min-height: 0; padding: 22px 30px 0; background: var(--color-paper); }
+.cols { display: flex; align-items: flex-start; gap: 26px; flex: 1; min-height: 0; }
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+
+.eyebrow { font-family: var(--font-mono); font-size: 9.5px; font-weight: 500; line-height: 12.4px; letter-spacing: 1.14px; text-transform: uppercase; color: var(--color-faint); }
+.eyebrow b { font-weight: 500; color: var(--color-muted); }
+.chan-title { display: flex; align-items: baseline; gap: 1px; margin-top: 5px; font-family: var(--font-display); font-size: 27px; font-weight: 700; line-height: 29.7px; letter-spacing: -0.27px; }
+.chan-title .hash { color: var(--color-faint); }
+.chan-title .name { color: var(--color-ink); }
+
+.tabs { display: flex; align-items: center; gap: 22px; margin-top: 20px; border-bottom: 1px solid var(--color-line); }
+.tab { position: relative; display: flex; align-items: center; gap: 8px; padding: 2px 10px 10px 2px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; line-height: 10.5px; letter-spacing: 1.37px; text-transform: uppercase; color: var(--color-faint); }
+.tab.first { padding-right: 2px; }
+.tab.is-on { color: var(--color-ink); }
+.tab .n { padding: 2px 5px; border-radius: var(--radius-sm); background: var(--color-card); font-size: 9px; font-weight: 500; line-height: 9px; letter-spacing: 0; text-transform: none; color: var(--color-faint); }
+.tab .dot { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--color-card-2); font-size: 7.5px; font-weight: 600; line-height: 8px; letter-spacing: 0.2px; text-transform: none; color: var(--duck, var(--color-faint)); }
+
+.page { flex: 1; min-height: 0; padding: 24px 0 64px; }
+
+/* ---------- the page pieces (shared by every arrangement) ---------- */
+.hero { padding: 12px 14px 11px; border: 1px dashed var(--color-line); border-radius: 9px; background: var(--color-paper-2); }
+.htop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 9px; }
+.hava { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--color-line); border-radius: 50%; background: var(--color-card-2); background-clip: padding-box; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; line-height: 10px; letter-spacing: 0.2px; color: var(--duck, var(--color-ink)); }
+.hname { display: flex; flex-direction: column; gap: 2px; }
+.hname b { font-family: var(--font-mono); font-size: 11px; font-weight: 600; line-height: 13.8px; letter-spacing: 0.22px; color: var(--color-ink); }
+.hname span { font-family: var(--font-mono); font-size: 8px; font-weight: 500; line-height: 11.2px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--color-faint); }
+.hchip { padding: 3px 5px; border: 1px dashed var(--color-line); border-radius: var(--radius-sm); background: var(--color-card); font-family: var(--font-mono); font-size: 7.5px; font-weight: 600; line-height: 7.5px; letter-spacing: 0.9px; text-transform: uppercase; color: var(--color-ink); }
+.fold { margin-left: auto; padding: 4px 6px; border: 1px solid var(--color-line-2); border-radius: 5px; background: var(--color-card); font-family: var(--font-mono); font-size: 8.5px; font-weight: 600; line-height: 8.5px; letter-spacing: 0.68px; text-transform: uppercase; color: var(--color-faint); }
+.hmeta { display: flex; align-items: flex-start; gap: 22px; margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--color-line); }
+.hpair { display: flex; flex-direction: column; gap: 4px; }
+.hpair dt { font-family: var(--font-mono); font-size: 7.5px; font-weight: 600; line-height: 7.5px; letter-spacing: 0.83px; text-transform: uppercase; color: var(--color-faint); }
+.hpair dd { margin: 0; font-family: var(--font-mono); font-size: 10px; font-weight: 500; line-height: 12px; letter-spacing: 0.3px; color: var(--color-muted); }
+
+.gen { margin-top: 9px; white-space: pre-wrap; font-family: var(--font-mono); font-size: 8.5px; font-weight: 500; line-height: 19px; letter-spacing: 0.51px; text-transform: uppercase; color: var(--color-muted); }
+.gen b { display: inline-block; padding: 2px 5px; border: 1px dashed var(--color-line); border-radius: var(--radius-sm); background: var(--color-card); font-weight: 600; line-height: 10px; color: var(--color-ink); }
+
+.phead .eyebrow { line-height: 12.3px; letter-spacing: 1.33px; font-weight: 600; }
+.phead h1 { margin: 9px 0 0; max-width: 376px; font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 30.2px; letter-spacing: -0.39px; color: var(--color-ink); }
+.phead .deck { margin: 9px 0 0; max-width: 431px; font-size: 12.5px; line-height: 20px; color: var(--color-muted); }
+.phead code { padding: 0 4px; border-radius: var(--radius-sm); background: var(--color-paper-2); font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; line-height: 14px; color: var(--color-ink); }
+
+.flabel { margin-top: 22px; font-family: var(--font-mono); font-size: 8.5px; font-weight: 600; line-height: 12.8px; letter-spacing: 1.11px; text-transform: uppercase; color: var(--color-faint); }
+.listbox { margin-top: 8px; border-top: 1px solid var(--color-line); }
+.frow { display: flex; align-items: center; gap: 16px; padding: 11px 2px; border-bottom: 1px solid var(--color-line); }
+.frow .path { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2.9px; }
+.frow .path b { font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; line-height: 16.3px; color: var(--color-ink); }
+.frow .path span { font-family: var(--font-mono); font-size: 9.5px; font-weight: 500; line-height: 11.4px; letter-spacing: 0.38px; color: var(--color-faint); }
+.pill { padding: 4px 8px; border: 1px solid var(--color-accent-line-soft); border-radius: var(--radius-pill); background: var(--color-accent-soft); font-family: var(--font-mono); font-size: 8.5px; font-weight: 600; line-height: 8.5px; letter-spacing: 0.85px; text-transform: uppercase; color: var(--color-accent-text); }
+.watched { min-width: 44px; font-family: var(--font-mono); font-size: 9px; font-weight: 500; line-height: 9px; color: var(--color-faint); }
+.switch { position: relative; flex: none; width: 30px; height: 16px; border: 1px solid var(--color-accent-line); border-radius: 10px; background: var(--color-accent-soft); }
+.switch i { position: absolute; top: 1px; left: 14px; width: 12px; height: 12px; border: 1px solid var(--color-line-2); border-radius: 6px; background: var(--color-ink); }
+
+.addfile { margin-top: 14px; }
+.addfile .cap { display: block; font-family: var(--font-mono); font-size: 8.5px; font-weight: 500; line-height: 12.8px; letter-spacing: 0.3px; color: var(--color-faint); }
+.addfile input { display: block; width: 100%; margin-top: 6px; height: 30px; padding: 6px 9px; border: 1px solid var(--color-line-2); border-radius: 7px; background: var(--color-rail); font-family: var(--font-mono); font-size: 11.5px; font-weight: 400; line-height: 17px; color: var(--color-ink); }
+.addfile input::placeholder { color: var(--color-faint); }
+
+.closing { margin-top: 16px; max-width: 467px; font-size: 12px; line-height: 19.2px; color: var(--color-faint); }
+.closing code { font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--color-accent-text); }
+
+/* ducks column */
+.ducks { flex: none; width: 218px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 4px 0 20px 16px; border-left: 1px solid var(--color-line); }
+.ducks .head { display: flex; align-items: baseline; justify-content: space-between; }
+.ducks .head .cap { font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; line-height: 14.7px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--color-faint); }
+.ducks .head .n { font-family: var(--font-mono); font-size: 9.5px; font-weight: 400; line-height: 12px; color: var(--color-faint); }
+.duck-list { display: flex; flex-direction: column; gap: 1px; }
+.duck-row { display: flex; align-items: center; gap: 6px; margin: 0 -5px; padding: 4px 5px; border-radius: 7px; }
+.duck-row .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+.duckava { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--color-card-2); font-family: var(--font-mono); font-size: 9px; font-weight: 600; line-height: 9px; letter-spacing: 0.2px; color: var(--duck, var(--color-ink)); }
+.duck-row .who2 { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.duck-row .who2 b { font-size: 11.5px; font-weight: 600; line-height: 15px; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duck-row .who2 span { font-size: 10px; font-weight: 400; line-height: 13px; color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.duck-row .x { padding: 0 3px; font-family: var(--font-mono); font-size: 12px; font-weight: 600; line-height: 14px; color: var(--color-faint); }
+.addduck { align-self: flex-start; padding: 4px 9px; border: 1px dashed var(--color-line-2); border-radius: 7px; font-family: var(--font-mono); font-size: 10px; font-weight: 600; line-height: 14px; color: var(--color-muted); }
+.always { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.always .cap { font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; line-height: 14.7px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--color-faint); }
+
+/* ---------- arrangement C ----------
+   two columns between the tabs and the ducks column:
+   left  = heading with its paragraph, watched-files list, add a file
+   right = duck card, generated line, closing paragraph */
+.page { display: grid; grid-template-columns: minmax(0, 1fr) 296px; column-gap: 26px; align-content: start; }
+.c-main, .c-side { display: flex; flex-direction: column; min-width: 0; }
+.c-main > *:first-child, .c-side > *:first-child { margin-top: 0; }
+.c-side .hero { padding: 12px 12px 11px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail">
+    <button class="rail-btn logo" type="button" aria-label="duck legion">d</button>
+    <button class="rail-btn is-on" type="button" aria-label="channels">
+      <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.2A2.2 2.2 0 0 1 5.7 3h8.6a2.2 2.2 0 0 1 2.2 2.2v6.1a2.2 2.2 0 0 1-2.2 2.2H9l-3.4 2.6v-2.6h-.1a2.2 2.2 0 0 1-2-2.2z"></path><path d="M6.4 7.2h7.2M6.4 10h4.6"></path></svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="library of ducks">
+      <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.2A1.7 1.7 0 0 1 5.7 3.5h4.8v13H5.7A1.7 1.7 0 0 1 4 14.8z"></path><path d="M10.5 3.5h3.8A1.7 1.7 0 0 1 16 5.2v9.6a1.7 1.7 0 0 1-1.7 1.7h-3.8"></path></svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="marketplace">
+      <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.4 8h11.2l-1 8.2a1.6 1.6 0 0 1-1.6 1.4H7a1.6 1.6 0 0 1-1.6-1.4z"></path><path d="M7.4 8V5.6a2.6 2.6 0 0 1 5.2 0V8"></path></svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="settings">
+      <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7"></path><path d="M10.5 6.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5.5 13.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0"></path></svg>
+    </button>
+    <span class="spacer"></span>
+    <div class="rail-live"><i></i></div>
+  </nav>
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="wordmark"><b>duck</b><i>.</i></div>
+    </div>
+    <div class="sections">
+      <div class="sect-head">
+        <span class="cap">channels</span>
+        <button class="plus" type="button" aria-label="create a channel">+</button>
+      </div>
+      <div class="chan-list">
+        <button class="chan-row is-on" type="button">
+          <span class="line"><span class="hash">#</span><span class="title">one-pass</span><span class="count">11</span></span>
+          <span class="sub">Fair. I'll keep it to what you carry.</span>
+        </button>
+        <button class="chan-row" type="button">
+          <span class="line"><span class="hash">#</span><span class="title">messages-catalog</span><span class="unread"></span><span class="count">21</span></span>
+          <span class="sub">mermaid</span>
+        </button>
+      </div>
+    </div>
+    <div class="who"><i></i><span>local · .rubber-duck</span></div>
+  </aside>
+
+  <main class="stage">
+    <div class="cols">
+      <div class="content">
+        <p class="eyebrow">channel · <b>rubber-duck</b></p>
+        <div class="chan-title"><span class="hash">#</span><span class="name">one-pass</span></div>
+        <div class="tabs">
+          <button class="tab first" type="button">chat<span class="n">11</span></button>
+          <button class="tab" type="button">walkthrough<span class="dot" data-duck="can">cd</span></button>
+          <button class="tab is-on" type="button">files<span class="n">2</span><span class="dot" data-duck="duck">fw</span></button>
+          <button class="tab" type="button">notes<span class="dot" data-duck="can">ed</span></button>
+          <button class="tab" type="button">sketch<span class="dot" data-duck="edg">hd</span></button>
+        </div>
+
+        <div class="page scroll">
+          <div class="c-main">
+            <div class="phead">
+              <p class="eyebrow"><span>files</span><span>· # </span><span>one-pass</span></p>
+              <h1>What this room is allowed to read.</h1>
+              <p class="deck">The watcher publishes this list and nothing else. Edits are picked up automatically; <code>/files</code> in the composer edits the list without leaving the chat.</p>
+            </div>
+
+            <p class="flabel">watching · 2</p>
+            <div class="listbox">
+              <div class="frow">
+                <span class="path"><b>main.go</b><span>./</span></span>
+                <span class="pill">watching</span>
+                <span class="watched">watched</span>
+                <span class="switch" role="switch" aria-checked="true" aria-label="stop watching main.go"><i></i></span>
+              </div>
+              <div class="frow">
+                <span class="path"><b>notes/loop.md</b><span>notes</span></span>
+                <span class="pill">watching</span>
+                <span class="watched">watched</span>
+                <span class="switch" role="switch" aria-checked="true" aria-label="stop watching notes/loop.md"><i></i></span>
+              </div>
+            </div>
+
+            <div class="addfile">
+              <span class="cap">add a file</span>
+              <input type="text" placeholder="path or fragment">
+            </div>
+          </div>
+
+          <div class="c-side">
+            <section class="hero">
+              <div class="htop">
+                <span class="hava" data-duck="wat" aria-hidden="true">fw</span>
+                <div class="hname"><b>File Watcher Duck</b><span>files<span> · blind</span></span></div>
+                <span class="hchip">meta</span>
+                <button class="fold" type="button">fold −</button>
+              </div>
+              <dl class="hmeta">
+                <div class="hpair"><dt>watching</dt><dd>2 files</dd></div>
+                <div class="hpair"><dt>room</dt><dd>#one-pass</dd></div>
+              </dl>
+            </section>
+
+            <p class="gen"><b>generated</b>  everything below this line is written by File Watcher Duck on every pass — hand edits are overwritten</p>
+
+            <p class="closing">Every tab in this strip is some duck's output: the Canvas Duck writes the diagram page, the File Watcher Duck writes this list for #one-pass. <code>/files</code> edits it; the duck republishes.</p>
+          </div>
+        </div>
+      </div>
+
+      <aside class="ducks">
+        <div class="head"><span class="cap">ducks here</span><span class="n">7</span></div>
+        <div class="duck-list">
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="duck" aria-hidden="true">d</span><span class="who2"><b>duck</b><span>pair programmer</span></span></span><span class="x" aria-hidden="true">×</span></button>
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="syn" aria-hidden="true">sh</span><span class="who2"><b>Syntax Helper Duck</b><span>syntax helper</span></span></span><span class="x" aria-hidden="true">×</span></button>
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="dat" aria-hidden="true">ds</span><span class="who2"><b>Data Structure Duck</b><span>data structures</span></span></span><span class="x" aria-hidden="true">×</span></button>
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="can" aria-hidden="true">cd</span><span class="who2"><b>Canvas Duck</b><span>canvas keeper</span></span></span><span class="x" aria-hidden="true">×</span></button>
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="dat" aria-hidden="true">dd</span><span class="who2"><b>Docs Duck</b><span>documentation</span></span></span><span class="x" aria-hidden="true">×</span></button>
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="can" aria-hidden="true">ed</span><span class="who2"><b>Explainer Duck</b><span>markdown explainer</span></span></span><span class="x" aria-hidden="true">×</span></button>
+          <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="edg" aria-hidden="true">hd</span><span class="who2"><b>HTML Duck</b><span>html page</span></span></span><span class="x" aria-hidden="true">×</span></button>
+        </div>
+        <button class="addduck" type="button">+ add duck</button>
+        <div class="always">
+          <span class="cap">always here</span>
+          <div class="duck-list">
+            <button class="duck-row" type="button"><span class="grow"><span class="duckava" data-duck="duck" aria-hidden="true">fw</span><span class="who2"><b>File Watcher Duck</b><span>watcher</span></span></span></button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+</body>
+</html>

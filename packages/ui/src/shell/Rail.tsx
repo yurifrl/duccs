@@ -56,7 +56,13 @@ const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
   },
 ]
 
-/** The icon rail: the app's three sections and the one connection light. */
+/** How tall the rail is when it lies along the top; what sticks under it stops this far down. */
+export const RAIL_BAR_HEIGHT = 56
+
+/**
+ * The icon rail: the app's sections and the one connection light. A column down the left edge,
+ * and a bar along the top when the screen is narrow.
+ */
 export function Rail({
   section,
   connection,
@@ -70,17 +76,18 @@ export function Rail({
     <View
       role="navigation"
       aria-label="sections"
+      flexDirection={{ default: "column", narrow: "row" }}
       alignItems="center"
       backgroundColor={palette.railBg}
       color={palette.railInk}
       gap={8}
       paddingTop={8}
-      paddingBottom={12}
-      width={48}
-      paddingHorizontal={0}
+      paddingBottom={{ default: 12, narrow: 8 }}
+      width={{ default: 48, narrow: "100%" }}
+      paddingHorizontal={{ default: 0, narrow: 12 }}
       position="sticky"
       top={0}
-      height="100vh"
+      height={{ default: "100vh", narrow: RAIL_BAR_HEIGHT }}
       zIndex={20}
       flexShrink={0}
     >
@@ -91,7 +98,8 @@ export function Rail({
         height={40}
         borderRadius={16}
         backgroundColor={palette.railLogo}
-        marginBottom={8}
+        marginBottom={{ default: 8, narrow: 0 }}
+        marginRight={{ default: 0, narrow: 6 }}
         aria-hidden
       >
         <Text
