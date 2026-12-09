@@ -3,9 +3,11 @@ import { PAGES_ORIGIN_PARAM, WIRE_SOCKET_PATH, WIRE_TOKEN_PARAM } from "@duck/co
 /** What the page's own URL says about reaching the core (§11). */
 export interface Launch {
   socketUrl: string
-  token: string
-  /** Where published pages are served from (§6): a look at the mock has no pages of its own. */
-  pagesOrigin: string
+  /**
+   * The pages listener's address (§6): left out when the URL names none, and then
+   * no page can be framed.
+   */
+  pagesOrigin?: string
   mock: boolean
 }
 
@@ -22,7 +24,7 @@ export function readLaunch(href: string): Launch {
   return {
     socketUrl: `${protocol}//${url.host}${WIRE_SOCKET_PATH}`,
     token,
-    pagesOrigin: pages ?? url.origin,
+    pagesOrigin: pages ?? undefined,
     mock: token.length === 0,
   }
 }

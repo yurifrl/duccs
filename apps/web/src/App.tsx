@@ -206,7 +206,8 @@ interface InlineHost {
   views: readonly PluginViewRef[]
   room: Room
   ducks: DuckSpec[]
-  pagesOrigin: string
+  /** The pages listener's address (§6): left out when the launch URL names none. */
+  pagesOrigin?: string
   send: PluginTabProps["send"]
   subscribe: PluginTabProps["subscribe"]
 }

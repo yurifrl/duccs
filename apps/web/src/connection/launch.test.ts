@@ -19,14 +19,14 @@ describe("readLaunch", () => {
     expect(launch.mock).toBe(false)
   })
 
-  test("falls back to its own origin when the URL names no pages port", () => {
+  test("names no pages origin when the URL carries none, rather than the app's own", () => {
     const launch = readLaunch("http://127.0.0.1:51234/?token=a1b2c3")
-    expect(launch.pagesOrigin).toBe("http://127.0.0.1:51234")
+    expect(launch.pagesOrigin).toBeUndefined()
   })
 
   test("a look with no token is the mock transport, with no pages of its own", () => {
     const launch = readLaunch("http://127.0.0.1:5173/")
     expect(launch.mock).toBe(true)
-    expect(launch.pagesOrigin).toBe("http://127.0.0.1:5173")
+    expect(launch.pagesOrigin).toBeUndefined()
   })
 })

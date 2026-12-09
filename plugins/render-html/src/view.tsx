@@ -163,7 +163,9 @@ export function HtmlFrame({
       {state === "stalled" ? (
         <p style={{ margin: 0, padding: 14, font: "12px system-ui", color: CHROME.ink }}>
           The page has not drawn itself — it may refuse to be framed.{" "}
-          <a href={src} target="_blank" rel="noreferrer">
+          {/* The nonce belongs to this mount's bridge, not to the page: opened elsewhere it means
+              nothing, so the link carries the address alone. */}
+          <a href={frame.url} target="_blank" rel="noreferrer">
             Open it in a browser instead.
           </a>
         </p>
@@ -243,9 +245,17 @@ export function siteFrameOf(surface: Surface): SurfaceFrame | undefined {
   return { kind: "site", url: site.url }
 }
 
-/** The frame one surface is drawn in: its site's address, or its newest page's (§6). */
-export function frameOf(surface: Surface, pagesOrigin: string): SurfaceFrame | undefined {
+/**
+ * The frame one surface is drawn in: its site's address, or its newest page's (§6).
+ * A page needs the pages listener's address, and one launch URL that names none
+ * frames nothing rather than pointing the frame at the app's own origin.
+ */
+export function frameOf(
+  surface: Surface,
+  pagesOrigin: string | undefined,
+): SurfaceFrame | undefined {
   if (surface.frame !== undefined) return siteFrameOf(surface)
+  if (pagesOrigin === undefined) return undefined
   return pageFrame(pagesOrigin, surface.roomId, surface.id, surface.version)
 }
 
@@ -354,9 +364,15 @@ export default function HtmlTabView(view: PluginView): ReactElement {
   }
 
   if (frame === undefined) {
+    /*
+     * Two ways a surface reaches this state: a site whose `allow` is not its
+     * address's origin, and a page when the launch URL named no pages origin. The
+     * sentence holds for both: neither leaves an address this app may frame.
+     */
+    const name = surface.title.length > 0 ? surface.title : (duck?.name ?? "This surface")
     return (
       <p style={{ margin: 0, padding: 18, font: "13px system-ui", color: CHROME.faint }}>
-        {`${surface.title.length > 0 ? surface.title : "This site"} is framed at an address this app does not allow.`}
+        {`${name} is not drawn here: there is no address this app may frame it at.`}
       </p>
     )
   }

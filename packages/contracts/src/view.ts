@@ -27,14 +27,12 @@ export interface PluginView {
    */
   readonly surfaceId?: string
   /**
-   * The origin published pages and market previews are served from (§6, §11): a
-   * renderer frames a page against it, because a page never shares the app's
-   * origin. The launch URL hands the client this origin, the way it hands it the
-   * token.
+   * The pages listener's address (§6, §11), from the launch URL, the way the
+   * token comes. Left out when the URL names none: a renderer then shows that it
+   * cannot draw a page, instead of framing the app's own origin, which no page
+   * lives on and which a page must never share.
    */
-  readonly pagesOrigin: string
-  /** The room's roster, resolved so the header can name each duck (§3, §6). */
-  readonly ducks: DuckSpec[]
+  readonly pagesOrigin?: string
   /**
    * Sends one command and resolves with its reply payload; the host mints the
    * frame's id. A command the core refuses rejects with a `ReplyError`, so the

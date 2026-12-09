@@ -18,11 +18,12 @@ export interface PluginTabProps {
   tab: Tab
   ducks: DuckSpec[]
   /**
-   * The origin published pages are served from (§6, §11): a view that frames one
-   * builds its address here, because the frame is the client's and the origin is
-   * the core's to name.
+   * The pages listener's address (§6, §11): a view that frames a page builds its
+   * address here, because the frame is the client's and the address is the core's
+   * to name. Left out when the launch URL names none, and then a page cannot be
+   * drawn — never the app's own origin.
    */
-  pagesOrigin: string
+  pagesOrigin?: string
   /** Names the one surface to draw: set for a surface placed inline in a message (§6). */
   surfaceId?: string
   send<K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]>

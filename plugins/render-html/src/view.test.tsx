@@ -108,6 +108,15 @@ describe("the frame a surface asks for", () => {
     expect(frame.url).toContain("/page/room-1/surf-1/3")
   })
 
+  /*
+   * A launch URL that names no pages origin leaves a page unframed rather than
+   * framing it on the app's own origin, where the app's storage and its socket
+   * live (§6, §11).
+   */
+  test("frames no page at all when the launch names no pages origin", () => {
+    expect(frameOf(surface(), undefined)).toBeUndefined()
+  })
+
   test("frames a site surface at its own address, under the origin it allows", () => {
     const frame = frameOf(
       surface({ url: "https://walk.example/docs/run", allow: "https://walk.example" }),
