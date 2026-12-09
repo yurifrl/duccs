@@ -319,6 +319,24 @@ describe("core", () => {
     const switched = socketB.frames.length
     await core.rooms.createTab({ roomId: roomA.id, type: "files", title: "the files" })
     await waitFor(() => patched(socketB, switched, "tab"), "room A's tab on B")
+
+    /*
+     * A document that names no room and that the shell does not paint for every room stays out of
+     * a room's connection: an installed skill is the library's, and opening room A never made it
+     * A's business (§9, §11).
+     */
+    const beside = { a: socketA.frames.length, b: socketB.frames.length }
+    await core.documents.write([
+      { kind: "duck-memory", id: "memory-beside-skill", body: { duckId: "shared", entries: [] } },
+      {
+        kind: "skill",
+        id: "skill/beside",
+        body: { name: "beside", description: "", path: "/skills/beside", installedAt: 0 },
+      },
+    ])
+    await waitFor(() => patched(socketB, beside.b, "duck-memory"), "the memory beside the skill")
+    expect(patched(socketA, beside.a, "skill")).toBe(false)
+    expect(patched(socketB, beside.b, "skill")).toBe(false)
   })
 
   test("duck.save writes a new versioned spec and patches it to the client", async () => {
