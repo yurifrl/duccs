@@ -82,6 +82,23 @@ describe("web host", () => {
     host.close()
   })
 
+  test("serves the app's own documents so that no page may frame them (§6, §11)", async () => {
+    const root = folder()
+    folders.push(root)
+    const pluginFolder = plugin(root)
+    const host = hostWith(appBuild(root), [pluginFolder])
+
+    const entry = await fetch(`${host.origin}/`)
+    expect(entry.headers.get("content-security-policy")).toBe("frame-ancestors 'none'")
+
+    // A plugin's view is a module the app imports; nothing here frames anything, so its
+    // answer keeps no policy of its own.
+    const view = await fetch(host.pages.file("demo", "view.js"))
+    expect(view.headers.get("content-security-policy")).toBeNull()
+
+    host.close()
+  })
+
   test("a path that climbs out of the build is never served", async () => {
     const root = folder()
     folders.push(root)

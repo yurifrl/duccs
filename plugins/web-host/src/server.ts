@@ -180,6 +180,19 @@ function fileAt(target: string | undefined): Response | undefined {
   return new Response(Bun.file(target))
 }
 
+/**
+ * The app's own documents, marked so that no page may frame them (§6, §11): the app
+ * runs in a window at the top level and never inside a page, so a page that framed it
+ * would be a page drawing the app's controls. The build's scripts and the plugin
+ * modules are not documents and keep their answers as they are; this is the app's
+ * only policy.
+ */
+function appDocument(served: Response): Response {
+  if (!(served.headers.get("content-type") ?? "").startsWith("text/html")) return served
+  served.headers.set("content-security-policy", "frame-ancestors 'none'")
+  return served
+}
+
 const NOT_BUILT = `<!doctype html>
 <meta charset="utf-8">
 <title>DUCC</title>
@@ -266,9 +279,11 @@ export function createWebHost(options: WebHostOptions): WebHost {
       return served ?? new Response("no plugin file", { status: 404 })
     }
     const served = appFile(pathname)
-    if (served !== undefined) return served
+    if (served !== undefined) return appDocument(served)
     if (!built && (pathname === "/" || pathname === `/${PAGE_ENTRY}`)) {
-      return new Response(NOT_BUILT, { headers: { "content-type": "text/html; charset=utf-8" } })
+      return appDocument(
+        new Response(NOT_BUILT, { headers: { "content-type": "text/html; charset=utf-8" } }),
+      )
     }
     return new Response("not found", { status: 404 })
   }
