@@ -320,17 +320,20 @@ export function createWebHost(options: WebHostOptions): WebHost {
     },
   })
 
+  const port = server.port ?? 0
+  origin = `http://${LOOPBACK_V4}:${port}`
+
   /**
    * Two servers on one port, one per loopback family: a browser resolves
    * `<label>.localhost` to whichever it prefers, and on this machine that is the
-   * v6 address first, so a v4-only listener answered no page at all (§6).
+   * v6 address first, so a v4-only listener answered no page at all (§6). The app
+   * origin is set above, not here: every page's policy names it, so a listener
+   * that answers before it is set would serve a policy with an empty
+   * `frame-ancestors`.
    */
   const pagesV4 = Bun.serve({ hostname: LOOPBACK_V4, port: 0, fetch: pagesAnswer })
   const pagesOrigin = `http://${LOOPBACK_V4}:${pagesV4.port ?? 0}`
   const pagesV6 = Bun.serve({ hostname: LOOPBACK_V6, port: pagesV4.port ?? 0, fetch: pagesAnswer })
-
-  const port = server.port ?? 0
-  origin = `http://${LOOPBACK_V4}:${port}`
   log.info("web-host", built ? "serving the web app" : "the web app is not built", {
     origin,
     pagesOrigin,
