@@ -32,13 +32,49 @@ describe("a page's host", () => {
   })
 
   test("is a digest when the identity is too long for one label (§6)", () => {
-    const id = "surface_".concat("9".repeat(36))
+    const id = "surface_".concat("9".repeat(56))
     const host = pageHost("page", ["room_1", id])
 
     expect(host.length).toBeLessThanOrEqual(MAX_PAGE_LABEL + ".localhost".length)
+    expect(host).toMatch(/^page--[0-9a-f]{40}\.localhost$/)
     expect(host).toBe(pageHost("page", ["room_1", id]))
-    expect(host.startsWith("page--")).toBe(true)
     expect(host).not.toBe(pageHost("page", ["room_1", `${id}0`]))
+  })
+
+  test("gives an id that spells an escape a host of its own (§6)", () => {
+    // A part whose hyphen the escape rules could swallow: `a.` and the id a reader could
+    // mistake for its escape, and a part holding the separator against two parts.
+    expect(pageHost("preview", ["a."])).not.toBe(pageHost("preview", ["a-2e"]))
+    expect(pageHost("preview", ["a--b"])).not.toBe(pageHost("preview", ["a", "b"]))
+  })
+
+  test("turns every awkward id into a valid label no other id shares (§6)", () => {
+    const ids = ["Room_1", "a.b", "-lead", "trail-", "héllo", "ünïcode/œ", "a".repeat(200)]
+    const hosts = ids.map((id) => pageHost("preview", [id]))
+
+    for (const host of hosts) {
+      const label = host.slice(0, -".localhost".length)
+      expect(label).toMatch(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/)
+      expect(label.length).toBeLessThanOrEqual(MAX_PAGE_LABEL)
+    }
+    expect(new Set(hosts).size).toBe(ids.length)
+    // Same input, same host: an address survives a restart.
+    expect(pageHost("preview", ["-lead"])).toBe(pageHost("preview", ["-lead"]))
+  })
+
+  test("takes its digest from the whole escaped label, by SHA-256 (§6)", () => {
+    // The first forty hex digits of `printf %s "page--room--sss…" | sha256sum`, with
+    // fifty-seven `s`: anyone can check it with a shell and no hash of this project.
+    expect(pageHost("page", ["room", "s".repeat(57)])).toBe(
+      "page--d158e5e7fe478a9447ddd4171fc74f1d5c3f673f.localhost",
+    )
+  })
+
+  test("keeps a label that fits all sixty-three characters readable (§6)", () => {
+    const label = (host: string) => host.slice(0, -".localhost".length)
+
+    expect(label(pageHost("page", ["s".repeat(57)]))).toBe(`page--${"s".repeat(57)}`)
+    expect(label(pageHost("page", ["s".repeat(58)]))).toMatch(/^page--[0-9a-f]{40}$/)
   })
 })
 
