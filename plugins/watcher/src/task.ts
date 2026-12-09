@@ -95,7 +95,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       // room's baseline is still being taken no event is a change yet, and a file the room
       // does not report never becomes one, so neither opens a card (§4).
       const room = runtime.get(roomId)
-      if (room === undefined || !room.loaded || silent(room, path) || untouched(room, path)) return
+      if (room === undefined || !room.loaded || silent(room, path)) return
       const key = groupKey(roomId, path)
       running.set(
         key,
@@ -454,35 +454,43 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
 
   /**
    * Compiles the lists again once a folder they named appears (§4): an entry that named a place
-   * that was not on disk meant one file, and now means its whole subtree. The folder is watched
-   * itself from here, and each room records what it can now see as its baseline — a folder
-   * appearing is not a save, so no card is posted for it.
+   * that was not on disk meant one path, and now means its whole subtree. The folder is watched
+   * itself from here, and each room takes what it could not see before (§4).
    *
    * Nothing is closed here: the watcher armed above the folder stays until the next list change,
    * because the event that revealed the folder may be the first of several about the same save.
    */
   function rebuildRules(): void {
     if (!compiled.some((room) => room.rules.needsRebuild())) return
+    const meant = new Map([...runtime.values()].map((room) => [room.roomId, room.rules]))
     compiled = roomRules(lists)
     for (const [base, recursive] of wantedFolders()) {
       const folder = existingAncestor(base)
       if (folder !== undefined && folder === base && !watchers.has(base)) arm(base, recursive)
     }
     for (const room of runtime.values()) {
+      const rules = meant.get(room.roomId)
       room.rules = watchRules(room.watch.watch.paths)
-      enqueue(room.roomId, () => absorb(room))
+      enqueue(room.roomId, () => absorb(room, rules))
     }
   }
 
-  /** Records what a room can see now and could not before, without posting a card (§4). */
-  async function absorb(room: RoomRuntime): Promise<void> {
-    // One turn of the loop first: the events queued with the folder's own appearance are noted
-    // before the baseline is read, so a file whose save is already in flight keeps its card.
-    await Bun.sleep(0)
+  /**
+   * The files a room can see now and could not before, as `rules` — the entry as it read before
+   * the place appeared — decide. What that entry already covered is a file the list named while
+   * the folder was still missing, so its first sight is the save that brought it: it changes, with
+   * its content as the after. What the entry did not cover sat under a name that meant one path and
+   * now means a whole subtree, and is baseline rather than a change (§4).
+   */
+  async function absorb(room: RoomRuntime, rules: WatchRules | undefined): Promise<void> {
     for (const path of await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)) {
-      if (room.files.has(path) || grouping.pending(room.roomId, path)) continue
+      if (room.files.has(path)) continue
+      const covered = rules?.matches(path) ?? true
+      if (covered && grouping.pending(room.roomId, path)) continue
       const snap = await readPath(path)
-      if (snap?.exists) room.files.set(path, recordedFrom(path, snap))
+      if (snap === undefined || !snap.exists) continue
+      if (covered) await settleOne(room, path, snap.mtimeMs ?? Date.now(), undefined)
+      else remember(room, path, snap)
     }
     await saveState(room)
   }
@@ -508,6 +516,19 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     }
   }
 
+  /**
+   * One event, noted for every room whose watch list covers it (§4 step 7). An event that leaves
+   * the file as a room last read it is an armed watcher reporting what was already there, not a
+   * save: it opens no group, and the save that follows opens one (§4 step 3).
+   */
+  function noteEvent(path: string, at: number): void {
+    for (const roomId of roomsMatching(compiled, path)) {
+      const room = runtime.get(roomId)
+      if (room !== undefined && untouched(room, path)) continue
+      grouping.note(roomId, path, at)
+    }
+  }
+
   /** One file-system event, narrowed to the rooms whose watch list covers it (§4 steps 1–3). */
   function onEvent(folder: string, filename: string | Buffer | null): void {
     if (closed || filename === null) return
@@ -527,13 +548,13 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       early.push({ path, at })
       return
     }
-    for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
+    noteEvent(path, at)
   }
 
   function drainEarly(): void {
     ready = true
     for (const { path, at } of early.splice(0)) {
-      for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
+      noteEvent(path, at)
     }
   }
 
