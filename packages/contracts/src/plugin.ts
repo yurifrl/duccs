@@ -29,11 +29,21 @@ import type { WatchPort } from "./watch"
  * for "any", with the `v` prefix and the prerelease and build suffixes the range
  * parser accepts (§2).
  */
-const RANGE_VERSION =
-  /^v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+const RANGE_VERSION_TEXT =
+  String.raw`v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`
 
-/** The operators a comparator may start with; a bare version needs none (§2). */
-const RANGE_OPERATOR = /^(?:>=|<=|>|<|=|\^|~)/
+const RANGE_VERSION = new RegExp(`^${RANGE_VERSION_TEXT}$`)
+
+/**
+ * One comparator: `*`, a bare version, or an operator, the spaces that may follow
+ * it, and its version — `>= 0.1.0` reads the same as `>=0.1.0` (§2).
+ */
+const RANGE_COMPARATOR = `(?:>=|<=|>|<|=|\\^|~)?\\s*(?:${RANGE_VERSION_TEXT})|\\*`
+
+/** A branch's comparators, one after the other, with spaces between them (§2). */
+const RANGE_COMPARATOR_LIST = new RegExp(
+  `^\\s*(?:${RANGE_COMPARATOR})(?:\\s+(?:${RANGE_COMPARATOR}))*\\s*$`,
+)
 
 /**
  * True when `value` is a semver range rather than merely some text: one or more
@@ -53,13 +63,7 @@ function isRangeBranch(branch: string): boolean {
   if (parts.length === 3 && hyphen === "-") {
     return RANGE_VERSION.test(low ?? "") && RANGE_VERSION.test(high ?? "")
   }
-  return parts.length > 0 && parts.every(isRangeComparator)
-}
-
-/** One comparator: `*`, a bare version, or an operator and a version (§2). */
-function isRangeComparator(comparator: string): boolean {
-  if (comparator === "*") return true
-  return RANGE_VERSION.test(comparator.replace(RANGE_OPERATOR, ""))
+  return RANGE_COMPARATOR_LIST.test(branch)
 }
 
 /**

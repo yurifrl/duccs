@@ -43,7 +43,7 @@ describe("PluginManifestSchema", () => {
 
   test("refuses an app version that is not a range, naming the field (§2)", () => {
     const base = { id: "x", name: "X", version: "1.0.0" }
-    for (const appVersion of ["not-a-range", "", ">= ", ">>1.0.0", "1.0.0 ||"]) {
+    for (const appVersion of ["not-a-range", "", ">= ", ">=", ">>1.0.0", "1.0.0 ||", "latest"]) {
       const parsed = PluginManifestSchema.safeParse({ ...base, appVersion })
       expect(parsed.success).toBe(false)
       expect(parsed.error?.issues[0]?.path).toEqual(["appVersion"])
@@ -60,6 +60,10 @@ describe("PluginManifestSchema", () => {
       "1.x",
       "*",
       ">=1.0.0 <2.0.0",
+      ">=0.1.0 <1.0.0",
+      ">= 0.1.0",
+      ">= 0.1.0 < 1.0.0",
+      "^0.1.0 || >= 1.0.0",
       ">=1.0.0 || >=2.0.0",
       "1.2.3 - 2.3.4",
       "v1.2.3",
