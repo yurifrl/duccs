@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import {
   type ChangeCursor,
   ChangeCursorSchema,
+  type SecretStore,
   type Settings,
 } from "@duck/contracts"
 import { readSettingsFile } from "@duck/contracts/settings-file"
@@ -19,6 +20,8 @@ import {
   reactionModel,
 } from "@duck/engine-pi"
 import { createWebHost, type WebHost } from "@duck/plugin-web-host"
+
+import { keychainSecrets } from "./keychain"
 
 /**
  * The composition root (§1, §12): it opens the one database, builds the engine
@@ -98,6 +101,8 @@ export interface StartOptions {
   configDir?: string
   /** A catalog the caller built; the tests hand in the engine's scripted provider (§5). */
   models?: EngineModels
+  /** The key store the app runs on; the platform's own unless a test hands one in (§11). */
+  secrets?: SecretStore
   /** Settings to use instead of the data folder's file (§11). */
   settings?: Settings
   log?: Logger
@@ -133,7 +138,8 @@ export async function start(options: StartOptions): Promise<Running> {
   const paths = resolvePaths(options.dataDir, options.configDir)
   adoptOldSettings(paths.dataDir, paths.settingsFile)
   const settings = options.settings ?? readSettingsFile(paths.settingsFile)
-  const models = options.models ?? createModelCatalog()
+  const secrets = options.secrets ?? keychainSecrets()
+  const models = options.models ?? createModelCatalog(secrets)
 
   const token = randomBytes(24).toString("hex")
   const storage = await openEngineStorage(paths.database)
@@ -160,6 +166,7 @@ export async function start(options: StartOptions): Promise<Running> {
       paths,
       token,
       pages: host.pages,
+      secrets,
       appVersion: APP_VERSION,
       settings: { ...settings, defaultModel: await defaultModel(models, settings) },
       bundledPluginsDir: join(repoRoot(), "plugins"),
