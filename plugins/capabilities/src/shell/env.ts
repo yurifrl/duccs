@@ -19,9 +19,9 @@ export function mountEnvName(mount: string): string {
 
 /**
  * What a duck's shell inherits from the app's environment (§7), and all it inherits: a command needs
- * to know where it is, who it is and what language it speaks. Every other variable belongs to the
- * person who started the core — the provider keys the model catalog reads among them — and a shell a
- * duck writes must never see them.
+ * to know where it is, who it is, what language it speaks and what time zone it is in. Every other
+ * variable belongs to the person who started the core — the provider keys the model catalog reads
+ * among them — and a shell a duck writes must never see them.
  */
 export const SHELL_ENV_INHERITED = [
   "PATH",
@@ -31,6 +31,7 @@ export const SHELL_ENV_INHERITED = [
   "LANG",
   "TERM",
   "TMPDIR",
+  "TZ",
 ] as const
 
 /**

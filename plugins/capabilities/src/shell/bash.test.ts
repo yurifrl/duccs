@@ -156,7 +156,7 @@ describe("shellEnv", () => {
       },
     )
     expect(Object.keys(env).sort()).toEqual(
-      ["BUN_SHIM_TARGET", "HOME", "LANG", "PATH", "SHELL", "TERM", "TMPDIR", "USER"].sort(),
+      ["BUN_SHIM_TARGET", "HOME", "LANG", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER"].sort(),
     )
   })
 
