@@ -42,15 +42,14 @@ export function credentialStore(secrets: SecretStore, log?: LogPort): Credential
     async list() {
       throw new Error("the operating system's keychain cannot be listed")
     },
-    // pi's only write path, kept real so a login through pi would land in the same store: it sees
-    // the key saved now and writes back what it answers, or removes the provider's key.
+    // pi's write path, kept real so a login through pi would land in the same store: the change sees
+    // the key saved now and returns the credential to write. Nothing back means the entry stays as it
+    // is — taking a key away is `delete`, the one call pi drops a credential with, never a no-op here.
     async modify(providerId, change) {
       const key = await saved(providerId)
-      const next = await change(key === undefined ? undefined : { type: "api_key", key })
-      if (next === undefined) {
-        await secrets.delete(providerId)
-        return undefined
-      }
+      const current = key === undefined ? undefined : { type: "api_key" as const, key }
+      const next = await change(current)
+      if (next === undefined) return current
       if (next.type !== "api_key" || next.key === undefined) {
         throw new Error(`a provider is stored by its api key here, not a ${next.type} credential`)
       }
