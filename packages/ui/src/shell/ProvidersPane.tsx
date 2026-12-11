@@ -603,12 +603,14 @@ function ProviderPage({
         <ModelsSection provider={provider} entry={entry} disabled={!editable} onEntry={write} />
       )}
 
-      <KeySection
-        provider={provider}
-        available={catalog.keyStoreAvailable}
-        busy={busy}
-        onKey={(value) => onKey(provider.id, value)}
-      />
+      {provider.key === undefined ? null : (
+        <KeySection
+          provider={provider}
+          available={catalog.keyStoreAvailable}
+          busy={busy}
+          onKey={(value) => onKey(provider.id, value)}
+        />
+      )}
 
       <EnvironmentSection
         provider={provider}

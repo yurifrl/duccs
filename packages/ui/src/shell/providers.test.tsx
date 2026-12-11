@@ -240,12 +240,14 @@ describe("duck sheet model row", () => {
 })
 
 describe("a provider's key", () => {
+  /** The engine's own provider: it always reports a key, saved or not, so its page can save one. */
   const OPENROUTER: Provider = {
     id: "openrouter",
     name: "OpenRouter",
     driver: "engine",
     status: { state: "connected", line: "2 models" },
     models: [{ id: "qwen-3", name: "Qwen 3" }],
+    key: { saved: false },
   }
 
   test("says a saved key is saved and offers to remove it", () => {
@@ -277,5 +279,17 @@ describe("a provider's key", () => {
 
     expect(html).toContain("This computer has no key store")
     expect(html).not.toContain("save key")
+  })
+
+  test("draws no key section on a page whose provider reports no key", () => {
+    const catalog = catalogOf([CLAUDE], [{ id: "claude", providers: ["claude"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "claude" })} />)
+    const noStore = { ...catalog, keyStoreAvailable: false }
+    const bare = render(<ProvidersPane {...paneProps(noStore, { open: "claude" })} />)
+
+    // The page drew, and says nothing about a key: a provider that reports none takes none.
+    expect(html).toContain("signed in on this machine")
+    expect(html).not.toContain("save key")
+    expect(bare).not.toContain("This computer has no key store")
   })
 })

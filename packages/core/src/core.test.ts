@@ -1278,7 +1278,11 @@ describe("core", () => {
 
     test("says the key store is missing, and refuses to pretend a key was saved (§11)", async () => {
       const absent: SecretStore = { ...memorySecrets(), available: async () => false }
-      const core = await coreFor(project(), { secrets: absent, providers: [providerSource()] })
+      // A provider that takes keys is listed, so what refuses the write is the missing store alone.
+      const core = await coreFor(project(), {
+        secrets: absent,
+        providers: [engineSource(["faux"]), providerSource()],
+      })
 
       const answer = await core.commands.handle("providers.list", {}, STUB_CLIENT)
       const payload = answer.payload
@@ -1319,6 +1323,28 @@ describe("core", () => {
       expect(refused).toBeInstanceOf(CommandRefusedError)
       if (!(refused instanceof CommandRefusedError)) throw refused
       expect(refused.message).toContain("keychain unavailable")
+      const after = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+      expect(after.payload).toEqual(before.payload)
+    })
+
+    test("refuses a key for a provider whose source reports none (§11)", async () => {
+      const secrets = memorySecrets()
+      const core = await coreFor(project(), { secrets, providers: [providerSource()] })
+      const before = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+
+      const refused = await core.commands
+        .handle(
+          "settings.set",
+          { settings: SETTINGS, key: { provider: "claude", value: "sk-x" } },
+          STUB_CLIENT,
+        )
+        .then(() => undefined)
+        .catch((error: unknown) => error)
+
+      expect(refused).toBeInstanceOf(CommandRefusedError)
+      if (!(refused instanceof CommandRefusedError)) throw refused
+      expect(refused.message).toContain("takes no key")
+      expect(await secrets.get("claude")).toBeUndefined()
       const after = await core.commands.handle("settings.get", {}, STUB_CLIENT)
       expect(after.payload).toEqual(before.payload)
     })

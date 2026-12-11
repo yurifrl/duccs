@@ -86,7 +86,6 @@ import {
 
 import { openMarket } from "./market/dispatch"
 import { openProviders } from "./providers/dispatch"
-import { writeKey } from "./providers/keys"
 import { openSurfaceStore } from "./rooms/surfaces"
 import { openWatchStore, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
@@ -980,7 +979,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       commands.on("settings.set", async (payload) => {
         // A key travels beside the document and lands in the store, so the file, the document and
         // every read of either hold settings only (§11). A store that refuses changes nothing.
-        if (payload.key !== undefined) await writeKey(options.secrets, payload.key)
+        if (payload.key !== undefined) await providers.writeKey(payload.key)
         writeSettingsFile(paths.settingsFile, payload.settings)
         await documents.write([
           { kind: "settings", id: "settings", body: readSettingsFile(paths.settingsFile) },

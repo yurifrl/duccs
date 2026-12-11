@@ -528,6 +528,7 @@ export function engineSource(providerIds: readonly string[]): ProviderSource {
         id,
         name: id,
         driver: MODEL_DRIVER_ID,
+        key: { saved: false },
         status: { state: "connected" as const, line: "test provider" },
         models: [],
       }))
