@@ -978,12 +978,13 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       commands.on("settings.set", async (payload) => {
         // A key travels beside the document and lands in the store, so the file, the document and
-        // every read of either hold settings only (§11). A store that refuses changes nothing.
-        if (payload.key !== undefined) await providers.writeKey(payload.key)
+        // every read of either hold settings only (§11). It is the last thing written, so a settings
+        // write that fails leaves the store as it was; a store that refuses is reported instead.
         writeSettingsFile(paths.settingsFile, payload.settings)
         await documents.write([
           { kind: "settings", id: "settings", body: readSettingsFile(paths.settingsFile) },
         ])
+        if (payload.key !== undefined) await providers.writeKey(payload.key)
         return null
       })
 

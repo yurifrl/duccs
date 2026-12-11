@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -1301,15 +1309,15 @@ describe("core", () => {
       ).rejects.toThrow(/keychain unavailable/)
     })
 
-    test("a key the store refuses is a refused command, and the document is untouched (§11)", async () => {
+    test("a key the store refuses is a refused command, and the settings are written (§11)", async () => {
+      const secrets = memorySecrets()
       const locked: SecretStore = {
-        ...memorySecrets(),
+        ...secrets,
         set: async () => {
           throw new Error("the keychain is locked")
         },
       }
       const core = await coreFor(project(), { secrets: locked })
-      const before = await core.commands.handle("settings.get", {}, STUB_CLIENT)
 
       const refused = await core.commands
         .handle(
@@ -1323,14 +1331,16 @@ describe("core", () => {
       expect(refused).toBeInstanceOf(CommandRefusedError)
       if (!(refused instanceof CommandRefusedError)) throw refused
       expect(refused.message).toContain("keychain unavailable")
+      // The settings land first and the key is the last thing written, so the refusal takes the key
+      // away and leaves the document the person saved (§11).
       const after = await core.commands.handle("settings.get", {}, STUB_CLIENT)
-      expect(after.payload).toEqual(before.payload)
+      expect(after.payload).toEqual(SETTINGS)
+      expect(await secrets.get("faux")).toBeUndefined()
     })
 
     test("refuses a key for a provider whose source reports none (§11)", async () => {
       const secrets = memorySecrets()
       const core = await coreFor(project(), { secrets, providers: [providerSource()] })
-      const before = await core.commands.handle("settings.get", {}, STUB_CLIENT)
 
       const refused = await core.commands
         .handle(
@@ -1345,8 +1355,29 @@ describe("core", () => {
       if (!(refused instanceof CommandRefusedError)) throw refused
       expect(refused.message).toContain("takes no key")
       expect(await secrets.get("claude")).toBeUndefined()
-      const after = await core.commands.handle("settings.get", {}, STUB_CLIENT)
-      expect(after.payload).toEqual(before.payload)
+    })
+
+    test("a settings write that fails leaves the store untouched (§11)", async () => {
+      const folder = project()
+      const secrets = memorySecrets({ faux: "sk-before" })
+      const core = await coreFor(folder, { secrets })
+
+      // The settings file cannot be written: a folder stands where the file goes.
+      const file = resolvePaths(join(folder.root, ".data")).settingsFile
+      rmSync(file, { force: true })
+      mkdirSync(file)
+
+      const refused = await core.commands
+        .handle(
+          "settings.set",
+          { settings: SETTINGS, key: { provider: "faux", value: "sk-after" } },
+          STUB_CLIENT,
+        )
+        .then(() => undefined)
+        .catch((error: unknown) => error)
+
+      expect(refused).not.toBeUndefined()
+      expect(await secrets.get("faux")).toBe("sk-before")
     })
 
     test("providers.list answers what the sources offer (§3)", async () => {
