@@ -3,13 +3,18 @@
  * the operating system's secret store, never in a file the page can read. A store answers
  * `available` because a computer without one (a bare Linux server) must say so instead of looking
  * like a machine whose keys were all never typed.
+ *
+ * A store that cannot answer says so by rejecting, and it is the caller that decides what a
+ * rejection means: a reader that wants the environment to still answer reads it as nothing saved,
+ * and must not read it as nothing to do. Silence would make a locked store look like a computer
+ * whose keys were never typed, which is the one thing a person would not believe.
  */
 export interface SecretStore {
   /** Whether this computer's store can be read and written at all. */
   available(): Promise<boolean>
   /** Whether a key is saved for this provider. */
   has(providerId: string): Promise<boolean>
-  /** The key saved for this provider, or nothing when none is. */
+  /** The key saved for this provider, or nothing when none is; rejects when the store cannot answer. */
   get(providerId: string): Promise<string | undefined>
   /** Saves a key for this provider, replacing whatever was there. */
   set(providerId: string, key: string): Promise<void>

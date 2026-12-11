@@ -7,6 +7,7 @@ export {
   type Logger,
   type LoggerOptions,
   type LogLevel,
+  scopedLog,
 } from "./log"
 
 export { type DocumentStore, type DocumentStoreOptions, openDocumentStore } from "./storage/documents"

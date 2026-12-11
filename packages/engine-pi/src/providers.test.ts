@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { memorySecrets } from "@duck/contracts"
+import { memorySecrets, type LogPort, type SecretStore } from "@duck/contracts"
 
 import { createModelCatalog, type EngineModels } from "./model"
 import { engineProviders } from "./providers"
@@ -80,5 +80,68 @@ describe("a provider's key as its row says it", () => {
 
     expect(row.key).toEqual({ saved: false })
     expect(row.status.state).toBe("not-connected")
+  })
+})
+
+/** A store this computer has but cannot read: the keychain is locked, or the platform took it away. */
+function lockedSecrets(why: string): SecretStore {
+  const refuse = async () => {
+    throw new Error(why)
+  }
+  return { available: async () => true, has: refuse, get: refuse, set: refuse, delete: refuse }
+}
+
+/** The lines a catalog writes, so "once per provider" can be counted and read. */
+function warnings(): { log: LogPort; lines: { message: string; data?: Record<string, unknown> }[] } {
+  const lines: { message: string; data?: Record<string, unknown> }[] = []
+  return {
+    lines,
+    log: {
+      debug() {},
+      info() {},
+      warn(message, data) {
+        lines.push({ message, data })
+      },
+      error() {},
+    },
+  }
+}
+
+describe("a key store that cannot be read", () => {
+  test("leaves the provider to its environment key instead of failing every turn", async () => {
+    onlyKeys("OPENROUTER_API_KEY")
+    const catalog = createModelCatalog(lockedSecrets("the keychain is locked"), warnings().log)
+
+    expect(await catalog.getAuth("openrouter")).toMatchObject({
+      auth: { apiKey: "from-the-environment" },
+    })
+
+    const row = await rowOf(catalog, "openrouter")
+    expect(row.key).toEqual({ saved: false, source: "OPENROUTER_API_KEY" })
+    expect(row.status.state).toBe("connected")
+  })
+
+  test("warns once per provider, naming the provider and never the key", async () => {
+    onlyKeys("OPENROUTER_API_KEY")
+    const { log, lines } = warnings()
+    const catalog = createModelCatalog(lockedSecrets("the keychain is locked"), log)
+
+    await catalog.getAuth("openrouter")
+    await catalog.getAuth("openrouter")
+    await catalog.getAuth("openrouter")
+
+    expect(lines).toHaveLength(1)
+    expect(lines[0]?.data).toMatchObject({ providerId: "openrouter" })
+    expect(JSON.stringify(lines)).not.toContain("from-the-environment")
+  })
+
+  test("says nothing at all when every provider reads, so a healthy store is quiet", async () => {
+    onlyKeys("OPENROUTER_API_KEY")
+    const { log, lines } = warnings()
+    const catalog = createModelCatalog(memorySecrets({ openrouter: "sk-saved" }), log)
+
+    await catalog.getAuth("openrouter")
+
+    expect(lines).toEqual([])
   })
 })

@@ -9,7 +9,7 @@ import {
   type Settings,
 } from "@duck/contracts"
 import { readSettingsFile } from "@duck/contracts/settings-file"
-import { type Core, createCore, createLogger, type Logger, resolvePaths } from "@duck/core"
+import { type Core, createCore, createLogger, type Logger, resolvePaths, scopedLog } from "@duck/core"
 import {
   createEngine,
   createModelCatalog,
@@ -139,7 +139,7 @@ export async function start(options: StartOptions): Promise<Running> {
   adoptOldSettings(paths.dataDir, paths.settingsFile)
   const settings = options.settings ?? readSettingsFile(paths.settingsFile)
   const secrets = options.secrets ?? keychainSecrets()
-  const models = options.models ?? createModelCatalog(secrets)
+  const models = options.models ?? createModelCatalog(secrets, scopedLog(log, "engine"))
 
   const token = randomBytes(24).toString("hex")
   const storage = await openEngineStorage(paths.database)

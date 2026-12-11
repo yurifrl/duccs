@@ -13,7 +13,7 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 
-import type { ModelRef, SecretStore } from "@duck/contracts"
+import type { LogPort, ModelRef, SecretStore } from "@duck/contracts"
 
 import { credentialStore } from "./credentials"
 
@@ -146,17 +146,19 @@ export async function availableModels(catalog: EngineModels): Promise<readonly A
   }
   return available
 }
-
 /**
  * The catalog this build ships with (§11): every provider whose key is present, each with the models it
  * serves — pi-ai's own catalog where it has one, the gateway's listing where it does not.
  *
  * `secrets` is where the person's saved keys live. Handed over, a saved key owns its provider and the
  * environment answers only when nothing is saved; left out, the environment is the only source, which
- * is what a catalog built with nobody to ask for keys does.
+ * is what a catalog built with nobody to ask for keys does. A store that cannot answer is said once
+ * per provider in `log`, and the environment answers for it (§11).
  */
-export function createModelCatalog(secrets?: SecretStore): EngineModels {
-  const catalog = createModels(secrets === undefined ? {} : { credentials: credentialStore(secrets) })
+export function createModelCatalog(secrets?: SecretStore, log?: LogPort): EngineModels {
+  const catalog = createModels(
+    secrets === undefined ? {} : { credentials: credentialStore(secrets, log) },
+  )
   for (const provider of [
     openaiProvider(),
     openrouterProvider(),
