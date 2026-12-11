@@ -32,6 +32,7 @@ import {
   type ProviderEntry,
   type RegistryEntry,
   SEARCH_DEBOUNCE_MS,
+  type SettingsKeyWrite,
   tabTypeOf,
 } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
@@ -629,14 +630,30 @@ export function App() {
     if (!saved.ok) setNotice(saved.error.message)
   }
 
-  /** Writes the settings document whole, then re-reads it so the page shows what landed (§11). */
-  const writeSettings = (next: Settings) => {
+  /**
+   * Writes the settings document whole, then re-reads it so the page shows what landed (§11). A key
+   * travels beside the document and never inside it, so saving one also re-reads the providers: the
+   * status line and the pill say where the key a turn will run on comes from.
+   */
+  const writeSettings = (next: Settings, key?: SettingsKeyWrite) => {
     setBusy(true)
-    void request("settings.set", { settings: next }).then((replied) => {
-      setBusy(false)
-      if (replied.ok) void refreshSettings()
-      else setNotice(replied.error.message)
-    })
+    void request("settings.set", key === undefined ? { settings: next } : { settings: next, key }).then(
+      (replied) => {
+        setBusy(false)
+        if (!replied.ok) {
+          setNotice(replied.error.message)
+          return
+        }
+        void refreshSettings()
+        if (key !== undefined) void refreshCatalog()
+      },
+    )
+  }
+
+  /** Saves the key the provider page typed, or takes the saved one out with `null` (§11). */
+  const writeKey = (id: string, value: string | null) => {
+    if (settings === undefined) return
+    writeSettings(settings, { provider: id, value })
   }
 
   /** One provider's app-owned entry: the models it hides, its variables, whether it is offered. */
@@ -1109,6 +1126,7 @@ export function App() {
             onRegistryInstall={(source, entryId) => changeRegistry(source, entryId, true)}
             onRegistryRemove={(source, entryId) => changeRegistry(source, entryId, false)}
             onEntry={writeProviderEntry}
+            onKey={writeKey}
             onLocalDetection={(on) => {
               if (settings !== undefined) writeSettings({ ...settings, localDetection: on })
             }}

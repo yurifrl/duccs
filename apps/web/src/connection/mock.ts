@@ -8,8 +8,11 @@ import {
   InstalledSkillSchema,
   isEnabled,
   isSystem,
+  memorySecrets,
   type Message,
   MessageSchema,
+  MODEL_DRIVER_ID,
+  type ProviderKey,
   type Room,
   RoomSchema,
   SurfaceSchema,
@@ -106,6 +109,20 @@ export function openMock(
   // providers page changes what the next read answers instead of doing nothing (§3, §11).
   let stored = MOCK_SETTINGS
   const installed = new Set<string>()
+  // Where a key the page saves goes, so the next `providers.list` answers with it saved (§11).
+  const secrets = memorySecrets()
+  /** The variable a sample engine provider would fall back to, as the core's own rows name it (§3, §11). */
+  const sampleKeyEnv: Record<string, string> = {
+    openrouter: "OPENROUTER_API_KEY",
+    gemini: "GEMINI_API_KEY",
+  }
+
+  /** Where a sample provider's key stands: saved by the person, in the environment, or nowhere (§11). */
+  const sampleKey = async (providerId: string): Promise<ProviderKey> => {
+    if (await secrets.has(providerId)) return { saved: true }
+    const source = sampleKeyEnv[providerId]
+    return source === undefined ? { saved: false } : { saved: false, source }
+  }
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let closed = false
   let counter = 0
@@ -410,7 +427,9 @@ export function openMock(
   })
 
   /** One handler per command, each with its own payload type: no casts (§11). */
-  const handlers: { [K in CommandName]: (payload: CommandPayloads[K]) => Reply<K> } = {
+  const handlers: {
+    [K in CommandName]: (payload: CommandPayloads[K]) => Reply<K> | Promise<Reply<K>>
+  } = {
     auth: () => {
       deliver()
       return { ok: true, payload: null }
@@ -716,32 +735,45 @@ export function openMock(
     "reactions.list": () => ({ ok: true, payload: { records: [] } }),
     "routine.run": () => unanswerable("routine run"),
     "settings.get": () => ({ ok: true, payload: stored }),
-    "settings.set": ({ settings }) => {
+    "settings.set": async ({ settings, key }) => {
+      if (key !== undefined) {
+        if (key.value === null) await secrets.delete(key.provider)
+        else await secrets.set(key.provider, key.value)
+      }
       stored = settings
       return { ok: true, payload: null }
     },
     // The providers the sample project has, plus whatever it installed from the registry (§3).
-    "providers.list": () => ({
-      ok: true,
-      payload: {
-        providers: [
-          ...MOCK_PROVIDERS,
-          ...MOCK_REGISTRY_ENTRIES.filter((entry) => installed.has(entry.id)).map((entry) => ({
-            id: entry.id,
-            name: entry.name,
-            driver: "acp",
-            status: { state: "connected" as const, line: `ACP agent · ${entry.id} acp` },
-            models: [],
-            custom: true,
-          })),
-        ],
-        sources: MOCK_PROVIDER_SOURCES.map((source) =>
-          source.id === "acp"
-            ? { ...source, providers: [...source.providers, ...installed] }
-            : source,
-        ),
-      },
-    }),
+    "providers.list": async () => {
+      const rows = [
+        ...MOCK_PROVIDERS,
+        ...MOCK_REGISTRY_ENTRIES.filter((entry) => installed.has(entry.id)).map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          driver: "acp",
+          status: { state: "connected" as const, line: `ACP agent · ${entry.id} acp` },
+          models: [],
+          custom: true,
+        })),
+      ]
+      return {
+        ok: true,
+        payload: {
+          // A bundled provider runs a model, so its row says where the key stands (§3, §11).
+          providers: await Promise.all(
+            rows.map(async (row) =>
+              row.driver === MODEL_DRIVER_ID ? { ...row, key: await sampleKey(row.id) } : row,
+            ),
+          ),
+          sources: MOCK_PROVIDER_SOURCES.map((source) =>
+            source.id === "acp"
+              ? { ...source, providers: [...source.providers, ...installed] }
+              : source,
+          ),
+          keyStoreAvailable: true,
+        },
+      }
+    },
     "providers.scan": () => ({ ok: true, payload: { providers: MOCK_FOUND_PROVIDERS } }),
     "providers.registry.search": ({ query }) => {
       const needle = query.trim().toLowerCase()
@@ -774,7 +806,10 @@ export function openMock(
     "save.run": () => unanswerable("save run"),
   }
 
-  const answer = <K extends CommandName>(command: K, payload: CommandPayloads[K]): Reply<K> =>
+  const answer = <K extends CommandName>(
+    command: K,
+    payload: CommandPayloads[K],
+  ): Reply<K> | Promise<Reply<K>> =>
     closed
       ? { ok: false, error: { code: "closed", message: "the mock is closed" } }
       : handlers[command](payload)

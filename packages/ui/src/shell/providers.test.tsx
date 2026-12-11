@@ -51,7 +51,7 @@ const SETTINGS: Settings = {
 }
 
 function catalogOf(providers: readonly Provider[], sources: readonly ProviderSourceInfo[]): ProviderCatalog {
-  return { providers: [...providers], sources: [...sources] }
+  return { providers: [...providers], sources: [...sources], keyStoreAvailable: true }
 }
 
 function paneProps(catalog: ProviderCatalog, overrides: Partial<ProvidersPaneProps> = {}): ProvidersPaneProps {
@@ -75,6 +75,7 @@ function paneProps(catalog: ProviderCatalog, overrides: Partial<ProvidersPanePro
     onAddAgent: () => {},
     onEditAgent: () => {},
     onDeleteAgent: () => {},
+    onKey: () => {},
     ...overrides,
   }
 }
@@ -235,5 +236,46 @@ describe("duck sheet model row", () => {
 
     expect(html).toContain("Claude Haiku 5.5 · High")
     expect(html).not.toContain("claude-haiku-5-5")
+  })
+})
+
+describe("a provider's key", () => {
+  const OPENROUTER: Provider = {
+    id: "openrouter",
+    name: "OpenRouter",
+    driver: "engine",
+    status: { state: "connected", line: "2 models" },
+    models: [{ id: "qwen-3", name: "Qwen 3" }],
+  }
+
+  test("says a saved key is saved and offers to remove it", () => {
+    const provider = { ...OPENROUTER, key: { saved: true } }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain("Key saved")
+    expect(html).toContain("remove key")
+    expect(html).toContain("save key")
+  })
+
+  test("names the variable a key came from and still lets one be saved over it", () => {
+    const provider = { ...OPENROUTER, key: { saved: false, source: "OPENROUTER_API_KEY" } }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain("Using OPENROUTER_API_KEY")
+    expect(html).toContain("save key")
+    expect(html).not.toContain("remove key")
+  })
+
+  test("says a computer has no key store instead of drawing an input that cannot work", () => {
+    const catalog = {
+      ...catalogOf([OPENROUTER], [{ id: "engine", providers: ["openrouter"], verbs: [] }]),
+      keyStoreAvailable: false,
+    }
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain("This computer has no key store")
+    expect(html).not.toContain("save key")
   })
 })

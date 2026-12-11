@@ -15,7 +15,7 @@ import {
   type Settings,
 } from "@duck/contracts"
 import { useState } from "react"
-import { Text, TextArea, View } from "tamagui"
+import { Input, Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import {
@@ -83,6 +83,8 @@ export type ProvidersPaneProps = {
   onRegistryRemove: (source: string, entryId: string) => void
   /** Writes one provider's app-owned entry, which the settings document then carries (§3, §11). */
   onEntry: (providerId: string, entry: ProviderEntry) => void
+  /** Saves a key the person typed, or takes the saved one out with `null` (§11). */
+  onKey: (providerId: string, value: string | null) => void
   onLocalDetection: (on: boolean) => void
   onDefaultModel: (model: ModelRef | undefined) => void
   onAddAgent: () => void
@@ -496,6 +498,7 @@ function ProviderPage({
   onRestart,
   onCheckUpdate,
   onEntry,
+  onKey,
   onDefaultModel,
 }: ProvidersPaneProps & { provider: Provider }) {
   const entry = settings === undefined ? undefined : providerEntry(settings, provider.id)
@@ -599,6 +602,13 @@ function ProviderPage({
       {provider.models.length === 0 ? null : (
         <ModelsSection provider={provider} entry={entry} disabled={!editable} onEntry={write} />
       )}
+
+      <KeySection
+        provider={provider}
+        available={catalog.keyStoreAvailable}
+        busy={busy}
+        onKey={(value) => onKey(provider.id, value)}
+      />
 
       <EnvironmentSection
         provider={provider}
@@ -736,6 +746,92 @@ function ModelsSection({
  * The environment a provider's process gets (§3): named values the person sets here, which the
  * commands that ducks run can read.
  */
+/**
+ * The provider's key (§11): where the key a turn runs on comes from, and the one box that changes it.
+ * A saved key wins over the environment, so the section says which of the two is in play; a computer
+ * with no secret store says so rather than showing a box whose save could never land.
+ */
+function KeySection({
+  provider,
+  available,
+  busy,
+  onKey,
+}: {
+  provider: Provider
+  available: boolean
+  busy: boolean
+  onKey: (value: string | null) => void
+}) {
+  const [draft, setDraft] = useState("")
+  const key = provider.key
+  const saved = key?.saved === true
+
+  if (!available) {
+    return (
+      <Section kicker="key">
+        <Card>
+          <CardRow first>
+            <Text {...NOTE} flex={1}>
+              This computer has no key store, so {provider.name} reads its key from the environment only.
+            </Text>
+          </CardRow>
+        </Card>
+      </Section>
+    )
+  }
+
+  return (
+    <Section
+      kicker="key"
+      note="A key saved here wins over the environment, and the next turn uses it without a restart."
+    >
+      <Card>
+        <CardRow first>
+          <View flex={1} minWidth={0}>
+            <Text {...MONO}>
+              {saved ? "Key saved" : key?.source === undefined ? "No key" : `Using ${key.source}`}
+            </Text>
+            {!saved && key?.source !== undefined ? (
+              <Text {...NOTE} marginTop={3}>
+                Saving a key here replaces the variable for every turn on {provider.name}.
+              </Text>
+            ) : null}
+          </View>
+          {!saved ? null : (
+            <Verb
+              label="remove key"
+              onPress={() => onKey(null)}
+              disabled={busy}
+              danger
+            />
+          )}
+        </CardRow>
+        <CardRow>
+          <Input
+            flex={1}
+            minWidth={0}
+            aria-label="key"
+            type="password"
+            placeholder={`Paste ${provider.name}'s API key`}
+            value={draft}
+            onChangeText={setDraft}
+            disabled={busy}
+            {...FIELD}
+          />
+          <PrimaryButton
+            label="save key"
+            onPress={() => {
+              onKey(draft)
+              setDraft("")
+            }}
+            disabled={busy || draft.trim() === ""}
+          />
+        </CardRow>
+      </Card>
+    </Section>
+  )
+}
+
 function EnvironmentSection({
   provider,
   entry,
