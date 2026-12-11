@@ -20,7 +20,7 @@ import {
 } from "../state/store"
 import type { Launch } from "./launch"
 import { openMock, type MockLink } from "./mock"
-import { openLink, type Link, type LinkState, type Reply } from "./socket"
+import { OFFLINE, openLink, type Link, type LinkState, type Reply } from "./socket"
 
 /**
  * Holds the one connection and the documents it delivered (§11). A snapshot
@@ -124,13 +124,7 @@ export function useCore(launch: Launch): Core {
   const request = useCallback(
     <K extends CommandName>(command: K, payload: CommandPayloads[K]) => {
       const current = link.current
-      if (!current) {
-        const offline = {
-          ok: false as const,
-          error: { code: "offline", message: "the core is not connected" },
-        }
-        return Promise.resolve<Reply<K>>(offline)
-      }
+      if (!current) return Promise.resolve<Reply<K>>({ ok: false, error: OFFLINE })
       if (command === "room.open") scope.current = "room"
       return current.request(command, payload)
     },

@@ -13,6 +13,7 @@ import type {
   PluginViewRef,
   ReactionRecord,
   ReplayResult,
+  ReplyError,
   ResolvedPrompt,
   Room,
   SaveTargetInfo,
@@ -383,7 +384,8 @@ export function App() {
   const [sheet, setSheet] = useState<
     { editing: boolean; duckId: string; draft: DuckDraft } | undefined
   >(undefined)
-  const [notice, setNotice] = useState<string | undefined>(undefined)
+  /** The refusal the person has to read, kept whole so its code says whether it describes an outage. */
+  const [notice, setNotice] = useState<ReplyError | undefined>(undefined)
   const [catalog, setCatalog] = useState<ProviderCatalog | undefined>(undefined)
   /** What the sources that can look around found, for "Found on this computer" (§3). */
   const [found, setFound] = useState<readonly FoundProvider[]>([])
@@ -417,12 +419,15 @@ export function App() {
   // Tabs opened this session stop claiming new output at the mark they carried (§4).
   const [readAt, setReadAt] = useState<Record<string, number>>({})
 
+  // The link is what a command travels on, so the first read waits for it: asking before the socket
+  // opens is a command that only answers "not connected" (§11).
   useEffect(() => {
+    if (state !== "live") return
     void (async () => {
       const replied = await request("save.targets", {})
       if (replied.ok) setSaveTargets(replied.payload.targets)
     })()
-  }, [request])
+  }, [state, request])
 
   // Plugin views send commands through the same wire, unwrapping the reply (§6).
   const pluginSend = useCallback(
@@ -475,28 +480,35 @@ export function App() {
   const refreshSettings = useCallback(async () => {
     const replied = await request("settings.get", {})
     if (replied.ok) setSettings(replied.payload)
-    else setNotice(replied.error.message)
+    else setNotice(replied.error)
   }, [request])
 
   /** Reads the providers, and the verbs behind each source; nothing here invents one (§3). */
   const refreshCatalog = useCallback(async () => {
     const replied = await request("providers.list", {})
     if (replied.ok) setCatalog(replied.payload)
-    else setNotice(replied.error.message)
+    else setNotice(replied.error)
   }, [request])
 
   // A model picker needs both halves: the models a provider offers, and the settings that hide some
-  // of them. So both are read when the app opens, and again whenever their page opens.
+  // of them. So both are read once the link is live, and again whenever their page opens.
   useEffect(() => {
+    if (state !== "live") return
     void refreshCatalog()
     void refreshSettings()
-  }, [refreshCatalog, refreshSettings])
+  }, [state, refreshCatalog, refreshSettings])
 
   useEffect(() => {
     if (section !== "settings") return
     void refreshCatalog()
     void refreshSettings()
   }, [section, refreshCatalog, refreshSettings])
+
+  // "Not connected" describes an outage, not a refusal to read: the link coming up is what ends it,
+  // and nothing else is lifted, so an error the person still has to see stays on screen (§11).
+  useEffect(() => {
+    if (state === "live") setNotice((held) => (held?.code === "offline" ? undefined : held))
+  }, [state])
 
   // Fetch workshop data when a workshop is open (§8). room is guaranteed to be
   // set when workshop is set (the app guards against workshop without a room).
@@ -542,7 +554,7 @@ export function App() {
             refs: refs.map((ref) => ({ kind: ref.kind === "duck" ? "duck" : "file", id: ref.id })),
           }),
     })
-    if (!posted.ok) setNotice(posted.error.message)
+    if (!posted.ok) setNotice(posted.error)
   }
 
   /**
@@ -572,7 +584,7 @@ export function App() {
     if (roomId === undefined) return
     const saved = await request("watch.set", { roomId, paths })
     if (!saved.ok) {
-      setNotice(saved.error.message)
+      setNotice(saved.error)
       return
     }
     setDock(true)
@@ -589,7 +601,7 @@ export function App() {
     const picked = await request("files.pick", { roomId })
     setPicking(false)
     if (!picked.ok) {
-      setNotice(picked.error.message)
+      setNotice(picked.error)
       return
     }
     if (picked.payload.paths.length === 0) return
@@ -616,7 +628,7 @@ export function App() {
       roomId: room.id,
       duckId,
     })
-    if (!saved.ok) setNotice(saved.error.message)
+    if (!saved.ok) setNotice(saved.error)
   }
 
   /** Switches a duck on or off in the library: whether it joins a new channel by itself. */
@@ -627,7 +639,7 @@ export function App() {
       duckId,
       spec: { ...spec, enabled: !isEnabled(spec) },
     })
-    if (!saved.ok) setNotice(saved.error.message)
+    if (!saved.ok) setNotice(saved.error)
   }
 
   /**
@@ -644,7 +656,7 @@ export function App() {
     )
     setBusy(false)
     if (!replied.ok) {
-      setNotice(replied.error.message)
+      setNotice(replied.error)
       return false
     }
     void refreshSettings()
@@ -687,28 +699,28 @@ export function App() {
   const scanProviders = () => {
     void request("providers.scan", {}).then((replied) => {
       if (replied.ok) setFound(replied.payload.providers)
-      else setNotice(replied.error.message)
+      else setNotice(replied.error)
     })
   }
 
   const restartProviders = (id?: string) => {
     const payload = id === undefined ? {} : { providerId: id }
     void request("providers.restart", payload).then((replied) => {
-      if (!replied.ok) setNotice(replied.error.message)
+      if (!replied.ok) setNotice(replied.error)
     })
   }
 
   const checkUpdates = (id: string) => {
     void request("providers.checkUpdate", { providerId: id }).then((replied) => {
       if (replied.ok) void refreshCatalog()
-      else setNotice(replied.error.message)
+      else setNotice(replied.error)
     })
   }
 
   const searchRegistry = async (query: string): Promise<readonly RegistryEntry[]> => {
     const replied = await request("providers.registry.search", { query })
     if (replied.ok) return replied.payload.entries
-    setNotice(replied.error.message)
+    setNotice(replied.error)
     return []
   }
 
@@ -719,7 +731,7 @@ export function App() {
       if (replied.ok) {
         void refreshCatalog()
         void refreshSettings()
-      } else setNotice(replied.error.message)
+      } else setNotice(replied.error)
     })
   }
 
@@ -744,7 +756,7 @@ export function App() {
     })
     setBusy(false)
     if (!saved.ok) {
-      setNotice(saved.error.message)
+      setNotice(saved.error)
       return
     }
     setSheet(undefined)
@@ -755,7 +767,7 @@ export function App() {
     if (sheet === undefined || sheet.duckId.length === 0) return
     const exported = await request("duck.export", { duckId: sheet.duckId })
     if (!exported.ok) {
-      setNotice(exported.error.message)
+      setNotice(exported.error)
       return
     }
     const blob = new Blob([JSON.stringify(exported.payload, null, 2)], {
@@ -774,7 +786,7 @@ export function App() {
     if (sheet === undefined) return
     const rolled = await request("duck.rollback", { duckId: sheet.duckId, version })
     if (!rolled.ok) {
-      setNotice(rolled.error.message)
+      setNotice(rolled.error)
       return
     }
     setSheet({ ...sheet, draft: draftOf(rolled.payload) })
@@ -1032,7 +1044,7 @@ export function App() {
         memories={memoriesOf(store, sheet.duckId)}
         onMemories={(entries) => {
           void request("duck.memory.set", { duckId: sheet.duckId, entries }).then((set) => {
-            if (!set.ok) setNotice(set.error.message)
+            if (!set.ok) setNotice(set.error)
           })
         }}
         busy={busy}
@@ -1094,7 +1106,7 @@ export function App() {
             the room branch alone (§F18). */}
         {notice === undefined ? null : (
           <Text marginTop={10} fontFamily="mono" fontSize={10} lineHeight="14px" color={palette.dangerFg}>
-            {notice}
+            {notice.message}
           </Text>
         )}
 

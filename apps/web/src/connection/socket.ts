@@ -55,8 +55,11 @@ export type Reply<K extends CommandName> =
 /** A reply as it arrives, before a caller types its payload. */
 type Settled = { payload?: unknown; error?: ReplyError }
 
-/** A command that never reached a live socket fails instead of hanging (§11). */
-const OFFLINE: ReplyError = { code: "offline", message: "the core is not connected" }
+/**
+ * A command that never reached a live socket fails instead of hanging (§11). It is the one home of
+ * the line the screens report for it, so a caller can recognize it and drop it when the link is up.
+ */
+export const OFFLINE: ReplyError = { code: "offline", message: "the core is not connected" }
 
 /** A command whose reply never came is given up on rather than waited on forever (§11). */
 const TIMED_OUT: ReplyError = { code: "timeout", message: "the core did not answer in time" }
