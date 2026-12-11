@@ -293,6 +293,23 @@ describe("a provider's key", () => {
     expect(html).not.toContain("save key")
     expect(bare).not.toContain("keychain unavailable")
   })
+
+  test("draws the key straight under the provider's name, above its runtime and its models", () => {
+    const provider: Provider = {
+      ...OPENROUTER,
+      version: { version: "1.0.0", installedBy: "you" },
+    }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    const key = html.indexOf("A key saved here wins over the environment")
+    const runtime = html.indexOf("1.0.0")
+    const models = html.indexOf("models show in the model picker")
+
+    expect(key).toBeGreaterThan(-1)
+    expect(key).toBeLessThan(runtime)
+    expect(runtime).toBeLessThan(models)
+  })
 })
 
 describe("a key typed into the provider page", () => {

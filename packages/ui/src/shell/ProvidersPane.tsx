@@ -550,6 +550,15 @@ function ProviderPage({
         {said.length === 0 ? provider.status.line : said.join(" · ")}
       </Text>
 
+      {provider.key === undefined ? null : (
+        <KeySection
+          provider={provider}
+          available={catalog.keyStoreAvailable}
+          busy={busy}
+          onKey={(value) => onKey(provider.id, value)}
+        />
+      )}
+
       {provider.version === undefined ? null : (
         <Section
           kicker="runtime"
@@ -604,15 +613,6 @@ function ProviderPage({
 
       {provider.models.length === 0 ? null : (
         <ModelsSection provider={provider} entry={entry} disabled={!editable} onEntry={write} />
-      )}
-
-      {provider.key === undefined ? null : (
-        <KeySection
-          provider={provider}
-          available={catalog.keyStoreAvailable}
-          busy={busy}
-          onKey={(value) => onKey(provider.id, value)}
-        />
       )}
 
       <EnvironmentSection
