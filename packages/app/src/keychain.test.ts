@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { randomUUID } from "node:crypto"
 
 import { keychainSecrets, type Keychain } from "./keychain"
 
@@ -72,5 +73,28 @@ describe("the keychain store", () => {
 
     expect(await secrets.available()).toBe(false)
     await expect(secrets.get("openrouter")).rejects.toThrow(/no keychain on this computer/)
+  })
+})
+
+/**
+ * The one test that talks to the platform's own store (§11), off unless `DUCC_KEYCHAIN_REAL=1`: it
+ * writes to the machine it runs on, and it is the only thing a fake cannot prove — that the store
+ * this app asks for answers, keeps a secret and takes it back.
+ */
+describe.skipIf(process.env.DUCC_KEYCHAIN_REAL !== "1")("against the real keychain", () => {
+  test("keeps a secret under a name of its own and takes it back out", async () => {
+    const name = `ducc-test-${randomUUID()}`
+    const secrets = keychainSecrets()
+
+    expect(await secrets.available()).toBe(true)
+    try {
+      await secrets.set(name, "throwaway")
+      expect(await secrets.get(name)).toBe("throwaway")
+
+      await secrets.delete(name)
+      expect(await secrets.has(name)).toBe(false)
+    } finally {
+      await secrets.delete(name).catch(() => undefined)
+    }
   })
 })
