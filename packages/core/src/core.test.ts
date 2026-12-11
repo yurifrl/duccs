@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -11,11 +11,15 @@ import {
   type Message,
   type Provider,
   type ProviderSource,
+  memorySecrets,
+  type SecretStore,
   type Settings,
 } from "@duck/contracts"
+import { CommandRefusedError } from "./client/commands"
 import { createCore } from "./core"
 import { SILENT_REPLY } from "./ducks/prompt"
 import { conversationFor } from "./ducks/resolve"
+import { createLogger, type Logger } from "./log"
 import { segmentDocumentId } from "./rooms/log"
 import { openDocumentStore } from "./storage/documents"
 import { StorageLockError } from "./storage/lock"
@@ -85,6 +89,10 @@ interface CoreForOptions {
   bundled?: boolean
   /** Sources the composition root would build, which the core seeds before any plugin loads. */
   providers?: readonly ProviderSource[]
+  /** Where a saved key goes; a test watches what the core does with one (§11). */
+  secrets?: SecretStore
+  /** The core's log, for a test that reads back every line it wrote (§2). */
+  log?: Logger
 }
 
 /** The version this checkout calls its own (§2): the bundled plugins name a range of it. */
@@ -143,13 +151,25 @@ async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
     settings: SETTINGS,
     providers: options.providers ?? [engineSource(["faux"])],
     appVersion: BUILD_VERSION,
+    secrets: options.secrets ?? memorySecrets(),
     ...(options.bundled === true
       ? { bundledPluginsDir: join(import.meta.dir, "..", "..", "..", "plugins") }
       : {}),
-    log: quietLogger(),
+    log: options.log ?? quietLogger(),
   })
   cores.push(core)
   return core
+}
+
+/** Every file under a folder, so a test can read the whole data folder for a string (§11). */
+function filesUnder(root: string): string[] {
+  const found: string[] = []
+  for (const entry of readdirSync(root)) {
+    const path = join(root, entry)
+    if (statSync(path).isDirectory()) found.push(...filesUnder(path))
+    else found.push(path)
+  }
+  return found
 }
 
 describe("core", () => {
@@ -1215,8 +1235,11 @@ describe("core", () => {
       expect(getResult.payload).toMatchObject(newSettings)
     })
 
-    test("a key typed into the sheet never comes back in a settings read (§11)", async () => {
-      const core = await coreFor(project())
+    test("settings.set puts the key in the store and nowhere the page can read (§11)", async () => {
+      const folder = project()
+      const secrets = memorySecrets()
+      const log = createLogger({ sink: () => {} })
+      const core = await coreFor(folder, { secrets, log })
       const secret = "sk-never-echoed"
 
       await core.commands.handle(
@@ -1225,9 +1248,79 @@ describe("core", () => {
         STUB_CLIENT,
       )
 
+      expect(await secrets.get("faux")).toBe(secret)
+
       const read = await core.commands.handle("settings.get", {}, STUB_CLIENT)
       expect(read.handled).toBe(true)
       expect(JSON.stringify(read.payload)).not.toContain(secret)
+      expect(JSON.stringify(log.entries())).not.toContain(secret)
+      const listed = await core.commands.handle("providers.list", {}, STUB_CLIENT)
+      expect(JSON.stringify(listed.payload)).not.toContain(secret)
+      for (const file of filesUnder(folder.root)) {
+        expect(readFileSync(file, "utf8")).not.toContain(secret)
+      }
+    })
+
+    test("a null value takes the key out of the store and leaves the document alone (§11)", async () => {
+      const secrets = memorySecrets({ faux: "sk-saved" })
+      const core = await coreFor(project(), { secrets })
+
+      await core.commands.handle(
+        "settings.set",
+        { settings: SETTINGS, key: { provider: "faux", value: null } },
+        STUB_CLIENT,
+      )
+
+      expect(await secrets.get("faux")).toBeUndefined()
+      const read = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+      expect(read.payload).toEqual(SETTINGS)
+    })
+
+    test("says the key store is missing, and refuses to pretend a key was saved (§11)", async () => {
+      const absent: SecretStore = { ...memorySecrets(), available: async () => false }
+      const core = await coreFor(project(), { secrets: absent, providers: [providerSource()] })
+
+      const answer = await core.commands.handle("providers.list", {}, STUB_CLIENT)
+      const payload = answer.payload
+      const available =
+        payload !== null && typeof payload === "object" && "keyStoreAvailable" in payload
+          ? payload.keyStoreAvailable
+          : undefined
+      expect(available).toBe(false)
+
+      await expect(
+        core.commands.handle(
+          "settings.set",
+          { settings: SETTINGS, key: { provider: "faux", value: "sk-x" } },
+          STUB_CLIENT,
+        ),
+      ).rejects.toThrow(/keychain unavailable/)
+    })
+
+    test("a key the store refuses is a refused command, and the document is untouched (§11)", async () => {
+      const locked: SecretStore = {
+        ...memorySecrets(),
+        set: async () => {
+          throw new Error("the keychain is locked")
+        },
+      }
+      const core = await coreFor(project(), { secrets: locked })
+      const before = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+
+      const refused = await core.commands
+        .handle(
+          "settings.set",
+          { settings: SETTINGS, key: { provider: "faux", value: "sk-x" } },
+          STUB_CLIENT,
+        )
+        .then(() => undefined)
+        .catch((error: unknown) => error)
+
+      expect(refused).toBeInstanceOf(CommandRefusedError)
+      if (!(refused instanceof CommandRefusedError)) throw refused
+      expect(refused.message).toContain("keychain unavailable")
+      const after = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+      expect(after.payload).toEqual(before.payload)
     })
 
     test("providers.list answers what the sources offer (§3)", async () => {

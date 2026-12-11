@@ -145,10 +145,16 @@ export interface ProviderSourceInfo {
   verbs: ProviderVerb[]
 }
 
-/** What `providers.list` answers (§3): every provider the sources offer now, and the sources behind them. */
-export interface ProviderCatalog {
+/** The providers and the sources behind them, as the sources answer (§3). */
+export interface ProviderRows {
   providers: Provider[]
   sources: ProviderSourceInfo[]
+}
+
+/** What `providers.list` answers (§3): every provider the sources offer now, and the sources behind them. */
+export interface ProviderCatalog extends ProviderRows {
+  /** Whether this computer has a store a key can be saved in; without one the page says so (§11). */
+  keyStoreAvailable: boolean
 }
 
 /** The verbs behind one provider: those of the source that lists it (§3). */

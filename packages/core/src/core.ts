@@ -23,6 +23,7 @@ import {
   type RegisteredCapability,
   type RegisteredTabType,
   type Room,
+  type SecretStore,
   type Settings,
   type SurfacePort,
   tabNameOf,
@@ -85,6 +86,7 @@ import {
 
 import { openMarket } from "./market/dispatch"
 import { openProviders } from "./providers/dispatch"
+import { writeKey } from "./providers/keys"
 import { openSurfaceStore } from "./rooms/surfaces"
 import { openWatchStore, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
@@ -140,6 +142,8 @@ export interface CoreOptions {
   pages: PageServer
   /** The build's version; the plugin host refuses a plugin that needs another (§2). */
   appVersion: string
+  /** Where a provider's key is kept, outside the settings document (§11). */
+  secrets: SecretStore
   settings?: Settings
   /**
    * The sources the composition root builds itself, before any plugin loads (§2, §3): the engine's
@@ -265,10 +269,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const clock: TurnClock = createTurnClock()
     const reactions = openReactionStore({ host, now })
     const tables: RegistrationTables = createTableSet()
-    // The sources the composition root builds go in before any plugin loads, so a turn resolves
-    // against them from the first one, through the same checks a plugin's rows pass (§2, §3).
     seedProviders(tables, options.providers ?? [])
 
+    // The sources the composition root builds go in before any plugin loads, so a turn resolves
+    // against them from the first one, through the same checks a plugin's rows pass (§2, §3).
     const providers = openProviders({
       sources: () => Object.values(tables.providers),
       report: (sourceId, error) =>
@@ -276,6 +280,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           id: sourceId,
           error: describeError(error),
         }),
+      secrets: options.secrets,
     })
     const market = openMarket({
       sources: () => Object.values(tables.marketSources),
@@ -973,6 +978,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       commands.on("settings.get", async () => readSettingsFile(paths.settingsFile))
 
       commands.on("settings.set", async (payload) => {
+        // A key travels beside the document and lands in the store, so the file, the document and
+        // every read of either hold settings only (§11). A store that refuses changes nothing.
+        if (payload.key !== undefined) await writeKey(options.secrets, payload.key)
         writeSettingsFile(paths.settingsFile, payload.settings)
         await documents.write([
           { kind: "settings", id: "settings", body: readSettingsFile(paths.settingsFile) },

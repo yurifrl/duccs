@@ -92,10 +92,10 @@ export function providerEntry(settings: Settings, providerId: string): ProviderE
   return stored.success ? stored.data : ProviderEntrySchema.parse({})
 }
 
-/** A key written beside the document, for one provider (§11). */
+/** A key written beside the document, for one provider (§11): null takes the key out of the store. */
 export const SettingsKeyWriteSchema = z.object({
   provider: z.string().min(1),
-  value: z.string().min(1),
+  value: z.string().min(1).nullable(),
 })
 export type SettingsKeyWrite = z.infer<typeof SettingsKeyWriteSchema>
 

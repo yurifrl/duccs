@@ -3,10 +3,12 @@ import type {
   Provider,
   ProviderCatalog,
   ProviderRegistry,
+  ProviderRows,
   ProviderSource,
   ProviderVerb,
   ProviderVersion,
   RegistryEntry,
+  SecretStore,
 } from "@duck/contracts"
 
 import { CommandRefusedError } from "../client/commands"
@@ -39,8 +41,8 @@ function verbsOf(source: ProviderSource): ProviderVerb[] {
 export async function catalogOf(
   sources: readonly ProviderSource[],
   report: (sourceId: string, error: unknown) => void,
-): Promise<ProviderCatalog> {
-  const catalog: ProviderCatalog = { providers: [], sources: [] }
+): Promise<ProviderRows> {
+  const catalog: ProviderRows = { providers: [], sources: [] }
   const seen = new Set<string>()
   for (const source of sources) {
     let listed: readonly Provider[]
@@ -112,6 +114,8 @@ export interface ProviderOptions {
   sources: () => ProviderSource[]
   /** A source that could not answer, so one broken source is reported and not thrown. */
   report: (sourceId: string, error: unknown) => void
+  /** Where a provider's key is kept, asked whether this computer has one at all (§11). */
+  secrets: SecretStore
 }
 
 export interface Providers {
@@ -159,7 +163,12 @@ export function openProviders(options: ProviderOptions): Providers {
   }
 
   return {
-    catalog: () => catalogOf(options.sources(), options.report),
+    async catalog() {
+      return {
+        ...(await catalogOf(options.sources(), options.report)),
+        keyStoreAvailable: await options.secrets.available(),
+      }
+    },
     async scan() {
       return fromSources(
         options.sources(),
