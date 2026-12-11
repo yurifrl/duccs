@@ -1,0 +1,40 @@
+import type { CredentialStore } from "@earendil-works/pi-ai"
+
+import type { SecretStore } from "@duck/contracts"
+
+/**
+ * The app's key store as pi-ai's credential store (§11): the seam pi resolves a request's auth
+ * through, so a key saved here owns its provider and the environment answers only when nothing is
+ * saved. pi reads it for every resolution, so a key saved or removed while the app runs is used on
+ * the next model call, with no restart and no rebuilt catalog.
+ */
+export function credentialStore(secrets: SecretStore): CredentialStore {
+  return {
+    async read(providerId) {
+      const key = await secrets.get(providerId)
+      return key === undefined ? undefined : { type: "api_key", key }
+    },
+    // pi lists credentials to show accounts; a keychain cannot be walked, and this app never asks.
+    async list() {
+      throw new Error("the operating system's keychain cannot be listed")
+    },
+    // pi's only write path, kept real so a login through pi would land in the same store: it sees
+    // the key saved now and writes back what it answers, or removes the provider's key.
+    async modify(providerId, change) {
+      const key = await secrets.get(providerId)
+      const next = await change(key === undefined ? undefined : { type: "api_key", key })
+      if (next === undefined) {
+        await secrets.delete(providerId)
+        return undefined
+      }
+      if (next.type !== "api_key" || next.key === undefined) {
+        throw new Error(`a provider is stored by its api key here, not a ${next.type} credential`)
+      }
+      await secrets.set(providerId, next.key)
+      return next
+    },
+    async delete(providerId) {
+      await secrets.delete(providerId)
+    },
+  }
+}

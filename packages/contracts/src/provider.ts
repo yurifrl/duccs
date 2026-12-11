@@ -41,6 +41,18 @@ export interface ProviderVersion {
   available?: string
 }
 
+/**
+ * Where a provider's key is, as its row says it (§3, §11): saved in the app's own store, or taken
+ * from the environment the app was started in. A saved key wins over the environment, so the two
+ * are never both "the key in use" and the page never has to say which one wins.
+ */
+export interface ProviderKey {
+  /** A key is saved for this provider, and the Remove control acts on it. */
+  saved: boolean
+  /** What the key in use came from, when one was found and none was saved: e.g. `OPENAI_API_KEY`. */
+  source?: string
+}
+
 /** A provider (§3): a place a duck's models come from, and the driver a turn on it runs. */
 export interface Provider {
   /** What `ModelRef.provider` names: "claude", "omp", "aihub". */
@@ -61,6 +73,8 @@ export interface Provider {
    * kept so the page shows it without asking again on every read.
    */
   usage?: string
+  /** Where this provider's key is; a source that knows nothing about keys leaves it out (§11). */
+  key?: ProviderKey
 }
 
 /** A provider its source found on this computer but has not added (§3): "Found on this computer". */
