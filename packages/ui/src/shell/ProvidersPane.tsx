@@ -83,8 +83,11 @@ export type ProvidersPaneProps = {
   onRegistryRemove: (source: string, entryId: string) => void
   /** Writes one provider's app-owned entry, which the settings document then carries (§3, §11). */
   onEntry: (providerId: string, entry: ProviderEntry) => void
-  /** Saves a key the person typed, or takes the saved one out with `null` (§11). */
-  onKey: (providerId: string, value: string | null) => void
+  /**
+   * Saves a key the person typed, or takes the saved one out with `null` (§11), answering whether it
+   * landed: the box keeps what was typed when the store refused, so the key is not lost.
+   */
+  onKey: (providerId: string, value: string | null) => Promise<boolean>
   onLocalDetection: (on: boolean) => void
   onDefaultModel: (model: ModelRef | undefined) => void
   onAddAgent: () => void
@@ -745,10 +748,6 @@ function ModelsSection({
 }
 
 /**
- * The environment a provider's process gets (§3): named values the person sets here, which the
- * commands that ducks run can read.
- */
-/**
  * The provider's key (§11): where the key a turn runs on comes from, and the one box that changes it.
  * A saved key wins over the environment, so the section says which of the two is in play; a computer
  * with no secret store says so rather than showing a box whose save could never land.
@@ -762,11 +761,16 @@ function KeySection({
   provider: Provider
   available: boolean
   busy: boolean
-  onKey: (value: string | null) => void
+  onKey: (value: string | null) => Promise<boolean>
 }) {
   const [draft, setDraft] = useState("")
   const key = provider.key
   const saved = key?.saved === true
+
+  /** Saves what is in the box, and clears it only once the key landed, so a refusal loses nothing. */
+  const save = async () => {
+    if (await onKey(draft)) setDraft("")
+  }
 
   if (!available) {
     return (
@@ -774,7 +778,8 @@ function KeySection({
         <Card>
           <CardRow first>
             <Text {...NOTE} flex={1}>
-              This computer has no key store, so {provider.name} reads its key from the environment only.
+              keychain unavailable: this computer has no key store, so {provider.name} reads its key
+              from the environment only.
             </Text>
           </CardRow>
         </Card>
@@ -802,7 +807,7 @@ function KeySection({
           {!saved ? null : (
             <Verb
               label="remove key"
-              onPress={() => onKey(null)}
+              onPress={() => void onKey(null)}
               disabled={busy}
               danger
             />
@@ -822,10 +827,7 @@ function KeySection({
           />
           <PrimaryButton
             label="save key"
-            onPress={() => {
-              onKey(draft)
-              setDraft("")
-            }}
+            onPress={() => void save()}
             disabled={busy || draft.trim() === ""}
           />
         </CardRow>
@@ -834,6 +836,10 @@ function KeySection({
   )
 }
 
+/**
+ * The environment a provider's process gets (§3): named values the person sets here, which the
+ * commands that ducks run can read.
+ */
 function EnvironmentSection({
   provider,
   entry,

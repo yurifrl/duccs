@@ -631,29 +631,31 @@ export function App() {
   }
 
   /**
-   * Writes the settings document whole, then re-reads it so the page shows what landed (§11). A key
-   * travels beside the document and never inside it, so saving one also re-reads the providers: the
-   * status line and the pill say where the key a turn will run on comes from.
+   * Writes the settings document whole, then re-reads it so the page shows what landed (§11), and
+   * answers whether the write landed. A key travels beside the document and never inside it, so
+   * saving one also re-reads the providers: the status line and the pill say where the key a turn
+   * will run on comes from.
    */
-  const writeSettings = (next: Settings, key?: SettingsKeyWrite) => {
+  const writeSettings = async (next: Settings, key?: SettingsKeyWrite): Promise<boolean> => {
     setBusy(true)
-    void request("settings.set", key === undefined ? { settings: next } : { settings: next, key }).then(
-      (replied) => {
-        setBusy(false)
-        if (!replied.ok) {
-          setNotice(replied.error.message)
-          return
-        }
-        void refreshSettings()
-        if (key !== undefined) void refreshCatalog()
-      },
+    const replied = await request(
+      "settings.set",
+      key === undefined ? { settings: next } : { settings: next, key },
     )
+    setBusy(false)
+    if (!replied.ok) {
+      setNotice(replied.error.message)
+      return false
+    }
+    void refreshSettings()
+    if (key !== undefined) void refreshCatalog()
+    return true
   }
 
   /** Saves the key the provider page typed, or takes the saved one out with `null` (§11). */
-  const writeKey = (id: string, value: string | null) => {
-    if (settings === undefined) return
-    writeSettings(settings, { provider: id, value })
+  const writeKey = (id: string, value: string | null): Promise<boolean> => {
+    if (settings === undefined) return Promise.resolve(false)
+    return writeSettings(settings, { provider: id, value })
   }
 
   /** One provider's app-owned entry: the models it hides, its variables, whether it is offered. */
