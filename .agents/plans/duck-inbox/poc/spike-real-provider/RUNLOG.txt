@@ -1,0 +1,110 @@
+### versions
+1.4.4
+2026-12-06T08:10:07Z
+
+### check1: real model calls a defined tool, then answers using the result
+[tool add ran] 391847 + 582914 = 974761
+settled: done input in 1209 ms
+kinds = pi.user,pi.system,pi.assistant,pi.tool-result,pi.assistant
+assistant: "\n\n" calls=add({"a":391847,"b":582914})
+toolResult: add "sum=974761 marker=MARK-04647440"
+assistant: "sum=974761 marker=MARK-04647440" 
+expected: sum=974761 marker=MARK-04647440
+check1: PASS | toolCalled=true | markerInAnswer=true | sumInAnswer=true
+closed
+exit=0 elapsed=1s
+
+### check2: submit -> first partial vs submit -> settled, three runs
+run 1: settled=done/input settledMs=1847 firstGenerationMs=809 firstTextMs=1750 partialUpdates=8 maxPartialChars=104 answerChars=334
+  answer: "Tides are mainly caused by the Moon’s gravitational pull, with a smaller contribution from the Sun. This pull creates two bulges of water on opposite sides of E"
+run 2: settled=done/input settledMs=1534 firstGenerationMs=419 firstTextMs=1297 partialUpdates=9 maxPartialChars=207 answerChars=338
+  answer: "Tides are mainly caused by the Moon’s gravitational pull on Earth’s oceans. This pull creates two water bulges, one facing the Moon and one on the opposite side"
+run 3: settled=done/input settledMs=1457 firstGenerationMs=672 firstTextMs=1025 partialUpdates=6 maxPartialChars=339 answerChars=339
+  answer: "Tides are mainly caused by the Moon’s gravitational pull, with a smaller effect from the Sun. This pull creates two bulges of water on opposite sides of Earth. "
+closed
+exit=0 elapsed=5s
+
+### check3: partial text streaming in watch, and its cadence
+valueCalls: 49 generationFrames: 46 settledMs: 8117
+first generation commit at: 1969ms
+  #0 +1969ms gap=0ms thinkingLen=2 textLen=0 thinkingPrefix=true textPrefix=true
+  #1 +2080ms gap=111ms thinkingLen=81 textLen=0 thinkingPrefix=true textPrefix=true
+  #2 +2217ms gap=137ms thinkingLen=206 textLen=0 thinkingPrefix=true textPrefix=true
+  #3 +2378ms gap=161ms thinkingLen=297 textLen=0 thinkingPrefix=true textPrefix=true
+  #4 +2527ms gap=149ms thinkingLen=388 textLen=0 thinkingPrefix=true textPrefix=true
+  #5 +2646ms gap=119ms thinkingLen=462 textLen=0 thinkingPrefix=true textPrefix=true
+  #6 +2798ms gap=152ms thinkingLen=483 textLen=0 thinkingPrefix=true textPrefix=true
+  #7 +2899ms gap=101ms thinkingLen=563 textLen=0 thinkingPrefix=true textPrefix=true
+gaps: n=45 min=101ms median=130ms max=199ms
+text-bearing frames=6, first at 7344ms
+partial payload (pi.live.generation.message), one line: {"role":"assistant","content":[{"type":"thinking","thinking":"We need answer one paragraph ~200 words explaining bicycle derailleur. Prose only no lists no tool calls. Need ensure about 200 words. Explain rear derailleur mostly? Bicycle derailleur can front/rear. Need concise paragraph. Need no lists. Could mention both? \"A bicycle derailleur is a mechanism...\" Need around 200 words. Prose only.
+check3: PASS | everyFrameIsGrowingPrefix=true | medianCommitGap=130ms | commitsPerSecond=5.7
+closed
+exit=0 elapsed=9s
+
+### check4: partial tool-call arguments, real gateway
+[tool render ran] htmlChars=2025 head="<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8"
+[tool render ran] htmlTail="calculated separately for each location.</p>\n</body>\n</html>"
+settled: done input in 5114 ms
+generation frames: 4 | frames with a toolCall: 0
+block shapes: thinking x3 ; text x1
+first partial toolCall at: none
+max partial html chars: 0 | arguments changed across frames: false | saw short-but-nonempty html: false
+kinds = pi.user,pi.system,pi.assistant,pi.tool-result,pi.assistant
+committed toolCall: name=render htmlChars=2025
+toolResult: render [{"type":"text","text":"rendered chars=2025"}]
+check4: OBSERVED | partialToolArgumentsVisible=false | generationFrames=4 | maxPartialHtmlChars=0 | provider=aihub real network
+closed
+exit=0 elapsed=5s
+
+### wire4: raw SSE — how many chunks carry tool-call arguments
+sse chunks: 658
+chunks carrying tool-call arguments: 1
+argument piece lengths: [925]
+exit=0 elapsed=19s
+
+### check4b: partial tool-call arguments over a chunked stream (local HTTP server)
+settled: done input in 802 ms
+partial frames carrying a toolCall: 6
+  +164ms htmlLen=143 keys=html
+  +281ms htmlLen=295 keys=html
+  +402ms htmlLen=447 keys=html
+  +523ms htmlLen=599 keys=html
+  +646ms htmlLen=751 keys=html
+  +768ms htmlLen=897 keys=html
+html grew across frames: true | largest partial html: 897 | final html: 897
+kinds = pi.user,pi.system,pi.assistant,pi.tool-result,pi.assistant
+check4b: PASS | partial tool arguments visible and growing
+exit=0 elapsed=1s
+
+### check5: kill -9 during the slow tool, resume in a fresh process
+killed producer pid=97505
+marker at kill time: start resume 
+db files: crash-real.sqlite crash-real.sqlite-shm crash-real.sqlite-wal 
+
+recovered in 1275 ms
+kinds = pi.user,pi.system,pi.assistant,pi.tool-result,pi.assistant
+toolResult: stamp "receipt resume"
+answer: " receipt resume"
+marker before resume = ["start resume"]
+marker after resume  = ["start resume","rerun resume"]
+check5: PASS | toolResultCommitted=true | receiptInAnswer=true | toolExecutions=2
+5b exit=0
+exit=0 elapsed=4s
+
+### check6: two conversations concurrently, disjoint tool sets
+conversation 1 tools = alpha | instructions = "You are the ALPHA agent. Never mention other agents."
+conversation 2 tools = bravo | instructions = "You are the BRAVO agent. Never mention other agents."
+both settled: done / done in 1583 ms (concurrently)
+answer 1: " alpha-ONE\n\nI am the ALPHA agent."
+answer 2: " bravo-TWO — I'm the BRAVO agent."
+kinds 1 = pi.user,pi.system,pi.assistant,pi.tool-result,pi.assistant
+kinds 2 = pi.user,pi.system,pi.assistant,pi.tool-result,pi.assistant
+system 1 = {"model":[{"role":"system","content":"","sections":{"instructions":"<instructions>\nYou are the ALPHA agent. Never mention other agents.\n</instructions>"},"toolsAdded":[{"name":"alpha","description":
+system 2 = {"model":[{"role":"system","content":"","sections":{"instructions":"<instructions>\nYou are the BRAVO agent. Never mention other agents.\n</instructions>"},"toolsAdded":[{"name":"bravo","description":
+check6: PASS | alphaOnlyInFirst=true | bravoOnlyInSecond=true | crossed=false | ownTokens=true | crossTokens=false | ownSystem=true | crossSystem=false
+closed
+exit=0 elapsed=2s
+
+### done
+2026-12-06T08:10:53Z

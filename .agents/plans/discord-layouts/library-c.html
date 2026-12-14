@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duck. · library</title>
+<link rel="stylesheet" href="./library-kit.css">
+<style>
+/* library · variant C: ducks, skills and plugins stand side by side */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-xl);
+  margin-top: var(--space-xl);
+  align-items: start;
+}
+.column {
+  min-width: 0;
+}
+/* in a column the group head rules off its own list, at the column's edge */
+.column .group-head {
+  padding: 0 0 var(--space-xs);
+  border-bottom: var(--rule-hair);
+}
+.column .group {
+  margin-top: var(--space-md);
+}
+.column > .note {
+  margin-bottom: var(--space-sm);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+.rows .duck-meta {
+  flex: 1;
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail" aria-label="sections">
+    <div class="rail-logo" aria-hidden="true">d</div>
+    <button class="rail-btn" type="button" aria-label="channels">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 5.2A2.2 2.2 0 0 1 5.7 3h8.6a2.2 2.2 0 0 1 2.2 2.2v6.1a2.2 2.2 0 0 1-2.2 2.2H9l-3.4 2.6v-2.6h-.1a2.2 2.2 0 0 1-2-2.2z"/>
+        <path d="M6.4 7.2h7.2M6.4 10h4.6"/>
+      </svg>
+    </button>
+    <button class="rail-btn is-on" type="button" aria-label="library of ducks">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 5.2A1.7 1.7 0 0 1 5.7 3.5h4.8v13H5.7A1.7 1.7 0 0 1 4 14.8z"/>
+        <path d="M10.5 3.5h3.8A1.7 1.7 0 0 1 16 5.2v9.6a1.7 1.7 0 0 1-1.7 1.7h-3.8"/>
+      </svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="marketplace">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4.4 7h11.2l-1 8.2a1.6 1.6 0 0 1-1.6 1.4H7a1.6 1.6 0 0 1-1.6-1.4z"/>
+        <path d="M7.4 7V5.6a2.6 2.6 0 0 1 5.2 0V7"/>
+      </svg>
+    </button>
+    <button class="rail-btn" type="button" aria-label="settings">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7"/>
+        <path d="M10.5 6.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5.5 13.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0"/>
+      </svg>
+    </button>
+    <div class="rail-end">
+      <span class="dot" role="img" aria-label="connected"></span>
+    </div>
+  </nav>
+
+  <aside class="sidebar" aria-label="library">
+    <div class="side-head">
+      <h1>duck<span class="dot-ink">.</span></h1>
+      
+    </div>
+    <div class="side-foot">
+      <span class="pip" aria-hidden="true"></span>
+      <span>local · .rubber-duck</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="page-head">
+      <p class="label">library</p>
+      <p class="note">What your ducks can be taught and what the app is extended with. Ducks are in the list on the left.</p>
+    </header>
+
+    <div class="columns">
+      <section class="column">
+        <div class="group-head">
+          <span class="label">ducks</span>
+          <button class="plus" type="button" aria-label="create a duck">+</button>
+        </div>
+        <p class="note">Your ducks. A duck that is on joins each new channel; a channel's own ducks are added and removed in the channel. Open a row to edit it.</p>
+        <div class="rows" role="list" aria-label="your ducks">
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="duck" aria-hidden="true">d</span>
+            <span class="duck-meta">
+              <span class="duck-name">duck</span>
+              <span class="duck-sub">pair programmer</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="syn" aria-hidden="true">sh</span>
+            <span class="duck-meta">
+              <span class="duck-name">Syntax Helper Duck</span>
+              <span class="duck-sub">syntax helper</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Syntax Helper Duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="dat" aria-hidden="true">ds</span>
+            <span class="duck-meta">
+              <span class="duck-name">Data Structure Duck</span>
+              <span class="duck-sub">data structures</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Data Structure Duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="can" aria-hidden="true">cd</span>
+            <span class="duck-meta">
+              <span class="duck-name">Canvas Duck</span>
+              <span class="duck-sub">canvas keeper</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Canvas Duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="dat" aria-hidden="true">dd</span>
+            <span class="duck-meta">
+              <span class="duck-name">Docs Duck</span>
+              <span class="duck-sub">documentation</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Docs Duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="can" aria-hidden="true">ed</span>
+            <span class="duck-meta">
+              <span class="duck-name">Explainer Duck</span>
+              <span class="duck-sub">markdown explainer</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="Explainer Duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+          <div class="row" role="listitem">
+            <span class="avatar" data-duck="edg" aria-hidden="true">hd</span>
+            <span class="duck-meta">
+              <span class="duck-name">HTML Duck</span>
+              <span class="duck-sub">html page</span>
+            </span>
+            <button class="switch is-on" type="button" role="switch" aria-checked="true" aria-label="HTML Duck is on: it joins new channels. Switch it off"><span class="knob"></span></button>
+          </div>
+        </div>
+
+        <section class="group">
+          <div class="group-head">
+            <span class="label">system</span>
+          </div>
+          <p class="note">Part of the app. Always on and in every channel.</p>
+          <div class="rows" role="list" aria-label="system ducks">
+            <div class="row" role="listitem">
+              <span class="avatar" data-duck="duck" aria-hidden="true">fw</span>
+              <span class="duck-meta">
+                <span class="duck-name">File Watcher Duck</span>
+                <span class="duck-sub">watcher</span>
+              </span>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section class="column">
+        <div class="group-head">
+          <span class="label">skills</span>
+          <button class="link" type="button">+ skill</button>
+        </div>
+        <div role="list" aria-label="installed skills">
+          <p class="empty">no skills installed</p>
+        </div>
+      </section>
+
+      <section class="column">
+        <div class="group-head">
+          <span class="label">plugins</span>
+        </div>
+        <div role="list" aria-label="loaded plugins">
+          <p class="empty">no plugins installed</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>
