@@ -1,0 +1,7 @@
+(turn) => {
+  const angle = turn * Math.PI * 2, [x, y] = DIAL;
+  return [x, y, angle];
+}
+(a) => {
+  return a;
+}
