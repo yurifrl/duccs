@@ -10,6 +10,22 @@ This means you must not work in a "solve the problem at all costs" way. A change
 work but adds a duplicate, a special case, or a shortcut across package boundaries is a bad change, even
 if every test passes. A smaller change that fits the design is better than a complete one that does not.
 
+## Make it right, not make it work
+
+This code is open, and it is read and judged by people who never see the request it answered. Write
+what you would be content to have read.
+
+- If the only way to meet a request is a hack, refuse it. Say why it is a hack, and propose the right
+  way, even when the right way is larger.
+- Fix the cause, not what shows. When a request exposes a structural problem underneath it, name that
+  problem first and stop there: a change that makes the symptom look better while the cause stays is
+  worse than no change, because it hides the problem.
+- Do not offer a workaround as the recommended option. If you list one at all, call it what it is.
+- Independent work runs concurrently. Nothing waits on something it does not depend on: an awaited
+  loop over independent units is a defect, not a simplification. The core must be able to run
+  hundreds of ducks at once, so ordering is stated where it is required and never falls out of how a
+  loop was written. Concurrency is bounded by limits the application sets, not by accident.
+
 ## Think about architecture first
 
 Before writing any code, work out where the change belongs in the whole:
