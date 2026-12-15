@@ -16,21 +16,31 @@ export interface EngineStorageOptions {
   readonly prefix?: string
 }
 
+/** The savepoint of engine work inside the core's transaction; one name, because that work runs one at a time (§12). */
+const JOINED_SAVEPOINT = "duck_joined"
+
 /**
  * One SQLite file, opened once (§12): the core writes its own tables through `host`, and the engine's tables open on the
  * same connection, so one transaction covers a core table write and an engine commit together.
  *
- * The connection is the unit of serialization. A host transaction takes it until it commits or rolls back, and an engine
- * commit that arrives meanwhile is a savepoint of it: the engine's own writes run on a session line whose async context
- * is not the caller's, so the connection — not the call chain — has to say whether a transaction is open.
+ * The connection is the unit of serialization: one transaction at a time, and whatever else arrives waits for it. That
+ * is the rule the engine's storage is written against — an adapter queues unrelated operations and other transactions
+ * until the open one finishes — and several ducks answering at once depend on it, because their commits overlap.
+ *
+ * The one exception is a transaction the core opened: an engine commit that arrives while it is open joins it as a
+ * savepoint, so a core table write and an engine commit land or roll back together. The engine's own writes run on a
+ * session line whose async context is not the caller's, so the connection — not the call chain — has to say whose
+ * transaction is open. What joins runs one at a time, and the core's transaction ends only once all of it has ended.
  */
 class Connection implements HostDatabase {
   readonly #database: NodeSqliteDatabase
   /** Executor for statements already in turn: the one a transaction's callback writes through (§12). */
   readonly #inside: SqliteExecutor
-  /** Transactions open on the connection, 0 outside one (§12). */
-  #depth = 0
+  /** Who opened the transaction the connection is in: the core, the engine, or nobody (§12). */
+  #owner: "host" | "engine" | undefined
   #queue: Promise<unknown> = Promise.resolve()
+  /** The engine's work that joined the core's open transaction, one at a time (§12). */
+  #joined: Promise<unknown> = Promise.resolve()
 
   constructor(database: NodeSqliteDatabase) {
     this.#database = database
@@ -69,23 +79,25 @@ class Connection implements HostDatabase {
 
   /** One transaction of the core's own, behind whatever holds the connection: it never joins another (§12). */
   transaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
-    return this.#enqueue(() => this.#begin(callback))
+    return this.#enqueue(() => this.#begin("host", callback))
   }
 
   /**
-   * One statement of the engine's tables (§12): inside a transaction on the connection it is already in turn, because the
-   * engine's commit is what that transaction is; outside one it queues like any other statement.
+   * One statement of the engine's tables (§12): it joins a transaction the core has open, and otherwise queues like any
+   * other statement — behind the engine's own transaction too, whose body writes through the handle it was given.
    */
   engine<T>(operation: () => Promise<T>): Promise<T> {
-    return this.#depth > 0 ? operation() : this.#enqueue(operation)
+    return this.#owner === "host" ? this.#join(operation) : this.#enqueue(operation)
   }
 
   /**
-   * One transaction of the engine's (§12): a savepoint of the transaction the connection already has, so a commit the
-   * core runs inside its own transaction rolls back with it, or a transaction of its own when the connection is free.
+   * One transaction of the engine's (§12): a savepoint of the transaction the core has open, so a commit the core runs
+   * inside its own transaction rolls back with it, and otherwise a transaction of its own, in turn.
    */
   engineTransaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
-    return this.#depth > 0 ? this.#savepoint(callback) : this.#enqueue(() => this.#begin(callback))
+    return this.#owner === "host"
+      ? this.#join(() => this.#savepoint(callback))
+      : this.#enqueue(() => this.#begin("engine", callback))
   }
 
   /** The executor a transaction's callback writes through: it is already in turn (§12). */
@@ -107,34 +119,54 @@ class Connection implements HostDatabase {
     return result
   }
 
-  async #begin<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
+  /** Run one piece of the engine's work inside the core's open transaction, in turn with the rest that joined. */
+  #join<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#joined.then(operation)
+    this.#joined = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }
+
+  async #begin<T>(
+    owner: "host" | "engine",
+    callback: (transaction: SqliteExecutor) => Promise<T>,
+  ): Promise<T> {
     await this.#database.exec("BEGIN IMMEDIATE")
-    this.#depth = 1
+    this.#owner = owner
     try {
       const value = await callback(this.#inside)
+      await this.#settleJoined()
       await this.#database.exec("COMMIT")
       return value
     } catch (error) {
+      await this.#settleJoined()
       await this.#undo(undefined)
       throw error
     } finally {
-      this.#depth = 0
+      this.#owner = undefined
     }
   }
 
+  /**
+   * Closes the transaction to new work and waits for what already joined (§12): from here a new engine operation queues
+   * behind the transaction instead of joining it, so nothing is still inside when it commits or rolls back.
+   */
+  async #settleJoined(): Promise<void> {
+    this.#owner = undefined
+    await this.#joined
+  }
+
   async #savepoint<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
-    const name = `duck_tx_${this.#depth}`
-    await this.#database.exec(`SAVEPOINT ${name}`)
-    this.#depth += 1
+    await this.#database.exec(`SAVEPOINT ${JOINED_SAVEPOINT}`)
     try {
       const value = await callback(this.#inside)
-      await this.#database.exec(`RELEASE ${name}`)
+      await this.#database.exec(`RELEASE ${JOINED_SAVEPOINT}`)
       return value
     } catch (error) {
-      await this.#undo(name)
+      await this.#undo(JOINED_SAVEPOINT)
       throw error
-    } finally {
-      this.#depth -= 1
     }
   }
 
@@ -148,7 +180,8 @@ class Connection implements HostDatabase {
       await this.#database.exec(`ROLLBACK TO ${savepoint}`)
       await this.#database.exec(`RELEASE ${savepoint}`)
     } catch (failure) {
-      throw new AggregateError([failure], "engine: the transaction could not be rolled back")
+      const why = failure instanceof Error ? failure.message : String(failure)
+      throw new AggregateError([failure], `engine: the transaction could not be rolled back (${why})`)
     }
   }
 }

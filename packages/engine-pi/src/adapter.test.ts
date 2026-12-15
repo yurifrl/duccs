@@ -211,6 +211,68 @@ describe("the one database", () => {
   }, 20_000)
 })
 
+describe("the one database, used by several turns at once", () => {
+  test("commits and reads that overlap all land, and the engine stays healthy", async () => {
+    const { models } = scripted()
+    const storage = await openEngineStorage(join(scratch(), "duck.db"))
+    const engine = await createEngine({ storage, models })
+    const rooms = ["room-1:a", "room-1:b", "room-1:c", "room-1:d"]
+    for (const room of rooms) await engine.configure(room, config({ provider: "faux", model: "faux" }))
+
+    // Four turns at once, each writing documents and reading them back, as ducks that answer together do.
+    await Promise.all(
+      rooms.map(async (room, index) => {
+        for (let round = 0; round < 10; round += 1) {
+          await engine.commit({
+            conversation: room,
+            documents: [{ kind: "room", id: `doc-${index}`, body: { round } }],
+          })
+          await engine.reader.document("room", `doc-${(index + 1) % rooms.length}`)
+        }
+      }),
+    )
+
+    for (let index = 0; index < rooms.length; index += 1) {
+      expect(await engine.reader.document("room", `doc-${index}`)).toMatchObject({ body: { round: 9 } })
+    }
+    await engine.close()
+  }, 20_000)
+
+  test("a commit from another turn does not join a core transaction that is open, and both land", async () => {
+    const { models } = scripted()
+    const storage = await openEngineStorage(join(scratch(), "duck.db"))
+    const engine = await createEngine({ storage, models })
+    const room = "room-1:duck-1"
+    await engine.configure(room, config({ provider: "faux", model: "faux" }))
+    await storage.host.exec("CREATE TABLE core_note (id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+
+    let other: Promise<void> = Promise.resolve()
+    await storage.host.transaction(async (tx) => {
+      await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n1", "kept")
+      // Other turns commit while this transaction is open, and read meanwhile.
+      other = Promise.all(
+        ["room-9", "room-8", "room-7", "room-6"].map(async (id) => {
+          for (let round = 0; round < 5; round += 1) {
+            await engine.commit({
+              conversation: room,
+              documents: [{ kind: "room", id, body: { title: "other", round } }],
+            })
+            await engine.reader.document("room", id)
+            await engine.reader.documents("room")
+          }
+        }),
+      ).then(() => undefined)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n2", "kept")
+    })
+    await other
+
+    expect(await storage.host.get("SELECT body FROM core_note WHERE id = ?", "n2")).toMatchObject({ body: "kept" })
+    expect(await engine.reader.document("room", "room-9")).toMatchObject({ body: { title: "other" } })
+    await engine.close()
+  }, 20_000)
+})
+
 describe("watching a turn", () => {
   test("delivers the answer as it grows, before the turn ends", async () => {
     const { faux, models, model } = scripted({ tokensPerSecond: 30 })

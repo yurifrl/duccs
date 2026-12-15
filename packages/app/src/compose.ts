@@ -147,7 +147,11 @@ export async function start(options: StartOptions): Promise<Running> {
     storage,
     models,
     report: (report) =>
-      log.warn("engine", "engine report", { kind: report.kind, error: report.error }),
+      // An Error has no fields of its own to serialize, so its text is what is logged.
+      log.warn("engine", "engine report", {
+        kind: report.kind,
+        error: report.error instanceof Error ? (report.error.stack ?? report.error.message) : report.error,
+      }),
   })
 
   let core: Core | undefined
