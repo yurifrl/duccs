@@ -10,6 +10,7 @@ import {
   type Engine,
   type EventPayloads,
   type HarnessTurn,
+  type Message,
   type MessagePart,
   type ModelRef,
   type ProjectPaths,
@@ -114,6 +115,8 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   const { engine, hooks, log, queue, pipeline, waits } = options
   /** The turn each running plugin driver is in, by conversation, and the next live slot it writes. */
   const driverTurns = new Map<string, { turn: TurnRef; slot: number }>()
+  /** The entries the model turn in flight wrote, by conversation, until its message is posted (§8). */
+  const spans = new Map<string, NonNullable<Message["turn"]>>()
 
   /** A spec resolved for one room: the prompt, the tools, the model and the mounts (§3). */
   async function resolveFor(spec: DuckSpec, roomId: string): Promise<ResolvedDuck> {
@@ -307,6 +310,10 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       conversationId,
       cursor === undefined ? {} : { after: cursor },
     )
+    const until = after.at(-1)?.id
+    if (until !== undefined && until !== cursor) {
+      spans.set(conversationId, { ...(cursor === undefined ? {} : { after: cursor }), until })
+    }
     return partsOf(after, cursor === undefined ? {} : { after: cursor })
   }
 
@@ -403,6 +410,9 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     parts: readonly MessagePart[],
     conversationId: string,
   ): Promise<void> {
+    // The span of the conversation this turn wrote, so the message can show how it was written (§8).
+    const span = spans.get(conversationId)
+    spans.delete(conversationId)
     if (parts.length === 0) {
       // A turn that produced nothing must not look like one that was never offered (§5).
       // The engine keeps why a run ended without an answer; the room is told, so a duck that went
@@ -439,6 +449,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       parts: [...parts],
       unreadTabs: await options.tabIds(request.roomId),
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),
+      ...(span === undefined ? {} : { turn: span }),
     })
   }
 

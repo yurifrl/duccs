@@ -26,6 +26,7 @@ import {
   type Room,
   type SecretStore,
   type Settings,
+  stepsOf,
   type SurfacePort,
   tabNameOf,
   type WakeEvent,
@@ -968,6 +969,20 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           tokens: report.outcome.tokens,
           costUsd: report.outcome.costUsd,
         }
+      })
+
+      commands.on("message.steps", async (payload) => {
+        const message = (await roomLog.messages(payload.roomId)).find(
+          (posted) => posted.id === payload.messageId,
+        )
+        if (message?.turn === undefined) return { steps: [] }
+        const { after, until } = message.turn
+        const entries = await engine.reader.entries(
+          conversationFor(payload.roomId, message.author),
+          after === undefined ? {} : { after },
+        )
+        const end = entries.findIndex((entry) => entry.id === until)
+        return { steps: stepsOf(end < 0 ? entries : entries.slice(0, end + 1)) }
       })
 
       commands.on("reactions.list", async (payload) => {

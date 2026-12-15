@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { Message, MessagePart, MessageRef, SaveTargetInfo } from "@duck/contracts"
+import type { Message, MessagePart, MessageRef, SaveTargetInfo, TurnStep } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { DiffBlock } from "../blocks/Diff"
@@ -8,6 +8,7 @@ import { palette } from "../theme"
 import { Markdown } from "../marks"
 import { Avatar, type Tint } from "./Avatar"
 import { SaveMenu } from "./SaveMenu"
+import { StepsMenu } from "./StepsMenu"
 import { pressable } from "./pressable"
 
 /** Who wrote a message, as the room shows the head line (§3, §6). */
@@ -312,6 +313,7 @@ export function Message({
   saveTargets,
   onSave,
   renderSurface,
+  loadSteps,
   live = false,
 }: {
   message: Message
@@ -325,6 +327,8 @@ export function Message({
   onSave?: (targetId: string) => void
   /** Draws a `data-surface` part in place; without it the part is its chip (§6). */
   renderSurface?: (surfaceId: string, version?: number) => ReactNode
+  /** Reads what the duck thought and called to write this message; with it the row has its "…" (§8). */
+  loadSteps?: () => Promise<readonly TurnStep[]>
   live?: boolean
 }) {
   const mine = message.author === "you"
@@ -415,6 +419,11 @@ export function Message({
               {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "reply in thread"}
             </Text>
           </View>
+          {live || loadSteps === undefined ? null : (
+            <View marginLeft={8}>
+              <StepsMenu load={loadSteps} />
+            </View>
+          )}
           {live || saveTargets === undefined || onSave === undefined ? null : (
             <View marginLeft={8}>
               <SaveMenu targets={saveTargets} onSave={onSave} />

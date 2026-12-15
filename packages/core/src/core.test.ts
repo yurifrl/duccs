@@ -888,6 +888,63 @@ describe("core", () => {
     expect(authors.slice(1).sort()).toEqual([...ids].sort())
   })
 
+  test("a duck's message names the turn that wrote it, and its steps are read from there", async () => {
+    const engine = scriptedEngine()
+    // The model thinks and calls a tool before it answers, as the transcript records it.
+    const submit = engine.submit.bind(engine)
+    engine.submit = async (conversationId, input, ref) => {
+      await engine.commit({
+        conversation: conversationId,
+        entry: { kind: "tool-result", callId: "call_1", content: "/work is empty." },
+      })
+      await submit(conversationId, input, ref)
+    }
+    const entries = engine.reader.entries.bind(engine.reader)
+    engine.reader.entries = async (conversationId, options) =>
+      (await entries(conversationId, options)).map((entry) =>
+        entry.kind === "assistant"
+          ? {
+              ...entry,
+              thinking: "No files. Ask a question.",
+              calls: [{ callId: "call_1", name: "list", args: { path: "/work" } }],
+            }
+          : entry,
+      )
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "loop", name: "Loop Duck" }))
+    const room = await core.rooms.create({ name: "Hall", duckIds: ["loop"] })
+    engine.say(conversationFor(room.id, "loop"), "Which file?")
+    const message = await core.roomLog.append({
+      roomId: room.id,
+      author: "you",
+      parts: [{ type: "text", text: "where?" }],
+      unreadTabs: [],
+    })
+    await core.wake({ kind: "message", id: "wake_s", roomId: room.id, message })
+
+    const posted = (await core.roomLog.messages(room.id)).find((item) => item.author === "loop")
+    expect(posted?.turn?.until).toBeDefined()
+    const read = await core.commands.handle(
+      "message.steps",
+      { roomId: room.id, messageId: posted?.id ?? "" },
+      STUB_CLIENT,
+    )
+    expect(read).toEqual({
+      handled: true,
+      payload: {
+        steps: [
+          { kind: "thinking", text: "No files. Ask a question." },
+          { kind: "tool", name: "list", args: '{"path":"/work"}', output: "/work is empty." },
+        ],
+      },
+    })
+    // Your own message was written by no turn.
+    expect(
+      await core.commands.handle("message.steps", { roomId: room.id, messageId: message.id }, STUB_CLIENT),
+    ).toEqual({ handled: true, payload: { steps: [] } })
+  })
+
   test("a model duck's turn answers the call it parked, and the room gets its part", async () => {
     const engine = scriptedEngine()
     const core = await coreFor(project(), { engine, bundled: true })

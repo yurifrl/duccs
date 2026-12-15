@@ -60,6 +60,8 @@ export interface AppendMessageInput {
   parts: MessagePart[]
   threadRoot?: string
   refs?: MessageRef[]
+  /** The engine span of the turn that wrote it (§5). */
+  turn?: Message["turn"]
   /** Epoch ms; the store's clock by default. */
   at?: number
   /** Tabs whose unread mark this message raises (§4). */
@@ -164,6 +166,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         parts: input.parts,
         ...(input.threadRoot === undefined ? {} : { threadRoot: input.threadRoot }),
         ...(input.refs === undefined ? {} : { refs: input.refs }),
+        ...(input.turn === undefined ? {} : { turn: input.turn }),
       })
 
       const index = await readIndex(input.roomId)

@@ -56,6 +56,55 @@ export interface ConversationEntry {
   readonly content: string
   readonly callId?: string
   readonly part?: unknown
+  /** What the model thought before it wrote an assistant entry, when the provider says (§5). */
+  readonly thinking?: string
+  /** The tools an assistant entry called, in order (§5). */
+  readonly calls?: readonly { readonly callId: string; readonly name: string; readonly args: unknown }[]
+  /** How long the tool behind a tool result ran, in ms (§5). */
+  readonly durationMs?: number
+}
+
+/** One step a duck took to write a message: a thought, or a tool call with its result (§5, §8). */
+export const TurnStepSchema = z.union([
+  z.object({ kind: z.literal("thinking"), text: z.string() }),
+  z.object({
+    kind: z.literal("tool"),
+    name: z.string(),
+    /** The call's arguments, as one line of JSON. */
+    args: z.string(),
+    /** What the tool answered; absent when no result was recorded. */
+    output: z.string().optional(),
+    durationMs: z.number().nonnegative().optional(),
+  }),
+])
+export type TurnStep = z.infer<typeof TurnStepSchema>
+
+/**
+ * The steps of one turn, in the order they happened (§5, §8): each thought, and each tool call with
+ * the result that answered it. `entries` is the turn's own span of its conversation.
+ */
+export function stepsOf(entries: readonly ConversationEntry[]): TurnStep[] {
+  const results = new Map<string, ConversationEntry>()
+  for (const entry of entries) {
+    if (entry.kind === "tool-result" && entry.callId !== undefined) results.set(entry.callId, entry)
+  }
+  const steps: TurnStep[] = []
+  for (const entry of entries) {
+    if (entry.thinking !== undefined && entry.thinking.trim() !== "") {
+      steps.push({ kind: "thinking", text: entry.thinking })
+    }
+    for (const call of entry.calls ?? []) {
+      const result = results.get(call.callId)
+      steps.push({
+        kind: "tool",
+        name: call.name,
+        args: JSON.stringify(call.args ?? {}),
+        ...(result === undefined ? {} : { output: result.content }),
+        ...(result?.durationMs === undefined ? {} : { durationMs: result.durationMs }),
+      })
+    }
+  }
+  return steps
 }
 
 /**

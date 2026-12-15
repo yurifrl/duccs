@@ -25,6 +25,11 @@ export const MessageSchema = z.object({
   parts: z.array(MessagePartSchema),
   threadRoot: z.string().min(1).optional(),
   refs: z.array(MessageRefSchema).optional(),
+  /**
+   * The turn that wrote the message, as the span of its author's conversation in the engine: the
+   * entries after `after` up to `until` (§5). A message no engine turn wrote carries none.
+   */
+  turn: z.object({ after: z.string().min(1).optional(), until: z.string().min(1) }).optional(),
 })
 export type Message = z.infer<typeof MessageSchema>
 

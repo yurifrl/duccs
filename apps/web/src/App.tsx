@@ -1266,6 +1266,17 @@ export function App() {
                               messages.filter((item) => item.threadRoot === message.id).length
                             }
                             onReply={() => setThread(message.id)}
+                            loadSteps={
+                              message.turn === undefined
+                                ? undefined
+                                : async () => {
+                                    const read = await request("message.steps", {
+                                      roomId: message.roomId,
+                                      messageId: message.id,
+                                    })
+                                    return read.ok ? read.payload.steps : []
+                                  }
+                            }
                             saveTargets={saveTargets.length === 0 ? undefined : saveTargets}
                             onSave={(targetId: string) => {
                               void request("save.run", {

@@ -56,12 +56,24 @@ export function entryView(record: EntryRecord): ConversationEntry | undefined {
       content: textOf(message),
       callId: message.toolCallId,
       ...(details?.part === undefined ? {} : { part: details.part }),
+      ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs }),
     }
   }
   if (message?.role === "user") {
     return { id: String(record.id), kind: "user", content: textOf(message) }
   }
-  return { id: String(record.id), kind: "assistant", content: textOf(message) }
+  const blocks = message?.role === "assistant" ? message.content : []
+  const thinking = blocks.flatMap((block) => (block.type === "thinking" ? [block.thinking] : [])).join("\n")
+  const calls = blocks.flatMap((block) =>
+    block.type === "toolCall" ? [{ callId: block.id, name: block.name, args: block.arguments }] : [],
+  )
+  return {
+    id: String(record.id),
+    kind: "assistant",
+    content: textOf(message),
+    ...(thinking === "" ? {} : { thinking }),
+    ...(calls.length === 0 ? {} : { calls }),
+  }
 }
 
 /** The state of one call in the round, from the slot the engine keeps while it runs (§5). */

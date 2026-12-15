@@ -1,9 +1,9 @@
 import type { SaveTargetInfo } from "@duck/contracts"
-import { useEffect, useRef, useState } from "react"
-import { Text, View, type TamaguiElement } from "tamagui"
+import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
 import { pressable } from "./pressable"
+import { useDropdown } from "./useDropdown"
 
 export type SaveMenuProps = {
   targets: readonly SaveTargetInfo[]
@@ -17,28 +17,7 @@ export type SaveMenuProps = {
  * so the menu only has to be honest about what can be picked.
  */
 export function SaveMenu({ targets, onSave, label = "save" }: SaveMenuProps) {
-  const [open, setOpen] = useState(false)
-  const root = useRef<TamaguiElement | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      event.stopPropagation()
-      setOpen(false)
-    }
-    const onPointerDown = (event: MouseEvent) => {
-      const node = root.current as HTMLElement | null
-      if (node === null || !(event.target instanceof Node)) return
-      if (!node.contains(event.target)) setOpen(false)
-    }
-    window.addEventListener("keydown", onKey)
-    window.addEventListener("pointerdown", onPointerDown)
-    return () => {
-      window.removeEventListener("keydown", onKey)
-      window.removeEventListener("pointerdown", onPointerDown)
-    }
-  }, [open])
+  const { open, setOpen, root } = useDropdown()
 
   const choose = (targetId: string) => {
     setOpen(false)

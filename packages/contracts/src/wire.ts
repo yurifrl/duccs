@@ -37,6 +37,7 @@ import {
   SurfaceRendererSchema,
 } from "./surface"
 import { type PluginViewRef, PluginViewRefSchema } from "./view"
+import type { TurnStep } from "./engine"
 import type { ReactionRecord, ReplayResult, ResolvedPrompt } from "./workshop"
 import type { FileReadReply, FileWriteReply } from "./workspace"
 
@@ -141,6 +142,7 @@ export const COMMAND_NAMES = [
   "replay.list",
   "replay.run",
   "reactions.list",
+  "message.steps",
   "routine.run",
   "settings.get",
   "settings.set",
@@ -186,6 +188,7 @@ export const CORE_COMMAND_NAMES = [
   "replay.list",
   "replay.run",
   "reactions.list",
+  "message.steps",
   "routine.run",
   "settings.get",
   "settings.set",
@@ -264,6 +267,8 @@ export interface CommandPayloads {
   /** Runs one change in a scratch conversation; it posts nothing (§8). */
   "replay.run": { duckId: string; changeId: string; spec?: z.infer<typeof DuckSpecSchema> }
   "reactions.list": { roomId: string; eventId?: string }
+  /** What the duck thought and which tools it called to write one message (§5, §8). */
+  "message.steps": { roomId: string; messageId: string }
   /** Runs one routine by hand, exactly as its trigger would (§3). */
   "routine.run": { duckId: string; routineId: string }
   "settings.get": Record<string, never>
@@ -341,6 +346,7 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
     roomId: z.string().min(1),
     eventId: z.string().min(1).optional(),
   }),
+  "message.steps": z.object({ roomId: z.string().min(1), messageId: z.string().min(1) }),
   "routine.run": z.object({ duckId: z.string().min(1), routineId: z.string().min(1) }),
   "settings.get": z.object({}),
   "settings.set": SettingsWriteSchema,
@@ -399,6 +405,7 @@ export interface CommandReplies {
   "replay.list": { changes: ChangeRecord[] }
   "replay.run": ReplayResult
   "reactions.list": { records: ReactionRecord[] }
+  "message.steps": { steps: TurnStep[] }
   "routine.run": null
   "settings.get": Settings
   "settings.set": null

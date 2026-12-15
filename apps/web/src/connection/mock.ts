@@ -733,6 +733,7 @@ export function openMock(
     "replay.list": () => ({ ok: true, payload: { changes: [] } }),
     "replay.run": () => unanswerable("replay"),
     "reactions.list": () => ({ ok: true, payload: { records: [] } }),
+    "message.steps": () => ({ ok: true, payload: { steps: [] } }),
     "routine.run": () => unanswerable("routine run"),
     "settings.get": () => ({ ok: true, payload: stored }),
     "settings.set": async ({ settings, key }) => {
