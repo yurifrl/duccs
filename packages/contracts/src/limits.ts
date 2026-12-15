@@ -64,6 +64,13 @@ export const MAX_FANOUT_PER_SAVE = 4
 /** Catch-up after a reopen reads at most this many changed files per room (§4). */
 export const CATCH_UP_FILES_PER_ROOM = 20
 
+/**
+ * How much watched-file text a message's turn carries, in bytes: the files a room watches are shown
+ * to the duck that answers, whole, up to this much; a file past it is named and left to the duck's
+ * tools (§4).
+ */
+export const MAX_WATCHED_INPUT_BYTES = 65_536
+
 /** A file above this size is a change record that says it was too large to diff, in bytes (§4). */
 export const MAX_DIFF_FILE_BYTES = 1_048_576
 

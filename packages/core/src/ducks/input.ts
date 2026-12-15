@@ -2,6 +2,7 @@ import {
   type ChangeRecord,
   type DuckSpec,
   MAX_DIFF_FILE_BYTES,
+  MAX_WATCHED_INPUT_BYTES,
   type WakeEvent,
   type WatchList,
 } from "@duck/contracts"
@@ -11,14 +12,21 @@ import { partText } from "./parts"
 /**
  * What a duck is told happened (§3, §4). One pure function, so the rule lives in
  * one place: a blind duck hears only that something matched its routines, and a
- * duck that is not blind hears the message, or the save — its path, its stat, its
- * diff and the file's text when the room still remembers it.
+ * duck that is not blind hears the message with the files the room watches, or
+ * the save — its path, its stat, its diff and the file's text when the room still
+ * remembers it.
  */
 
 /** A file event's own material: the record the watcher grouped, and the text it kept (§4). */
 export interface ChangeContext {
   change: ChangeRecord
   /** The file's current text, absent when it was too large, binary or unreadable. */
+  content?: string
+}
+
+/** A file the room watches, with the text the watch kept: absent when too large, binary or unreadable (§4). */
+export interface WatchedFile {
+  path: string
   content?: string
 }
 
@@ -29,7 +37,7 @@ const BLIND = "Something happened in this room that matches your routines."
 export function turnInput(
   spec: DuckSpec,
   event: WakeEvent,
-  context: { watch?: WatchList; change?: ChangeContext } = {},
+  context: { watch?: WatchList; change?: ChangeContext; files?: readonly WatchedFile[] } = {},
 ): string {
   if (spec.blind) return BLIND
   switch (event.kind) {
@@ -38,7 +46,7 @@ export function turnInput(
         ? fileNote(event.change, context.watch)
         : changeInput(context.change, context.watch)
     case "message":
-      return event.message.parts.map(partText).join("\n")
+      return [event.message.parts.map(partText).join("\n"), ...watchedInput(context.files ?? [])].join("\n\n")
     case "comment":
       return `A comment on surface ${event.comment.surfaceId}, element ${event.comment.elementId}: ${event.comment.text}`
     case "call":
@@ -80,6 +88,33 @@ export function changeInput(change: ChangeContext, watch: WatchList | undefined)
     lines.push(`This room watches: ${watch.paths.join(", ")}`)
   }
   return lines.join("\n")
+}
+
+/**
+ * The files a room watches, as a message's turn shows them (§4): a question about the code is
+ * answered by a duck that has the code in front of it, as a save's turn is. Each file is whole
+ * until the room's share is spent; the rest are named, for the duck's tools to read.
+ */
+function watchedInput(files: readonly WatchedFile[]): string[] {
+  if (files.length === 0) return []
+  let left = MAX_WATCHED_INPUT_BYTES
+  const shown: string[] = []
+  const named: string[] = []
+  for (const file of files) {
+    const size = file.content === undefined ? undefined : Buffer.byteLength(file.content, "utf8")
+    if (file.content === undefined || size === undefined || size > left) {
+      named.push(file.path)
+      continue
+    }
+    left -= size
+    shown.push(`${file.path}:\n${fence(languageOf(file.path), file.content)}`)
+  }
+  return [
+    ...(shown.length === 0 ? [] : ["The files this room watches, as they are now:", ...shown]),
+    ...(named.length === 0
+      ? []
+      : [`This room also watches these, whose text is not here; read one with your tools if you need it:\n${named.map((path) => `- ${path}`).join("\n")}`]),
+  ]
 }
 
 /**

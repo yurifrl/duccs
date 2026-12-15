@@ -1,4 +1,4 @@
-import type { ChangeRecord, DuckSpec, WakeEvent, WatchList } from "@duck/contracts"
+import { type ChangeRecord, type DuckSpec, MAX_WATCHED_INPUT_BYTES, type WakeEvent, type WatchList } from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 
 import { duckSpec } from "../testing"
@@ -38,6 +38,15 @@ const MESSAGE_EVENT: WakeEvent = {
   },
 }
 
+function messageEvent(text: string): WakeEvent {
+  return {
+    kind: "message",
+    id: "event_3",
+    roomId: "room_1",
+    message: { id: "message_2", roomId: "room_1", author: "you", at: 12, parts: [{ type: "text", text }] },
+  }
+}
+
 function spec(overrides: Partial<DuckSpec> = {}): DuckSpec {
   return duckSpec({ id: "loop", name: "Loop Duck", ...overrides })
 }
@@ -59,6 +68,31 @@ describe("the input a turn carries", () => {
 
   test("a duck that is not blind hears what was said", () => {
     expect(turnInput(spec(), MESSAGE_EVENT)).toBe("@Loop Duck why")
+  })
+
+  test("a message carries the files the room watches, whole, and names the ones it has no text for", () => {
+    const input = turnInput(spec(), messageEvent("where do i declare the vec?"), {
+      files: [{ path: "/p/main.rs", content: "fn main() {}" }, { path: "/p/big.bin" }],
+    })
+
+    expect(input.startsWith("where do i declare the vec?")).toBe(true)
+    expect(input).toContain("/p/main.rs:\n```rust\nfn main() {}\n```")
+    expect(input).toContain("- /p/big.bin")
+    expect(input).not.toContain("/p/big.bin:\n")
+  })
+
+  test("a message in a room that watches nothing is the message alone", () => {
+    expect(turnInput(spec(), messageEvent("hello"), { files: [] })).toBe("hello")
+  })
+
+  test("watched files past the room's share are named, not shown", () => {
+    const big = "x".repeat(MAX_WATCHED_INPUT_BYTES)
+    const input = turnInput(spec(), messageEvent("hi"), {
+      files: [{ path: "/p/a.rs", content: big }, { path: "/p/b.rs", content: "fn b() {}" }],
+    })
+
+    expect(input).toContain("/p/a.rs:\n")
+    expect(input).toContain("- /p/b.rs")
   })
 
   test("a save carries the path, the stat, the diff and the current text", () => {

@@ -558,6 +558,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           (await turnInput(spec, event, {
             ...(watchList === undefined ? {} : { watch: watchList }),
             ...(event.kind === "file" ? { change: await changeContext(room.id, event) } : {}),
+            // A message is answered with the room's watched files in front of the duck (§4).
+            ...(event.kind === "message" ? { files: (await watch.state(room.id)).files } : {}),
           }))
         const conversationId = conversationFor(room.id, spec.id)
         clock.start(conversationId, startedAt)
