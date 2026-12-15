@@ -168,7 +168,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       settle = resolve
     })
     queue.offer(
-      resolved.conversationId,
+      { conversationId: resolved.conversationId, roomId: request.roomId },
       async () => {
         settle(await execute(request, spec, resolved))
       },

@@ -434,6 +434,26 @@ request that needs routing in a channel with no lead, rather than wake every duc
 What does not transfer: OpenBot has no subscription model, watches no disk, and has no
 cross-agent de-duplication beyond the #11082 refusal. Those three are ours to design.
 
+
+### 5.7 How turns run: lanes, limits, idle processes
+
+Read 2026-12-15 from `openbot-hub/openbot`: `docs/architecture/channels-and-messaging.md`,
+`docs/architecture/agents.md` §Agent threads, `docs/architecture/providers.md` §Idle provider
+sessions, `src/backend/channel-service.ts`, `src/backend/agent/drain-scheduler.ts`.
+
+| Topic | How |
+|---|---|
+| Process model | One host process. An agent is a record and a mailbox, not a process. `MailboxStore` stores each delivery first; `DrainScheduler` starts turns from it. |
+| Lanes | Per agent: its own chat, one lane per channel (`channelLane(channelId)`), one per side thread. A lane runs one turn at a time; lanes run beside each other, so an agent answers its own chat while it works in a channel (#4761). |
+| Per channel | 2 active assignments at once (`CHANNEL_PARALLEL_LIMIT`); a task over it waits and the channel shows `channel-full` with the agents that hold the places. |
+| Per agent | Channel turns in at most `agentTaskLimit` channels at once (default 4, minus its running side threads, at least 1). A provider with `concurrentTurns: false` runs one turn at a time for everything. |
+| Per host | `TurnSlots`: no limit on a desktop computer; 2, 8 or 16 on a server by memory. |
+| Processes | Only the agent CLIs. Claude closes the `claude` process of an idle thread; Codex releases a session 5 minutes after its last turn; other CLIs stop after 10 minutes (Codex app server after 30). The session identity is kept and resumed on the next turn. |
+| Waking a stopped CLI | The message is stored at once (`ProviderRuntime.wakesAfterIdleStop`) and the drain starts the CLI, so the chat shows the agent working during the start. |
+
+We copied the per-channel limit as `MAX_PARALLEL_TURNS_PER_ROOM` (2). Our lane is the conversation
+per duck per channel, which the turn queue already ran one turn at a time.
+
 ---
 
 ## 6. Marketplace and library

@@ -14,6 +14,7 @@ import {
   type Engine,
   type EngineStorage,
   isEnabled,
+  MAX_PARALLEL_TURNS_PER_ROOM,
   type PageServer,
   type PluginCommandName,
   type PluginViewRef,
@@ -264,7 +265,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ...(options.hookDeadlineMs === undefined ? {} : { deadlineMs: options.hookDeadlineMs }),
     })
     const waits = createWaitTable()
-    const queue = createTurnQueue()
+    const queue = createTurnQueue({ roomLimit: MAX_PARALLEL_TURNS_PER_ROOM })
     const clock: TurnClock = createTurnClock()
     const reactions = openReactionStore({ host, now })
     const tables: RegistrationTables = createTableSet()
@@ -514,8 +515,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         clock.mark(conversationFor(room.id, target.duckId), "routed", now())
       }
 
-      for (const target of routed) await fire(event, room, specs, [], target, startedAt)
-      for (const request of requested) await fire(event, room, specs, [], request, startedAt)
+      // The ducks one event wakes answer at the same time, each in its own conversation; the
+      // queue lets the room run only so many at once. None of them reads what the others answer
+      // to this event, so each gives its own view (§4).
+      await together(routed.map((target) => fire(event, room, specs, [], target, startedAt)))
+      await together(requested.map((request) => fire(event, room, specs, [], request, startedAt)))
+    }
+
+    /**
+     * Waits for every wake to settle: one duck's failure stops no other. Each failure is logged,
+     * and the first is the one the caller gets.
+     */
+    async function together(wakes: readonly Promise<void>[]): Promise<void> {
+      const failures: unknown[] = []
+      for (const wake of await Promise.allSettled(wakes)) {
+        if (wake.status === "rejected") failures.push(wake.reason)
+      }
+      for (const failure of failures) {
+        log.warn("ducks", "a wake failed", { error: failure instanceof Error ? failure.message : String(failure) })
+      }
+      if (failures.length > 0) throw failures[0]
     }
 
     async function fire(
@@ -592,7 +611,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const said = report.parts.map(partText).filter((text) => text !== "").join("\n")
         if (said !== "") {
           const heard = routeSpoken({ speaker: spec, text: said, specs, chain: next })
-          for (const listener of heard) await fire(event, room, specs, next, listener, startedAt)
+          await together(heard.map((listener) => fire(event, room, specs, next, listener, startedAt)))
         }
       }
     }

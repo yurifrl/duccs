@@ -131,6 +131,7 @@ One number per limit, stated once. Every figure below is the one its section imp
 | Wake chain | 32 wakes per causality, depth 4, visited set | §4 |
 | Duck-to-duck calls | Depth 3, one call at a time per duck, 120 s per call | §3, §4 |
 | Fan-out per save | `fanOutPerSave`: 1 for a new room, up to 4 | §4 |
+| Turns at once per room | 2 ducks run a turn in one room at the same time; the next starts when a place frees | §4 |
 | Active-work timeout | `turnTimeoutMs`; a parked question is not active work | §3, §4 |
 | Catch-up | At most 20 files per room per reopen, one digest message naming the rest | §4 |
 | SQLite busy timeout | 5000 ms, one connection, one prefix | §12 |
@@ -550,6 +551,12 @@ Rules for turns:
 - **One turn per duck per room.** A second event while a turn runs takes the duck's one queue slot. The
   queue coalesces: the duck's next turn sees the newest event and a count of the ones it missed, never
   an interleaving of two.
+- **Ducks answer at the same time.** The ducks one event wakes each run in their own conversation, beside
+  each other, and a room runs two turns at once (`MAX_PARALLEL_TURNS_PER_ROOM`, OpenBot's
+  `CHANNEL_PARALLEL_LIMIT`); the rest wait in the order they were woken and start as a place frees. Rooms
+  do not hold each other back. None of the ducks woken by one event reads what the others answer to it,
+  so each gives its own view; they read those answers on the next event. Writes to one room's log run
+  one at a time, so two answers that land together are both kept.
 - **Fan-out per save.** `fanOutPerSave` is one duck for a new room and up to four, set per room. At most
   that many ducks start per change without a model call; the rest queue behind them and start as slots
   free. The cap is per room and it is a loop bound, not a gate on what a duck may do.

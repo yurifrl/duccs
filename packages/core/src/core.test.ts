@@ -16,6 +16,7 @@ import {
   EVENT_PAYLOAD_SCHEMAS,
   type EventName,
   type EventPayloads,
+  MAX_PARALLEL_TURNS_PER_ROOM,
   type Message,
   type Provider,
   type ProviderSource,
@@ -849,6 +850,42 @@ describe("core", () => {
     )
     const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
     expect(authors).toEqual(["you", "loop"])
+  })
+
+  test("the ducks a message wakes answer at the same time, as many as the room runs at once", async () => {
+    const engine = scriptedEngine()
+    // A model call that takes a moment, so turns that run beside each other overlap.
+    const submit = engine.submit.bind(engine)
+    let running = 0
+    let most = 0
+    engine.submit = async (conversationId, input, ref) => {
+      running += 1
+      most = Math.max(most, running)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await submit(conversationId, input, ref)
+      running -= 1
+    }
+    const core = await coreFor(project(), { engine })
+    await core.load()
+
+    const ids = ["one", "two", "three"]
+    for (const id of ids) await core.registry.save(duckSpec({ id, name: `${id} duck` }))
+    const room = await core.rooms.create({ name: "Hall", duckIds: ids })
+    for (const id of ids) engine.say(conversationFor(room.id, id), `${id} answers`)
+    const message = await core.roomLog.append({
+      roomId: room.id,
+      author: "you",
+      parts: [{ type: "text", text: "what do you all think?" }],
+      unreadTabs: [],
+    })
+
+    await core.wake({ kind: "message", id: "wake_p", roomId: room.id, message })
+
+    expect(most).toBe(MAX_PARALLEL_TURNS_PER_ROOM)
+    // Every answer is in the room, none written over by one that landed beside it.
+    const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
+    expect(authors[0]).toBe("you")
+    expect(authors.slice(1).sort()).toEqual([...ids].sort())
   })
 
   test("a model duck's turn answers the call it parked, and the room gets its part", async () => {

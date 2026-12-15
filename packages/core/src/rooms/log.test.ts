@@ -58,6 +58,20 @@ describe("room log", () => {
     expect(index.segments[0]?.bytes).toBeGreaterThan(0)
   })
 
+  test("keeps every message when several ducks post at the same time", async () => {
+    const { log, documents } = logFor()
+
+    const posted = await Promise.all(
+      ["duck_1", "duck_2", "duck_3"].map((author) =>
+        log.append({ roomId: ROOM, author, parts: [text(`from ${author}`)] }),
+      ),
+    )
+
+    const messages = await log.messages(ROOM)
+    expect(messages.map((message) => message.id)).toEqual(posted.map((message) => message.id))
+    expect((await indexOf(documents, ROOM)).segments[0]?.count).toBe(3)
+  })
+
   test("raises every tab's mark in the same commit as a duck's message", async () => {
     const { log, documents, changes } = logFor(["tab_chat", "tab_canvas"])
 

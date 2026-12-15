@@ -137,8 +137,24 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     return writes
   }
 
+  /**
+   * One write at a time per room. A write reads the room's index and segment, changes them and
+   * writes them back, so two that overlap would each write over the other's message; ducks answer
+   * at the same time, so they do overlap. A failed write does not hold the next one.
+   */
+  const writing = new Map<string, Promise<unknown>>()
+  function inTurn<T>(roomId: string, write: () => Promise<T>): Promise<T> {
+    const done = (writing.get(roomId) ?? Promise.resolve()).then(write, write)
+    const settled = done.catch(() => {})
+    writing.set(roomId, settled)
+    void settled.then(() => {
+      if (writing.get(roomId) === settled) writing.delete(roomId)
+    })
+    return done
+  }
+
   return {
-    async append(input) {
+    append: (input) => inTurn(input.roomId, async () => {
       const at = input.at ?? now()
       const message = MessageSchema.parse({
         id: `msg_${randomUUID()}`,
@@ -183,9 +199,9 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
 
       await documents.commit({ documents: writes })
       return message
-    },
+    }),
 
-    async update(input) {
+    update: (input) => inTurn(input.roomId, async () => {
       const index = await readIndex(input.roomId)
       for (const header of [...index.segments].reverse()) {
         const segment = await readSegment(documents, header, input.roomId)
@@ -209,9 +225,9 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         return after
       }
       return undefined
-    },
+    }),
 
-    async remove(input) {
+    remove: (input) => inTurn(input.roomId, async () => {
       const index = await readIndex(input.roomId)
       for (const header of [...index.segments].reverse()) {
         const segment = await readSegment(documents, header, input.roomId)
@@ -234,7 +250,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         return true
       }
       return false
-    },
+    }),
 
     async messages(roomId, readOptions = {}) {
       const all: Message[] = []

@@ -232,21 +232,21 @@ describe("routing an event", () => {
 
 describe("the turn queue", () => {
   test("a second offer takes the one waiting slot instead of queueing behind it", async () => {
-    const queue = createTurnQueue()
+    const queue = createTurnQueue({ roomLimit: 2 })
     const ran: string[] = []
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
 
-    queue.offer("c1", async () => {
+    queue.offer({ conversationId: "c1", roomId: "r1" }, async () => {
       ran.push("first")
       await gate
     })
-    queue.offer("c1", async () => {
+    queue.offer({ conversationId: "c1", roomId: "r1" }, async () => {
       ran.push("second")
     })
-    queue.offer("c1", async () => {
+    queue.offer({ conversationId: "c1", roomId: "r1" }, async () => {
       ran.push("third")
     })
 
@@ -257,14 +257,14 @@ describe("the turn queue", () => {
   })
 
   test("different conversations run beside each other", async () => {
-    const queue = createTurnQueue()
+    const queue = createTurnQueue({ roomLimit: 2 })
     const done: string[] = []
 
-    queue.offer("c1", async () => {
+    queue.offer({ conversationId: "c1", roomId: "r1" }, async () => {
       await new Promise((resolve) => setTimeout(resolve, 5))
       done.push("c1")
     })
-    queue.offer("c2", async () => {
+    queue.offer({ conversationId: "c2", roomId: "r1" }, async () => {
       done.push("c2")
     })
     await queue.idle()
@@ -273,15 +273,47 @@ describe("the turn queue", () => {
     expect(queue.running()).toBe(0)
   })
 
+  test("a room runs only as many turns at once as its limit, and the next starts when a place frees", async () => {
+    const queue = createTurnQueue({ roomLimit: 2 })
+    const started: string[] = []
+    const release = new Map<string, () => void>()
+    let most = 0
+    const turn = (conversationId: string, roomId: string): void => {
+      queue.offer({ conversationId, roomId }, async () => {
+        started.push(conversationId)
+        most = Math.max(most, queue.running())
+        await new Promise<void>((resolve) => release.set(conversationId, resolve))
+      })
+    }
+
+    turn("r1#a", "r1")
+    turn("r1#b", "r1")
+    turn("r1#c", "r1")
+    // Another room has places of its own.
+    turn("r2#a", "r2")
+
+    expect(started).toEqual(["r1#a", "r1#b", "r2#a"])
+    expect(queue.state("r1#c")).toBe("queued")
+
+    release.get("r1#a")?.()
+    await queue.idle("r1#a")
+    expect(started).toEqual(["r1#a", "r1#b", "r2#a", "r1#c"])
+
+    for (const id of ["r1#b", "r1#c", "r2#a"]) release.get(id)?.()
+    await queue.idle()
+    expect(most).toBe(3)
+    expect(queue.running()).toBe(0)
+  })
+
   test("a turn that throws does not stop the next one, and the failure is reported", async () => {
     const failures: unknown[] = []
-    const queue = createTurnQueue({ onError: (_conversation, error) => failures.push(error) })
+    const queue = createTurnQueue({ roomLimit: 2, onError: (_conversation, error) => failures.push(error) })
     const ran: string[] = []
 
-    queue.offer("c1", async () => {
+    queue.offer({ conversationId: "c1", roomId: "r1" }, async () => {
       throw new Error("boom")
     })
-    queue.offer("c1", async () => {
+    queue.offer({ conversationId: "c1", roomId: "r1" }, async () => {
       ran.push("after")
     })
     await queue.idle("c1")

@@ -52,6 +52,12 @@ export const PROVIDER_RETRIES = 2
 /** The pause before a refused turn is offered again, in ms, multiplied by the attempt (§5). */
 export const PROVIDER_RETRY_PAUSE_MS = 400
 
+/**
+ * Ducks that run a turn in one room at the same time; the next one starts when a place frees (§4).
+ * A duck runs one turn at a time in a room, so this is also how many ducks answer at once.
+ */
+export const MAX_PARALLEL_TURNS_PER_ROOM = 2
+
 /** Ducks that may start per save; a room's `fanOutPerSave` starts at this (§4). */
 export const MAX_FANOUT_PER_SAVE = 4
 
