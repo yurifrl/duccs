@@ -122,7 +122,6 @@ export function fixtures(): Fixtures {
           registers: {
             capabilities: [],
             drivers: [],
-            ducks: [],
             hooks: [],
             marketSources: [],
             providers: [],
