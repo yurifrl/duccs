@@ -13,7 +13,7 @@ const spec = (id: string, name: string): DocumentWrite => ({
     title: "",
     description: "",
     color: "#fff",
-    origin: "system",
+    origin: "custom",
     instructions: "You answer.",
     blind: false,
     skills: [],
