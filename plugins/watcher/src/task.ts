@@ -23,7 +23,6 @@ import {
 } from "@duck/contracts/watch-paths"
 
 import { createDiffer, type Differ } from "./diff-pool"
-import { WATCHER_DUCK_ID } from "./duck"
 import { editBlock } from "./edit-card"
 import { type FileSnapshot, snapshot } from "./file"
 import { createGrouping, type Grouping } from "./group"
@@ -99,7 +98,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       const key = groupKey(roomId, path)
       running.set(
         key,
-        port.openCard({ roomId, duckId: WATCHER_DUCK_ID, path, at }).catch((error: unknown) => {
+        port.openCard({ roomId, path, at }).catch((error: unknown) => {
           port.report("open card", error)
           return ""
         }),
@@ -324,7 +323,6 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       await port.settleCard({
         kind: "change",
         roomId: room.roomId,
-        duckId: WATCHER_DUCK_ID,
         at,
         change,
         part: editBlock(change),
@@ -347,7 +345,6 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     await port.settleCard({
       kind: "change",
       roomId: room.roomId,
-      duckId: WATCHER_DUCK_ID,
       at,
       change,
       part: editBlock(change),

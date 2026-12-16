@@ -2,8 +2,6 @@ import type { Capability, Tool, ToolContext, ToolResult, WatchList } from "@duck
 import { isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 
-import { FILES_TAB_TYPE } from "./duck"
-
 /**
  * The `files.watch` capability of §4: the tools a duck uses to change what its
  * room watches. The list lives in the core's host table; every tool is one
@@ -103,6 +101,5 @@ export const filesWatch: Capability = {
   configSchema: z.object({}),
   tools: watchTools,
   promptSection: PROMPT,
-  tabTypes: [FILES_TAB_TYPE],
   replay: "recorded",
 }
