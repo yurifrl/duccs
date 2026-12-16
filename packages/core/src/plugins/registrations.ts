@@ -2,7 +2,6 @@ import {
   PLUGIN_REGISTRATION_KINDS,
   type Capability,
   type DuckDriver,
-  type DuckSpec,
   type HookSubscription,
   type MarketSource,
   type PluginRegistrationKind,
@@ -29,7 +28,6 @@ export interface RegistrationTables {
   drivers: Record<string, DuckDriver>
   tools: Record<string, Tool>
   capabilities: Record<string, Capability>
-  ducks: Record<string, DuckSpec>
   renderers: Record<string, Renderer>
   tabTypes: Record<string, TabType>
   triggers: Record<string, TriggerKind>
@@ -45,7 +43,6 @@ export interface RegistrationIds {
   drivers: string[]
   tools: string[]
   capabilities: string[]
-  ducks: string[]
   renderers: string[]
   tabTypes: string[]
   triggers: string[]
@@ -68,7 +65,6 @@ const KEY_FIELD_BY_KIND: Record<PluginRegistrationKind, "id" | "name" | "rendere
   drivers: "id",
   tools: "name",
   capabilities: "id",
-  ducks: "id",
   renderers: "renderer",
   tabTypes: "id",
   triggers: "id",
@@ -85,7 +81,6 @@ export function createTableSet(): RegistrationTables {
     drivers: {},
     tools: {},
     capabilities: {},
-    ducks: {},
     renderers: {},
     tabTypes: {},
     triggers: {},
@@ -102,7 +97,6 @@ export function emptyIds(): RegistrationIds {
     drivers: [],
     tools: [],
     capabilities: [],
-    ducks: [],
     renderers: [],
     tabTypes: [],
     triggers: [],
