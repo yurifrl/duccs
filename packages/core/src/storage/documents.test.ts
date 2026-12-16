@@ -74,11 +74,17 @@ describe("document store", () => {
       { kind: "room", id: "r1", body: ROOM },
       {
         kind: "tab",
-        id: "r1-files",
-        body: { id: "r1-files", roomId: "r1", type: "files", title: "Files" },
+        id: "r1-notes",
+        body: {
+          id: "r1-notes",
+          roomId: "r1",
+          duckId: "explainer",
+          type: "markdown",
+          title: "notes",
+        },
       },
     ])
 
-    expect(seen).toEqual(["r1", "r1-files"])
+    expect(seen).toEqual(["r1", "r1-notes"])
   })
 })
