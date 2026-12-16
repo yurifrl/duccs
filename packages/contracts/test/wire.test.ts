@@ -81,12 +81,12 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
 
 describe("ReplyFrameSchema", () => {
   test("an ok reply echoes the command id and carries its payload (§11)", () => {
-    const reply: CommandReply<"files.search"> = {
+    const reply: CommandReply<"files.complete"> = {
       v: WIRE_VERSION,
       type: REPLY_TYPE,
       id: "cmd-1",
       ok: true,
-      payload: { matches: [{ path: "src/a.ts" }] },
+      payload: { choices: [{ path: "/work/src/a.ts", kind: "file" }] },
     }
     const parsed = ReplyFrameSchema.parse(reply)
     expect(parsed.ok && parsed.id).toBe("cmd-1")
@@ -126,7 +126,7 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
   test("a snapshot ships envelopes, the views and the registries the app reads (§11, §12)", () => {
     const payload = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
       documents: [{ kind: "room", id: "room-1", version: 3, body: { name: "Room" } }],
-      views: [{ pluginId: "watcher", path: "dist/files-tab.js", tabTypes: ["files"] }],
+      views: [{ pluginId: "watcher", path: "dist/view.js", tabTypes: ["canvas.json-render"] }],
       capabilities: [
         {
           id: "blocks",
@@ -140,7 +140,7 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
       home: "/Users/you",
     })
     expect(payload.documents[0]?.version).toBe(3)
-    expect(payload.views[0]?.tabTypes).toEqual(["files"])
+    expect(payload.views[0]?.tabTypes).toEqual(["canvas.json-render"])
     expect(payload.capabilities[0]?.description).toBe("Posts a rendered answer.")
     expect(payload.tabTypes[0]?.renderer).toBe("html")
     expect(payload.renderers).toEqual(["json-render"])

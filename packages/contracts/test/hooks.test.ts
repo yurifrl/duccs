@@ -100,7 +100,7 @@ describe("emptyDraft", () => {
   })
 
   test("hands out a fresh draft each time (§2)", () => {
-    emptyDraft("files.search").matches.push({ path: "src/a.ts" })
-    expect(emptyDraft("files.search").matches).toEqual([])
+    emptyDraft("files.complete").choices.push({ path: "/work/src/a.ts", kind: "file" })
+    expect(emptyDraft("files.complete").choices).toEqual([])
   })
 })

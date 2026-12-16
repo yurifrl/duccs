@@ -12,7 +12,7 @@ const SPEC: DuckSpec = {
   title: "",
   description: "",
   color: "#000",
-  origin: "system",
+  origin: "custom",
   driver: "model",
   instructions: "",
   blind: false,
@@ -129,14 +129,12 @@ describe("WatchPort", () => {
 
     const card = await port.openCard({
       roomId: "room-1",
-      duckId: "duck-1",
       path: "src/a.ts",
       at: 10,
     })
     await port.settleCard({
       kind: "change",
       roomId: "room-1",
-      duckId: "duck-1",
       at: 20,
       change: { id: "change-1", roomId: "room-1", path: "src/a.ts", at: 20, hash: "def" },
       part: { type: "text", text: "changed" },

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import { z } from "zod"
 
-import { DuckSpecSchema } from "../src/duck"
 import {
   type CoreServices,
   type PageServer,
@@ -11,7 +10,6 @@ import {
   PluginManifestSchema,
   PluginRegistrationIdsSchema,
   PluginRegistrationKindSchema,
-  type PluginRegistrations,
   type Renderer,
 } from "../src/plugin"
 
@@ -79,38 +77,6 @@ describe("PLUGIN_REGISTRATION_KINDS", () => {
       expect(PluginRegistrationKindSchema.parse(kind)).toBe(kind)
     }
     expect(() => PluginRegistrationKindSchema.parse("nonsense")).toThrow()
-  })
-})
-
-describe("ducks registration", () => {
-  test("a plugin may ship duck specs the host seeds as system ducks (§2, §3)", () => {
-    expect(PLUGIN_REGISTRATION_KINDS).toContain("ducks")
-    const spec: PluginRegistrations["ducks"] = [
-      DuckSpecSchema.parse({
-        id: "watcher",
-        name: "Watcher",
-        title: "watches your saves",
-        description: "reacts to saves",
-        color: "amber",
-        origin: "system",
-        driver: "watcher",
-        instructions: "watch",
-        blind: false,
-        skills: [],
-        capabilities: [],
-        caresAbout: ["src/**"],
-        routines: [],
-        tabs: { names: {} },
-        limits: {
-          maxTurns: 1,
-          duckCallDepth: 0,
-          turnTimeoutMs: 1000,
-          budgetUsd: 0,
-          compaction: { reserveTokens: 10, keepRecentTokens: 5 },
-        },
-      }),
-    ]
-    expect(spec?.[0]?.origin).toBe("system")
   })
 })
 

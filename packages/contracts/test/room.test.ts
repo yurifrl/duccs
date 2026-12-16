@@ -45,10 +45,20 @@ describe("TabSchema", () => {
     })
     expect(tab.renderer).toBe("html")
     expect(
-      TabSchema.parse({ id: "t", roomId: "r", type: "files", title: "F" }).renderer,
+      TabSchema.parse({ id: "t", roomId: "r", duckId: "d", type: "markdown", title: "N" })
+        .renderer,
     ).toBeUndefined()
+    // Every tab after chat belongs to a duck, so one without an owner is refused (§6).
+    expect(() => TabSchema.parse({ id: "t", roomId: "r", type: "markdown", title: "N" })).toThrow()
     expect(() =>
-      TabSchema.parse({ id: "t", roomId: "r", type: "svg", renderer: "svg", title: "S" }),
+      TabSchema.parse({
+        id: "t",
+        roomId: "r",
+        duckId: "d",
+        type: "svg",
+        renderer: "svg",
+        title: "S",
+      }),
     ).toThrow()
   })
 })
