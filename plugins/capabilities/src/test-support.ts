@@ -296,7 +296,6 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     drivers: [],
     tools: [],
     capabilities: [],
-    ducks: [],
     renderers: [],
     tabTypes: [],
     triggers: [],
