@@ -114,7 +114,7 @@ const DUCK: DuckSpec = DuckSpecSchema.parse({
   title: "Reads what changed and explains it",
   description: "Watches the files a room cares about and answers a change with a rendered block.",
   color: "amber",
-  origin: "system",
+  origin: "custom",
   instructions: "When a watched file changes, say what changed and why it matters.",
   blind: false,
   skills: [],
