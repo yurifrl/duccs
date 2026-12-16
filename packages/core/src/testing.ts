@@ -382,7 +382,6 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       drivers: [],
       tools: [],
       capabilities: [],
-      ducks: [],
       renderers: [],
       tabTypes: [],
       triggers: [],

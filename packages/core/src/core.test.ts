@@ -253,7 +253,12 @@ describe("core", () => {
     const folder = project()
     const core = await coreFor(folder)
     const room = await core.rooms.create({ name: "the room" })
-    await core.rooms.createTab({ roomId: room.id, type: "markdown", title: "notes" })
+    await core.rooms.createTab({
+      roomId: room.id,
+      duckId: "note-keeper",
+      type: "markdown",
+      title: "notes",
+    })
     const socket = testSocket()
     const client = core.clients.attach(socket)
     client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
@@ -325,7 +330,12 @@ describe("core", () => {
 
     // Room A's own tab is what only a connection looking at room A takes.
     const own = { a: socketA.frames.length, b: socketB.frames.length }
-    await core.rooms.createTab({ roomId: roomA.id, type: "markdown", title: "notes" })
+    await core.rooms.createTab({
+      roomId: roomA.id,
+      duckId: "note-keeper",
+      type: "markdown",
+      title: "notes",
+    })
     await waitFor(() => patched(socketA, own.a, "tab"), "room A's tab")
     expect(patched(socketB, own.b, "tab")).toBe(false)
 
@@ -349,7 +359,12 @@ describe("core", () => {
     open(clientB, roomA.id)
     await waitFor(() => snapshots(socketB) === 3, "room A's snapshot on B")
     const switched = socketB.frames.length
-    await core.rooms.createTab({ roomId: roomA.id, type: "files", title: "the files" })
+    await core.rooms.createTab({
+      roomId: roomA.id,
+      duckId: "note-keeper",
+      type: "html",
+      title: "the page",
+    })
     await waitFor(() => patched(socketB, switched, "tab"), "room A's tab on B")
 
     /*
@@ -658,50 +673,6 @@ describe("core", () => {
     expect(read).toMatchObject({ payload: { definitionFolders: ["~/team-ducks"] } })
   })
 
-  test("a system duck is in every channel with its tab, and cannot leave or be switched off", async () => {
-    const core = await coreFor(project(), { bundled: true })
-    await core.load()
-    const watcher = await core.registry.get("watcher")
-    if (watcher === undefined) throw new Error("the watcher plugin seeded no duck")
-    expect(watcher.origin).toBe("system")
-
-    // The caller named no duck at all; the system duck is in the channel anyway.
-    await core.commands.handle("room.create", { name: "the room", duckIds: [] }, STUB_CLIENT)
-    const room = (await core.rooms.list())[0]
-    if (room === undefined) throw new Error("room.create made no room")
-    expect(room.duckIds).toContain("watcher")
-    expect(await core.rooms.tabs(room.id)).toMatchObject([
-      { type: "files", duckId: "watcher", title: "files" },
-    ])
-
-    await expect(
-      core.commands.handle(
-        "room.roster.remove",
-        { roomId: room.id, duckId: "watcher" },
-        STUB_CLIENT,
-      ),
-    ).rejects.toThrow("system duck")
-    expect((await core.rooms.get(room.id))?.duckIds).toContain("watcher")
-
-    await core.commands.handle(
-      "duck.save",
-      { duckId: "watcher", spec: { ...watcher, enabled: false, origin: "custom" } },
-      STUB_CLIENT,
-    )
-    const saved = await core.registry.get("watcher")
-    expect(saved?.origin).toBe("system")
-    expect(saved?.enabled).toBeUndefined()
-  })
-
-  test("a save cannot make a duck of yours a system duck", async () => {
-    const core = await coreFor(project())
-    const spec = duckSpec({ id: "mine", origin: "system" })
-
-    await core.commands.handle("duck.save", { duckId: spec.id, spec }, STUB_CLIENT)
-
-    expect((await core.registry.get("mine"))?.origin).toBe("custom")
-  })
-
   test("a duck's tab carries the name its config sets, and a rename reaches the open tab", async () => {
     const core = await coreFor(project())
     const spec = duckSpec({ id: "painter", tabs: { names: { html: "sketches" } } })
@@ -823,6 +794,34 @@ describe("core", () => {
     await expect(
       core.commands.handle("files.pick", { roomId: room.id }, STUB_CLIENT),
     ).rejects.toThrow("a file dialog is already open")
+  })
+
+  test("files.complete hands the typed prefix to the hook and answers its choices (§6, §7)", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    // The hook the watcher registers, stood in for here: the core only forwards (§2, §6).
+    core.hooks.register(
+      {
+        hook: "files.complete",
+        handler: (payload) => ({
+          choices: [{ path: join(folder.root, payload.prefix), kind: "file" }],
+        }),
+      },
+      "test-completer",
+    )
+
+    expect(
+      await core.commands.handle("files.complete", { prefix: "src/a" }, STUB_CLIENT),
+    ).toEqual({
+      handled: true,
+      payload: { choices: [{ path: join(folder.root, "src/a"), kind: "file" }] },
+    })
+
+    // With no handler a prefix offers nothing, rather than failing the field that asked (§2).
+    core.hooks.unregister("test-completer")
+    expect(
+      await core.commands.handle("files.complete", { prefix: "src/a" }, STUB_CLIENT),
+    ).toEqual({ handled: true, payload: { choices: [] } })
   })
 
   test("every duck reads a message, and the one that stays silent posts nothing", async () => {
@@ -1218,7 +1217,6 @@ describe("core", () => {
       await core.watch.settleCard({
         kind: "change",
         roomId: room.id,
-        duckId: spec.spec.id,
         at: Date.now(),
         change: {
           id: "change_1",
@@ -1246,7 +1244,6 @@ describe("core", () => {
       await core.watch.settleCard({
         kind: "change",
         roomId: room.id,
-        duckId: spec.spec.id,
         at: Date.now(),
         change: {
           id: "change_replay",

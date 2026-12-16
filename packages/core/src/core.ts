@@ -31,6 +31,7 @@ import {
   tabNameOf,
   type WakeEvent,
   type WakeRequest,
+  YOU_AUTHOR,
 } from "@duck/contracts"
 import { type WatchRules, watchRules } from "@duck/contracts/watch-paths"
 import { z } from "zod"
@@ -63,7 +64,6 @@ import {
 } from "./ducks/resolve"
 import { type RoutedWake, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
 import { createDuckSession, type DuckSession } from "./ducks/session"
-import { openSystemDucks } from "./ducks/system"
 import { createToolPipeline } from "./ducks/tool-pipeline"
 import { createWaitTable } from "./engine/waits"
 import { readWatchedFile, writeWatchedFile } from "./files"
@@ -287,13 +287,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       sources: () => Object.values(tables.marketSources),
       report: (sourceId, error) =>
         log.warn("market", "a marketplace source could not list", { sourceId, error: String(error) }),
-    })
-    const systemDucks = openSystemDucks({
-      registry,
-      rooms,
-      capabilities: tables.capabilities,
-      tabTypes: tables.tabTypes,
-      tabName: (duckId, type) => tabTitle(duckId, type),
     })
     const catalog: DuckCatalog = {
       capabilities: tables.capabilities,
@@ -640,7 +633,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         .slice(-DIGEST_MESSAGES)
         .map((message) => {
           const author =
-            message.author === "you" ? "you" : (names.get(message.author) ?? message.author)
+            message.author === YOU_AUTHOR
+              ? YOU_AUTHOR
+              : (names.get(message.author) ?? message.author)
           return `${author}: ${messageText(message)}`
         })
         .join("\n")
@@ -734,8 +729,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         // A new channel starts with the ducks that are enabled, unless the caller names its own.
         const duckIds =
           payload.duckIds ?? (await registry.list()).filter(isEnabled).map((spec) => spec.id)
-        // The system ducks are in it whatever list the caller named (§3).
-        return systemDucks.join(await rooms.create({ name: payload.name, duckIds }))
+        const room = await rooms.create({ name: payload.name, duckIds })
+        return room
       })
 
       commands.on("room.open", async (payload, client) => {
@@ -755,7 +750,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       })
 
       commands.on("room.roster.remove", async (payload) => {
-        await systemDucks.refuseRemoval(payload.duckId)
         return rooms.removeDuck(payload.roomId, payload.duckId)
       })
 
@@ -764,7 +758,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         if (room === undefined) throw new Error(`no room "${payload.roomId}"`)
         const message = await roomLog.append({
           roomId: room.id,
-          author: "you",
+          author: YOU_AUTHOR,
           parts: [{ type: "text", text: payload.text }],
           ...(payload.threadRoot === undefined ? {} : { threadRoot: payload.threadRoot }),
           ...(payload.refs === undefined ? {} : { refs: payload.refs }),
@@ -814,7 +808,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         // and the wake that follows is the `comment` trigger's, not a call (§6).
         await roomLog.append({
           roomId: stored.surface.roomId,
-          author: "you",
+          author: YOU_AUTHOR,
           parts: [{ type: "text", text: comment.text }],
           refs: [{ kind: "surface", id: comment.surfaceId }],
         })
@@ -830,10 +824,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return null
       })
 
-      commands.on("files.search", async (payload) => {
-        const watchList = await watch.get(payload.roomId)
-        const found = await hooks.emit("files.search", { query: payload.query, watch: watchList })
-        return { matches: found.matches ?? [] }
+      commands.on("files.complete", async (payload) => {
+        const answered = await hooks.emit("files.complete", { prefix: payload.prefix })
+        return { choices: answered.choices ?? [] }
       })
 
       commands.on("files.pick", async (payload) => {
@@ -844,7 +837,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       })
 
       commands.on("watch.get", async (payload) => {
-        return watch.get(payload.roomId)
+        return watch.tree(payload.roomId)
       })
 
       commands.on("watch.set", async (payload) => {
@@ -858,9 +851,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
             `this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`,
           )
         }
-        const spec = await systemDucks.settle(payload.spec)
-        await registry.save(spec)
-        await renameTabs(spec)
+        await registry.save(payload.spec)
+        await renameTabs(payload.spec)
         return null
       })
 
@@ -1112,15 +1104,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       answer: (conversationId, callId, value) => pipeline.answer(conversationId, callId, value),
 
       async load() {
-        const report = await plugins.load()
-        for (const spec of Object.values(tables.ducks)) {
-          // A duck a plugin ships is a system duck, whatever its spec says (§2, §3).
-          if ((await registry.get(spec.id)) === undefined) {
-            await registry.save({ ...spec, origin: "system" })
-          }
-        }
-        await systemDucks.joinAll()
-        return report
+        return plugins.load()
       },
 
       async resume() {
