@@ -142,7 +142,6 @@ function fakeHost(
       drivers: [],
       tools: [],
       capabilities: [],
-      ducks: ["dana"],
       renderers: [],
       tabTypes: [],
       triggers: ["schedule"],
