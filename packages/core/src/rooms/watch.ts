@@ -6,17 +6,28 @@ import {
   type ChangeRecord,
   type Digest,
   type HostDatabase,
+  MAX_TREE_FILES,
   type MessagePart,
   type RecordedFile,
   type RoomState,
   type RoomWatch,
   RoomWatchBodySchema,
+  SYSTEM_AUTHOR,
   type WakeEvent,
   type WakeRequest,
+  type WatchEntry,
   type WatchList,
   WatchListSchema,
+  type WatchTree,
 } from "@duck/contracts"
-import { isFolder, isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
+import {
+  entryFiles,
+  entryFolder,
+  isFolder,
+  isInternal,
+  normalizeWatchPath,
+  watchEntryKind,
+} from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "../client/commands"
 
 import type { HookBus } from "../hooks/bus"
@@ -37,11 +48,8 @@ import type { RoomLog } from "./log"
  *
  * The card is the one message the core writes on the watcher's behalf: it opens
  * as `running` and the settle supersedes it in place, which is how a group of
- * saves stays one card (§4 step 5).
+ * saves stays one card (§4 step 5). The system authors it, since no duck does.
  */
-
-/** The author the core's own digest carries: not you, and not a duck (§3, §4). */
-const CARD_AUTHOR = "system"
 
 /** How many changes `replay.list` offers a workshop, newest first (§8). */
 const CHANGES_LIST_LIMIT = 50
@@ -88,6 +96,9 @@ export interface WatchStore {
   setList(list: WatchList): Promise<void>
   /** One room's watch list; empty when the room never set one (§4). */
   get(roomId: string): Promise<WatchList>
+  /** One room's list with what each entry is and holds: what `watch.get` answers (§4, §6). */
+  tree(roomId: string): Promise<WatchTree>
+  /** The files a room's watch remembers: what a save is diffed against (§4). */
   state(roomId: string): Promise<RoomState>
   saveState(roomId: string, state: RoomState): Promise<void>
   openCard(card: CardOpen): Promise<string>
@@ -200,9 +211,47 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     }))
   }
 
+  /**
+   * The room's most recent changes, newest first: what a window that was closed catches up on and
+   * what the files panel reads a file's last-change time from (§4, §6, §8).
+   */
+  async function recentChanges(roomId: string, limit = CHANGES_LIST_LIMIT): Promise<ChangeRecord[]> {
+    const rows = await rowsFor(roomId, "ORDER BY at DESC, id DESC LIMIT ?", limit)
+    return rows.map((row) => toChange(roomId, row))
+  }
+
+  /**
+   * One room's list with what each entry is and holds (§4, §6): the kind the disk gives it, the
+   * files it covers now, and the save this room last recorded in each of them. The files are cut
+   * for the client; the count is not, so the panel can say how many more there are.
+   */
+  async function readTree(roomId: string): Promise<WatchTree> {
+    const list = await readList(roomId)
+    const lastAt = new Map<string, number>()
+    for (const change of await recentChanges(roomId)) {
+      if (!lastAt.has(change.path)) lastAt.set(change.path, change.at)
+    }
+    const entries: WatchEntry[] = []
+    for (const path of list.paths) {
+      const covered = await entryFiles(path, dataDir)
+      entries.push({
+        path,
+        kind: watchEntryKind(path),
+        folder: entryFolder(path),
+        total: covered.length,
+        files: covered.slice(0, MAX_TREE_FILES).map((one) => {
+          const at = lastAt.get(one)
+          return at === undefined ? { path: one } : { path: one, at }
+        }),
+      })
+    }
+    return { roomId, entries }
+  }
+
   return {
     lists,
     get: readList,
+    tree: readTree,
 
     onListsChanged(listener) {
       listeners.add(listener)
@@ -227,7 +276,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       if (added.length > 0) {
         await roomLog.append({
           roomId: stored.roomId,
-          author: CARD_AUTHOR,
+          author: SYSTEM_AUTHOR,
           at: (options.now ?? Date.now)(),
           parts: [{ type: "text", text: watchingLine(added) }],
           unreadTabs: [],
@@ -267,7 +316,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     async openCard(card) {
       const message = await roomLog.append({
         roomId: card.roomId,
-        author: card.duckId,
+        author: SYSTEM_AUTHOR,
         at: card.at,
         parts: [runningCard(card.path)],
         unreadTabs: await options.tabIds(card.roomId),
@@ -305,7 +354,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       if (card.runningCard === undefined) {
         await roomLog.append({
           roomId: card.roomId,
-          author: card.duckId,
+          author: SYSTEM_AUTHOR,
           at: card.at,
           parts: [card.part],
           unreadTabs,
@@ -324,7 +373,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           })
           await roomLog.append({
             roomId: card.roomId,
-            author: card.duckId,
+            author: SYSTEM_AUTHOR,
             at: card.at,
             parts: [card.part],
             unreadTabs,
@@ -353,7 +402,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         .join("\n")
       await roomLog.append({
         roomId: digest.roomId,
-        author: CARD_AUTHOR,
+        author: SYSTEM_AUTHOR,
         at: digest.at,
         parts: [{ type: "text", text }],
         unreadTabs: await options.tabIds(digest.roomId),
@@ -364,10 +413,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       return rows.map((row) => toChange(roomId, row))
     },
 
-    async changes(roomId, limit = CHANGES_LIST_LIMIT) {
-      const rows = await rowsFor(roomId, "ORDER BY at DESC, id DESC LIMIT ?", limit)
-      return rows.map((row) => toChange(roomId, row))
-    },
+    changes: recentChanges,
 
     async pruneChanges(before) {
       const rows = await host.all<{ id: string }>(

@@ -14,8 +14,10 @@ import {
   type RoomLogSegmentHeader,
   SEGMENT_MAX_BYTES,
   SEGMENT_MAX_MESSAGES,
+  SYSTEM_AUTHOR,
   type Unread,
   UnreadSchema,
+  YOU_AUTHOR,
 } from "@duck/contracts"
 
 import type { DocumentStore } from "../storage/documents"
@@ -197,7 +199,8 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         { kind: INDEX_KIND, id: input.roomId, body: index },
       ]
       const raised =
-        input.unreadTabs ?? (input.author === "you" ? [] : await options.tabIds?.(input.roomId))
+        input.unreadTabs ??
+        (input.author === YOU_AUTHOR ? [] : await options.tabIds?.(input.roomId))
       writes.push(...(await unreadWrites(input.roomId, at, raised)))
 
       await documents.commit({ documents: writes })
@@ -287,7 +290,7 @@ async function readSegment(
  * leaves the line where it was.
  */
 function summaryAfter(before: RoomLogLast | undefined, message: Message): RoomLogLast {
-  if (message.author !== "system") {
+  if (message.author !== SYSTEM_AUTHOR) {
     return { at: message.at, preview: roomLine(message), messageId: message.id }
   }
   return before === undefined ? { at: message.at } : { ...before, at: message.at }
