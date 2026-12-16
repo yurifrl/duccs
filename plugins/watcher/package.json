@@ -17,7 +17,6 @@
     "react": "19.3.1"
   },
   "scripts": {
-    "build": "bun build src/files-tab.tsx --outdir dist --target browser --format esm --external react --external react-dom --external react/jsx-runtime --external @duck/ui --external @duck/contracts",
     "test": "bun test src",
     "typecheck": "tsc --noEmit"
   }
