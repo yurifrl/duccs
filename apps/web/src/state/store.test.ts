@@ -32,7 +32,7 @@ const duckSpec: DocumentEnvelope = {
     title: "reads the code and answers",
     description: "the one you talk to",
     color: "duck",
-    origin: "system",
+    origin: "custom",
     instructions: "answer plainly",
     blind: false,
     skills: [],
