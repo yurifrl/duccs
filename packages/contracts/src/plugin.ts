@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import type { CatalogDrawableName } from "./catalog"
-import type { Capability, DuckDriver, DuckSpec, PromptSection } from "./duck"
+import type { Capability, DuckDriver, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
@@ -89,7 +89,6 @@ export const PLUGIN_REGISTRATION_KINDS = [
   "drivers",
   "tools",
   "capabilities",
-  "ducks",
   "renderers",
   "tabTypes",
   "triggers",
@@ -108,12 +107,6 @@ export interface PluginRegistrations {
   drivers?: DuckDriver[]
   tools?: Tool[]
   capabilities?: Capability[]
-  /**
-   * Duck specs the plugin ships. The host seeds each as a `duck-spec` document
-   * with `origin: "system"`, keyed by the spec id, and does not duplicate it when
-   * the plugin is loaded again (§2, §3).
-   */
-  ducks?: DuckSpec[]
   renderers?: Renderer[]
   tabTypes?: TabType[]
   triggers?: TriggerKind[]

@@ -28,6 +28,12 @@ export const SEARCH_DEBOUNCE_MS = 200
  */
 export const PICK_DEADLINE_MS = 600_000
 
+/** The files panel lists at most this many files under one watch entry (§6). */
+export const MAX_TREE_FILES = 50
+
+/** A typed prefix offers at most this many paths for the field to complete (§6, §7). */
+export const MAX_PATH_CHOICES = 50
+
 /** Wakes per causality; a fan-out beyond this is refused (§4). */
 export const MAX_WAKES_PER_CAUSALITY = 32
 

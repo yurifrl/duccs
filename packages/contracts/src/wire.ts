@@ -14,11 +14,11 @@ import {
 import { MessagePartSchema, type MessageRef, MessageRefSchema } from "./message"
 import {
   type ChangeRecord,
-  type FileMatch,
+  type PathChoice,
   type Room,
   type TurnOutcome,
   TurnOutcomeSchema,
-  type WatchList,
+  type WatchTree,
 } from "./room"
 import { type SaveRunReply, SaveRunSchema, type SaveTargetsReply } from "./save"
 import type {
@@ -119,7 +119,7 @@ export const COMMAND_NAMES = [
   "surface.comment",
   "surface.read",
   "surface.versions",
-  "files.search",
+  "files.complete",
   "files.pick",
   "file.read",
   "file.write",
@@ -232,7 +232,7 @@ export interface CommandPayloads {
   "surface.read": { surfaceId: string; version?: number }
   /** The published versions of one surface, so the client offers its history (§6). */
   "surface.versions": { surfaceId: string }
-  "files.search": { roomId: string; query: string }
+  "files.complete": { prefix: string }
   /** Opens the machine's own file dialog; the core forwards and adds nothing (§7, §11). */
   "files.pick": { roomId: string }
   /** The interface's editor reads one file by its full path; only a watched file opens (§10). */
@@ -313,7 +313,7 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
     version: z.number().int().nonnegative().optional(),
   }),
   "surface.versions": z.object({ surfaceId: z.string().min(1) }),
-  "files.search": z.object({ roomId: z.string().min(1), query: z.string() }),
+  "files.complete": z.object({ prefix: z.string() }),
   "files.pick": z.object({ roomId: z.string().min(1) }),
   "file.read": z.object({ path: z.string().min(1) }),
   "file.write": z.object({ path: z.string().min(1), text: z.string() }),
@@ -381,11 +381,11 @@ export interface CommandReplies {
   "surface.comment": null
   "surface.read": SurfaceReadReply
   "surface.versions": { versions: Surface[] }
-  "files.search": { matches: FileMatch[] }
+  "files.complete": { choices: PathChoice[] }
   "files.pick": { paths: string[] }
   "file.read": FileReadReply
   "file.write": FileWriteReply
-  "watch.get": WatchList
+  "watch.get": WatchTree
   "watch.set": null
   "duck.save": null
   "duck.versions": { versions: number[] }
@@ -446,11 +446,12 @@ export const RegisteredCapabilitySchema = z.object({
 })
 export type RegisteredCapability = z.infer<typeof RegisteredCapabilitySchema>
 
-/** One tab type the host registered, by id, so the client can offer a new tab of it (§6, §11). */
+/**
+ * One tab type the host registered, by id, so the client can offer a new tab of it (§6, §11).
+ */
 export const RegisteredTabTypeSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
-  /** The renderer that draws it, when it draws a surface. */
   renderer: SurfaceRendererSchema.optional(),
 })
 export type RegisteredTabType = z.infer<typeof RegisteredTabTypeSchema>

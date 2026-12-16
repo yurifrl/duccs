@@ -16,11 +16,14 @@ export {
   ToolPartSchema,
 } from "./part"
 
+/** The person at the keyboard, whose own messages the room names "you" (§6). */
+export const YOU_AUTHOR = "you"
+
 /** One message in a room log (§6). A reply carries `threadRoot`. */
 export const MessageSchema = z.object({
   id: z.string().min(1),
   roomId: z.string().min(1),
-  author: z.union([z.literal("you"), z.string().min(1)]),
+  author: z.union([z.literal(YOU_AUTHOR), z.string().min(1)]),
   at: z.number().int().nonnegative(),
   parts: z.array(MessagePartSchema),
   threadRoot: z.string().min(1).optional(),
@@ -33,8 +36,11 @@ export const MessageSchema = z.object({
 })
 export type Message = z.infer<typeof MessageSchema>
 
-/** Who wrote a message: you, or a duck. */
-export type MessageAuthor = "you" | DuckId
+/** The system's own line (§3, §4): a save's edit card, a note no duck wrote. */
+export const SYSTEM_AUTHOR = "system"
+
+/** Who wrote a message: you, a duck, or the system itself. */
+export type MessageAuthor = typeof YOU_AUTHOR | typeof SYSTEM_AUTHOR | DuckId
 
 /**
  * The one line a room's entry shows for a message (§6): its text, or, with no text, the type name
@@ -72,7 +78,7 @@ export function roomLine(message: Message): string {
 export function roomLast(messages: readonly Message[]): RoomLogLast | undefined {
   const newest = messages.at(-1)
   if (newest === undefined) return undefined
-  const shown = messages.findLast((message) => message.author !== "system")
+  const shown = messages.findLast((message) => message.author !== SYSTEM_AUTHOR)
   return shown === undefined
     ? { at: newest.at }
     : { at: newest.at, preview: roomLine(shown), messageId: shown.id }

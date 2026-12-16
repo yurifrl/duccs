@@ -84,7 +84,7 @@ export const DuckSpecSchema = z.object({
   title: z.string(),
   description: z.string(),
   color: z.string(),
-  origin: z.enum(["system", "installed", "custom"]),
+  origin: z.enum(["installed", "custom"]),
   /**
    * Whether the duck joins a new channel by itself (§3). Left out means enabled: a duck you have is
    * on until you switch it off in the library. A disabled duck stays in the library and in the
@@ -98,12 +98,12 @@ export const DuckSpecSchema = z.object({
   wakesOnDucks: z.boolean().optional(),
   /**
    * Whether what this duck posts may wake the ducks that listen for others (§3, §4). Left out means
-   * no. The file duck sets it, which is how a save reaches the ducks that listen.
+   * no.
    */
   wakesDucks: z.boolean().optional(),
   /**
-   * The driver that runs this duck, for a duck that is code rather than a model: the file watcher
-   * names its own. A duck without one runs on the driver its model's provider names (§3).
+   * The driver that runs this duck, for a duck that is code rather than a model. A duck without one
+   * runs on the driver its model's provider names (§3).
    */
   driver: z.string().min(1).optional(),
   instructions: z.string(),
@@ -283,28 +283,17 @@ export const DuckBudgetSchema = z.object({
 export type DuckBudget = z.infer<typeof DuckBudgetSchema>
 
 /**
- * Whether a duck is a system duck (§3): part of the app rather than one of yours. A plugin ships it
- * (the file watcher is one), and the core holds three rules for it that no other duck has: it is in
- * every channel and cannot be removed from one, it cannot be switched off, and its tabs stand from
- * the moment a channel exists instead of waiting for it to write. Every other duck, made by you or
- * installed, is a normal duck.
+ * Whether a duck joins a new channel by itself (§3): on unless it was switched off. A dropped duck
+ * stays in the library and in the channels it is already in.
  */
-export function isSystem(spec: Pick<DuckSpec, "origin">): boolean {
-  return spec.origin === "system"
-}
-
-/**
- * Whether a duck joins a new channel by itself (§3): on unless it was switched off. A system duck
- * is always on.
- */
-export function isEnabled(spec: Pick<DuckSpec, "enabled" | "origin">): boolean {
-  return isSystem(spec) || spec.enabled !== false
+export function isEnabled(spec: Pick<DuckSpec, "enabled">): boolean {
+  return spec.enabled !== false
 }
 
 /**
  * Whether one duck wakes on what another posts (§3, §4): the listener asked to hear other ducks,
  * and the speaker lets its messages wake them. Both are off until set, so ducks do not answer each
- * other by default. This is the one rule; a save is the file duck speaking.
+ * other by default. This is the one rule.
  */
 export function hearsDuck(
   listener: Pick<DuckSpec, "id" | "wakesOnDucks">,

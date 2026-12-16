@@ -19,9 +19,9 @@ export type Room = z.infer<typeof RoomSchema>
 export const TabSchema = z.object({
   id: z.string().min(1),
   roomId: z.string().min(1),
-  /** Set on a canvas tab: the duck that owns it. */
-  duckId: z.string().min(1).optional(),
-  /** canvas.json-render, canvas.openui, html, markdown or files (§6). */
+  /** The duck that owns the tab: every tab after chat belongs to one (§6). */
+  duckId: z.string().min(1),
+  /** canvas.json-render, canvas.openui, html or markdown (§6). */
   type: z.string().min(1),
   /**
    * Set on a canvas tab: the renderer that draws its surface, recorded when the
@@ -73,13 +73,58 @@ export const ChangeRecordSchema = z.object({
 })
 export type ChangeRecord = z.infer<typeof ChangeRecordSchema>
 
-/** One `files.search` hit (§2, §7). */
+/** One search hit: a path, and the line and text when the search read the file (§2, §7). */
 export const FileMatchSchema = z.object({
   path: z.string().min(1),
   line: z.number().int().positive().optional(),
   text: z.string().optional(),
 })
 export type FileMatch = z.infer<typeof FileMatchSchema>
+
+/** What one watch entry names: one file, a folder's whole subtree, or a glob (§7). */
+export const WatchEntryKindSchema = z.enum(["file", "folder", "glob"])
+export type WatchEntryKind = z.infer<typeof WatchEntryKindSchema>
+
+/** One file an entry covers, and the save this room last recorded in it (§4, §6). */
+export const WatchEntryFileSchema = z.object({
+  path: z.string().min(1),
+  /** Absent when the room has recorded no save in it, so the tree shows no time (§6). */
+  at: z.number().int().nonnegative().optional(),
+})
+export type WatchEntryFile = z.infer<typeof WatchEntryFileSchema>
+
+/** One entry of a room's watch list, as the files panel draws it (§4, §6). */
+export const WatchEntrySchema = z.object({
+  path: z.string().min(1),
+  kind: WatchEntryKindSchema,
+  /**
+   * The folder the panel groups it under: a file's own folder, a folder's parent, and a glob's
+   * static prefix. The core names it, so the panel reads the tree and decides nothing (§6, §7).
+   */
+  folder: z.string().min(1),
+  /** What it covers now, at most `MAX_TREE_FILES` of them, shortest path first (§6). */
+  files: z.array(WatchEntryFileSchema),
+  /** How many files it covers: more than `files.length` when the list was cut (§6). */
+  total: z.number().int().nonnegative(),
+})
+export type WatchEntry = z.infer<typeof WatchEntrySchema>
+
+/** A room's watch list with what each entry is and holds: what `watch.get` answers (§4, §6). */
+export const WatchTreeSchema = z.object({
+  roomId: z.string().min(1),
+  entries: z.array(WatchEntrySchema),
+})
+
+/**
+ * One path the add field offers for a typed prefix (§6): what it is, so a choice that names a
+ * folder can be drilled into and one that names a file or a glob can be added.
+ */
+export const PathChoiceSchema = z.object({
+  path: z.string().min(1),
+  kind: WatchEntryKindSchema,
+})
+export type PathChoice = z.infer<typeof PathChoiceSchema>
+export type WatchTree = z.infer<typeof WatchTreeSchema>
 
 /** How a turn ended; what the `turn` event carries when it settles (§2, §4). */
 export const TurnOutcomeSchema = z.object({

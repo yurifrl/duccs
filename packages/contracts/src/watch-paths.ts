@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, resolve, sep } from "node:path"
 
-import type { RoomWatch } from "./room"
+import type { RoomWatch, WatchEntryKind } from "./room"
 
 /**
  * Watch lists name files anywhere on the computer (§7). An entry is an absolute
@@ -47,6 +47,28 @@ export function isFolder(path: string): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * What one stored entry names, read the way the watcher reads it (§7): a folder whose whole
+ * subtree it covers, a pattern with magic in it, or one file. The one place that answers this,
+ * so the tree and the watch itself can never disagree.
+ */
+export function watchEntryKind(entry: string): WatchEntryKind {
+  if (isFolder(entry)) return "folder"
+  return entry.split("/").some((segment) => MAGIC.test(segment)) ? "glob" : "file"
+}
+
+/**
+ * The folder an entry is grouped under in the files panel (§6): a file's own folder, a folder's
+ * parent, and a glob's static prefix — the part before the first segment that matches anything, so
+ * a `~/src` glob with a star in it reads as `~/src` rather than as a folder called `**`.
+ */
+export function entryFolder(entry: string): string {
+  const segments = entry.split("/")
+  const pattern = segments.findIndex((segment) => MAGIC.test(segment))
+  const kept = (pattern < 0 ? segments.slice(0, -1) : segments.slice(0, pattern)).join("/")
+  return kept === "" ? "/" : kept
 }
 
 /** One entry, compiled: where it lives on disk, and what it matches below there. */
@@ -225,6 +247,14 @@ export async function scanFiles(
     } catch {}
   }
   return [...found].sort()
+}
+
+/**
+ * Every file one entry covers, absolute and sorted: a file entry is itself, a folder its subtree,
+ * a glob what it matches (§4, §7). The app's own data folder is never among them (§12).
+ */
+export async function entryFiles(entry: string, dataDir: string): Promise<string[]> {
+  return scanFiles(watchRules([entry]), dataDir, Number.POSITIVE_INFINITY)
 }
 
 /** Is `child` the folder `parent` itself, or inside it? Both sides must already be absolute. */
