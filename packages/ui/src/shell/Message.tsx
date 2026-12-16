@@ -1,18 +1,33 @@
 import type { ReactNode } from "react"
-import type { Message, MessagePart, MessageRef, SaveTargetInfo, TurnStep } from "@duck/contracts"
+import type {
+  DuckSpec,
+  Message,
+  MessagePart,
+  MessageRef,
+  SaveTargetInfo,
+  TurnStep,
+} from "@duck/contracts"
+import { SYSTEM_AUTHOR, YOU_AUTHOR } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { DiffBlock } from "../blocks/Diff"
 import { PartView } from "../catalog"
 import { palette } from "../theme"
 import { Markdown } from "../marks"
-import { Avatar, type Tint } from "./Avatar"
+import { Avatar, TINT_COLORS, type Tint, tintOf } from "./Avatar"
 import { SaveMenu } from "./SaveMenu"
 import { StepsMenu } from "./StepsMenu"
+import { clock } from "./clock"
 import { pressable } from "./pressable"
 
-/** Who wrote a message, as the room shows the head line (§3, §6). */
+/**
+ * Who wrote a message, as the room names and titles it (§3, §6): you, the system's own line, or a
+ * duck of the roster. An author id becomes one of these through `authorOf` and nowhere else, so a
+ * name, a tint, a title and the blind badge are read the same by every surface that prints an
+ * author.
+ */
 export type MessageAuthorView = {
+  kind: "you" | "system" | "duck"
   name: string
   tint: Tint
   /** The duck's role or title; the head prints it beside the name. */
@@ -21,22 +36,26 @@ export type MessageAuthorView = {
   blind?: boolean
 }
 
-const TINT_FG: Record<Tint, string> = {
-  you: palette.youFg,
-  duck: palette.duck,
-  syn: palette.syn,
-  dat: palette.dat,
-  wat: palette.wat,
-  can: palette.can,
-  htm: palette.htm,
-  tra: palette.tra,
-  edg: palette.edg,
-  arc: palette.arc,
+/**
+ * Who an author id names, as the room shows it (§3, §6). A duck the roster no longer holds is named
+ * by its id: its messages remain, and the room still shows who wrote them.
+ */
+export function authorOf(author: string, duck: DuckSpec | undefined): MessageAuthorView {
+  if (author === YOU_AUTHOR) return { kind: "you", name: "you", tint: "you" }
+  if (author === SYSTEM_AUTHOR) return { kind: "system", name: "system", tint: "you" }
+  if (duck === undefined) return { kind: "duck", name: author, tint: "duck" }
+  return {
+    kind: "duck",
+    name: duck.name,
+    tint: tintOf(duck.color),
+    ...(duck.title ? { role: duck.title } : {}),
+    blind: duck.blind,
+  }
 }
 
-function clock(at: number): string {
-  const date = new Date(at)
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+/** A name with the title its spec gives it, as the thread prints the author of a message (§3, §6). */
+export function authorTitle(author: MessageAuthorView): string {
+  return author.role === undefined ? author.name : `${author.name}, ${author.role}`
 }
 
 /**
@@ -148,18 +167,16 @@ function Head({
   when,
   editFile,
   blind,
-  system,
 }: {
-  author: MessageAuthorView | undefined
+  author: MessageAuthorView
   when: number
   editFile?: string
   blind: boolean
-  system: boolean
 }) {
-  const tint = author?.tint ?? "you"
+  const tint = author.tint
   return (
     <View flexDirection="row" alignItems="center" gap={8} minHeight={24} marginBottom={6}>
-      {system ? (
+      {author.kind === "system" ? (
         <Text
           fontFamily="mono"
           fontSize={9.5}
@@ -178,12 +195,12 @@ function Head({
           lineHeight="19.375px"
           fontWeight="650"
           letterSpacing={0.125}
-          color={TINT_FG[tint]}
+          color={TINT_COLORS[tint].color}
         >
-          {author?.name ?? "you"}
+          {author.name}
         </Text>
       )}
-      {author?.role === undefined ? null : (
+      {author.role === undefined ? null : (
         <Text
           fontFamily="mono"
           fontSize={9.5}
@@ -317,7 +334,7 @@ export function Message({
   live = false,
 }: {
   message: Message
-  author: MessageAuthorView | undefined
+  author: MessageAuthorView
   names: readonly string[]
   replies: number
   onReply: () => void
@@ -331,13 +348,12 @@ export function Message({
   loadSteps?: () => Promise<readonly TurnStep[]>
   live?: boolean
 }) {
-  const mine = message.author === "you"
-  const system = author === undefined && !mine
+  const mine = author.kind === "you"
   const edit = message.parts.length === 1 ? message.parts.filter(isEdit).at(0) : undefined
   const editFile = edit?.data.file
   // A blind duck's card is the only thing it can post; the badge would repeat
   // what the card already says (§3, §6).
-  const blind = author?.blind === true && edit === undefined
+  const blind = author.blind === true && edit === undefined
 
   return (
     <View
@@ -349,15 +365,9 @@ export function Message({
       borderRadius={4}
       backgroundColor={{ default: "transparent", hover: palette.paper2 }}
     >
-      {system ? <View /> : <Avatar name={author?.name ?? "you"} tint={author?.tint ?? "you"} />}
+      {author.kind === "system" ? <View /> : <Avatar name={author.name} tint={author.tint} />}
       <View minWidth={0}>
-        <Head
-          author={author}
-          when={message.at}
-          editFile={editFile}
-          blind={blind}
-          system={system}
-        />
+        <Head author={author} when={message.at} editFile={editFile} blind={blind} />
         {mine ? (
           <View maxWidth={560}>
             <Text fontFamily="sans" fontSize={13} lineHeight="20.8px" color={palette.slate}>

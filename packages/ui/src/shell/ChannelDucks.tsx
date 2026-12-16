@@ -11,8 +11,6 @@ export type ChannelDuck = {
   name: string
   title: string
   tint: Tint
-  /** A system duck is in every channel and cannot be removed from one (§3). */
-  system: boolean
 }
 
 /** How wide the roster's column is; the channel leaves this much room on its right. */
@@ -27,8 +25,7 @@ const LIST = {
 
 /**
  * Who is in this channel (§3, §4): a column on the channel's right listing every duck it runs, each
- * removable, with one control that adds a duck from the ones you have. The system ducks are listed
- * apart, under "always here", with nothing to remove them by. This is the only place a
+ * removable, with one control that adds a duck from the ones you have. This is the only place a
  * channel's ducks are managed, so what answers in a channel is always visible beside it.
  *
  * Narrow, there is no room for a column: it is one strip above the channel that scrolls sideways,
@@ -54,8 +51,6 @@ export function ChannelDucks({
   onOpen: (duckId: string) => void
 }) {
   const [adding, setAdding] = useState(false)
-  const yours = members.filter((duck) => !duck.system)
-  const system = members.filter((duck) => duck.system)
 
   return (
     <View
@@ -86,17 +81,17 @@ export function ChannelDucks({
           ducks here
         </Text>
         <Text fontFamily="mono" fontSize={9.5} lineHeight="12px" color={palette.faint}>
-          {yours.length}
+          {members.length}
         </Text>
       </View>
 
       <View role="list" aria-label="ducks in this channel" {...LIST}>
-        {yours.length === 0 ? (
+        {members.length === 0 ? (
           <Text fontSize={11} lineHeight="16px" color={palette.faint}>
             No duck is in this channel, so nothing will answer here.
           </Text>
         ) : (
-          yours.map((duck) => (
+          members.map((duck) => (
             <Row
               key={duck.id}
               duck={duck}
@@ -125,25 +120,6 @@ export function ChannelDucks({
           {adding ? "done" : "+ add duck"}
         </Text>
       </View>
-
-      {system.length === 0 ? null : (
-        <View
-          flexDirection={{ default: "column", narrow: "row" }}
-          alignItems={{ default: "stretch", narrow: "center" }}
-          flexShrink={0}
-          gap={{ default: 4, narrow: 8 }}
-          marginTop={{ default: 10, narrow: 0 }}
-        >
-          <Text {...marks.kicker} margin={0} whiteSpace="nowrap">
-            always here
-          </Text>
-          <View role="list" aria-label="system ducks in this channel" {...LIST}>
-            {system.map((duck) => (
-              <Row key={duck.id} duck={duck} onOpen={() => onOpen(duck.id)} openLabel={`open ${duck.name} settings`} />
-            ))}
-          </View>
-        </View>
-      )}
 
       {adding ? (
         <View role="list" aria-label="ducks you can add" {...LIST}>
@@ -180,7 +156,7 @@ function Row({
   openLabel,
 }: {
   duck: ChannelDuck
-  /** The one thing that can be done with the duck here; a system duck has none. */
+  /** The one thing that can be done with the duck here. */
   action?: string
   actionLabel?: string
   onAction?: () => void

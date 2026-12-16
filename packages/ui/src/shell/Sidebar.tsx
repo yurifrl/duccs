@@ -24,8 +24,6 @@ export type SidebarDuck = {
   name: string
   title: string
   tint: Tint
-  /** A system duck is part of the app: always on, in every channel (§3). */
-  system: boolean
   /** Whether the duck joins a new channel by itself; a channel's own ducks are managed in the channel. */
   enabled: boolean
 }
@@ -207,7 +205,6 @@ function Library({
       </Text>
       <View role="list" aria-label="your ducks" {...ACROSS}>
         {ducks
-          .filter((duck) => !duck.system)
           .map((duck) => (
             <DuckRow
               key={duck.id}
@@ -224,28 +221,6 @@ function Library({
             />
           ))}
       </View>
-      {ducks.some((duck) => duck.system) ? (
-        <>
-          <View paddingHorizontal={8} paddingTop={{ default: 18, narrow: 10 }} paddingBottom={6}>
-            <PanelKicker>system</PanelKicker>
-          </View>
-          <Text {...NOTE} marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
-            Part of the app. Always on and in every channel.
-          </Text>
-          <View role="list" aria-label="system ducks" {...ACROSS}>
-            {ducks
-              .filter((duck) => duck.system)
-              .map((duck) => (
-                <DuckRow
-                  key={duck.id}
-                  duck={duck}
-                  onPress={() => onOpenDuck(duck.id)}
-                  pressLabel={`open ${duck.name} settings`}
-                />
-              ))}
-          </View>
-        </>
-      ) : null}
     </View>
   )
 }

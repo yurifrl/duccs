@@ -28,7 +28,7 @@ type Menu = {
 }
 
 const FILES_COMMANDS: MenuItem[] = [
-  { kind: "cmd", id: "files", label: "/files", desc: "open the watch list — add, pause, remove" },
+  { kind: "cmd", id: "files", label: "/files", desc: "open the files panel — add, remove" },
 ]
 
 /**
@@ -50,7 +50,6 @@ export function Composer({
   onOpenFiles,
   /** The home folder the core named, so a file ref reads as `~/…` (§7). */
   home,
-  dock,
   status,
 }: {
   /** The text as the caller holds it. */
@@ -66,8 +65,6 @@ export function Composer({
   onRefsChange?: (next: ComposerRef[]) => void
   onOpenFiles?: () => void
   home?: string
-  /** The watch list, docked above the input (§6). */
-  dock?: ReactNode
   /** What is happening in the channel right now, kept in view over the input: who is thinking. */
   status?: ReactNode
 }) {
@@ -191,7 +188,6 @@ export function Composer({
       }}
     >
       {status ?? null}
-      {dock ?? null}
 
       <View
         display="grid"
@@ -199,7 +195,7 @@ export function Composer({
         gap={12}
         alignItems="start"
         backgroundColor={palette.card}
-        borderRadius={dock === undefined ? 8 : 0}
+        borderRadius={8}
         paddingTop={12}
         paddingBottom={12}
         paddingLeft={12}

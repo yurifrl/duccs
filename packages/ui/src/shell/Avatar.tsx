@@ -21,6 +21,38 @@ export const TINT_COLORS: Record<Tint, TintColors> = {
   arc: { color: palette.arc },
 }
 
+/** A duck's tint: never the person's own row (§3, §11). */
+export type DuckTint = Exclude<Tint, "you">
+
+/**
+ * The colour a duck family is stored as (§3, §11). A duck's spec carries one of these, so the
+ * roster, the sheet's swatches and the tint it is drawn in all name the same thing.
+ */
+export const DUCK_COLORS: Record<DuckTint, string> = {
+  duck: "#2e6a4e",
+  syn: "#8a5a24",
+  dat: "#2f5d7c",
+  wat: "#7b5b2e",
+  can: "#6b4a86",
+  htm: "#8a4a6b",
+  tra: "#8d4a3d",
+  edg: "#5a6b31",
+  arc: "#9a7b3f",
+}
+
+/** The duck families the sheet offers, in the order it paints them (§3). */
+export const DUCK_TINTS = Object.keys(DUCK_COLORS) as DuckTint[]
+
+/**
+ * The tint a stored colour names, and the first family for a colour that names none: a duck is
+ * always drawn, so an unknown colour is read rather than refused (§3, §11).
+ */
+export function tintOf(color: string): DuckTint {
+  const stored = color.toLowerCase()
+  const named = DUCK_TINTS.find((tint) => DUCK_COLORS[tint] === stored)
+  return named ?? "duck"
+}
+
 const SIZES = {
   md: { size: 25, fontSize: 9.5, radius: 12.5 },
   sm: { size: 24, fontSize: 9, radius: 12 },

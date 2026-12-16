@@ -32,7 +32,7 @@ export type DuckDraft = {
   title: string
   description: string
   color: string
-  origin: "system" | "installed" | "custom"
+  origin: "installed" | "custom"
   /**
    * Set only on a duck that is code, and shown but not edited: a model duck's driver follows the
    * provider its model names, so it carries none (§3).
@@ -1413,7 +1413,7 @@ export function DuckSheet(props: DuckSheetProps) {
         <>
           <Check
             label="wakes on other ducks' messages"
-            note="when another duck that allows it posts in the channel, this duck answers too; the file duck's card for a saved file is one such message. Off, it answers only you"
+            note="when another duck that allows it posts in the channel, this duck answers too. Off, it answers only you"
             on={draft.wakesOnDucks === true}
             disabled={busy}
             onToggle={() => onChange({ wakesOnDucks: draft.wakesOnDucks !== true })}
@@ -1663,9 +1663,7 @@ export function DuckSheet(props: DuckSheetProps) {
             <Text flex={1} {...KICKER}>
               {looking !== undefined
                 ? runsOn
-                : draft.origin === "system"
-                  ? `system duck · part of the app, always on, in every channel`
-                  : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${runsOn}`}
+                : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${runsOn}`}
             </Text>
             <CloseButton
               label={page ? "close the duck and go back to the library" : "close the duck sheet"}

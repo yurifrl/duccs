@@ -6,8 +6,7 @@ import { pressable, switchable } from "./pressable"
 
 /**
  * One duck as a list row: avatar, name and title, and a switch when the row has one.
- * A row with nothing to press (a system duck in the create-channel dialog) keeps the
- * same body but is not drawn as a button.
+ * A row with nothing to press keeps the same body but is not drawn as a button.
  */
 export function DuckRow({
   duck,
@@ -20,7 +19,7 @@ export function DuckRow({
   onPress?: () => void
   /** What pressing the avatar/name area is called. */
   pressLabel?: string
-  /** Left out for a row with no switch (a system duck). */
+  /** Left out for a row with no switch, which has its one action instead. */
   toggle?: { on: boolean; label: string; onToggle: () => void }
 }) {
   return (

@@ -1,11 +1,28 @@
+import type { ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
 
 /** The room's name over its crumb line: the section, then the project (§4, §6). */
-export function RoomHeader({ name, project }: { name: string; project?: string }) {
+export function RoomHeader({
+  name,
+  project,
+  action,
+}: {
+  name: string
+  project?: string
+  /** The channel's own control, drawn at the header's far end (§6). */
+  action?: ReactNode
+}) {
   return (
-    <View flexDirection="row" alignItems="flex-start" gap={18} maxWidth={940} width="100%">
+    <View
+      flexDirection="row"
+      alignItems="flex-start"
+      justifyContent="space-between"
+      gap={18}
+      maxWidth={940}
+      width="100%"
+    >
       <View minWidth={0}>
         <Text
           fontFamily="mono"
@@ -49,6 +66,7 @@ export function RoomHeader({ name, project }: { name: string; project?: string }
           {name}
         </Text>
       </View>
+      {action === undefined ? null : action}
     </View>
   )
 }
