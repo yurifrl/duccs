@@ -8,7 +8,8 @@ plugin that returns one bad entry registers nothing and the load report says why
 plugins/watcher/
   plugin.json
   src/index.ts          # default export: (services: CoreServices) => PluginRegistrations
-  src/files-tab.tsx     # the browser view, built to dist/files-tab.js
+  src/task.ts           # the durable task that watches the disk (§5)
+  src/complete.ts       # the hook that completes a typed path from the disk (§6, §7)
 ```
 
 ## The manifest
@@ -18,8 +19,7 @@ plugins/watcher/
   "id": "watcher",
   "name": "Watcher",
   "version": "0.1.0",
-  "appVersion": ">=0.0.0",
-  "view": "dist/files-tab.js"
+  "appVersion": ">=0.0.0"
 }
 ```
 
@@ -40,10 +40,7 @@ export default function register(services: CoreServices): PluginRegistrations {
     tasks: [createWatcherTask()],
     capabilities: [filesWatch],
     tools: watchTools,
-    ducks: [watcherDuck],
-    tabTypes: [{ id: "files", title: "Files" }],
-    drivers: [watcherDriver],
-    hooks: [filesSearchHook(services)],
+    hooks: [filesCompleteHook(services), filesPickHook(services)],
   }
 }
 ```
@@ -63,7 +60,6 @@ Every kind is a table keyed by id, except tools, which are keyed by the name the
 | --- | --- | --- |
 | `tools` | `Tool` | the model needs a new verb (§5) |
 | `capabilities` | `Capability` | tools, prompt text and tab types that travel together (§3) |
-| `ducks` | `DuckSpec` | you ship a duck, seeded into the roster (§2, §3) |
 | `drivers` | `DuckDriver` | a duck with `driver: "<id>"` runs without the engine (§3) |
 | `renderers` | `Renderer` | a canvas renderer's core half: structure, patch, validate (§6) |
 | `tabTypes` | `TabType` | a tab a client can open, optionally drawn by a renderer (§6) |
@@ -132,7 +128,7 @@ registration order and each sees the previous one's draft.
 | hook | payload | draft you may return |
 | --- | --- | --- |
 | `files.changed` | `change`, `rooms` | `wake`, `line` |
-| `files.search` | `query`, `watch` | `matches` |
+| `files.complete` | `prefix` | `choices` |
 | `room.message.posted` | `message`, `room` | `wake` |
 | `duck.wake` | `spec`, `event`, `input` | `drop`, `input`, `wake` |
 | `duck.turn.settled` | `duck`, `outcome`, `tokens`, `costUsd` | `wake` |
@@ -153,13 +149,14 @@ sections so far and returns the section it adds.
 A view is one browser ES module. Build it with `bun build` against the browser target:
 
 ```sh
-bun build src/files-tab.tsx --outdir dist --target browser --format esm \
+bun build src/view.tsx --outdir dist --target browser --format esm \
   --external react --external react-dom --external react/jsx-runtime \
   --external @duck/ui --external @duck/contracts
 ```
 
 Name the result in `plugin.json` as `view`, and register at least one `tabType`: a view that draws
-no tab is never offered, because nothing would import it.
+no tab is never offered, because nothing would import it. The watcher ships no view: the channel
+draws its files from `watch.get`, so its manifest names none.
 
 The app serves the folder at `/plugin/<pluginId>/<path>`, so a view can fetch its own assets by a
 relative path. It receives the room, the ducks and the wire — the same socket the app itself uses —
