@@ -7,11 +7,13 @@ import {
   DuckSpecSchema,
   InstalledSkillSchema,
   isEnabled,
-  isSystem,
+  MAX_PATH_CHOICES,
+  MAX_TREE_FILES,
   memorySecrets,
   type Message,
   MessageSchema,
   MODEL_DRIVER_ID,
+  type PathChoice,
   type ProviderKey,
   type Room,
   RoomSchema,
@@ -21,8 +23,12 @@ import {
   tabNameOf,
   type WatchList,
   WatchListSchema,
+  SYSTEM_AUTHOR,
+  YOU_AUTHOR,
   WIRE_VERSION,
   type WireEvent,
+  type WatchEntry,
+  type WatchTree,
 } from "@duck/contracts"
 import { z } from "zod"
 
@@ -43,6 +49,32 @@ import {
   roomLogIndexBody,
 } from "./fixture"
 import type { Link, LinkState, Reply } from "./socket"
+
+/** The mark a sample entry carries when it names more than one file (§6). */
+const GLOB_MARK = /[*?[\]{}!]/
+
+/** A sample entry's static prefix: what sits before the first segment that matches anything (§6). */
+function prefixOf(path: string): string {
+  const segments = path.split("/")
+  const magic = segments.findIndex((segment) => GLOB_MARK.test(segment))
+  return magic < 0 ? path : segments.slice(0, magic).join("/")
+}
+
+/** `~/…` as the mock's own disk spells paths: the demo home its sample files sit under (§6, §7). */
+function expandHome(typed: string): string {
+  if (typed === "~") return MOCK_HOME
+  return typed.startsWith("~/") ? `${MOCK_HOME}${typed.slice(1)}` : typed
+}
+
+/** The folders the sample file list implies, so a typed prefix can be drilled into (§7). */
+const MOCK_FOLDERS: readonly string[] = (() => {
+  const folders = new Set<string>()
+  for (const path of MOCK_PATHS) {
+    const segments = path.split("/")
+    for (let at = 2; at < segments.length; at += 1) folders.add(segments.slice(0, at).join("/"))
+  }
+  return [...folders].sort()
+})()
 
 /**
  * A stand-in for the core, for tests and for running the app with no engine
@@ -182,34 +214,30 @@ export function openMock(
     })
 
   /**
-   * The system ducks' place in a room, as the core keeps it (§3): each is a member, and each tab
-   * type its capabilities bring is open from the start.
+   * The sample list as the files panel draws it (§6). The sample data has no disk behind it, so an
+   * entry's kind and the files it covers are read from the sample file list; the core reads both
+   * from the disk instead.
    */
-  const withSystemDucks = (room: Room): { room: Room; writes: Held[] } => {
-    const system = ducks().filter(isSystem)
-    const writes: Held[] = []
-    for (const spec of system) {
-      const types = spec.capabilities.flatMap(
-        (grant) =>
-          MOCK_CAPABILITIES.find((capability) => capability.id === grant.id)?.tabTypes ?? [],
-      )
-      for (const type of types) {
-        if (tabsOf(room.id).some((tab) => tab.duckId === spec.id && tab.type === type)) continue
-        const tab: Tab = {
-          id: `tab_${crypto.randomUUID()}`,
-          roomId: room.id,
-          duckId: spec.id,
-          type,
-          title:
-            tabNameOf(spec, type) ??
-            MOCK_TAB_TYPES.find((known) => known.id === type)?.title ??
-            type,
-        }
-        writes.push(wrote("tab", `tab/${tab.id}`, tab))
+  const mockTree = (roomId: string): WatchTree => {
+    const entries: WatchEntry[] = (watchOf(roomId)?.paths ?? []).map((path) => {
+      const prefix = prefixOf(path)
+      const glob = prefix !== path
+      const covers = MOCK_PATHS.filter((file) => file.startsWith(`${prefix}/`))
+      const kind: WatchEntry["kind"] = glob
+        ? "glob"
+        : MOCK_PATHS.some((file) => file.startsWith(`${path}/`))
+          ? "folder"
+          : "file"
+      const files = kind === "file" ? [path] : covers
+      return {
+        path,
+        kind,
+        folder: glob ? prefix : path.replace(/\/[^/]*$/, "") || "/",
+        files: files.slice(0, MAX_TREE_FILES).map((file) => ({ path: file })),
+        total: files.length,
       }
-    }
-    const missing = system.map((spec) => spec.id).filter((id) => !room.duckIds.includes(id))
-    return { room: { ...room, duckIds: [...room.duckIds, ...missing] }, writes }
+    })
+    return { roomId, entries }
   }
 
   const tabsOf = (roomId: string): Tab[] => {
@@ -342,16 +370,12 @@ export function openMock(
   }
 
   /**
-   * The watcher's path (§4): an edit card now, the marks each tab's cursor
+   * The watcher's path (§4): the system's edit card now, the marks each tab's cursor
    * moves to, and the duck's answer — stats, then code — a breath later.
    */
   const simulateSave = (roomId: string) => {
     const duck = roomBody(roomId)?.duckIds[0] ?? "duck"
-    turn(roomId, duck, [
-      {
-        type: "text",
-        text: "main.go changed. One walk, two lanes — the loop hands you the position and the value on the same step.",
-      },
+    turn(roomId, SYSTEM_AUTHOR, [
       {
         type: "data-edit",
         data: {
@@ -375,6 +399,10 @@ export function openMock(
       timers.delete(timer)
       if (closed) return
       turn(roomId, duck, [
+        {
+          type: "text",
+          text: "main.go changed. One walk, two lanes — the loop hands you the position and the value on the same step.",
+        },
         {
           type: "data-stats",
           data: {
@@ -452,13 +480,11 @@ export function openMock(
           error: { code: "invalid", message: created.error.issues[0]?.message ?? "bad room" },
         }
       }
-      const joined = withSystemDucks(created.data)
-      const room = joined.room
+      const room = created.data
       const opened = message(room.id, "duck", [{ type: "text", text: `#${room.name} is open.` }])
       commitAll([
         wrote("room", `room/${room.id}`, room),
         ...logWrites(room.id, [opened]),
-        ...joined.writes,
       ])
       return { ok: true, payload: room }
     },
@@ -490,16 +516,6 @@ export function openMock(
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: "no room with that id" } }
       }
-      const leaving = ducks().find((spec) => spec.id === duckId)
-      if (leaving !== undefined && isSystem(leaving)) {
-        return {
-          ok: false,
-          error: {
-            code: "system-duck",
-            message: `${leaving.name} is a system duck: it is part of every channel`,
-          },
-        }
-      }
       const next: Room = { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
       commit("room", `room/${roomId}`, next)
       return { ok: true, payload: next }
@@ -509,7 +525,7 @@ export function openMock(
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: `no room "${post.roomId}"` } }
       }
-      const posted = message(room.id, "you", [{ type: "text", text: post.text }])
+      const posted = message(room.id, YOU_AUTHOR, [{ type: "text", text: post.text }])
       if (post.threadRoot !== undefined) posted.threadRoot = post.threadRoot
       if (post.refs !== undefined) posted.refs = post.refs
       // The post lands with the marks it raises, in the same patch (§4).
@@ -518,18 +534,7 @@ export function openMock(
       return { ok: true, payload: null }
     },
     "duck.save": (save) => {
-      // What a duck is was decided when it was first stored, and a system duck is always on (§3).
-      const stored = ducks().find((held) => held.id === save.duckId)
-      const { enabled, ...rest } = save.spec
-      const settled =
-        stored !== undefined && isSystem(stored)
-          ? { ...rest, origin: "system" as const }
-          : {
-              ...save.spec,
-              origin: stored?.origin ?? (isSystem(save.spec) ? "custom" : save.spec.origin),
-            }
-      void enabled
-      const spec = DuckSpecSchema.safeParse(settled)
+      const spec = DuckSpecSchema.safeParse(save.spec)
       if (!spec.success) {
         return {
           ok: false,
@@ -594,7 +599,7 @@ export function openMock(
             name: spec.data.name,
             tagline: spec.data.title,
             description: spec.data.description,
-            author: "you",
+            author: YOU_AUTHOR,
             license: "MIT",
             tags: [],
             tier: "community",
@@ -613,10 +618,7 @@ export function openMock(
       commit("duck-memory", duckId, { duckId, entries: [...entries] })
       return { ok: true, payload: null }
     },
-    "watch.get": ({ roomId }) => ({
-      ok: true,
-      payload: watchOf(roomId) ?? { roomId, paths: [] },
-    }),
+    "watch.get": ({ roomId }) => ({ ok: true, payload: mockTree(roomId) }),
     "watch.set": (set) => {
       // The list is stored exactly as it arrived; the watcher trims nothing (§4).
       commit("room-watch", `room-watch/${set.roomId}`, {
@@ -625,15 +627,26 @@ export function openMock(
       })
       return { ok: true, payload: null }
     },
-    "files.search": (search) => {
-      const watched = watchOf(search.roomId)?.paths ?? MOCK_PATHS
-      const query = search.query.trim().toLowerCase()
-      const matches = (
-        query ? watched.filter((path) => path.toLowerCase().includes(query)) : watched
-      )
-        .slice(0, 12)
-        .map((path) => ({ path }))
-      return { ok: true, payload: { matches } }
+    // The sample disk is the fixture's file list and the folders above it, so a path typed the way
+    // the person types it completes: what sits just below the typed prefix, folders first (§6, §7).
+    "files.complete": ({ prefix }) => {
+      const typed = expandHome(prefix.trim())
+      const cut = typed.lastIndexOf("/")
+      const parent = typed.slice(0, Math.max(cut, 0))
+      const start = typed.slice(cut + 1)
+      const rest = (path: string): string | undefined =>
+        path.startsWith(`${parent}/`) ? path.slice(parent.length + 1) : undefined
+      const below = (paths: readonly string[], kind: "folder" | "file"): PathChoice[] => {
+        const choices: PathChoice[] = []
+        for (const path of paths) {
+          const name = rest(path)
+          if (name === undefined || name.includes("/") || !name.startsWith(start)) continue
+          choices.push({ path, kind })
+        }
+        return choices
+      }
+      const choices = [...below(MOCK_FOLDERS, "folder"), ...below(MOCK_PATHS, "file")]
+      return { ok: true, payload: { choices: choices.slice(0, MAX_PATH_CHOICES) } }
     },
     // The mock has no native dialog to run, so it answers as if one had: the
     // two fixture paths the room is not watching yet, which is what the person
@@ -660,7 +673,7 @@ export function openMock(
       // resolves with no payload rather than failing the command (§6).
       const roomId = roomOfSurface(comment.surfaceId)
       if (roomId === undefined) return { ok: true, payload: null }
-      const posted = message(roomId, "you", [{ type: "text", text: comment.text }])
+      const posted = message(roomId, YOU_AUTHOR, [{ type: "text", text: comment.text }])
       posted.refs = [{ kind: "surface", id: comment.surfaceId }]
       commitMessage(posted, false)
       return { ok: true, payload: null }

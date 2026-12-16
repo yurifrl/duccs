@@ -194,11 +194,12 @@ describe("openLink", () => {
     const socket = sockets[0]!
     socket.open()
 
-    const waiting = link.request("files.search", { roomId: "one-pass", query: "ma" })
+    const waiting = link.request("files.complete", { prefix: "/w/ma" })
     const sent = JSON.parse(socket.sent.at(-1)!) as { id: string }
-    socket.deliver({ v: WIRE_VERSION, type: "reply", id: sent.id, ok: true, payload: { matches: [] } })
+    const answer = { choices: [{ path: "/w/main.go", kind: "file" as const }] }
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id: sent.id, ok: true, payload: answer })
 
-    expect(await waiting).toEqual({ ok: true, payload: { matches: [] } })
+    expect(await waiting).toEqual({ ok: true, payload: answer })
     expect(pending).toHaveLength(0)
     link.close()
   })
@@ -207,7 +208,7 @@ describe("openLink", () => {
     const { link, sockets } = harness()
     sockets[0]!.open()
 
-    const waiting = link.request("files.search", { roomId: "one-pass", query: "ma" })
+    const waiting = link.request("files.complete", { prefix: "/w/ma" })
     link.close()
 
     // Nothing may be left hanging when the one socket that could answer goes away.
