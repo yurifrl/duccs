@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
-import { WIRE_VERSION } from "@duck/contracts"
+import {
+  type DocumentEnvelope,
+  documentBodySchema,
+  EVENT_PAYLOAD_SCHEMAS,
+  SYSTEM_AUTHOR,
+  WIRE_VERSION,
+} from "@duck/contracts"
 
 /**
  * The whole product, once (§1, CUJ 1): a child process starts the core on a
@@ -158,19 +164,27 @@ class Client {
   }
 }
 
-/** Every part of every message a run of patches carried. */
-function partsIn(frames: readonly Frame[], kind: string): { type: string; text?: string }[] {
+/** The document changes one patch frame carries, read at the wire's own boundary (§11). */
+function changesIn(frame: Frame): readonly DocumentEnvelope[] {
+  if (frame.type !== "patch") return []
+  const payload = EVENT_PAYLOAD_SCHEMAS.patch.safeParse(frame.payload)
+  return payload.success ? payload.data.changes : []
+}
+
+/** Every part of every message the patches carried in a room's log (§4, §6). */
+function partsIn(frames: readonly Frame[]): { type: string; text?: string }[] {
   const parts: { type: string; text?: string }[] = []
   for (const frame of frames) {
-    if (frame.type !== "patch") continue
-    const changes =
-      (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
-    for (const change of changes) {
-      if (change.kind !== kind) continue
-      const messages = (
-        change.body as { messages?: { parts?: { type: string; text?: string }[] }[] }
-      ).messages
-      for (const message of messages ?? []) parts.push(...(message.parts ?? []))
+    for (const change of changesIn(frame)) {
+      if (change.kind !== "room-log-segment") continue
+      const body = documentBodySchema(change.kind).safeParse(change.body)
+      if (!body.success) continue
+      for (const message of body.data.messages) {
+        for (const part of message.parts) {
+          const text = "text" in part ? part.text : undefined
+          parts.push(text === undefined ? { type: part.type } : { type: part.type, text })
+        }
+      }
     }
   }
   return parts
@@ -182,16 +196,16 @@ function messagesIn(
 ): { id: string; author: string; parts: { type: string }[] }[] {
   const byId = new Map<string, { id: string; author: string; parts: { type: string }[] }>()
   for (const frame of frames) {
-    if (frame.type !== "patch") continue
-    const changes =
-      (frame.payload as { changes?: { kind?: string; body?: unknown }[] }).changes ?? []
-    for (const change of changes) {
+    for (const change of changesIn(frame)) {
       if (change.kind !== "room-log-segment") continue
-      const body = change.body as {
-        messages?: { id: string; author: string; parts?: { type: string }[] }[]
-      }
-      for (const message of body.messages ?? []) {
-        byId.set(message.id, { id: message.id, author: message.author, parts: message.parts ?? [] })
+      const body = documentBodySchema(change.kind).safeParse(change.body)
+      if (!body.success) continue
+      for (const message of body.data.messages) {
+        byId.set(message.id, {
+          id: message.id,
+          author: message.author,
+          parts: message.parts.map((part) => ({ type: part.type })),
+        })
       }
     }
   }
@@ -263,7 +277,7 @@ describe("the app end to end", () => {
 
     const created = await client.request("room", "room.create", {
       name: "Dry run",
-      duckIds: ["watcher", SPEC.id],
+      duckIds: [SPEC.id],
     })
     expect(created.ok).toBe(true)
     roomId = (created.payload as { id: string }).id
@@ -280,42 +294,38 @@ describe("the app end to end", () => {
     writeFileSync(join(watched, "notes", "a.txt"), "first line\n")
 
     await waitFor(
-      () => partsIn(client.frames, "room-log-segment").some((part) => part.type === "data-edit"),
+      () => partsIn(client.frames).some((part) => part.type === "data-edit"),
       "the edit card",
       20_000,
     )
     cardMs = Date.now() - startedAt
 
-    // One card per save, and the duck that draws it says it: no `system` author,
-    // no second "No change record" message (§4).
+    // One card per save, and the system says it: no second "No change record" message (§4).
     await waitFor(() => messagesIn(client.frames).length > 0, "the card message")
     const cards = messagesIn(client.frames).filter((message) =>
       message.parts.some((part) => part.type === "data-edit"),
     )
     expect(cards).toHaveLength(1)
-    expect(cards[0]?.author).toBe("watcher")
+    expect(cards[0]?.author).toBe(SYSTEM_AUTHOR)
     const warnings = messagesIn(client.frames).filter((message) =>
       message.parts.some((part) => part.type === "data-warning"),
     )
     expect(warnings).toHaveLength(0)
 
-    // The card and the mark that says the room moved commit together (§4 step 6).
+    // The card and the log it lands in commit as one patch (§4 step 6). The room holds no duck tab,
+    // so there is no tab to mark unread: the mark belongs to a tab, and chat is not one (§6).
     await waitFor(
       () =>
-        client.frames.some(
-          (frame) =>
-            frame.type === "patch" &&
-            ((frame.payload as { changes?: { kind?: string }[] }).changes ?? []).some(
-              (change) => change.kind === "unread",
-            ),
+        client.frames.some((frame) =>
+          changesIn(frame).some((change) => change.kind === "room-log-index"),
         ),
-      "the unread mark",
+      "the card's commit",
       20_000,
     )
 
     await waitFor(
       () =>
-        partsIn(client.frames, "room-log-segment").some(
+        partsIn(client.frames).some(
           (part) => part.type === "text" && part.text === "Noted: the file changed.",
         ),
       "the duck's answer",
