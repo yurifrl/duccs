@@ -189,6 +189,11 @@ class PiEngine implements EngineHandle {
     await conversation.submit({ type: "input", content: input, requestId: ref }, this.#context)
   }
 
+  async reset(conversationId: ConversationId): Promise<void> {
+    const conversation = await this.#resolve(conversationId)
+    await conversation.reset(undefined, this.#context)
+  }
+
   async commit(unit: CommitUnit): Promise<void> {
     const conversation = await this.#resolve(unit.conversation)
     const admitted = unit.admitted

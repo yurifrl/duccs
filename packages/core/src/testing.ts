@@ -109,6 +109,7 @@ export function fakeEngine(): Engine {
     commit: async () => {},
     signal: async () => {},
     watch: () => () => {},
+    reset: async () => {},
     resume: async () => {},
     reader: {
       entries: async () => [],
@@ -278,6 +279,10 @@ export function scriptedEngine(): ScriptedEngine {
     },
 
     watch: () => () => {},
+    // Starting over drops what the conversation held, as the engine's new context does (§5).
+    reset: async (conversationId) => {
+      entries.delete(conversationId)
+    },
     resume: async () => {},
 
     reader: {

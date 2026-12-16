@@ -312,14 +312,11 @@ describe("the app end to end", () => {
     )
     expect(warnings).toHaveLength(0)
 
-    // The card and the log it lands in commit as one patch (§4 step 6). The room holds no duck tab,
-    // so there is no tab to mark unread: the mark belongs to a tab, and chat is not one (§6).
+    // The card marks the channel's files tab unread in the commit that posts it (§4 step 6, §6).
     await waitFor(
       () =>
-        client.frames.some((frame) =>
-          changesIn(frame).some((change) => change.kind === "room-log-index"),
-        ),
-      "the card's commit",
+        client.frames.some((frame) => changesIn(frame).some((change) => change.kind === "unread")),
+      "the unread mark",
       20_000,
     )
 

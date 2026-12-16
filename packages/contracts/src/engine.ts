@@ -240,6 +240,11 @@ export interface Engine {
   /** Answers a parked call; the ref names the task and the one-use key (§5). */
   signal(ref: WaitRef, value: unknown): Promise<void>
   watch(conversationId: ConversationId, onChange: () => void): () => void
+  /**
+   * Starts a conversation over (§5): what was said in it before is no longer in its context. A
+   * conversation that is mid-turn starts over at the turn's next boundary.
+   */
+  reset(conversationId: ConversationId): Promise<void>
   /** Transcripts, live state, parked calls and documents the caller reads (§5, §12). */
   readonly reader: EngineReader
   /** Startup recovery: continue what the last process left (§5). */

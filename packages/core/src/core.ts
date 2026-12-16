@@ -670,6 +670,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           id: tabType.id,
           title: tabType.title,
           ...(tabType.renderer === undefined ? {} : { renderer: tabType.renderer }),
+          ...(tabType.channel === undefined ? {} : { channel: tabType.channel }),
         }))
         .sort((a, b) => a.id.localeCompare(b.id))
       return {
@@ -705,6 +706,21 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       return spec === undefined ? undefined : tabNameOf(spec, type)
     }
 
+    /**
+     * The tabs a channel has by itself (§6): one per tab type a plugin marks as the channel's.
+     * Asking twice opens nothing new, so a plugin added later reaches the channels made before it.
+     */
+    async function openChannelTabs(roomId: string): Promise<void> {
+      const types = Object.values(plugins.registrations().tabTypes).filter(
+        (tabType) => tabType.channel === true,
+      )
+      await Promise.all(
+        types.map((tabType) =>
+          rooms.openChannelTab({ roomId, type: tabType.id, title: tabType.title }),
+        ),
+      )
+    }
+
     /** Carries a renamed tab into the tabs the duck already opened (§3, §6). */
     async function renameTabs(spec: DuckSpec): Promise<void> {
       const writes: DocumentWrite[] = []
@@ -730,6 +746,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const duckIds =
           payload.duckIds ?? (await registry.list()).filter(isEnabled).map((spec) => spec.id)
         const room = await rooms.create({ name: payload.name, duckIds })
+        await openChannelTabs(room.id)
         return room
       })
 
@@ -741,6 +758,18 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       commands.on("room.read", async (payload) => {
         await rooms.markRead(payload.roomId)
+        return null
+      })
+
+      commands.on("room.clear", async (payload) => {
+        const room = await rooms.get(payload.roomId)
+        if (room === undefined) throw new Error(`no room "${payload.roomId}"`)
+        // The log and each duck's conversation are independent, so they go at once. A duck that
+        // kept its context would answer the next message from a chat nobody can see (§4, §5).
+        await Promise.all([
+          roomLog.clear(room.id),
+          ...room.duckIds.map((duckId) => engine.reset(conversationFor(room.id, duckId))),
+        ])
         return null
       })
 
@@ -1104,7 +1133,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       answer: (conversationId, callId, value) => pipeline.answer(conversationId, callId, value),
 
       async load() {
-        return plugins.load()
+        const loaded = await plugins.load()
+        // The channels made before a plugin was there get the tabs it gives every channel (§6).
+        await Promise.all((await rooms.list()).map((room) => openChannelTabs(room.id)))
+        return loaded
       },
 
       async resume() {

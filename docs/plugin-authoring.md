@@ -40,6 +40,7 @@ export default function register(services: CoreServices): PluginRegistrations {
     tasks: [createWatcherTask()],
     capabilities: [filesWatch],
     tools: watchTools,
+    tabTypes: [{ id: FILES_TAB_TYPE, title: "files", channel: true }],
     hooks: [filesCompleteHook(services), filesPickHook(services)],
   }
 }
@@ -62,7 +63,7 @@ Every kind is a table keyed by id, except tools, which are keyed by the name the
 | `capabilities` | `Capability` | tools, prompt text and tab types that travel together (§3) |
 | `drivers` | `DuckDriver` | a duck with `driver: "<id>"` runs without the engine (§3) |
 | `renderers` | `Renderer` | a canvas renderer's core half: structure, patch, validate (§6) |
-| `tabTypes` | `TabType` | a tab a client can open, optionally drawn by a renderer (§6) |
+| `tabTypes` | `TabType` | a tab a client can open, optionally drawn by a renderer (§6). `channel: true` makes it a tab every channel has by itself, with no duck behind it; clients draw those before the ducks' tabs |
 | `triggers` | `TriggerKind` | a new reason to wake a duck (§3) |
 | `promptSections` | `PromptSection` | prompt text at a fixed place in the order (§2, §3) |
 | `saveTargets` | `SaveTarget` | somewhere a finished card can be filed (§9) |
@@ -155,8 +156,8 @@ bun build src/view.tsx --outdir dist --target browser --format esm \
 ```
 
 Name the result in `plugin.json` as `view`, and register at least one `tabType`: a view that draws
-no tab is never offered, because nothing would import it. The watcher ships no view: the channel
-draws its files from `watch.get`, so its manifest names none.
+no tab is never offered, because nothing would import it. The watcher ships no view: its `files` tab
+is the channel's own, and the app draws it from `watch.get`, so its manifest names none.
 
 The app serves the folder at `/plugin/<pluginId>/<path>`, so a view can fetch its own assets by a
 relative path. It receives the room, the ducks and the wire — the same socket the app itself uses —

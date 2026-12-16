@@ -237,6 +237,11 @@ export interface TabType {
   id: string
   title: string
   renderer?: SurfaceRenderer
+  /**
+   * A tab the channel has by itself, with no duck behind it (§6): the core opens one in every
+   * channel, when the channel is made and at start for the channels that already exist.
+   */
+  channel?: boolean
 }
 
 /** A reason for a duck to wake; a plugin owns each kind (§3). */

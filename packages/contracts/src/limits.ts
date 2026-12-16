@@ -28,7 +28,7 @@ export const SEARCH_DEBOUNCE_MS = 200
  */
 export const PICK_DEADLINE_MS = 600_000
 
-/** The files panel lists at most this many files under one watch entry (§6). */
+/** The files tab lists at most this many files under one watch entry (§6). */
 export const MAX_TREE_FILES = 50
 
 /** A typed prefix offers at most this many paths for the field to complete (§6, §7). */

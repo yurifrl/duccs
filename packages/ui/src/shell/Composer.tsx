@@ -28,7 +28,7 @@ type Menu = {
 }
 
 const FILES_COMMANDS: MenuItem[] = [
-  { kind: "cmd", id: "files", label: "/files", desc: "open the files panel — add, remove" },
+  { kind: "cmd", id: "files", label: "/files", desc: "open the files tab — add, remove" },
 ]
 
 /**

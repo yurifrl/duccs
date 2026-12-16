@@ -2,6 +2,7 @@ import {
   type CustomAgent,
   type DocumentEnvelope,
   type DuckSpec,
+  FILES_TAB_TYPE,
   type FoundProvider,
   type MarketEntry,
   type Message,
@@ -48,6 +49,12 @@ const BASE = 1765000000000
 const STEP = 60000
 /** The mock clock: one message per minute from a fixed base, so `at(n)` reads as "the nth minute". */
 const at = (n: number): number => BASE + STEP * n
+
+/** When the sample room last recorded a save in a file, for the ones it has (§4, §6). */
+export const MOCK_SAVED: Record<string, number> = {
+  [`${MOCK_HOME}/src/duck/main.go`]: at(8),
+  [`${MOCK_HOME}/src/duck/internal/limits.go`]: at(5),
+}
 
 /**
  * One log segment's header as the index lists it (§12): how many messages the
@@ -1045,6 +1052,23 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
 
   {
     kind: "tab",
+    id: "tab/one-pass-files",
+    version: 1,
+    body: { id: "one-pass-files", roomId: "one-pass", type: FILES_TAB_TYPE, title: "files" },
+  },
+  {
+    kind: "tab",
+    id: "tab/messages-catalog-files",
+    version: 1,
+    body: {
+      id: "messages-catalog-files",
+      roomId: "messages-catalog",
+      type: FILES_TAB_TYPE,
+      title: "files",
+    },
+  },
+  {
+    kind: "tab",
     id: "tab/one-pass-canvas",
     version: 1,
     body: {
@@ -1293,6 +1317,7 @@ export const MOCK_TAB_TYPES: RegisteredTabType[] = [
   { id: "canvas.openui", title: "OpenUI canvas", renderer: "openui" },
   { id: "html", title: "page", renderer: "html" },
   { id: "markdown", title: "markdown", renderer: "markdown" },
+  { id: FILES_TAB_TYPE, title: "files", channel: true },
 ]
 
 /**

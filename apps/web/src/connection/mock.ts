@@ -39,6 +39,7 @@ import {
   MOCK_HOME,
   MOCK_MARKET_ENTRIES,
   MOCK_PATHS,
+  MOCK_SAVED,
   MOCK_PROVIDERS,
   MOCK_PROVIDER_SOURCES,
   MOCK_REGISTRY_ENTRIES,
@@ -214,7 +215,7 @@ export function openMock(
     })
 
   /**
-   * The sample list as the files panel draws it (§6). The sample data has no disk behind it, so an
+   * The sample list as the files tab draws it (§6). The sample data has no disk behind it, so an
    * entry's kind and the files it covers are read from the sample file list; the core reads both
    * from the disk instead.
    */
@@ -233,7 +234,10 @@ export function openMock(
         path,
         kind,
         folder: glob ? prefix : path.replace(/\/[^/]*$/, "") || "/",
-        files: files.slice(0, MAX_TREE_FILES).map((file) => ({ path: file })),
+        files: files.slice(0, MAX_TREE_FILES).map((file) => {
+          const saved = MOCK_SAVED[file]
+          return saved === undefined ? { path: file } : { path: file, at: saved }
+        }),
         total: files.length,
       }
     })
@@ -484,6 +488,11 @@ export function openMock(
       const opened = message(room.id, "duck", [{ type: "text", text: `#${room.name} is open.` }])
       commitAll([
         wrote("room", `room/${room.id}`, room),
+        // The tabs every channel has by itself, as the core opens them (§6).
+        ...MOCK_TAB_TYPES.filter((type) => type.channel === true).map((type) => {
+          const id = `${room.id}-${type.id}`
+          return wrote("tab", `tab/${id}`, { id, roomId: room.id, type: type.id, title: type.title })
+        }),
         ...logWrites(room.id, [opened]),
       ])
       return { ok: true, payload: room }
@@ -497,6 +506,10 @@ export function openMock(
     "room.read": ({ roomId }) => {
       // Reading moves each tab's mark to now; the patch carries the cursors (§4).
       commitAll(unreadWrites(roomId, Date.now()))
+      return { ok: true, payload: null }
+    },
+    "room.clear": ({ roomId }) => {
+      commitAll(logWrites(roomId, []))
       return { ok: true, payload: null }
     },
     "room.roster.add": ({ roomId, duckId }) => {

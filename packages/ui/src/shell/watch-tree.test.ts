@@ -14,12 +14,12 @@ function entry(overrides: Partial<WatchEntry> & Pick<WatchEntry, "path">): Watch
   return { kind, folder, files, total: files.length, ...overrides }
 }
 
-/** The labels the panel draws, in the order it draws them, with how deep each one sits (§6). */
+/** The labels the tree draws, in the order it draws them, with how deep each one sits (§6). */
 function drawn(entries: readonly WatchEntry[], closed: readonly string[] = []): string[] {
   return watchRowsOf(entries, closed, HOME).map((row) => `${row.level}:${row.label}`)
 }
 
-describe("the files panel's tree", () => {
+describe("the files tab's tree", () => {
   test("the top row is the deepest folder the entries share, and every row below it is a level deeper (§6)", () => {
     expect(
       drawn([
@@ -57,7 +57,36 @@ describe("the files panel's tree", () => {
       [2, "d/", true],
       [3, "y.go", false],
     ])
-    expect(rows.every((row) => row.opens === (row.level < 3))).toBe(true)
+    // The shared folder heads the tree and does not fold; the folders under it do.
+    expect(rows.map((row) => row.opens)).toEqual([false, true, false, true, false])
+    expect(rows.map((row) => row.kind)).toEqual(["path", "path", "file", "path", "file"])
+  })
+
+  test("a row says what it is: a watched entry, a folder on the way, or a file inside one (§6)", () => {
+    const rows = watchRowsOf(
+      [
+        entry({ path: `${HOME}/a/x.go` }),
+        entry({
+          path: `${HOME}/a/lib`,
+          kind: "folder",
+          files: [{ path: `${HOME}/a/lib/one.go` }],
+          total: 3,
+        }),
+        entry({ path: `${HOME}/a/deep/t/*.md`, folder: `${HOME}/a/deep/t`, kind: "glob" }),
+      ],
+      [],
+      HOME,
+    )
+
+    expect(rows.map((row) => [row.label, row.kind])).toEqual([
+      ["~/a", "path"],
+      ["deep/t/", "path"],
+      ["*.md", "glob"],
+      ["lib/", "folder"],
+      ["one.go", "content"],
+      ["+ 2 more", "more"],
+      ["x.go", "file"],
+    ])
   })
 
   test("a row shows its own name only: no path is printed twice (§6)", () => {
@@ -85,16 +114,21 @@ describe("the files panel's tree", () => {
   })
 
   test("a closed row draws no children, and its arrow says so (§6)", () => {
-    expect(
-      drawn(
-        [entry({ path: `${HOME}/src/duck/main.go` }), entry({ path: `${HOME}/src/duck/internal` })],
-        [`${HOME}/src/duck`],
-      ),
-    ).toEqual(["1:~/src/duck"])
+    const entries = [entry({ path: `${HOME}/a/b/x.go` }), entry({ path: `${HOME}/a/c/y.go` })]
+    expect(drawn(entries, [`${HOME}/a/b`])).toEqual(["1:~/a", "2:b/", "2:c/", "3:y.go"])
 
-    const [root] = watchRowsOf([entry({ path: `${HOME}/src/duck/main.go` })], [`${HOME}/src/duck`], HOME)
-    expect(root?.open).toBe(false)
-    expect(root?.opens).toBe(true)
+    const shut = watchRowsOf(entries, [`${HOME}/a/b`], HOME).find((row) => row.label === "b/")
+    expect(shut?.open).toBe(false)
+    expect(shut?.opens).toBe(true)
+  })
+
+  test("the shared folder never folds, so the list cannot be hidden whole (§6)", () => {
+    const entries = [entry({ path: `${HOME}/src/duck/main.go` })]
+    expect(drawn(entries, [`${HOME}/src/duck`])).toEqual(["1:~/src/duck", "2:main.go"])
+
+    const [root] = watchRowsOf(entries, [`${HOME}/src/duck`], HOME)
+    expect(root?.opens).toBe(false)
+    expect(root?.open).toBe(true)
   })
 
   test("the keys walk the tree, open and close it, and remove what they land on (§6)", () => {
@@ -124,9 +158,9 @@ describe("the files panel's tree", () => {
     expect(keyPlanOf(rows, at("d/"), "ArrowRight")).toEqual({ focus: at("y.go") })
     expect(keyPlanOf(rows, at("d/"), "Delete")).toEqual({ remove: `${HOME}/a/d` })
     expect(keyPlanOf(rows, at("d/"), "ArrowLeft")).toEqual({ toggle: `${HOME}/a/d` })
-    // A label row has nothing to remove; Left on the open top row closes it, as any tree does.
+    // A label row has nothing to remove, and the top row does not fold.
     expect(keyPlanOf(rows, at("~/a"), "Delete")).toEqual({})
-    expect(keyPlanOf(rows, at("~/a"), "ArrowLeft")).toEqual({ toggle: `${HOME}/a` })
+    expect(keyPlanOf(rows, at("~/a"), "ArrowLeft")).toEqual({})
     expect(keyPlanOf(rows, undefined, "ArrowDown")).toEqual({})
   })
 

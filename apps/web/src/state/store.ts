@@ -15,6 +15,7 @@ import {
   type Settings,
   type Surface,
   type Tab,
+  tabsInOrder,
   type WatchList,
   WatchListSchema,
 } from "@duck/contracts"
@@ -221,10 +222,10 @@ export function memoriesOf(store: Store, duckId: string | undefined): MemoryEntr
   return memory?.entries ?? []
 }
 
-/** The tabs beside one room's chat, in the order the core sent them (§6). */
+/** The tabs beside one room's chat: the channel's own first, then the ducks' (§6). */
 export function tabsOfRoom(store: Store, roomId: string | undefined): Tab[] {
   if (!roomId) return []
-  return bodiesOf(store, "tab").filter((tab) => tab.roomId === roomId)
+  return tabsInOrder(bodiesOf(store, "tab").filter((tab) => tab.roomId === roomId))
 }
 
 /** The unread marks of one room, by tab id; the room's own dot is "any of them" (§4). */

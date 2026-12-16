@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
-import { ChangeRecordSchema, RoomSchema, TabSchema, WakeRequestSchema } from "../src/room"
+import {
+  ChangeRecordSchema,
+  isChannelTab,
+  RoomSchema,
+  TabSchema,
+  tabsInOrder,
+  WakeRequestSchema,
+} from "../src/room"
 
 describe("RoomSchema", () => {
   test("accepts a room with a roster and a fan-out", () => {
@@ -48,8 +55,10 @@ describe("TabSchema", () => {
       TabSchema.parse({ id: "t", roomId: "r", duckId: "d", type: "markdown", title: "N" })
         .renderer,
     ).toBeUndefined()
-    // Every tab after chat belongs to a duck, so one without an owner is refused (§6).
-    expect(() => TabSchema.parse({ id: "t", roomId: "r", type: "markdown", title: "N" })).toThrow()
+    // A tab with no duck is one the channel has by itself (§6).
+    expect(isChannelTab(TabSchema.parse({ id: "t", roomId: "r", type: "files", title: "files" }))).toBe(
+      true,
+    )
     expect(() =>
       TabSchema.parse({
         id: "t",
@@ -71,5 +80,17 @@ describe("WakeRequestSchema", () => {
 
   test("rejects an empty duck id", () => {
     expect(() => WakeRequestSchema.parse({ duckId: "" })).toThrow()
+  })
+})
+
+describe("tabsInOrder", () => {
+  test("puts the channel's own tabs before the ducks', and keeps each group as it came (§6)", () => {
+    const tabs = [
+      { id: "a", duckId: "canvas" },
+      { id: "files" },
+      { id: "b", duckId: "explainer" },
+      { id: "other" },
+    ]
+    expect(tabsInOrder(tabs).map((tab) => tab.id)).toEqual(["files", "other", "a", "b"])
   })
 })

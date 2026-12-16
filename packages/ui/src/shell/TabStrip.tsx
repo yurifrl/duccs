@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -9,7 +10,12 @@ import { pressable } from "./pressable"
  * tab documents name (§6). A tab's id is the document's id, so a re-render after
  * a patch keeps the strip stable.
  */
-export type RoomTab = { id: string; label: string }
+export type RoomTab = {
+  id: string
+  label: string
+  /** Set on a tab a duck owns. The channel's own tabs come first, and a rule parts the two (§6). */
+  ducks?: boolean
+}
 
 /** What a tab's badge, dot and pin say (§1, §4, §6). */
 export type TabStatus = {
@@ -51,12 +57,24 @@ export function TabStrip({
       maxWidth={940}
       width="100%"
     >
-      {tabs.map((item) => {
+      {tabs.map((item, index) => {
         const on = item.id === tab
         const state = status?.[item.id]
+        // The rule stands before the first duck's tab, when the channel's own tabs come before it.
+        const parts = item.ducks === true && index > 0 && tabs[index - 1]?.ducks !== true
         return (
+          <Fragment key={item.id}>
+          {parts ? (
+            <View
+              aria-hidden
+              width={1}
+              height={14}
+              marginHorizontal={-8}
+              marginBottom={8}
+              backgroundColor={palette.line2}
+            />
+          ) : null}
           <View
-            key={item.id}
             {...pressable(() => {
               onTab(item.id)
               if (state?.dot === true) onClearDot(item.id)
@@ -131,6 +149,7 @@ export function TabStrip({
               </View>
             )}
           </View>
+          </Fragment>
         )
       })}
     </View>

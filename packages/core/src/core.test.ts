@@ -12,6 +12,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 
 import {
+  FILES_TAB_TYPE,
   COMMAND_NAMES,
   EVENT_PAYLOAD_SCHEMAS,
   type EventName,
@@ -608,7 +609,7 @@ describe("core", () => {
 
   test("a duck joining a room opens no tab: a tab waits for the duck to have something to show", async () => {
     const core = await coreFor(project())
-    const spec = duckSpec({ id: "watcher", tabs: { names: { files: "sources" } } })
+    const spec = duckSpec({ id: "explainer", tabs: { names: { markdown: "notes" } } })
     await core.registry.save(spec)
 
     const answer = await core.commands.handle(
@@ -621,6 +622,41 @@ describe("core", () => {
     const room = (await core.rooms.list())[0]
     if (room === undefined) throw new Error("room.create made no room")
     expect(await core.rooms.tabs(room.id)).toEqual([])
+  })
+
+  test("clearing a channel empties its chat and starts each of its ducks' conversations over", async () => {
+    const resets: string[] = []
+    const engine = scriptedEngine()
+    const reset = engine.reset.bind(engine)
+    engine.reset = async (conversationId) => {
+      resets.push(conversationId)
+      await reset(conversationId)
+    }
+    const core = await coreFor(project(), { engine })
+    for (const id of ["one", "two"]) await core.registry.save(duckSpec({ id }))
+    const room = await core.rooms.create({ name: "the room", duckIds: ["one", "two"] })
+    await core.roomLog.append({ roomId: room.id, author: "you", parts: [{ type: "text", text: "hi" }] })
+
+    const answer = await core.commands.handle("room.clear", { roomId: room.id }, STUB_CLIENT)
+
+    expect(answer.handled).toBe(true)
+    expect(await core.roomLog.messages(room.id)).toEqual([])
+    expect(resets.sort()).toEqual([`${room.id}#one`, `${room.id}#two`])
+  })
+
+  test("every channel has the files tab, owned by no duck, and a restart opens no second one", async () => {
+    const core = await coreFor(project(), { bundled: true })
+    // A channel made before the plugins were there gets the tab when they load.
+    const early = await core.rooms.create({ name: "early" })
+    await core.load()
+    await core.commands.handle("room.create", { name: "late", duckIds: [] }, STUB_CLIENT)
+    await core.load()
+
+    for (const room of await core.rooms.list()) {
+      const tabs = await core.rooms.tabs(room.id)
+      expect(tabs.map((tab) => [tab.type, tab.duckId])).toEqual([[FILES_TAB_TYPE, undefined]])
+    }
+    expect((await core.rooms.tabs(early.id))[0]?.title).toBe("files")
   })
 
   test("the marketplace is every source as one list, and the shipped ducks are installed once", async () => {

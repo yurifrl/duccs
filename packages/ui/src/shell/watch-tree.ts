@@ -1,19 +1,27 @@
-import type { WatchEntry, WatchEntryFile } from "@duck/contracts"
+import type { WatchEntry, WatchEntryFile, WatchEntryKind } from "@duck/contracts"
 
 import { shortPath } from "./short-path"
 
 /**
- * One row the files panel draws (§6): the folder the entries share, a folder under it, a watched
+ * What a row is (§6): a watched entry of one kind, a folder that is only on the way to one
+ * (`path`), a file a watched folder or glob covers (`content`), or the count of the files not
+ * drawn (`more`). It is what decides the row's icon and weight.
+ */
+export type TreeRowKind = WatchEntryKind | "path" | "content" | "more"
+
+/**
+ * One row the files tab draws (§6): the folder the entries share, a folder under it, a watched
  * entry, a file an entry covers, or the row that counts the files it does not draw.
  */
 export type TreeRow = {
+  kind: TreeRowKind
   /** Stable across a redraw, so focus and open state can name a row. */
   key: string
   /** The shared folder is 1; every level under it is one deeper (§6). */
   level: number
   /** What the row prints. */
   label: string
-  /** The folder or entry the row stands for: what the panel keeps open by, and what a key acts on. */
+  /** The folder or entry the row stands for: what the tree keeps open by, and what a key acts on. */
   path: string
   /** Whether the row opens and closes. A leaf row keeps the arrow's slot empty (§6). */
   opens: boolean
@@ -148,9 +156,12 @@ function folderRow(node: FolderNode, level: number, walk: Walk, rootLabel?: stri
   const folder = shown.at.folder
   // A folder that is watched itself keeps its remove control on the row that folds it (§6).
   const own = shown.at.own
-  const opens = shown.at.entries.length > 0 || shown.at.children.length > 0
-  const open = !walk.closed.includes(folder)
+  // The shared folder heads the tree and never folds: shut, it would hide the whole list (§6).
+  const top = rootLabel !== undefined
+  const opens = !top && (shown.at.entries.length > 0 || shown.at.children.length > 0)
+  const open = top || !walk.closed.includes(folder)
   walk.rows.push({
+    kind: own === undefined ? "path" : "folder",
     key: `folder:${folder}`,
     level,
     label: rootLabel ?? `${shown.chain.join(SEPARATOR)}${SEPARATOR}`,
@@ -159,10 +170,14 @@ function folderRow(node: FolderNode, level: number, walk: Walk, rootLabel?: stri
     open,
     ...(own === undefined ? {} : { remove: own, count: own.total }),
   })
-  if (!opens || !open) return
+  if (!open) return
   const folders = [...shown.at.children].sort((a, b) => a.folder.localeCompare(b.folder))
   for (const child of folders) folderRow(child, level + 1, walk)
-  const entries = [...shown.at.entries].sort((a, b) => a.path.localeCompare(b.path))
+  // Folders before files, as a file tree reads; each group by name (§6).
+  const entries = [...shown.at.entries].sort(
+    (a, b) =>
+      Number(b.kind === "folder") - Number(a.kind === "folder") || a.path.localeCompare(b.path),
+  )
   for (const entry of entries) entryRow(entry, level + 1, walk)
 }
 
@@ -175,6 +190,7 @@ function entryRow(entry: WatchEntry, level: number, walk: Walk): void {
   const open = !walk.closed.includes(entry.path)
   const name = below(entry.path, entry.folder)
   walk.rows.push({
+    kind: entry.kind,
     key: `entry:${entry.path}`,
     level,
     label: entry.kind === "folder" ? `${name}${SEPARATOR}` : name,
@@ -193,6 +209,7 @@ function entryRow(entry: WatchEntry, level: number, walk: Walk): void {
   if (!opens || !open) return
   for (const file of files) {
     walk.rows.push({
+      kind: "content",
       key: `file:${entry.path}:${file.path}`,
       level: level + 1,
       label: tailOf(file.path),
@@ -204,6 +221,7 @@ function entryRow(entry: WatchEntry, level: number, walk: Walk): void {
   }
   if (more > 0) {
     walk.rows.push({
+      kind: "more",
       key: `more:${entry.path}`,
       level: level + 1,
       label: `+ ${more} more`,

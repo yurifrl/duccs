@@ -112,6 +112,24 @@ describe("room log", () => {
     expect(messages.at(-1)?.parts).toEqual([text(`message ${SEGMENT_MAX_MESSAGES}`)])
   })
 
+  test("clears every segment, and the next message starts the log anew", async () => {
+    const { log, documents } = logFor()
+    for (let index = 0; index < SEGMENT_MAX_MESSAGES + 1; index += 1) {
+      await log.append({ roomId: ROOM, author: "you", parts: [text(`message ${index}`)] })
+    }
+
+    await log.clear(ROOM)
+
+    expect(await log.messages(ROOM)).toEqual([])
+    expect((await indexOf(documents, ROOM)).segments).toEqual([])
+
+    await log.append({ roomId: ROOM, author: "you", parts: [text("first again")] })
+    expect((await log.messages(ROOM)).map((message) => message.parts)).toEqual([
+      [text("first again")],
+    ])
+    expect((await indexOf(documents, ROOM)).segments.map((segment) => segment.index)).toEqual([1])
+  })
+
   test("rewrites a running card's parts in place, without adding a message", async () => {
     const { log, documents } = logFor()
 

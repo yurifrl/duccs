@@ -112,6 +112,7 @@ export const COMMAND_NAMES = [
   "room.create",
   "room.open",
   "room.read",
+  "room.clear",
   "room.roster.add",
   "room.roster.remove",
   "message.post",
@@ -171,6 +172,7 @@ export const CORE_COMMAND_NAMES = [
   "room.create",
   "room.open",
   "room.read",
+  "room.clear",
   "room.roster.add",
   "room.roster.remove",
   "message.post",
@@ -214,6 +216,8 @@ export interface CommandPayloads {
   "room.open": { roomId: string }
   /** Marks the room read to now (§1, §4). */
   "room.read": { roomId: string }
+  /** Empties the channel's chat and starts every duck's conversation in it over (§4, §5). */
+  "room.clear": { roomId: string }
   "room.roster.add": { roomId: string; duckId: string }
   "room.roster.remove": { roomId: string; duckId: string }
   /**
@@ -298,6 +302,7 @@ export const COMMAND_PAYLOAD_SCHEMAS: { [K in CommandName]: z.ZodType<CommandPay
   }),
   "room.open": z.object({ roomId: z.string().min(1) }),
   "room.read": z.object({ roomId: z.string().min(1) }),
+  "room.clear": z.object({ roomId: z.string().min(1) }),
   "room.roster.add": z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
   "room.roster.remove": z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
   "message.post": z.object({
@@ -373,6 +378,7 @@ export interface CommandReplies {
   /** Opening a room answers with the snapshot event, not a reply payload (§11). */
   "room.open": null
   "room.read": null
+  "room.clear": null
   "room.roster.add": Room
   "room.roster.remove": Room
   "message.post": null
@@ -453,6 +459,7 @@ export const RegisteredTabTypeSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
   renderer: SurfaceRendererSchema.optional(),
+  channel: z.boolean().optional(),
 })
 export type RegisteredTabType = z.infer<typeof RegisteredTabTypeSchema>
 

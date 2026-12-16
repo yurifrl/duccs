@@ -19,9 +19,9 @@ export type Room = z.infer<typeof RoomSchema>
 export const TabSchema = z.object({
   id: z.string().min(1),
   roomId: z.string().min(1),
-  /** The duck that owns the tab: every tab after chat belongs to one (§6). */
-  duckId: z.string().min(1),
-  /** canvas.json-render, canvas.openui, html or markdown (§6). */
+  /** The duck that owns the tab. Left out on a tab the channel has by itself, such as files (§6). */
+  duckId: z.string().min(1).optional(),
+  /** canvas.json-render, canvas.openui, html, markdown or files (§6). */
   type: z.string().min(1),
   /**
    * Set on a canvas tab: the renderer that draws its surface, recorded when the
@@ -33,6 +33,22 @@ export const TabSchema = z.object({
   title: z.string(),
 })
 export type Tab = z.infer<typeof TabSchema>
+
+/** The type of the tab that shows what a channel watches (§4, §6): the watcher registers it. */
+export const FILES_TAB_TYPE = "files"
+
+/** Whether the channel has this tab by itself, with no duck behind it (§6). */
+export function isChannelTab(tab: Pick<Tab, "duckId">): boolean {
+  return tab.duckId === undefined
+}
+
+/**
+ * A room's tabs in the order every client draws them (§6): the channel's own tabs first, then the
+ * ducks' tabs, each group in the order it was given. This is the one place the order is decided.
+ */
+export function tabsInOrder<T extends Pick<Tab, "duckId">>(tabs: readonly T[]): T[] {
+  return [...tabs.filter(isChannelTab), ...tabs.filter((tab) => !isChannelTab(tab))]
+}
 
 /** An unread mark on a tab (§1, §4). */
 export const UnreadSchema = z.object({
@@ -93,13 +109,13 @@ export const WatchEntryFileSchema = z.object({
 })
 export type WatchEntryFile = z.infer<typeof WatchEntryFileSchema>
 
-/** One entry of a room's watch list, as the files panel draws it (§4, §6). */
+/** One entry of a room's watch list, as the files tab draws it (§4, §6). */
 export const WatchEntrySchema = z.object({
   path: z.string().min(1),
   kind: WatchEntryKindSchema,
   /**
-   * The folder the panel groups it under: a file's own folder, a folder's parent, and a glob's
-   * static prefix. The core names it, so the panel reads the tree and decides nothing (§6, §7).
+   * The folder the tab groups it under: a file's own folder, a folder's parent, and a glob's
+   * static prefix. The core names it, so the tab reads the tree and decides nothing (§6, §7).
    */
   folder: z.string().min(1),
   /** What it covers now, at most `MAX_TREE_FILES` of them, shortest path first (§6). */

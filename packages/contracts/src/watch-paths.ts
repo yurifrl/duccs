@@ -60,7 +60,7 @@ export function watchEntryKind(entry: string): WatchEntryKind {
 }
 
 /**
- * The folder an entry is grouped under in the files panel (§6): a file's own folder, a folder's
+ * The folder an entry is grouped under in the files tab (§6): a file's own folder, a folder's
  * parent, and a glob's static prefix — the part before the first segment that matches anything, so
  * a `~/src` glob with a star in it reads as `~/src` rather than as a folder called `**`.
  */

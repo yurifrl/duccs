@@ -26,6 +26,8 @@ import type {
 import {
   type CustomAgent,
   type FoundProvider,
+  FILES_TAB_TYPE,
+  isChannelTab,
   isEnabled,
   MODEL_DRIVER_ID,
   type ModelRef,
@@ -49,8 +51,7 @@ import {
   type DuckDraft,
   DuckSheet,
   EmptyState,
-  FilesButton,
-  WatchPanel,
+  FilesTree,
   type FindSurfaceFn,
   InlineSurface,
   LibraryPane,
@@ -78,7 +79,7 @@ import {
   TabStrip,
   ThinkingLine,
   Text,
-  SIDE_PANEL_WIDTH,
+  THREAD_PANEL_WIDTH,
   ThreadPanel,
   type ThreadReply,
   tintOf,
@@ -92,7 +93,6 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { readLaunch } from "./connection/launch"
 import { useCore } from "./connection/use-core"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
-import { rightSlotOf } from "./state/panel"
 import {
   ducks,
   findDuck,
@@ -332,7 +332,6 @@ export function App() {
   const [tab, setTab] = useState<string>("chat")
   const [draft, setDraft] = useState("")
   const [refs, setRefs] = useState<ComposerRef[]>([])
-  const [filesOpen, setFilesOpen] = useState(false)
   /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
   const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -416,6 +415,9 @@ export function App() {
   const names = roomDucks.map((duck) => duck.spec?.name ?? duck.id)
   const unread = unreadOfRoom(store, roomId)
   const roomTabs = tabsOfRoom(store, roomId)
+  /** The channel's own files tab, and whether it is the one on screen (§6). */
+  const filesTab = roomTabs.find((item) => item.type === FILES_TAB_TYPE)
+  const onFiles = filesTab !== undefined && tab === filesTab.id
   const surfaces = surfacesOfRoom(store, roomId)
 
   // The core pushes the project's rooms; the first one opens itself.
@@ -484,7 +486,7 @@ export function App() {
   }, [workshop, request, room])
 
   /**
-   * The watch list's paths, joined so the panel reloads when the document changes and not on every
+   * The watch list's paths, joined so the tree reloads when the document changes and not on every
    * message: the key is the list itself, so a duck's tool editing it reloads the tree too (§4, §6).
    */
   const watchKey = useMemo(() => (watchOf(store, roomId)?.paths ?? []).join("\n"), [store, roomId])
@@ -492,10 +494,10 @@ export function App() {
   /** The core's home folder, so a path reads as `~/…` here (§7, §11). */
   const home = store.header.home
 
-  // The tree is asked of the core when the panel opens and whenever the watch list changes, so the
-  // panel draws what the watcher sees and never a guess of its own (§6, §7).
+  // The tree is asked of the core when the files tab opens and whenever the watch list changes, so the
+  // tab draws what the watcher sees and never a guess of its own (§6, §7).
   useEffect(() => {
-    if (!filesOpen || roomId === undefined) return
+    if (!onFiles || roomId === undefined) return
     let live = true
     void (async () => {
       const read = await request("watch.get", { roomId })
@@ -506,13 +508,12 @@ export function App() {
     return () => {
       live = false
     }
-  }, [filesOpen, roomId, request, watchKey])
+  }, [onFiles, roomId, request, watchKey])
 
   const openRoom = (next: string) => {
     setRoomId(next)
     setSection("channels")
     setTab("chat")
-    setFilesOpen(false)
     setTree(undefined)
     setRefs([])
     setThread(undefined)
@@ -536,15 +537,11 @@ export function App() {
     if (!posted.ok) setNotice(posted.error)
   }
 
-  /** Stores the list, and opens the panel, which is where a change is visible (§6, §7). */
+  /** Replaces the room's watch list; the tree redraws from the document that comes back (§6, §7). */
   const setWatch = async (paths: string[]) => {
     if (roomId === undefined) return
     const saved = await request("watch.set", { roomId, paths })
-    if (!saved.ok) {
-      setNotice(saved.error)
-      return
-    }
-    setFilesOpen(true)
+    if (!saved.ok) setNotice(saved.error)
   }
   /** What the disk holds for a typed prefix, asked of the watcher through `files.complete` (§6). */
   const complete = useCallback(
@@ -928,7 +925,11 @@ export function App() {
   // draw and the ones this build draws are read the same way: from the document.
   const stripTabs: RoomTab[] = [
     { id: "chat", label: "chat" },
-    ...roomTabs.map((item) => ({ id: item.id, label: item.title || item.type })),
+    ...roomTabs.map((item) => ({
+      id: item.id,
+      label: item.title || item.type,
+      ...(isChannelTab(item) ? {} : { ducks: true }),
+    })),
   ]
   const activeTab = roomTabs.find((item) => item.id === tab)
 
@@ -946,6 +947,10 @@ export function App() {
         spec === undefined
           ? {}
           : { owner: { name: spec.name, tint: tintOf(spec.color), about: spec.title } }
+      if (item.type === FILES_TAB_TYPE) {
+        status[item.id] = { count: watched.length, dot }
+        continue
+      }
       const surface = surfaceOfTab(surfaces, item)
       status[item.id] = {
         ...(surface === undefined ? {} : { version: surface.version }),
@@ -954,7 +959,7 @@ export function App() {
       }
     }
     return status
-  }, [store, messages, roomTabs, surfaces, unread, readAt])
+  }, [store, messages, roomTabs, surfaces, unread, readAt, watched.length])
 
   const threadRoot = thread === undefined ? undefined : messages.find((item) => item.id === thread)
   const threadReplies: ThreadReply[] = messages
@@ -968,10 +973,8 @@ export function App() {
       }
     })
 
-  // One panel owns the column at a time, and which one is the slot's rule, stated once (§6).
-  const slot = rightSlotOf(threadRoot !== undefined, filesOpen)
-  /** The channel that column draws for, and nothing while the slot rests on the roster. */
-  const panelRoom = section === "channels" && slot !== "roster" ? room : undefined
+  /** The channel the thread's column draws for, and nothing while no thread is open (§6). */
+  const panelRoom = section === "channels" && threadRoot !== undefined ? room : undefined
   /** The sample-data strip is fixed along the page's top, so a panel beside it starts below (§6). */
   const panelInset = launch.mock ? PAGE_TOP : 0
 
@@ -1014,7 +1017,7 @@ export function App() {
       gridTemplateColumns={
         panelRoom === undefined
           ? "48px 244px minmax(0,1fr)"
-          : `48px 244px minmax(0,1fr) ${SIDE_PANEL_WIDTH}px`
+          : `48px 244px minmax(0,1fr) ${THREAD_PANEL_WIDTH}px`
       }
       minHeight="100vh"
       backgroundColor={palette.paper}
@@ -1165,19 +1168,7 @@ export function App() {
                 backgroundColor={palette.paper}
                 paddingTop={PAGE_TOP}
               >
-              <RoomHeader
-                name={room.name}
-                action={
-                  <FilesButton
-                    count={watched.length}
-                    open={panelRoom !== undefined && slot === "files"}
-                    onOpen={() => {
-                      setThread(undefined)
-                      setFilesOpen(!filesOpen)
-                    }}
-                  />
-                }
-              />
+              <RoomHeader name={room.name} />
 
               <TabStrip
                 tabs={stripTabs}
@@ -1299,7 +1290,9 @@ export function App() {
                     refs={refs}
                     home={home}
                     onRefsChange={setRefs}
-                    onOpenFiles={() => setFilesOpen(true)}
+                    onOpenFiles={() => {
+                      if (filesTab !== undefined) setTab(filesTab.id)
+                    }}
                   />
                 </View>
               ) : activeTab === undefined ? (
@@ -1308,6 +1301,18 @@ export function App() {
                     kicker="tab"
                     line="this tab is gone"
                     note="the room's tab documents no longer name it; pick another tab"
+                  />
+                </View>
+              ) : activeTab.type === FILES_TAB_TYPE ? (
+                <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
+                  <FilesTree
+                    entries={tree?.roomId === room.id ? tree.entries : []}
+                    home={home}
+                    picking={picking}
+                    onComplete={complete}
+                    onAdd={(path) => void setWatch([...watched, path])}
+                    onRemove={(path) => void setWatch(watched.filter((one) => one !== path))}
+                    onPick={() => void pick()}
                   />
                 </View>
               ) : (
@@ -1375,9 +1380,7 @@ export function App() {
         )}
       </View>
 
-      {/* The slot names one panel for the column, so the thread and the files panel never share it
-          (§6). */}
-      {panelRoom === undefined ? null : slot === "thread" ? (
+      {panelRoom === undefined ? null : (
         <ThreadPanel
           parent={
             threadRoot === undefined
@@ -1396,19 +1399,6 @@ export function App() {
             void request("message.post", { roomId: panelRoom.id, text, threadRoot: thread })
           }}
           onClose={() => setThread(undefined)}
-        />
-      ) : (
-        <WatchPanel
-          roomName={panelRoom.name}
-          entries={tree?.roomId === panelRoom.id ? tree.entries : []}
-          home={home}
-          picking={picking}
-          topInset={panelInset}
-          onComplete={complete}
-          onAdd={(path) => void setWatch([...watched, path])}
-          onRemove={(path) => void setWatch(watched.filter((one) => one !== path))}
-          onPick={() => void pick()}
-          onClose={() => setFilesOpen(false)}
         />
       )}
 
@@ -1504,6 +1494,19 @@ export function App() {
                   label: "simulate a file save",
                   note: "the mock core posts an edit card and a duck's reaction in this channel",
                   run: () => simulateSave(room.id),
+                },
+              ]),
+          ...(room === undefined
+            ? []
+            : [
+                {
+                  label: "clear chat",
+                  note: `empties #${room.name} and starts its ducks' conversations over`,
+                  run: () => {
+                    void request("room.clear", { roomId: room.id }).then((cleared) => {
+                      if (!cleared.ok) setNotice(cleared.error)
+                    })
+                  },
                 },
               ]),
           {

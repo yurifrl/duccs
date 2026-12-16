@@ -106,6 +106,8 @@ export interface RoomLog {
   update(input: UpdateMessageInput): Promise<Message | undefined>
   /** Takes one message out of its segment; `false` when it is not there. */
   remove(input: RemoveMessageInput): Promise<boolean>
+  /** Takes every message out of a room's log, in one commit; the next message starts it anew. */
+  clear(roomId: string): Promise<void>
   /** Every message of a room, in post order, from `after` (exclusive) when given. */
   messages(roomId: string, options?: ReadOptions): Promise<Message[]>
 }
@@ -256,6 +258,18 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         return true
       }
       return false
+    }),
+
+    clear: (roomId) => inTurn(roomId, async () => {
+      // A document is never deleted, so each segment is written back empty and the index names
+      // none: the log reads as empty, and the next message opens segment one again.
+      const writes: DocumentWrite[] = (await segmentsOf(roomId)).map((segment) => ({
+        kind: SEGMENT_KIND,
+        id: segmentDocumentId(roomId, segment.index),
+        body: { roomId, index: segment.index, messages: [] } satisfies SegmentBody,
+      }))
+      const index: RoomLogIndex = { roomId, segments: [] }
+      await documents.write([...writes, { kind: INDEX_KIND, id: roomId, body: index }])
     }),
 
     async messages(roomId, readOptions = {}) {

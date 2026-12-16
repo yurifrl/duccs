@@ -270,6 +270,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
       for (const document of unit.documents ?? []) write(document)
     },
     async signal() {},
+    async reset() {},
     watch() {
       return () => {}
     },

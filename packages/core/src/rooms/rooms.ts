@@ -6,6 +6,8 @@ import {
   RoomSchema,
   type Tab,
   TabSchema,
+  isChannelTab,
+  tabsInOrder,
   type Unread,
   UnreadSchema,
 } from "@duck/contracts"
@@ -31,9 +33,9 @@ export interface CreateRoomInput {
 
 export interface CreateTabInput {
   roomId: string
-  /** The duck that owns the tab: every tab after chat belongs to one (§6). */
-  duckId: string
-  /** `canvas.json-render`, `canvas.openui`, `html` or `markdown` (§6). */
+  /** The duck that owns the tab; left out for a tab the channel has by itself (§6). */
+  duckId?: string
+  /** `canvas.json-render`, `canvas.openui`, `html`, `markdown` or `files` (§6). */
   type: string
   title: string
 }
@@ -50,6 +52,8 @@ export interface RoomStore {
   addDuck(roomId: string, duckId: string): Promise<Room>
   removeDuck(roomId: string, duckId: string): Promise<Room>
   createTab(input: CreateTabInput): Promise<Tab>
+  /** The channel's own tab of one type, made the first time it is asked for and never twice (§6). */
+  openChannelTab(input: Omit<CreateTabInput, "duckId">): Promise<Tab>
   tabs(roomId: string): Promise<Tab[]>
   unread(roomId: string): Promise<Unread[]>
   /** Moves every tab's cursor of one room to now. */
@@ -79,9 +83,11 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
   }
   async function tabsOf(roomId: string): Promise<Tab[]> {
     const stored = await documents.list("tab")
-    return stored
-      .map((document) => TabSchema.parse(document.body))
-      .filter((tab) => tab.roomId === roomId)
+    return tabsInOrder(
+      stored
+        .map((document) => TabSchema.parse(document.body))
+        .filter((tab) => tab.roomId === roomId),
+    )
   }
 
   return {
@@ -126,6 +132,13 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
       })
       await documents.write([{ kind: "tab", id: tab.id, body: tab }])
       return tab
+    },
+
+    async openChannelTab(input) {
+      const held = (await tabsOf(input.roomId)).find(
+        (tab) => isChannelTab(tab) && tab.type === input.type,
+      )
+      return held ?? this.createTab(input)
     },
 
     tabs: tabsOf,

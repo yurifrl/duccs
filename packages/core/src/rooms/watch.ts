@@ -213,7 +213,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
 
   /**
    * The room's most recent changes, newest first: what a window that was closed catches up on and
-   * what the files panel reads a file's last-change time from (§4, §6, §8).
+   * what the files tab reads a file's last-change time from (§4, §6, §8).
    */
   async function recentChanges(roomId: string, limit = CHANGES_LIST_LIMIT): Promise<ChangeRecord[]> {
     const rows = await rowsFor(roomId, "ORDER BY at DESC, id DESC LIMIT ?", limit)
@@ -223,7 +223,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
   /**
    * One room's list with what each entry is and holds (§4, §6): the kind the disk gives it, the
    * files it covers now, and the save this room last recorded in each of them. The files are cut
-   * for the client; the count is not, so the panel can say how many more there are.
+   * for the client; the count is not, so the tab can say how many more there are.
    */
   async function readTree(roomId: string): Promise<WatchTree> {
     const list = await readList(roomId)
