@@ -19,6 +19,7 @@ import {
   partsOf,
   type TurnOutcome,
   type WakeRequest,
+  SYSTEM_AUTHOR,
 } from "@duck/contracts"
 
 import type { WaitTable } from "../engine/waits"
@@ -428,7 +429,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       if (live?.failure === undefined) return
       await options.roomLog.append({
         roomId: request.roomId,
-        author: "system",
+        author: SYSTEM_AUTHOR,
         parts: [
           {
             type: "data-warning",

@@ -17,9 +17,9 @@ import { partText } from "./parts"
  * From an event to the ducks that answer it (§4). The router reads the event and
  * the roster and nothing else: a message reaches every duck that sees the channel,
  * and each decides for itself whether to reply (the prompt's reply rules say how);
- * what a duck posts reaches the ducks that listen for others when the speaker allows it, and a file
- * change is the file duck speaking (`caresAbout` narrows a listener to some files); a routine fires on its own trigger,
- * and a call names its duck. It decides *who* answers; what each duck is told is
+ * what a duck posts reaches the ducks that listen for others when the speaker allows it, and a save
+ * is the system speaking, so `caresAbout` alone decides which ducks it wakes; a routine fires on its
+ * own trigger, and a call names its duck. It decides *who* answers; what each duck is told is
  * the input builder's job (`input.ts`), so there is one place for that rule.
  */
 
@@ -103,8 +103,8 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
       return specs.filter((spec) => !spec.blind || mentions(event.message, spec))
     case "file": {
       // The watcher only reports watched paths, so an event with a watch list
-      // is one this room asked for (§4). The duck that draws the card for a
-      // change is not one of its reactors: it produced the card already.
+      // is one this room asked for (§4). The card is the system's own line, so
+      // a duck is woken only by the patterns it named.
       if (watch === undefined) return []
       return fileListeners(specs, [event.change.path])
     }
@@ -129,14 +129,12 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
 }
 
 /**
- * The ducks a save wakes (§4). The card for a save is the file duck's message, so the rule is the
- * one every duck's message follows: the file duck lets its messages wake others, and the listener
- * asked to hear other ducks. A listener that names file patterns hears only the saves they cover.
+ * The ducks a save wakes (§4): those whose file patterns cover the saved path. A duck that names
+ * no file pattern is not woken by saves, and a save is the system speaking, so `wakesOnDucks` and
+ * `wakesDucks` take no part here.
  */
 function fileListeners(specs: readonly DuckSpec[], paths: readonly string[]): DuckSpec[] {
-  const fileDuck = specs.find(drawsFileCards)
-  if (fileDuck === undefined) return []
-  return specs.filter((spec) => hearsDuck(spec, fileDuck) && coversFiles(spec, paths))
+  return specs.filter((spec) => coversFiles(spec, paths))
 }
 
 /**
@@ -161,11 +159,6 @@ export function routeSpoken(options: {
     }))
 }
 
-/** True for the code duck that draws edit cards: it names its own driver, holds `files.watch`, and no model runs it (§4). */
-export function drawsFileCards(spec: DuckSpec): boolean {
-  return spec.driver !== undefined && spec.capabilities.some((grant) => grant.id === "files.watch")
-}
-
 /** Why the router chose one duck, in the words the reaction record shows (§8). */
 function whyCause(event: WakeEvent, spec: DuckSpec): string {
   switch (event.kind) {
@@ -176,7 +169,7 @@ function whyCause(event: WakeEvent, spec: DuckSpec): string {
         : `the message names ${mention}`
     }
     case "file":
-      return `the file duck posted ${event.change.path}, and it listens for other ducks`
+      return `${event.change.path} matched its file patterns`
     case "call":
       return "it was called"
     case "schedule":
@@ -188,11 +181,11 @@ function whyCause(event: WakeEvent, spec: DuckSpec): string {
     case "turn":
       return "it wrote the message"
     case "app":
-      return `the file duck caught up on ${event.changes.length} change${event.changes.length === 1 ? "" : "s"}, and it listens for other ducks`
+      return `it caught up on ${event.changes.length} change${event.changes.length === 1 ? "" : "s"} matching its file patterns`
   }
 }
 
-/** Whether a listener hears a save of these paths: every one when it names no pattern (§4). */
+/** Whether a duck's file patterns cover one of these paths (§4). No patterns, no wake. */
 function coversFiles(spec: DuckSpec, paths: readonly string[]): boolean {
   const patterns = [...spec.caresAbout]
   for (const routine of spec.routines) {
@@ -201,7 +194,6 @@ function coversFiles(spec: DuckSpec, paths: readonly string[]): boolean {
       patterns.push(routine.on.pattern)
     }
   }
-  if (patterns.length === 0) return true
   return paths.some((path) => patterns.some((pattern) => matches(pattern, path)))
 }
 
