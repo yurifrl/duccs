@@ -4,12 +4,12 @@ import type {
   CommandPayloads,
   CommandReplies,
   DuckSpec,
-  FileMatch,
   MarketEntry, MarketInspection,
   MarketQuery,
   MarketTarget,
   Message,
   MessagePart,
+  PathChoice,
   PluginViewRef,
   ReactionRecord,
   ReplayResult,
@@ -18,47 +18,45 @@ import type {
   Room,
   SaveTargetInfo,
   Settings,
+  SettingsKeyWrite,
   Surface,
   Tab,
+  WatchTree,
 } from "@duck/contracts"
 import {
   type CustomAgent,
   type FoundProvider,
   isEnabled,
-  isSystem,
   MODEL_DRIVER_ID,
   type ModelRef,
   pickableProviders,
   type ProviderCatalog,
   type ProviderEntry,
   type RegistryEntry,
-  SEARCH_DEBOUNCE_MS,
-  type SettingsKeyWrite,
   tabTypeOf,
 } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
+  authorOf,
   type ChannelDuck,
   ChannelDucks,
+  clock,
   Composer,
   type ComposerRef,
   CreateChannel,
   CustomAgentDialog,
   DebugDot,
-  debounce,
   type DuckDraft,
   DuckSheet,
   EmptyState,
-  FileDock,
-  type FileSuggestion,
-  FilesPane,
+  FilesButton,
+  WatchPanel,
   type FindSurfaceFn,
   InlineSurface,
   LibraryPane,
   marketCountsOf,
   type MarketListKind,
   MarketPane,
-  type MessageAuthorView,
   Message as MessageRow,
   PageHero,
   PluginTab,
@@ -72,7 +70,6 @@ import {
   RoomHeader,
   type RoomTab,
   SettingsPane,
-  shortPath,
   Sidebar,
   type SidebarDuck,
   type SidebarRoom,
@@ -81,10 +78,10 @@ import {
   TabStrip,
   ThinkingLine,
   Text,
-  THREAD_PANEL_WIDTH,
+  SIDE_PANEL_WIDTH,
   ThreadPanel,
   type ThreadReply,
-  type Tint,
+  tintOf,
   useSurface,
   View,
   ViewBoundary,
@@ -95,6 +92,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { readLaunch } from "./connection/launch"
 import { useCore } from "./connection/use-core"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
+import { rightSlotOf } from "./state/panel"
 import {
   ducks,
   findDuck,
@@ -105,15 +103,12 @@ import {
   pluginsOf,
   rooms,
   roomListings,
-  type Store,
   skillsOf,
   surfacesOfRoom,
   tabsOfRoom,
   unreadOfRoom,
   watchOf,
 } from "./state/store"
-
-const TINTS: Tint[] = ["duck", "syn", "dat", "wat", "can", "htm", "tra", "edg", "arc"]
 
 const BLANK: DuckDraft = {
   id: "",
@@ -145,17 +140,6 @@ const BLANK: DuckDraft = {
   },
 }
 
-/** Who a duck id names, as the room shows it: the spec's name, colour and role. */
-function authorOfId(store: Store, id: string): MessageAuthorView {
-  const spec = findDuck(store, id)
-  return {
-    name: spec?.name ?? id,
-    tint: spec ? tintOf(spec.color) : "duck",
-    ...(spec?.title ? { role: spec.title } : {}),
-    blind: spec?.blind === true,
-  }
-}
-
 /** A turn in flight, as the log renders it before the core commits its message. */
 function liveMessageOf(turn: LiveTurn): Message {
   return {
@@ -167,23 +151,6 @@ function liveMessageOf(turn: LiveTurn): Message {
   }
 }
 
-function tintOf(color: string): Tint {
-  const named = TINTS.find((tint) => TINT_HEX[tint] === color.toLowerCase())
-  return named ?? "duck"
-}
-
-const TINT_HEX: Record<string, string> = {
-  duck: "#2e6a4e",
-  syn: "#8a5a24",
-  dat: "#2f5d7c",
-  wat: "#7b5b2e",
-  can: "#6b4a86",
-  htm: "#8a4a6b",
-  tra: "#8d4a3d",
-  edg: "#5a6b31",
-  arc: "#9a7b3f",
-}
-
 function isText(part: MessagePart): part is Extract<MessagePart, { type: "text" }> {
   return part.type === "text"
 }
@@ -193,11 +160,6 @@ function textOf(parts: readonly MessagePart[]): string {
     .filter(isText)
     .map((part) => part.text)
     .join(" ")
-}
-
-function clock(at: number): string {
-  const date = new Date(at)
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
 /** How tall a page framed inside a message is drawn; the tab shows it at full height (§6). */
@@ -264,11 +226,6 @@ function SurfaceInline({
       )}
     </InlineSurface>
   )
-}
-
-function dirOf(path: string): string {
-  const cut = path.lastIndexOf("/")
-  return cut === -1 ? "./" : path.slice(0, cut)
 }
 
 function slugOf(name: string): string {
@@ -375,10 +332,10 @@ export function App() {
   const [tab, setTab] = useState<string>("chat")
   const [draft, setDraft] = useState("")
   const [refs, setRefs] = useState<ComposerRef[]>([])
-  const [dock, setDock] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
+  /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
+  const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
-  const [query, setQuery] = useState("")
-  const [hits, setHits] = useState<FileMatch[]>([])
   const [picking, setPicking] = useState(false)
   const [thread, setThread] = useState<string | undefined>(undefined)
   const [sheet, setSheet] = useState<
@@ -451,7 +408,7 @@ export function App() {
   const writing = turns.filter((turn) => partsOf(turn).length > 0)
   const thinking = turns
     .filter((turn) => partsOf(turn).length === 0)
-    .map((turn) => authorOfId(store, turn.duckId))
+    .map((turn) => authorOf(turn.duckId, findDuck(store, turn.duckId)))
   const roomDucks = useMemo(
     () => (room?.duckIds ?? []).map((id) => ({ id, spec: findDuck(store, id) })),
     [room, store],
@@ -526,15 +483,37 @@ export function App() {
     })()
   }, [workshop, request, room])
 
-  const watched = watchOf(store, roomId)?.paths ?? []
+  /**
+   * The watch list's paths, joined so the panel reloads when the document changes and not on every
+   * message: the key is the list itself, so a duck's tool editing it reloads the tree too (§4, §6).
+   */
+  const watchKey = useMemo(() => (watchOf(store, roomId)?.paths ?? []).join("\n"), [store, roomId])
+  const watched = useMemo(() => (watchKey === "" ? [] : watchKey.split("\n")), [watchKey])
   /** The core's home folder, so a path reads as `~/…` here (§7, §11). */
   const home = store.header.home
+
+  // The tree is asked of the core when the panel opens and whenever the watch list changes, so the
+  // panel draws what the watcher sees and never a guess of its own (§6, §7).
+  useEffect(() => {
+    if (!filesOpen || roomId === undefined) return
+    let live = true
+    void (async () => {
+      const read = await request("watch.get", { roomId })
+      if (!live) return
+      if (read.ok) setTree(read.payload)
+      else setNotice(read.error)
+    })()
+    return () => {
+      live = false
+    }
+  }, [filesOpen, roomId, request, watchKey])
 
   const openRoom = (next: string) => {
     setRoomId(next)
     setSection("channels")
     setTab("chat")
-    setDock(false)
+    setFilesOpen(false)
+    setTree(undefined)
     setRefs([])
     setThread(undefined)
   }
@@ -557,29 +536,7 @@ export function App() {
     if (!posted.ok) setNotice(posted.error)
   }
 
-  /**
-   * The files search (§7): the text shows at once and the core is asked once the person
-   * pauses, with the last text typed. The snippet list is what that answer left.
-   */
-  const searchSoon = useMemo(
-    () =>
-      debounce(SEARCH_DEBOUNCE_MS, (text: string) => {
-        if (roomId === undefined) return
-        void request("files.search", { roomId, query: text }).then((found) => {
-          if (found.ok) setHits(found.payload.matches)
-        })
-      }),
-    [roomId, request],
-  )
-
-  // A search still waiting when the room changes or the page goes away asks nothing.
-  useEffect(() => () => searchSoon.cancel(), [searchSoon])
-
-  const search = (text: string) => {
-    setQuery(text)
-    searchSoon(text)
-  }
-
+  /** Stores the list, and opens the panel, which is where a change is visible (§6, §7). */
   const setWatch = async (paths: string[]) => {
     if (roomId === undefined) return
     const saved = await request("watch.set", { roomId, paths })
@@ -587,8 +544,20 @@ export function App() {
       setNotice(saved.error)
       return
     }
-    setDock(true)
+    setFilesOpen(true)
   }
+  /** What the disk holds for a typed prefix, asked of the watcher through `files.complete` (§6). */
+  const complete = useCallback(
+    async (prefix: string): Promise<readonly PathChoice[]> => {
+      const answered = await request("files.complete", { prefix })
+      if (!answered.ok) {
+        setNotice(answered.error)
+        return []
+      }
+      return answered.payload.choices
+    },
+    [request],
+  )
 
   /**
    * The machine's own file dialog, opened by the core (§7): the page asks for it
@@ -911,10 +880,6 @@ export function App() {
     setWorkshopReplay(undefined)
   }, [])
 
-  const authorOf = (message: Message): MessageAuthorView | undefined =>
-    message.author === "you" || message.author === "system"
-      ? undefined
-      : authorOfId(store, message.author)
 
   /*
    * The sidebar paints every room, and only the room that is open has its messages here: the
@@ -938,7 +903,6 @@ export function App() {
     name: spec.name,
     title: spec.title,
     tint: tintOf(spec.color),
-    system: isSystem(spec),
     enabled: isEnabled(spec),
   }))
 
@@ -947,7 +911,6 @@ export function App() {
     name: spec.name,
     title: spec.title,
     tint: tintOf(spec.color),
-    system: isSystem(spec),
   }))
 
   /** What a model picker may offer: the providers left on, with the models they leave shown (§3). */
@@ -983,10 +946,6 @@ export function App() {
         spec === undefined
           ? {}
           : { owner: { name: spec.name, tint: tintOf(spec.color), about: spec.title } }
-      if (item.type === "files") {
-        status[item.id] = { count: watched.length, dot, ...owner }
-        continue
-      }
       const surface = surfaceOfTab(surfaces, item)
       status[item.id] = {
         ...(surface === undefined ? {} : { version: surface.version }),
@@ -995,40 +954,26 @@ export function App() {
       }
     }
     return status
-  }, [store, messages, roomTabs, surfaces, unread, watched.length, readAt])
+  }, [store, messages, roomTabs, surfaces, unread, readAt])
 
   const threadRoot = thread === undefined ? undefined : messages.find((item) => item.id === thread)
   const threadReplies: ThreadReply[] = messages
     .filter((item) => item.threadRoot === thread)
     .map((item) => {
-      const spec = item.author === "you" ? undefined : findDuck(store, item.author)
+      const author = authorOf(item.author, findDuck(store, item.author))
       return {
-        author:
-          item.author === "you" || spec === undefined
-            ? undefined
-            : { name: spec.name, tint: tintOf(spec.color) },
+        author,
         text: textOf(item.parts),
         when: clock(item.at),
       }
     })
 
-  // The thread docks in the channel's fourth column, so it only exists while the channel is shown.
-  const threadOpen = threadRoot !== undefined && section === "channels" && room !== undefined
-
-  const files = watched.map((path) => ({
-    path,
-    dir: shortPath(dirOf(path), home),
-    when: "watched",
-  }))
-  const watcher = {
-    name:
-      findDuck(store, roomTabs.find((item) => item.type === "files")?.duckId)?.name ??
-      "file watcher",
-  }
-  const suggestions: FileSuggestion[] = hits.map((hit) => ({
-    path: hit.path,
-    ...(hit.line === undefined ? {} : { note: `line ${hit.line}` }),
-  }))
+  // One panel owns the column at a time, and which one is the slot's rule, stated once (§6).
+  const slot = rightSlotOf(threadRoot !== undefined, filesOpen)
+  /** The channel that column draws for, and nothing while the slot rests on the roster. */
+  const panelRoom = section === "channels" && slot !== "roster" ? room : undefined
+  /** The sample-data strip is fixed along the page's top, so a panel beside it starts below (§6). */
+  const panelInset = launch.mock ? PAGE_TOP : 0
 
   /** The duck editor: a page of its own in the library, a sheet over a channel anywhere else. */
   const duckEditor = (layout: "sheet" | "page") =>
@@ -1067,9 +1012,9 @@ export function App() {
       display={{ default: "grid", narrow: "flex" }}
       flexDirection="column"
       gridTemplateColumns={
-        threadOpen
-          ? `48px 244px minmax(0,1fr) ${THREAD_PANEL_WIDTH}px`
-          : "48px 244px minmax(0,1fr)"
+        panelRoom === undefined
+          ? "48px 244px minmax(0,1fr)"
+          : `48px 244px minmax(0,1fr) ${SIDE_PANEL_WIDTH}px`
       }
       minHeight="100vh"
       backgroundColor={palette.paper}
@@ -1220,7 +1165,19 @@ export function App() {
                 backgroundColor={palette.paper}
                 paddingTop={PAGE_TOP}
               >
-              <RoomHeader name={room.name} />
+              <RoomHeader
+                name={room.name}
+                action={
+                  <FilesButton
+                    count={watched.length}
+                    open={panelRoom !== undefined && slot === "files"}
+                    onOpen={() => {
+                      setThread(undefined)
+                      setFilesOpen(!filesOpen)
+                    }}
+                  />
+                }
+              />
 
               <TabStrip
                 tabs={stripTabs}
@@ -1232,7 +1189,6 @@ export function App() {
                 }
               />
               </View>
-
 
               {tab === "chat" ? (
                 <View flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
@@ -1260,7 +1216,7 @@ export function App() {
                           <MessageRow
                             key={message.id}
                             message={message}
-                            author={authorOf(message)}
+                            author={authorOf(message.author, findDuck(store, message.author))}
                             names={names}
                             replies={
                               messages.filter((item) => item.threadRoot === message.id).length
@@ -1299,7 +1255,7 @@ export function App() {
                           <MessageRow
                             key={`live-${turn.turnId}`}
                             message={liveMessageOf(turn)}
-                            author={authorOfId(store, turn.duckId)}
+                            author={authorOf(turn.duckId, findDuck(store, turn.duckId))}
                             names={names}
                             replies={0}
                             onReply={() => undefined}
@@ -1343,67 +1299,7 @@ export function App() {
                     refs={refs}
                     home={home}
                     onRefsChange={setRefs}
-                    onOpenFiles={() => {
-                      setDock(true)
-                      void search("")
-                    }}
-                    dock={
-                      dock ? (
-                        <FileDock
-                          roomName={room.name}
-                          watched={watched.map((path) => ({
-                            path,
-                            note: shortPath(dirOf(path), home),
-                          }))}
-                          results={suggestions.map((hit) => ({
-                            path: hit.path,
-                            note: hit.note ?? "file",
-                          }))}
-                          query={query}
-                          home={home}
-                          picking={picking}
-                          onQuery={(value) => void search(value)}
-                          onAdd={(path) => void setWatch([...watched, path])}
-                          onRemove={(path) =>
-                            void setWatch(watched.filter((item) => item !== path))
-                          }
-                          onPick={() => void pick()}
-                          onClose={() => setDock(false)}
-                        />
-                      ) : undefined
-                    }
-                  />
-                </View>
-              ) : activeTab?.type === "files" ? (
-                <View
-                  role="region"
-                  aria-label="files page"
-                  maxWidth={880}
-                  width="100%"
-                  paddingTop={24}
-                  paddingBottom={64}
-                >
-                  <PageHero
-                    tab="files"
-                    roomName={room.name}
-                    title="What this room is allowed to read."
-                    deck="The watcher publishes this list and nothing else. Edits are picked up automatically; `/files` in the composer edits the list without leaving the chat."
-                    owner={{ name: watcher.name, tint: "wat" }}
-                    meta={[
-                      { k: "watching", v: `${watched.length} files` },
-                      { k: "room", v: `#${room.name}` },
-                    ]}
-                  />
-                  <FilesPane
-                    roomName={room.name}
-                    files={files}
-                    suggestions={suggestions}
-                    home={home}
-                    picking={picking}
-                    onSearch={(value) => void search(value)}
-                    onAdd={(path) => void setWatch([...watched, path])}
-                    onRemove={(path) => void setWatch(watched.filter((item) => item !== path))}
-                    onPick={() => void pick()}
+                    onOpenFiles={() => setFilesOpen(true)}
                   />
                 </View>
               ) : activeTab === undefined ? (
@@ -1465,48 +1361,56 @@ export function App() {
                 })()
               )}
             </View>
-            {threadOpen ? null : (
+            {panelRoom === undefined ? (
               <ChannelDucks
                 members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
-                available={channelDucks.filter(
-                  (duck) => !duck.system && !room.duckIds.includes(duck.id),
-                )}
+                available={channelDucks.filter((duck) => !room.duckIds.includes(duck.id))}
                 onAdd={(duckId) => void setInChannel(duckId, true)}
                 onRemove={(duckId) => void setInChannel(duckId, false)}
                 onOpen={openDuck}
                 pageTop={PAGE_TOP}
               />
-            )}
+            ) : null}
           </View>
         )}
       </View>
 
-      <ThreadPanel
-        open={threadOpen}
-        parent={
-          threadRoot === undefined
-            ? undefined
-            : {
-                who:
-                  threadRoot.author === "you"
-                    ? "you"
-                    : (findDuck(store, threadRoot.author)?.name ?? threadRoot.author),
-                role:
-                  threadRoot.author === "you"
-                    ? undefined
-                    : findDuck(store, threadRoot.author)?.title,
-                when: clock(threadRoot.at),
-                excerpt: textOf(threadRoot.parts),
-              }
-        }
-        roomName={room?.name ?? ""}
-        replies={threadReplies}
-        onReply={(text) => {
-          if (room === undefined || thread === undefined) return
-          void request("message.post", { roomId: room.id, text, threadRoot: thread })
-        }}
-        onClose={() => setThread(undefined)}
-      />
+      {/* The slot names one panel for the column, so the thread and the files panel never share it
+          (§6). */}
+      {panelRoom === undefined ? null : slot === "thread" ? (
+        <ThreadPanel
+          parent={
+            threadRoot === undefined
+              ? undefined
+              : {
+                  author: authorOf(threadRoot.author, findDuck(store, threadRoot.author)),
+                  when: clock(threadRoot.at),
+                  excerpt: textOf(threadRoot.parts),
+                }
+          }
+          roomName={panelRoom.name}
+          topInset={panelInset}
+          replies={threadReplies}
+          onReply={(text) => {
+            if (thread === undefined) return
+            void request("message.post", { roomId: panelRoom.id, text, threadRoot: thread })
+          }}
+          onClose={() => setThread(undefined)}
+        />
+      ) : (
+        <WatchPanel
+          roomName={panelRoom.name}
+          entries={tree?.roomId === panelRoom.id ? tree.entries : []}
+          home={home}
+          picking={picking}
+          topInset={panelInset}
+          onComplete={complete}
+          onAdd={(path) => void setWatch([...watched, path])}
+          onRemove={(path) => void setWatch(watched.filter((one) => one !== path))}
+          onPick={() => void pick()}
+          onClose={() => setFilesOpen(false)}
+        />
+      )}
 
       {sheet === undefined || section === "library" ? null : duckEditor("sheet")}
 
@@ -1559,7 +1463,7 @@ export function App() {
         <CreateChannel
           ducks={channelDucks}
           initialDuckIds={sidebarDucks
-            .filter((duck) => !duck.system && duck.enabled)
+            .filter((duck) => duck.enabled)
             .map((duck) => duck.id)}
           onCreate={createRoom}
           onClose={() => setCreating(false)}
