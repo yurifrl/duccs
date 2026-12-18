@@ -76,7 +76,7 @@ app ships.
 ## The ducks the app starts with
 
 A file that says `addOnFirstStart: true` is added to the library by itself, once, the first time
-the app sees it. That is the only thing that decides it: the seven files in
+the app sees it. That is the only thing that decides it: the files in
 `plugins/market/definitions/ducks/` say so, and a file of yours can say so too. A file that says
 nothing waits in the marketplace until you add it.
 
