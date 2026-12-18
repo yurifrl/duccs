@@ -1,0 +1,7 @@
+version: '3'
+
+tasks:
+  run:
+    desc: Start the core and the web app
+    cmds:
+      - bun run dev
