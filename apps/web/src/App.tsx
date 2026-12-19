@@ -36,6 +36,7 @@ import {
   type ProviderEntry,
   type RegistryEntry,
   tabTypeOf,
+  YOU_AUTHOR,
 } from "@duck/contracts"
 import type { PluginTabProps } from "@duck/ui"
 import {
@@ -88,7 +89,7 @@ import {
   ViewBoundary,
   Workshop,
 } from "@duck/ui"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { readLaunch } from "./connection/launch"
 import { useCore } from "./connection/use-core"
@@ -374,6 +375,9 @@ export function App() {
   const [settings, setSettings] = useState<Settings | undefined>(undefined)
   // Tabs opened this session stop claiming new output at the mark they carried (§4).
   const [readAt, setReadAt] = useState<Record<string, number>>({})
+  /** A send whose own message has not yet been scrolled into view. */
+  const [follow, setFollow] = useState<{ roomId: string; mine: number } | undefined>(undefined)
+  const logEnd = useRef<HTMLElement | null>(null)
 
   // The link is what a command travels on, so the first read waits for it: asking before the socket
   // opens is a command that only answers "not connected" (§11).
@@ -400,6 +404,21 @@ export function App() {
   const allDucks = ducks(store)
   const room = allRooms.find((item) => item.id === roomId)
   const messages = messagesOfRoom(store, roomId)
+  const mine = messages.filter((item) => item.author === YOU_AUTHOR).length
+
+  // A message the person just sent is brought into view as soon as it lands in the log, whether
+  // the core's patch arrives before or after the command's reply. The count of their own messages
+  // in the room is the signal.
+  useLayoutEffect(() => {
+    if (follow === undefined) return
+    if (follow.roomId !== roomId) {
+      setFollow(undefined)
+      return
+    }
+    if (mine <= follow.mine) return
+    setFollow(undefined)
+    logEnd.current?.scrollIntoView({ block: "end" })
+  }, [follow, roomId, mine])
   const turns = roomId === undefined ? [] : liveTurnsIn(live, roomId)
   // A turn with nothing written yet is a duck thinking: it is named in the line over the
   // composer, and gets a row of its own only once it writes, so a duck that stays silent
@@ -521,12 +540,13 @@ export function App() {
 
   const send = async () => {
     if (roomId === undefined) return
+    const target = roomId
     const text = draft.trim()
     if (text.length === 0 && refs.length === 0) return
     setDraft("")
     setRefs([])
     const posted = await request("message.post", {
-      roomId,
+      roomId: target,
       text,
       ...(refs.length === 0
         ? {}
@@ -535,6 +555,7 @@ export function App() {
           }),
     })
     if (!posted.ok) setNotice(posted.error)
+    else setFollow({ roomId: target, mine })
   }
 
   /** Replaces the room's watch list; the tree redraws from the document that comes back (§6, §7). */
@@ -1292,6 +1313,12 @@ export function App() {
                     onRefsChange={setRefs}
                     onOpenFiles={() => {
                       if (filesTab !== undefined) setTab(filesTab.id)
+                    }}
+                  />
+                  <View
+                    height={0}
+                    ref={(node) => {
+                      logEnd.current = node as HTMLElement | null
                     }}
                   />
                 </View>

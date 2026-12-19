@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Text, TextArea, View, type TamaguiElement } from "tamagui"
 
 import { palette } from "../theme"
@@ -30,6 +30,9 @@ type Menu = {
 const FILES_COMMANDS: MenuItem[] = [
   { kind: "cmd", id: "files", label: "/files", desc: "open the files tab — add, remove" },
 ]
+
+/** How tall the field grows with its text before the rest scrolls inside it. */
+const MAX_FIELD_HEIGHT = 150
 
 /**
  * The input bar (§6). The text and the refs are the caller's; sending is the
@@ -75,6 +78,22 @@ export function Composer({
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const canSend = !disabled && (value.trim().length > 0 || refs.length > 0)
+
+  // The field grows with the draft up to the limit and scrolls inside it after that. Measure with
+  // the height cleared, then put back the scroll position: typing past the limit must not jump.
+  useLayoutEffect(() => {
+    const node = box()
+    if (node === null) return
+    if (value === "") {
+      node.style.height = ""
+      node.scrollTop = 0
+      return
+    }
+    const scrolled = node.scrollTop
+    node.style.height = "auto"
+    node.style.height = `${Math.min(node.scrollHeight, MAX_FIELD_HEIGHT)}px`
+    node.scrollTop = scrolled
+  }, [value])
 
   const menu = useMemo<Menu | undefined>(() => {
     if (disabled || dismissed) return undefined
@@ -277,7 +296,7 @@ export function Composer({
             borderWidth={0}
             color={palette.ink}
             minHeight={22}
-            maxHeight={150}
+            maxHeight={MAX_FIELD_HEIGHT}
             style={{ resize: "none", outline: "none" }}
             onKeyDown={(event: {
               key: string
