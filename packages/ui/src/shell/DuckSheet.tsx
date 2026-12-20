@@ -90,6 +90,8 @@ export type DuckSheetProps = {
   tabTypes: readonly RegisteredTabType[]
   /** The providers a model picker may offer, already filtered by the settings (§3). */
   providers: readonly Provider[]
+  /** The config each newly granted capability starts from, by capability id (§3, §11). */
+  capabilityDefaults: Readonly<Record<string, unknown>>
 
   busy: boolean
   onCancel: () => void
@@ -838,7 +840,7 @@ function SheetNav({
  * and every edit leaves through `onChange`.
  */
 export function DuckSheet(props: DuckSheetProps) {
-  const { draft, capabilities, skills, tabTypes, providers, busy: saving, onCancel, layout = "sheet" } = props
+  const { draft, capabilities, skills, tabTypes, providers, capabilityDefaults, busy: saving, onCancel, layout = "sheet" } = props
   const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
   /** The memories take the sheet's place while they are open, and hand it back. */
   const [view, setView] = useState<"definition" | "memories">("definition")
@@ -911,7 +913,7 @@ export function DuckSheet(props: DuckSheetProps) {
   const toggleGrant = (id: string, on: boolean): void => {
     onChange({
       capabilities: on
-        ? [...draft.capabilities, { id, config: undefined }]
+        ? [...draft.capabilities, { id, config: capabilityDefaults[id] ?? {} }]
         : draft.capabilities.filter((entry) => entry.id !== id),
     })
   }

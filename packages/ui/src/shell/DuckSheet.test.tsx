@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import type { ReactNode } from "react"
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { act, type ReactNode } from "react"
 import { renderToString as renderReact } from "react-dom/server"
 
 import { UiProvider } from "../provider"
@@ -40,6 +40,7 @@ const props: DuckSheetProps = {
   skills: [],
   tabTypes: [],
   providers: [],
+  capabilityDefaults: {},
   versions: [],
   memories: [],
   onMemories: () => {},
@@ -119,6 +120,7 @@ const look: DuckSheetProps = {
   skills: [],
   tabTypes: [],
   providers: [],
+  capabilityDefaults: {},
   busy: false,
   onCancel: () => {},
   onAdd: () => {},
@@ -149,5 +151,93 @@ describe("the duck sheet as a look", () => {
 
     expect(markup).not.toContain("installed duck")
     expect(markup).toContain("model")
+  })
+})
+
+describe("a capability switched on", () => {
+  let unregister: () => Promise<void>
+
+  beforeAll(async () => {
+    // Registered before `react-dom/client`, which reads the document once when it loads.
+    const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
+    await GlobalRegistrator.register()
+    unregister = () => GlobalRegistrator.unregister()
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
+  })
+
+  afterAll(async () => {
+    await unregister()
+  })
+
+  test("starts its config from the settings defaults, never undefined (§3, §11)", async () => {
+    const { createRoot } = await import("react-dom/client")
+    const defaults = { canvas: { renderer: "mermaid" } }
+    let granted: DuckDraft["capabilities"] | undefined
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <UiProvider>
+          <DuckSheet
+            {...props}
+            capabilities={[
+              { id: "canvas", description: "draws", configSchema: { type: "object" }, tabTypes: [] },
+            ]}
+            capabilityDefaults={defaults}
+            onChange={(patch) => {
+              if (patch.capabilities !== undefined) granted = patch.capabilities
+            }}
+          />
+        </UiProvider>,
+      )
+    })
+    const control = container.querySelector<HTMLElement>(
+      '[role="switch"][aria-label="capability canvas"]',
+    )
+    if (control === null) throw new Error("the sheet drew no capability canvas switch")
+    await act(async () => {
+      control.click()
+      await Promise.resolve()
+    })
+
+    expect(granted).toEqual([{ id: "canvas", config: { renderer: "mermaid" } }])
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  test("falls back to an empty config when the settings set no default", async () => {
+    const { createRoot } = await import("react-dom/client")
+    let granted: DuckDraft["capabilities"] | undefined
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <UiProvider>
+          <DuckSheet
+            {...props}
+            capabilities={[
+              { id: "memory", description: "remembers", configSchema: { type: "object" }, tabTypes: [] },
+            ]}
+            onChange={(patch) => {
+              if (patch.capabilities !== undefined) granted = patch.capabilities
+            }}
+          />
+        </UiProvider>,
+      )
+    })
+    const control = container.querySelector<HTMLElement>(
+      '[role="switch"][aria-label="capability memory"]',
+    )
+    if (control === null) throw new Error("the sheet drew no capability memory switch")
+    await act(async () => {
+      control.click()
+      await Promise.resolve()
+    })
+
+    expect(granted).toEqual([{ id: "memory", config: {} }])
+    await act(async () => root.unmount())
+    container.remove()
   })
 })

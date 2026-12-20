@@ -219,6 +219,7 @@ describe("duck sheet model row", () => {
       skills: [],
       tabTypes: [],
       providers,
+      capabilityDefaults: {},
       versions: [],
       memories: [],
       onMemories: () => {},
