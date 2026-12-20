@@ -1009,6 +1009,7 @@ export function App() {
         skills={skills}
         tabTypes={registeredTabs}
         providers={pickable}
+        capabilityDefaults={settings?.capabilityDefaults ?? {}}
         versions={versions}
         memories={memoriesOf(store, sheet.duckId)}
         onMemories={(entries) => {
@@ -1443,6 +1444,7 @@ export function App() {
           skills={skills}
           tabTypes={registeredTabs}
           providers={pickable}
+          capabilityDefaults={settings?.capabilityDefaults ?? {}}
           busy={marketBusy}
           onCancel={() => setLook(undefined)}
           onAdd={() => {
