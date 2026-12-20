@@ -130,6 +130,38 @@ describe("a commit", () => {
     await engine.close()
   }, 20_000)
 
+  test("retires a document so neither reads nor listings return it after a reopen", async () => {
+    const { models } = scripted()
+    const folder = scratch()
+    const engine = await open(folder, models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config({ provider: "faux", model: "faux" }))
+
+    await engine.commit({
+      conversation: room,
+      documents: [
+        {
+          kind: "tab",
+          id: "tab-old",
+          body: { id: "tab-old", roomId: "r", type: "files", title: "files" },
+        },
+      ],
+    })
+    await engine.commit({
+      conversation: room,
+      retires: [{ kind: "tab", id: "tab-old" }],
+    })
+
+    expect(await engine.reader.document("tab", "tab-old")).toBeUndefined()
+    expect((await engine.reader.documents("tab")).items).toEqual([])
+    await engine.close()
+
+    const reopened = await open(folder, models)
+    expect(await reopened.reader.document("tab", "tab-old")).toBeUndefined()
+    expect((await reopened.reader.documents("tab")).items).toEqual([])
+    await reopened.close()
+  }, 20_000)
+
   test("admits its submission in that transaction, so the turn exists only if the commit landed", async () => {
     const { faux, models, model } = scripted()
     faux.setResponses([fauxAssistantMessage("first"), fauxAssistantMessage("second")])

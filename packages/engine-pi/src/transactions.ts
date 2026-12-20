@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord/json"
 import type { ConversationId, EntryRecord, Tx } from "@earendil-works/pi-durable"
 import type { CommitUnit, EngineEntry } from "@duck/contracts"
 
-import { asJson, writeDocuments } from "./documents"
+import { asJson, retireDocuments, writeDocuments } from "./documents"
 
 /** The entry kind the engine stores for a result no parked call was waiting on (§5). */
 const TOOL_RESULT_ENTRY = "duck.tool-result"
@@ -28,6 +28,7 @@ export async function applyUnit(
 ): Promise<void> {
   if (admitted !== undefined) await admitted()
   if (unit.documents !== undefined) await writeDocuments(tx, unit.documents)
+  if (unit.retires !== undefined) await retireDocuments(tx, unit.retires)
   if (entry !== undefined) await appendEntry(tx, conversationId, entry)
 }
 
