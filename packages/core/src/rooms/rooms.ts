@@ -21,8 +21,9 @@ import { unreadDocumentId } from "./log"
  * The unread document is a cursor, not a flag: it holds the time a message
  * raised the tab, and reading the tab moves it to the reading time, so a tab is
  * unread while its newest message is newer than its cursor. That keeps the
- * store append-only — the engine port has no document delete — and keeps the
- * mark and the message in one commit.
+ * mark and the message in one commit. A tab and its unread mark are retired only
+ * when an old duck-owned copy of a channel tab is reconciled with the channel's
+ * own (§6).
  */
 
 export interface CreateRoomInput {
@@ -135,10 +136,41 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
     },
 
     async openChannelTab(input) {
-      const held = (await tabsOf(input.roomId)).find(
-        (tab) => isChannelTab(tab) && tab.type === input.type,
-      )
-      return held ?? this.createTab(input)
+      const tabs = (await documents.list("tab"))
+        .map((document) => TabSchema.parse(document.body))
+        .filter((tab) => tab.roomId === input.roomId && tab.type === input.type)
+      const held = tabs.find(isChannelTab)
+      if (held !== undefined) {
+        const legacy = tabs.filter((tab) => !isChannelTab(tab))
+        if (legacy.length > 0) {
+          await documents.commit({
+            retires: legacy.flatMap((tab) => [
+              { kind: "tab" as const, id: tab.id },
+              { kind: "unread" as const, id: unreadDocumentId(input.roomId, tab.id) },
+            ]),
+          })
+        }
+        return held
+      }
+      const [legacy, ...obsolete] = tabs
+      if (legacy !== undefined) {
+        // A duck-owned tab made before the channel owned this tab type becomes the channel's own (§6).
+        const { duckId: _owner, ...rest } = legacy
+        const adopted = TabSchema.parse(rest)
+        await documents.commit({
+          documents: [{ kind: "tab", id: adopted.id, body: adopted }],
+          ...(obsolete.length === 0
+            ? {}
+            : {
+                retires: obsolete.flatMap((tab) => [
+                  { kind: "tab" as const, id: tab.id },
+                  { kind: "unread" as const, id: unreadDocumentId(input.roomId, tab.id) },
+                ]),
+              }),
+        })
+        return adopted
+      }
+      return this.createTab(input)
     },
 
     tabs: tabsOf,
