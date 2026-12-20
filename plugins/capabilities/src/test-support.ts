@@ -268,6 +268,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     async commit(unit: CommitUnit) {
       commits.push(unit)
       for (const document of unit.documents ?? []) write(document)
+      for (const retire of unit.retires ?? []) documents.delete(documentKey(retire.kind, retire.id))
     },
     async signal() {},
     async reset() {},
