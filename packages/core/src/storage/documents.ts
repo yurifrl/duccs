@@ -4,6 +4,7 @@ import {
   DocumentEnvelopeSchema,
   type DocumentKind,
   DocumentKindSchema,
+  DocumentRetireSchema,
   type DocumentWrite,
   DocumentWriteSchema,
   type Engine,
@@ -113,8 +114,14 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
       documentBodySchema(parsed.kind).parse(parsed.body)
       return parsed
     })
+    const retires = (unit.retires ?? []).map((retire) => DocumentRetireSchema.parse(retire))
     try {
-      await engine.commit({ ...unit, conversation: unit.conversation ?? CORE_CONVERSATION })
+      await engine.commit({
+        ...unit,
+        documents: writes,
+        ...(retires.length === 0 ? {} : { retires }),
+        conversation: unit.conversation ?? CORE_CONVERSATION,
+      })
     } catch (error) {
       // The commit rolled back, so the engine's live view may still answer with
       // the body it held before; nothing reads those documents until a commit of
