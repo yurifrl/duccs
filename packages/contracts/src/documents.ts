@@ -135,6 +135,16 @@ export const DocumentWriteSchema = z.strictObject({
 })
 export type DocumentWrite = z.infer<typeof DocumentWriteSchema>
 
+/**
+ * One document a commit retires (§12): reads and listings stop returning it,
+ * as though it had never been written. The engine keeps the tombstone.
+ */
+export const DocumentRetireSchema = z.strictObject({
+  kind: DocumentKindSchema,
+  id: z.string().min(1),
+})
+export type DocumentRetire = z.infer<typeof DocumentRetireSchema>
+
 /** The schema version row, so a build refuses a database it cannot read (§12). */
 export const SchemaVersionRowSchema = z.object({
   version: z.number().int().nonnegative(),

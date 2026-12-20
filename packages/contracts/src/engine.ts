@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import type { DocumentKind, DocumentWrite } from "./documents"
+import type { DocumentKind, DocumentRetire, DocumentWrite } from "./documents"
 import type { ModelRef } from "./duck"
 import { type MessagePart, MessagePartSchema } from "./message"
 import type { CrashPolicy, ToolSpec, WaitKey } from "./tools"
@@ -229,6 +229,7 @@ export interface CommitUnit {
   conversation: ConversationId
   entry?: EngineEntry
   documents?: DocumentWrite[]
+  retires?: DocumentRetire[]
   admitted?: AdmittedSubmission
 }
 
