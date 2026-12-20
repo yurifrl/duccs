@@ -30,7 +30,7 @@ import { createCore } from "./core"
 import { SILENT_REPLY } from "./ducks/prompt"
 import { conversationFor } from "./ducks/resolve"
 import { createLogger, type Logger } from "./log"
-import { segmentDocumentId } from "./rooms/log"
+import { segmentDocumentId, unreadDocumentId } from "./rooms/log"
 import { openDocumentStore } from "./storage/documents"
 import { StorageLockError } from "./storage/lock"
 import { resolvePaths } from "./storage/paths"
@@ -659,6 +659,66 @@ describe("core", () => {
     expect((await core.rooms.tabs(early.id))[0]?.title).toBe("files")
   })
 
+  test("a duck-owned files tab from before the channel owned it becomes the channel's own", async () => {
+    const core = await coreFor(project(), { bundled: true })
+    const room = await core.rooms.create({ name: "legacy" })
+    await core.documents.write([
+      {
+        kind: "tab",
+        id: "tab_legacy",
+        body: {
+          id: "tab_legacy",
+          roomId: room.id,
+          duckId: "watcher",
+          type: FILES_TAB_TYPE,
+          title: "files",
+        },
+      },
+    ])
+    await core.load()
+
+    const tabs = await core.rooms.tabs(room.id)
+    expect(tabs.map((tab) => [tab.id, tab.type, tab.duckId, tab.title])).toEqual([
+      ["tab_legacy", FILES_TAB_TYPE, undefined, "files"],
+    ])
+  })
+
+  test("a legacy duck-owned files tab beside the channel's is retired with its unread mark", async () => {
+    const core = await coreFor(project(), { bundled: true })
+    const room = await core.rooms.create({ name: "both" })
+    await core.documents.write([
+      {
+        kind: "tab",
+        id: "tab_legacy",
+        body: {
+          id: "tab_legacy",
+          roomId: room.id,
+          duckId: "watcher",
+          type: FILES_TAB_TYPE,
+          title: "files",
+        },
+      },
+      {
+        kind: "tab",
+        id: "tab_channel",
+        body: { id: "tab_channel", roomId: room.id, type: FILES_TAB_TYPE, title: "files" },
+      },
+      {
+        kind: "unread",
+        id: unreadDocumentId(room.id, "tab_legacy"),
+        body: { roomId: room.id, tabId: "tab_legacy", at: 10 },
+      },
+    ])
+    await core.load()
+
+    const tabs = await core.rooms.tabs(room.id)
+    expect(tabs.map((tab) => [tab.id, tab.duckId])).toEqual([["tab_channel", undefined]])
+    expect(await core.documents.read("tab", "tab_legacy")).toBeUndefined()
+    expect(await core.documents.read("unread", unreadDocumentId(room.id, "tab_legacy"))).toBeUndefined()
+    await core.load()
+    expect((await core.rooms.tabs(room.id)).map((tab) => tab.id)).toEqual(["tab_channel"])
+  })
+
   test("the marketplace is every source as one list, and the shipped ducks are installed once", async () => {
     const folder = project()
     const core = await coreFor(folder, { bundled: true })
@@ -885,6 +945,33 @@ describe("core", () => {
     )
     const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
     expect(authors).toEqual(["you", "loop"])
+  })
+
+  test("a room still answers when one of its ducks is a stored spec this build dropped", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+
+    const cpp = await core.registry.save(duckSpec({ id: "cpp", name: "C++ Duck Tutor" }))
+    engine.stored.set("duck-spec\u0000watcher", {
+      kind: "duck-spec",
+      id: "watcher",
+      version: 1,
+      body: { ...duckSpec({ id: "watcher", name: "Watcher" }), origin: "system" },
+    })
+    const room = await core.rooms.create({ name: "c++", duckIds: ["watcher", cpp.spec.id] })
+    engine.say(conversationFor(room.id, "cpp"), "Look at your loop bound.")
+    const message = await core.roomLog.append({
+      roomId: room.id,
+      author: "you",
+      parts: [{ type: "text", text: "why does this loop twice?" }],
+      unreadTabs: [],
+    })
+
+    await core.wake({ kind: "message", id: "wake_stale", roomId: room.id, message })
+
+    const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
+    expect(authors).toEqual(["you", "cpp"])
   })
 
   test("the ducks a message wakes answer at the same time, as many as the room runs at once", async () => {

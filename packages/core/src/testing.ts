@@ -254,6 +254,9 @@ export function scriptedEngine(): ScriptedEngine {
         versions.set(key, version)
         stored.set(key, { kind: write.kind, id: write.id, version, body: write.body })
       }
+      for (const retire of unit.retires ?? []) {
+        stored.delete(`${retire.kind}\u0000${retire.id}`)
+      }
       if (unit.entry !== undefined) {
         append(unit.conversation, {
           kind: unit.entry.kind,
