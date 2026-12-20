@@ -57,6 +57,30 @@ describe("duck registry", () => {
 
     await expect(ducks.rollback("quack", 9)).rejects.toThrow("no version 9")
   })
+
+  test("a stored spec the current schema no longer accepts is passed over", async () => {
+    const engine = scriptedEngine()
+    const ducks = openDuckRegistry({ documents: openDocumentStore({ engine }) })
+    await ducks.save(spec({ id: "cpp", name: "C++ Duck Tutor" }))
+    // A spec the old system-duck kind wrote before this build dropped that kind.
+    const stale = { ...spec({ id: "watcher", name: "Watcher" }), origin: "system" }
+    engine.stored.set("duck-spec\u0000watcher", {
+      kind: "duck-spec",
+      id: "watcher",
+      version: 1,
+      body: stale,
+    })
+    engine.stored.set("duck-spec\u0000watcher@1", {
+      kind: "duck-spec",
+      id: "watcher@1",
+      version: 1,
+      body: stale,
+    })
+
+    expect((await ducks.list()).map((duck) => duck.id)).toEqual(["cpp"])
+    expect(await ducks.get("watcher")).toBeUndefined()
+    expect(await ducks.version("watcher", 1)).toBeUndefined()
+  })
 })
 
 describe("prompt assembly", () => {

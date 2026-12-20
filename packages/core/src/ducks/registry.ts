@@ -16,6 +16,15 @@ export function versionDocumentId(duckId: string, version: number): string {
   return `${duckId}@${version}`
 }
 
+/**
+ * A stored spec read back under the schema this build knows. A spec a newer or
+ * older shape wrote (a duck kind this build no longer has) is not a duck here.
+ */
+function specFrom(body: unknown): DuckSpec | undefined {
+  const parsed = DuckSpecSchema.safeParse(body)
+  return parsed.success ? parsed.data : undefined
+}
+
 export interface VersionedDuck {
   spec: DuckSpec
   version: number
@@ -53,7 +62,7 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
 
   async function readVersion(duckId: string, version: number): Promise<DuckSpec | undefined> {
     const document = await documents.read(SPEC_KIND, versionDocumentId(duckId, version))
-    return document === undefined ? undefined : DuckSpecSchema.parse(document.body)
+    return document === undefined ? undefined : specFrom(document.body)
   }
 
   async function save(spec: DuckSpec): Promise<VersionedDuck> {
@@ -72,14 +81,17 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
 
     async get(duckId) {
       const document = await documents.read(SPEC_KIND, duckId)
-      return document === undefined ? undefined : DuckSpecSchema.parse(document.body)
+      return document === undefined ? undefined : specFrom(document.body)
     },
 
     async list() {
       const stored = await documents.list(SPEC_KIND)
       return stored
         .filter((document) => !document.id.includes("@"))
-        .map((document) => DuckSpecSchema.parse(document.body))
+        .flatMap((document) => {
+          const spec = specFrom(document.body)
+          return spec === undefined ? [] : [spec]
+        })
     },
 
     version: readVersion,
