@@ -1,9 +1,8 @@
-import { Fragment } from "react"
-import { Text, View } from "tamagui"
+import { Fragment, type ReactNode, type ComponentProps } from "react"
+import { View } from "tamagui"
 
 import { palette } from "../theme"
-import { Avatar, type Tint } from "./Avatar"
-import { pressable } from "./pressable"
+import type { Tint } from "./Avatar"
 
 /**
  * One tab the strip draws: the chat, always first, and every tab the room's own
@@ -25,8 +24,55 @@ export type TabStatus = {
   version?: number
   /** New output since the tab was last opened. */
   dot?: boolean
-  /** The duck that owns the tab, drawn as a bubble beside the label. */
+  /** The duck that owns the tab, named by the tab’s tooltip. */
   owner?: { name: string; tint: Tint; about: string }
+}
+
+/** Every channel view uses this button, including the page directory with its hover menu. */
+export function TabButton({
+  label,
+  selected,
+  status,
+  ...button
+}: {
+  label: string
+  selected: boolean
+  status?: TabStatus
+} & ComponentProps<"button">) {
+  const owner = status?.owner
+  return (
+    <button
+      type="button"
+      className="room-tab"
+      aria-pressed={selected}
+      title={owner ? [owner.name, owner.about].filter(Boolean).join(" · ") : undefined}
+      {...button}
+    >
+      {owner && (
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4M5.5 8.5h5M5.5 11h4" />
+        </svg>
+      )}
+      {label}
+      {status?.count !== undefined && (
+        <>
+          {" "}
+          <span>{status.count}</span>
+        </>
+      )}
+      {status?.version !== undefined && <small>v{status.version}</small>}
+      {status?.dot && <i aria-label="new output — open to clear the dot" />}
+    </button>
+  )
 }
 
 /** The tab strip under the room name; the border is the strip's, not the tab's. */
@@ -36,7 +82,9 @@ export function TabStrip({
   onTab,
   status,
   onClearDot,
+  afterChannelTabs,
 }: {
+  afterChannelTabs?: ReactNode
   tabs: readonly RoomTab[]
   tab: string
   onTab: (next: string) => void
@@ -50,107 +98,35 @@ export function TabStrip({
       aria-label="room views"
       flexDirection="row"
       alignItems="center"
-      gap={22}
-      marginTop={20}
-      borderBottomWidth={1}
-      borderColor={palette.line}
-      maxWidth={940}
-      width="100%"
+      gap={2}
+      flexWrap="wrap"
+      flex={1}
+      minWidth={0}
     >
-      {tabs.map((item, index) => {
+      {tabs.flatMap((item, index) => {
         const on = item.id === tab
         const state = status?.[item.id]
         // The rule stands before the first duck's tab, when the channel's own tabs come before it.
         const parts = item.ducks === true && index > 0 && tabs[index - 1]?.ducks !== true
-        return (
+        const button = (
           <Fragment key={item.id}>
-          {parts ? (
-            <View
-              aria-hidden
-              width={1}
-              height={14}
-              marginHorizontal={-8}
-              marginBottom={8}
-              backgroundColor={palette.line2}
-            />
-          ) : null}
-          <View
-            {...pressable(() => {
-              onTab(item.id)
-              if (state?.dot === true) onClearDot(item.id)
-            }, `${item.label} tab`, on)}
-            position="relative"
-            flexDirection="row"
-            alignItems="center"
-            gap={8}
-            paddingTop={2}
-            paddingBottom={10}
-            paddingLeft={2}
-            paddingRight={state?.owner === undefined ? 2 : 10}
-          >
-            <Text
-              fontFamily="mono"
-              fontSize={10.5}
-              lineHeight="10.5px"
-              fontWeight="600"
-              letterSpacing={1.37}
-              textTransform="uppercase"
-              color={{ default: on ? palette.ink : palette.faint, hover: palette.muted }}
-            >
-              {item.label}
-            </Text>
-            {state?.dot ? (
-              <View
-                width={6}
-                height={6}
-                borderRadius={3}
-                backgroundColor={palette.accent}
-                boxShadow={`0 0 0 2px ${palette.paper}`}
-                aria-label="new output — open to clear the dot"
-              />
+            {parts ? (
+              <View aria-hidden width={1} height={14} marginHorizontal={6} backgroundColor={palette.line2} />
             ) : null}
-            {state?.count === undefined ? null : (
-              <Text
-                fontFamily="mono"
-                fontSize={9}
-                lineHeight="9px"
-                fontWeight="500"
-                color={palette.faint}
-                backgroundColor={palette.card}
-                borderRadius={4}
-                paddingVertical={2}
-                paddingHorizontal={5}
-              >
-                {state.count}
-              </Text>
-            )}
-            {state?.version === undefined ? null : (
-              <Text
-                marginLeft={-2}
-                fontFamily="mono"
-                fontSize={8.5}
-                lineHeight="8.5px"
-                fontWeight="600"
-                letterSpacing={0.17}
-                color={palette.accentDark}
-                backgroundColor={palette.accentSoft}
-                borderWidth={1}
-                borderColor={palette.accentLine}
-                borderRadius={4}
-                paddingVertical={2}
-                paddingHorizontal={4}
-              >
-                v{state.version}
-              </Text>
-            )}
-            {state?.owner === undefined ? null : (
-              <View position="absolute" top={-7} right={-7} aria-label={state.owner.about}>
-                <Avatar name={state.owner.name} tint={state.owner.tint} size="bub" />
-              </View>
-            )}
-          </View>
+            <TabButton
+              label={item.label}
+              selected={on}
+              status={state}
+              aria-label={`${item.label} tab`}
+              onClick={() => {
+                onTab(item.id)
+                if (state?.dot) onClearDot(item.id)
+              }}
+            />
           </Fragment>
         )
+        const lastChannel = !item.ducks && (index === tabs.length - 1 || tabs[index + 1]?.ducks)
+        return lastChannel ? [button, afterChannelTabs] : [button]
       })}
     </View>
   )

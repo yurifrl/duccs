@@ -1,30 +1,55 @@
 import { WIRE_LAUNCH_PREFIX } from "@duck/contracts"
+import { StorageLockError } from "@duck/core"
+import { localOptions, openWindow, WORKER } from "./runtime"
 
-import { start } from "./compose"
-import { resolveConfigDir, resolveDataDir } from "./data-dir"
+/** A short-lived child owns the data independently of the first window or terminal. */
+async function serve() {
+  const { openApplication } = await import("./compose")
+  let timer: ReturnType<typeof setTimeout>
+  let stopping = false
+  const app = await openApplication(localOptions(), "session", () => check(300))
 
-/**
- * The command the app is started with (§1): `bun run dev`. It starts the core on
- * the one data folder `resolveDataDir` names and prints the one line that says
- * where the app is. Everything else the app does happens behind that line.
- */
+  async function stop() {
+    if (stopping) return
+    stopping = true
+    clearTimeout(timer)
+    await app.stop()
+    process.exit(0)
+  }
 
-const running = await start({ dataDir: resolveDataDir(), configDir: resolveConfigDir() })
-const report = running.core.plugins.report()
-
-process.stdout.write(`${WIRE_LAUNCH_PREFIX}${running.url}\n`)
-process.stdout.write(`plugins: ${report.plugins.map((plugin) => plugin.id).join(", ") || "none"}\n`)
-for (const failure of report.failures) {
-  process.stderr.write(
-    `plugin refused: ${failure.pluginId ?? failure.dir} (${failure.stage}): ${failure.reason}\n`,
-  )
+  function check(delay: number) {
+    clearTimeout(timer)
+    timer = setTimeout(async () => {
+      if (app.connections() || stopping) return
+      await app.core.idle()
+      if (!app.connections()) await stop()
+    }, delay)
+  }
+  // A launcher may have died before opening its first pipe.
+  check(15000)
+  process.on("SIGINT", stop)
+  process.on("SIGTERM", stop)
 }
-if (!running.host.built) {
-  process.stdout.write("the web app is not built: run `bun run build:web` for the browser app\n")
+
+async function launchWindow() {
+  const { launch, socket } = await openWindow()
+  process.stdout.write(`${WIRE_LAUNCH_PREFIX}${launch.url}\n`)
+  process.stdout.write(`plugins: ${launch.plugins.join(", ") || "none"}\n`)
+  for (const failure of launch.failures) process.stderr.write(`plugin refused: ${failure}\n`)
+  if (!launch.built)
+    process.stdout.write("the web app is not built: run `bun run build:web` for the browser app\n")
+  const close = () => socket.destroy()
+  process.on("SIGINT", close)
+  process.on("SIGTERM", close)
 }
 
-const stop = (): void => {
-  void running.stop().finally(() => process.exit(0))
+try {
+  if (process.argv.includes(WORKER)) await serve()
+  else await launchWindow()
+} catch (error) {
+  if (error instanceof StorageLockError) process.exitCode = 75
+  else {
+    console.error(error instanceof Error ? error.message : "DUCC could not start")
+    process.exitCode = 1
+  }
 }
-process.on("SIGINT", stop)
-process.on("SIGTERM", stop)

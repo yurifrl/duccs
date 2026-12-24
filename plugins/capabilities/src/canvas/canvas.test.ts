@@ -316,7 +316,7 @@ describe("the capability", () => {
 
   test("keeps the rules when no renderer answers, instead of shipping no section", () => {
     const text = canvasPrompt({ renderer: "json-render" }, registryOf([]))
-    expect(text).toContain("You own one canvas tab")
+    expect(text).toContain("Identical titles create separate pages")
     expect(text).toContain("no renderer registered yet")
   })
 })

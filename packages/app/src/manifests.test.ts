@@ -79,7 +79,7 @@ function packageRootOf(file: string): string {
   return dir
 }
 
-const SPECIFIERS = [/from\s+["']([^"']+)["']/g, /^\s*import\s+["']([^"']+)["']/gm]
+const SPECIFIERS = [/(?<![.\w])import\(\s*["']([^"']+)["']/g, /from\s+["']([^"']+)["']/g, /^\s*import\s+["']([^"']+)["']/gm]
 
 /** Every module a file names, as it is written there. */
 function specifiersIn(file: string): string[] {
@@ -96,6 +96,25 @@ function specifiersIn(file: string): string[] {
  * since neither ships.
  */
 describe("the dependencies a package declares (F25)", () => {
+  test("client adapters cannot reach domain stores and the core cannot import adapters", () => {
+    const forbidden: Record<string, RegExp> = {
+      "packages/core": /^@(?:modelcontextprotocol\/|duck\/(?!contracts(?:\/|$)))/,
+      "packages/client": /^@duck\/(?!contracts(?:\/|$))/,
+    }
+    const crossings = workspacePackages().flatMap((dir) => {
+      const path = relative(repoRoot(), dir)
+      const denied = path.startsWith("apps/")
+        ? /^@duck\/(?:core|engine-|plugin-|app(?!\/runtime$))/
+        : forbidden[path]
+      if (!denied) return []
+      return sourcesOf(dir).flatMap(({ file, development }) =>
+        development ? [] : specifiersIn(file).filter((spec) => denied.test(spec))
+          .map((spec) => `${relative(repoRoot(), file)} imports ${spec}`),
+      )
+    })
+    expect(crossings).toEqual([])
+  })
+
   test("every module a package imports is one it declares", () => {
     const undeclared = workspacePackages().flatMap((dir) => {
       const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))

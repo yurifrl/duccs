@@ -13,7 +13,6 @@ import {
 } from "@duck/contracts"
 
 import { inspectEntry } from "./inspect"
-import { linkIdentity } from "./link"
 import { createRecords } from "./records"
 
 /**
@@ -51,11 +50,10 @@ export async function installEntry(
   link?: string,
 ): Promise<Installed> {
   const records = createRecords(host.state)
-  const key = link === undefined ? entry.id : linkIdentity(dir, entry.kind).id
+  const { id, inspection } = inspectEntry(entry, dir, commit, {}, link === undefined ? entry.id : undefined)
+  const key = link === undefined ? entry.id : id
   const previous = await records.get(key)
   let duckId: string | undefined
-
-  const { inspection } = inspectEntry(entry, dir, commit, {}, link === undefined ? entry.id : undefined)
 
   switch (inspection.kind) {
     case "skill": {
@@ -77,7 +75,7 @@ export async function installEntry(
       break
     }
     case "plugin": {
-      const target = join(host.paths.plugins, inspection.name)
+      const target = join(host.paths.plugins, id)
       replaceFolder(dir, target)
       const report = await host.plugins.load(target)
       if (!report.ok) {
@@ -92,7 +90,7 @@ export async function installEntry(
         commit,
         installedAt: Date.now(),
         ...(link === undefined ? {} : { link }),
-        plugin: inspection.name,
+        plugin: id,
       })
       break
     }

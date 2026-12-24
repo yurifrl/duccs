@@ -1,3 +1,5 @@
+import { z } from "zod"
+import { titleOf } from "./work"
 import {
   MessagePartSchema,
   PAGE_ENTRY,
@@ -8,12 +10,8 @@ import {
   type ToolContext,
 } from "@duck/contracts"
 
-/**
- * One surface write, shared by every capability that draws one (§6): a page, the
- * site a duck frames and the markdown tab each own one surface per duck, created
- * the first time and written to after.
- */
 export interface SurfaceDraft {
+  surfaceId?: string
   renderer: SurfaceRenderer
   placement: SurfacePlacement
   title: string
@@ -32,10 +30,7 @@ export interface SurfaceRef {
 }
 
 /**
- * Writes a duck's surface and returns the version it wrote (§6): the duck's own
- * surface of that renderer when it already has one, a new surface when it does
- * not. A page's folder is published beside the version, so the frame served at
- * `SURFACE_PAGE_PATH` can open it.
+ * Only inline previews reuse an implicit target.
  */
 export async function writeSurface(
   ctx: ToolContext,
@@ -45,11 +40,7 @@ export async function writeSurface(
     throw new Error(`a published folder needs a ${PAGE_ENTRY} at its root.`)
   }
 
-  const current = await findSurface(ctx, {
-    renderer: draft.renderer,
-    placement: draft.placement,
-    framed: draft.frame !== undefined,
-  })
+  const current = await targetOf(ctx, draft)
   const written =
     current === undefined
       ? await ctx.services.surfaces.create({
@@ -61,7 +52,7 @@ export async function writeSurface(
           source: draft.source,
           ...(draft.frame === undefined ? {} : { frame: draft.frame }),
         })
-      : await ctx.services.surfaces.write(current, { source: draft.source, title: draft.title })
+      : await ctx.services.surfaces.write(current, { source: draft.source, ...(draft.placement === "inline" ? { title: draft.title } : {}) })
 
   if (draft.files !== undefined) {
     ctx.services.pages.publish(written.surface.id, written.surface.version, draft.files)
@@ -69,31 +60,24 @@ export async function writeSurface(
   return { surfaceId: written.surface.id, version: written.surface.version }
 }
 
-/** The facts a surface write looks for: whose surface, drawing what, and placed where (§6). */
-export interface SurfaceWant {
-  renderer: SurfaceRenderer
-  placement: SurfacePlacement
-  /** A site frames an address and a page serves bytes; a surface never changes kind (§6). */
-  framed: boolean
-}
-
-/**
- * The surface a write continues: the duck's own, in this room, drawing this
- * renderer at this placement, and of the same kind.
- */
-export async function findSurface(
-  ctx: ToolContext,
-  want: SurfaceWant,
-): Promise<string | undefined> {
-  const surfaces = await ctx.services.surfaces.list(ctx.roomId)
+async function targetOf(ctx: ToolContext, want: SurfaceDraft): Promise<string | undefined> {
+  if (want.placement === "tab" && !want.surfaceId) {
+    if (!want.title.trim()) throw new Error("Give the new page a title.")
+    return undefined
+  }
+  const surfaces = want.surfaceId
+    ? [await ctx.services.surfaces.read(want.surfaceId)]
+    : await ctx.services.surfaces.list(ctx.roomId)
   const same = surfaces.find((stored) => {
     return (
-      (stored.surface.frame !== undefined) === want.framed &&
+      stored?.surface.roomId === ctx.roomId &&
+      (stored.surface.frame !== undefined) === (want.frame !== undefined) &&
       stored.surface.ownerDuckId === ctx.duckId &&
       stored.surface.renderer === want.renderer &&
       stored.surface.placement === want.placement
     )
   })
+  if (want.surfaceId && !same) throw new Error("No matching page owned by this duck in this chat.")
   return same?.surface.id
 }
 
@@ -102,5 +86,29 @@ export function surfacePart(ref: SurfaceRef): MessagePart {
   return MessagePartSchema.parse({
     type: "data-surface",
     data: { surfaceId: ref.surfaceId, version: ref.version },
+  })
+}
+
+/** Publishing text and publishing a folder share the same page identity rules. */
+export const publicationFields = {
+  placement: z.enum(["inline", "tab"]).optional(),
+  title: z.string().trim().min(1).optional().describe("Required for a new tab page"),
+  surfaceId: z.string().min(1).optional().describe("Existing page to update in this chat"),
+}
+
+export function publishFiles(
+  ctx: ToolContext,
+  files: Readonly<Record<string, string>>,
+  { surfaceId, placement = surfaceId ? "tab" : "inline", title }: {
+    [K in keyof typeof publicationFields]?: z.infer<(typeof publicationFields)[K]>
+  },
+) {
+  return writeSurface(ctx, {
+    renderer: "html",
+    placement,
+    ...(surfaceId ? { surfaceId } : {}),
+    title: title ?? (placement === "tab" ? "" : titleOf(files)),
+    source: files,
+    files,
   })
 }

@@ -22,3 +22,9 @@ export function namesAPath(typed: string): boolean {
   const value = typed.trim()
   return value.startsWith("/") || value.startsWith("~/")
 }
+
+/** Keep the parent folder when a filename needs context in a compact label. */
+export function tailOfPath(path: string): string {
+  const parts = path.split("/").filter((part) => part.length > 0)
+  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`
+}

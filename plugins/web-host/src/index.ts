@@ -14,6 +14,7 @@ export default function register(): PluginRegistrations {
 
 export {
   createWebHost,
+  createPageStore,
   type HostConnection,
   type HostLog,
   type HostMount,

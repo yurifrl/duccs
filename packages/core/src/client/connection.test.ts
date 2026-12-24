@@ -17,9 +17,10 @@ afterEach(() => {
   hubs = []
 })
 
-function hubWith(snapshot: DocumentEnvelope[] = []): ClientHub {
+function hubWith(snapshot: DocumentEnvelope[] = [], mcpToken?: string): ClientHub {
   const hub = createClientHub({
     token: TOKEN,
+    mcpToken,
     log: quietLogger(),
     snapshot: async (roomId) => ({
       documents:
@@ -41,6 +42,27 @@ function authFrame(token = TOKEN): string {
 }
 
 describe("client connection", () => {
+  test("an MCP credential cannot open a UI session or receive the document stream", async () => {
+    const hub = hubWith([], "limited")
+    const denied = testSocket()
+    hub.attach(denied).receive(authFrame("limited"))
+    await waitFor(() => denied.closes.length === 1, "the denied handshake")
+    expect(denied.frames).toEqual([])
+
+    const socket = testSocket()
+    const link = hub.attach(socket)
+    link.receive(JSON.stringify({ v: 1, type: "auth", id: "auth", payload: { token: "limited", surface: "mcp" } }))
+    await waitFor(() => link.authed, "the restricted handshake")
+    hub.publish([{ kind: "settings", id: "settings", version: 1, body: {} }])
+    hub.turn({ roomId: "r", duckId: "d", turnId: "t", state: "started" })
+    link.receive(JSON.stringify({ v: 1, type: "settings.get", id: "test", payload: {} }))
+    await waitFor(() => socket.frames.some((frame) => frame.type === "reply" && "id" in frame && frame.id === "test"), "the refusal")
+    expect(socket.frames).toMatchObject([
+      { type: "reply", id: "auth", ok: true },
+      { type: "reply", id: "test", ok: false, error: { code: "refused" } },
+    ])
+  })
+
   test("a wrong token is refused and nothing is sent", async () => {
     const socket = testSocket()
     hubWith().attach(socket).receive(authFrame("not-the-token"))
@@ -83,7 +105,7 @@ describe("client connection", () => {
 
   test("a command with an id is answered with its handler's value", async () => {
     const commands = createCommandTable()
-    commands.on("room.open", async (payload) => ({ opened: payload.roomId }))
+    commands.on("room.open", async () => null)
     const hub = createClientHub({
       token: TOKEN,
       log: quietLogger(),
@@ -113,7 +135,7 @@ describe("client connection", () => {
       type: "reply",
       id: "req-1",
       ok: true,
-      payload: { opened: "room-1" },
+      payload: null,
     })
   })
 
@@ -122,7 +144,7 @@ describe("client connection", () => {
     const picked = Promise.withResolvers<{ paths: string[] }>()
     const commands = createCommandTable()
     commands.on("files.pick", () => picked.promise)
-    commands.on("watch.get", async () => ({ roomId: "room-1", paths: ["/work/a.md"] }))
+    commands.on("watch.get", async () => ({ roomId: "room-1", entries: [] }))
     const hub = createClientHub({
       token: TOKEN,
       log: quietLogger(),
@@ -156,7 +178,7 @@ describe("client connection", () => {
       type: "reply",
       id: "get",
       ok: true,
-      payload: { roomId: "room-1", paths: ["/work/a.md"] },
+      payload: { roomId: "room-1", entries: [] },
     })
 
     picked.resolve({ paths: ["/work/b.md"] })

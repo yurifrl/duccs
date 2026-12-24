@@ -3,10 +3,11 @@ import { join } from "node:path"
 import type { CoreServices, PluginRegistrations } from "@duck/contracts"
 import { definitionFolders } from "@duck/contracts/settings-file"
 
+import { registerMarketCommands } from "./commands"
 import { readShippedCatalog } from "./catalog"
 import { createFolderSource } from "./definitions/folder-source"
 import type { InstallHost } from "./install"
-import { createPreinstallTask } from "./preinstall"
+import { preinstall } from "./preinstall"
 import { createCatalogSource } from "./source"
 
 /** The definition files this build ships: the ducks the app starts with (§9). */
@@ -27,7 +28,7 @@ const SHIPPED_DEFINITIONS = join(import.meta.dir, "..", "definitions")
  * What an install needs is a seam the core fills; a host that fills none gets a refusal naming
  * what is missing rather than a document written behind its back.
  */
-export default function register(services: CoreServices): PluginRegistrations {
+export default async function register(services: CoreServices): Promise<PluginRegistrations> {
   const host: InstallHost = {
     paths: services.paths,
     state: services.state,
@@ -48,9 +49,9 @@ export default function register(services: CoreServices): PluginRegistrations {
     entries: readShippedCatalog(),
     marketDir: services.paths.market,
   })
-  return {
-    // A person's own file wins over a shipped one of the same id.
-    marketSources: [folders, shipped, catalog],
-    tasks: [createPreinstallTask([folders, shipped])],
-  }
+  // Starter ducks must be ready before the first command, even in a one-shot runtime.
+  const definitions = [folders, shipped]
+  await preinstall(definitions, services)
+  registerMarketCommands(services.commands, catalog, host)
+  return { marketSources: [...definitions, catalog] }
 }

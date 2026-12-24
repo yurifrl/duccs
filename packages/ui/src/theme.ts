@@ -2,19 +2,24 @@ import { createFont, createTamagui, createTokens } from "tamagui"
 
 /** The dark palette: dark greys with one blue-violet accent. Its keys are the palette's keys. */
 const dark = {
-  paper: "#313338",
-  paper2: "#2b2d31",
-  card: "#383a40",
-  ink: "#f2f3f5",
-  slate: "#dbdee1",
-  muted: "#b5bac1",
-  faint: "#949ba4",
-  line: "#3f4147",
-  line2: "#4e5058",
-  accent: "#5865f2",
-  accentDark: "#c9cdfb",
-  accentSoft: "rgba(88,101,242,0.3)",
-  duck: "#57d28f",
+  searchFill: "#ffffff10",
+  headerTint: "#301d40",
+  sidebarTint: "#2d2336",
+  shell: "#19141f",
+  editor: "#19191d",
+  paper: "#222226",
+  paper2: "#1e1e22",
+  card: "#29292f",
+  ink: "#eeeef0",
+  slate: "#d3d2d9",
+  muted: "#b5b3c1",
+  faint: "#a09ea9",
+  line: "#35353b",
+  line2: "#484850",
+  accent: "#7154ba",
+  accentDark: "#bdabff",
+  accentSoft: "#393046",
+  duck: "#a2e1c9",
   duckSoft: "rgba(87,210,143,0.16)",
   syn: "#f0b232",
   synSoft: "rgba(240,178,50,0.16)",
@@ -64,9 +69,9 @@ const dark = {
   dotOn: "#23a559",
   dotOff: "#80848e",
   railHoverFg: "#f2f3f5",
-  sendOff: "#404249",
+  sendOff: "#413950",
   sendOn: "#ffffff",
-  sendOffFg: "#949ba4",
+  sendOffFg: "#bdabff",
   hoverRow: "rgba(78,80,88,0.3)",
 } as const
 
@@ -74,6 +79,11 @@ export type PaletteKey = keyof typeof dark
 
 /** The light palette: the same roles on white. */
 const light: Record<PaletteKey, string> = {
+  searchFill: "#ffffff99",
+  headerTint: "#f3eafa",
+  sidebarTint: "#f2ecfa",
+  shell: "#f0ecf5",
+  editor: "#ffffff",
   paper: "#ffffff",
   paper2: "#f2f3f5",
   card: "#ebedef",
@@ -209,9 +219,9 @@ export function currentMode(): Mode {
 }
 
 export const FAMILY = {
-  sans: '"gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif',
+  sans: 'system-ui, -apple-system, "Segoe UI", "Noto Sans", "DejaVu Sans", Arial, sans-serif',
   serif: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif',
-  mono: '"SF Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Menlo, monospace',
+  mono: '"Liberation Mono", monospace',
 } as const
 
 function scale(entries: [number, number][]) {
@@ -356,10 +366,11 @@ export const marks = {
     paddingHorizontal: 4,
   },
   kicker: {
-    fontFamily: FAMILY.mono,
-    fontSize: 9.5,
+    fontFamily: FAMILY.sans,
+    fontSize: 11,
+    lineHeight: "16px",
     fontWeight: "600",
-    letterSpacing: 1.4,
+    letterSpacing: 0.6,
     textTransform: "uppercase" as const,
     color: palette.faint,
   },
@@ -384,7 +395,11 @@ export const media = {
  * size its own screen gives it everywhere else. It has to win over that size, hence `!important`.
  * The line stays short enough that a one-line box keeps the height its screen gave it.
  */
-export const fieldCss = `@media (max-width:${media.phone.maxWidth}px){textarea,input{font-size:16px !important;line-height:18px !important}}`
+export const fieldCss = `
+  :root { --duck-font-sans: ${FAMILY.sans}; --duck-font-mono: ${FAMILY.mono}; }
+  :where(button,input,select,textarea) { font: inherit; font-family: var(--duck-font-sans); }
+  @media (max-width:${media.phone.maxWidth}px){textarea,input{font-size:16px !important;line-height:18px !important}}
+`
 
 /**
  * The space a page keeps clear on its left and right, and its negative: what a page takes back

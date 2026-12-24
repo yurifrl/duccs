@@ -3,7 +3,7 @@ import { SCHEMA_FORM_MAX_DEPTH } from "@duck/contracts"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { Card, KICKER, Toggle } from "./page-parts"
+import { Card, KICKER, Toggle, NOTE, FIELD, CHIP, LABEL } from "./page-parts"
 import { pressable } from "./pressable"
 
 /**
@@ -83,51 +83,7 @@ export function SchemaForm({
 type Node = Record<string, unknown>
 type Primitive = string | number | boolean
 
-const LABEL = {
-  fontFamily: "mono",
-  fontSize: 8.5,
-  lineHeight: "8.5px",
-  fontWeight: "600",
-  letterSpacing: 0.94,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const NOTE = {
-  fontFamily: "mono",
-  fontSize: 9,
-  lineHeight: "13px",
-  fontWeight: "500",
-  color: palette.faint,
-} as const
-
 const HINT = { ...NOTE, marginTop: 4 } as const
-
-const FIELD = {
-  marginTop: 5,
-  minHeight: 30,
-  paddingVertical: 6,
-  paddingHorizontal: 9,
-  backgroundColor: palette.card,
-  borderWidth: 1,
-  borderColor: palette.line2,
-  borderRadius: 7,
-  color: palette.ink,
-  placeholderTextColor: palette.placeholder,
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "17px",
-  outline: "none",
-} as const
-
-const CHIP = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "9.5px",
-  fontWeight: "600",
-  letterSpacing: 0.57,
-  textTransform: "uppercase",
-} as const
 
 function asNode(value: unknown): Node | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Node) : undefined

@@ -1,12 +1,5 @@
 import type { ReactNode } from "react"
-import type {
-  DuckSpec,
-  Message,
-  MessagePart,
-  MessageRef,
-  SaveTargetInfo,
-  TurnStep,
-} from "@duck/contracts"
+import type { DuckSpec, Message, MessagePart, MessageRef, SaveTargetInfo, TurnStep } from "@duck/contracts"
 import { SYSTEM_AUTHOR, YOU_AUTHOR } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
@@ -17,6 +10,7 @@ import { Markdown } from "../marks"
 import { Avatar, TINT_COLORS, type Tint, tintOf } from "./Avatar"
 import { SaveMenu } from "./SaveMenu"
 import { StepsMenu } from "./StepsMenu"
+import { tailOfPath } from "./short-path"
 import { clock } from "./clock"
 import { pressable } from "./pressable"
 
@@ -106,7 +100,7 @@ export function Mentions({ text, names }: { text: string; names: readonly string
             {run.text}
           </Text>
         ) : (
-          <Text key={index} fontFamily="sans" fontSize={13} lineHeight="20.8px" color={palette.slate}>
+          <Text key={index} fontFamily="sans" fontSize={13} lineHeight="19.5px" color={palette.slate}>
             {run.text}
           </Text>
         ),
@@ -125,6 +119,8 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
         return (
           <View
             key={`${ref.kind}/${ref.id}`}
+            maxWidth="100%"
+            minWidth={0}
             flexDirection="row"
             alignItems="center"
             gap={5}
@@ -136,8 +132,8 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
             backgroundColor={palette.card}
           >
             <Text
-              fontFamily="mono"
-              fontSize={7.5}
+              fontFamily="sans"
+              fontSize={9}
               lineHeight="7.5px"
               fontWeight="600"
               letterSpacing={0.6}
@@ -148,8 +144,11 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
             </Text>
             <Text
               fontFamily="mono"
-              fontSize={10}
-              lineHeight="10px"
+              fontSize={11}
+              lineHeight="14px"
+              flexShrink={1}
+              minWidth={0}
+              numberOfLines={1}
               fontWeight="500"
               color={duck ? palette.syn : palette.slate}
             >
@@ -161,6 +160,15 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
     </View>
   )
 }
+
+const BADGE = {
+  fontFamily: "sans",
+  fontSize: 9,
+  lineHeight: "14px",
+  fontWeight: "600",
+  paddingHorizontal: 4,
+  borderRadius: 3,
+} as const
 
 function Head({
   author,
@@ -175,132 +183,56 @@ function Head({
 }) {
   const tint = author.tint
   return (
-    <View flexDirection="row" alignItems="center" gap={8} minHeight={24} marginBottom={6}>
+    <View flexDirection="row" flexWrap="wrap" alignItems="center" gap={6} minHeight={20} marginBottom={3}>
       {author.kind === "system" ? (
-        <Text
-          fontFamily="mono"
-          fontSize={9.5}
-          lineHeight="9.5px"
-          fontWeight="600"
-          letterSpacing={0.855}
-          textTransform="uppercase"
-          color={palette.faint}
-        >
+        <Text fontFamily="sans" fontSize={12} lineHeight="16px" fontWeight="600" color={palette.faint}>
           system
         </Text>
       ) : (
         <Text
           fontFamily="sans"
-          fontSize={12.5}
-          lineHeight="19.375px"
-          fontWeight="650"
-          letterSpacing={0.125}
+          fontSize={13}
+          lineHeight="19.5px"
+          fontWeight="700"
+          letterSpacing={0}
           color={TINT_COLORS[tint].color}
         >
           {author.name}
         </Text>
       )}
-      {author.role === undefined ? null : (
-        <Text
-          fontFamily="mono"
-          fontSize={9.5}
-          lineHeight="9.5px"
-          fontWeight="500"
-          letterSpacing={0.855}
-          color={palette.faint}
-          paddingLeft={8}
-          borderLeftWidth={1}
-          borderColor={palette.line}
-        >
-          {author.role.toUpperCase()}
+      {author.kind === "duck" && (
+        <Text aria-label={author.role} {...BADGE} color="#ecdcff" backgroundColor="#574279">
+          DUCK
         </Text>
       )}
-      {blind ? (
+      {blind && (
         <Text
-          fontFamily="mono"
-          fontSize={7.5}
-          lineHeight="7.5px"
-          fontWeight="600"
-          letterSpacing={0.75}
-          textTransform="uppercase"
+          {...BADGE}
           color={palette.muted}
-          borderWidth={1}
-          borderColor={palette.line}
-          borderRadius={4}
           backgroundColor={palette.sendOff}
-          paddingVertical={3}
-          paddingHorizontal={5}
           aria-label="never reads the code or the thread; answers one message"
         >
-          blind
+          BLIND
         </Text>
-      ) : null}
-      {editFile === undefined ? null : (
-        <>
-          <Text
-            fontFamily="mono"
-            fontSize={8}
-            lineHeight="8px"
-            fontWeight="600"
-            letterSpacing={0.8}
-            textTransform="uppercase"
-            color={palette.accentDark}
-            borderWidth={1}
-            borderColor={palette.accentLine}
-            borderRadius={4}
-            backgroundColor={palette.accentSoft}
-            paddingVertical={3}
-            paddingHorizontal={5}
-          >
-            edit
-          </Text>
-          <View
-            flexDirection="row"
-            alignItems="center"
-            gap={5}
-            backgroundColor={palette.card}
-            borderWidth={1}
-            borderColor={palette.line}
-            borderRadius={5}
-            paddingVertical={3}
-            paddingHorizontal={6}
-            minWidth={0}
-            flexShrink={1}
-            aria-label={`file ${editFile}`}
-          >
-            <Text fontFamily="mono" fontSize={7.5} lineHeight="7.5px" fontWeight="600" letterSpacing={0.6} textTransform="uppercase" color={palette.faint}>
-              file
-            </Text>
-            <Text
-              fontFamily="mono"
-              fontSize={10}
-              lineHeight="12px"
-              fontWeight="500"
-              color={palette.slate}
-              minWidth={0}
-              whiteSpace="nowrap"
-              overflow="hidden"
-              textOverflow="ellipsis"
-            >
-              {tailOfPath(editFile)}
-            </Text>
-          </View>
-        </>
       )}
-      <Text marginLeft="auto" flexShrink={0} fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="500" color={palette.faint}>
+      {editFile && (
+        <Text
+          fontFamily="sans"
+          fontSize={11}
+          lineHeight="16px"
+          color={palette.accentDark}
+          numberOfLines={1}
+          flexShrink={1}
+          aria-label={`file ${editFile}`}
+        >
+          Edited {tailOfPath(editFile)}
+        </Text>
+      )}
+      <Text flexShrink={0} fontFamily="sans" fontSize={11} lineHeight="16px" color={palette.faint}>
         {clock(when)}
       </Text>
     </View>
   )
-}
-
-/**
- * The end of a path, which is the part that tells two files apart: the file and the folder it is
- * in. The card under the header carries the whole path, so the chip only has to name the file.
- */
-function tailOfPath(path: string): string {
-  const parts = path.split("/").filter((part) => part.length > 0)
-  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`
 }
 
 /** A text part, and only a text part: `tool-*` parts share the `type` string field. */
@@ -309,7 +241,10 @@ function isText(part: MessagePart): part is Extract<MessagePart, { type: "text" 
 }
 
 function textOf(parts: readonly MessagePart[]): string {
-  return parts.filter(isText).map((part) => part.text).join("")
+  return parts
+    .filter(isText)
+    .map((part) => part.text)
+    .join("")
 }
 
 /** An edit block's part, narrowed: the card's own file chip reads its `data.file`. */
@@ -358,19 +293,19 @@ export function Message({
   return (
     <View
       display="grid"
-      gridTemplateColumns="25px minmax(0,1fr)"
-      gap={12}
+      gridTemplateColumns="var(--message-size, 33px) minmax(0,1fr)"
+      style={{ gap: "var(--message-gap, 12px)" }}
       alignItems="start"
-      paddingVertical={8}
+      paddingVertical={0}
       borderRadius={4}
       backgroundColor={{ default: "transparent", hover: palette.paper2 }}
     >
-      {author.kind === "system" ? <View /> : <Avatar name={author.name} tint={author.tint} />}
+      {author.kind === "system" ? <View /> : <Avatar size="message" name={author.name} tint={author.tint} />}
       <View minWidth={0}>
         <Head author={author} when={message.at} editFile={editFile} blind={blind} />
         {mine ? (
           <View maxWidth={560}>
-            <Text fontFamily="sans" fontSize={13} lineHeight="20.8px" color={palette.slate}>
+            <Text fontFamily="sans" fontSize={13} lineHeight="19.5px" color={palette.slate}>
               <Mentions text={textOf(message.parts)} names={names} />
             </Text>
             <Refs refs={message.refs ?? []} />
@@ -392,7 +327,7 @@ export function Message({
           <DiffBlock data={edit.data} framed={false} />
         )}
 
-        <View flexDirection="row" alignItems="center" marginTop={7} minHeight={14}>
+        <View flexDirection="row" alignItems="center" marginTop={3} minHeight={14}>
           {live ? (
             <Text
               fontFamily="mono"
@@ -417,16 +352,8 @@ export function Message({
             paddingHorizontal={6}
             marginLeft={-6}
           >
-            <Text
-              fontFamily="mono"
-              fontSize={9}
-              lineHeight="10.8px"
-              fontWeight="500"
-              letterSpacing={replies > 0 ? 0.18 : 0.54}
-              textTransform={replies > 0 ? "none" : "uppercase"}
-              color={replies > 0 ? palette.accentDark : palette.faint}
-            >
-              {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "reply in thread"}
+            <Text fontFamily="sans" fontSize={12} lineHeight="16px" color={palette.accentDark}>
+              {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "↳ Reply in thread"}
             </Text>
           </View>
           {live || loadSteps === undefined ? null : (
@@ -459,9 +386,9 @@ export function SystemLine({ text }: { text: string }) {
   return (
     <View alignSelf="center">
       <Text
-        fontFamily="mono"
-        fontSize={9.5}
-        lineHeight="13.3px"
+        fontFamily="sans"
+        fontSize={11}
+        lineHeight="16px"
         fontWeight="500"
         letterSpacing={0.47}
         color={palette.faint}

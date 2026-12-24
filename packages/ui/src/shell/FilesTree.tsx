@@ -23,18 +23,21 @@ export type FilesTreeProps = {
   onAdd: (path: string) => void
   onRemove: (path: string) => void
   onPick: () => void
+  onOpen?: (path: string) => void
+  selected?: string
 }
 
 /** The geometry of a row (§6), named once so the guides can be placed from the same numbers. */
-const ROW_HEIGHT = 30
-const ROW_PAD = 12
-const INDENT = 18
+const ROW_HEIGHT = 32
+const canOpen = (row: TreeRow) => row.kind === "file" || row.kind === "content"
+const ROW_PAD = 8
+const INDENT = 12
 const ARROW_SLOT = 16
 const REMOVE_SLOT = 22
 
 const META = {
-  fontFamily: "mono",
-  fontSize: 10.5,
+  fontFamily: "sans",
+  fontSize: 11,
   lineHeight: "12px",
   fontWeight: "500",
   color: palette.faint,
@@ -58,8 +61,8 @@ function isWatched(row: TreeRow): boolean {
 }
 
 /**
- * The files tab (§6): the channel's watch list as one tree on a card. The folder every entry
- * shares heads the card; under it each watched file, folder or glob is a row with one remove
+ * The files tab (§6) shows the channel’s watch list. The folder every entry
+ * shares heads the tree; under it each watched file, folder or glob is a row with one remove
  * control, and the files a folder or glob covers hang beneath it. A field above the card adds a
  * path from the disk. It is the only place the watch list is drawn.
  */
@@ -71,6 +74,8 @@ export function FilesTree({
   onAdd,
   onRemove,
   onPick,
+  onOpen,
+  selected,
 }: FilesTreeProps) {
   const [typed, setTyped] = useState("")
   const [choices, setChoices] = useState<readonly PathChoice[]>([])
@@ -120,6 +125,12 @@ export function FilesTree({
   }
 
   const act = (event: { key: string; preventDefault?: () => void }) => {
+    const row = body.find((entry) => entry.key === focused)
+    if (event.key === "Enter" && row && canOpen(row) && onOpen) {
+      event.preventDefault?.()
+      onOpen(row.path)
+      return
+    }
     const plan = keyPlanOf(body, focused, event.key)
     if (plan.focus === undefined && plan.toggle === undefined && plan.remove === undefined) return
     event.preventDefault?.()
@@ -135,7 +146,7 @@ export function FilesTree({
   }
 
   return (
-    <View flexDirection="column" gap={12}>
+    <View flexDirection="column" gap={9}>
       <View flexDirection="row" alignItems="center" gap={8} position="relative" zIndex={1}>
         <Input
           flex={1}
@@ -149,16 +160,16 @@ export function FilesTree({
             event.preventDefault?.()
             add(typed)
           }}
-          placeholder="add a file, a folder or a glob — ~/… or /…"
+          placeholder="Path or glob…"
           height={32}
-          fontFamily="mono"
+          fontFamily="sans"
           fontSize={12}
           lineHeight="16px"
           paddingVertical={0}
           paddingHorizontal={10}
           backgroundColor={palette.paper2}
           borderWidth={1}
-          borderColor={{ default: palette.line2, focus: palette.accent }}
+          borderColor={{ default: palette.line, focus: palette.accent }}
           borderRadius={7}
           color={palette.ink}
           placeholderTextColor={palette.placeholder}
@@ -199,7 +210,7 @@ export function FilesTree({
               >
                 <FileGlyph kind={choice.kind === "folder" ? "path" : "content"} />
                 <Text
-                  fontFamily="mono"
+                  fontFamily="sans"
                   fontSize={12}
                   lineHeight="16px"
                   color={palette.ink}
@@ -215,16 +226,10 @@ export function FilesTree({
         )}
       </View>
 
-      <View
-        borderWidth={1}
-        borderColor={palette.line}
-        borderRadius={8}
-        backgroundColor={palette.paper2}
-        overflow="hidden"
-      >
+      <View>
         {head === undefined ? (
           <View height={72} alignItems="center" justifyContent="center">
-            <Text fontFamily="mono" fontSize={11.5} lineHeight="16px" color={palette.faint}>
+            <Text fontFamily="sans" fontSize={12} lineHeight="16px" color={palette.faint}>
               nothing watched. add a path above.
             </Text>
           </View>
@@ -236,9 +241,7 @@ export function FilesTree({
               gap={8}
               height={34}
               paddingHorizontal={ROW_PAD}
-              backgroundColor={palette.card}
-              borderBottomWidth={1}
-              borderBottomColor={palette.line}
+              marginBottom={3}
               onMouseEnter={() => setHovered(head.key)}
               onMouseLeave={() => setHovered(undefined)}
             >
@@ -247,8 +250,8 @@ export function FilesTree({
                 flex={1}
                 minWidth={0}
                 numberOfLines={1}
-                fontFamily="mono"
-                fontSize={11.5}
+                fontFamily="sans"
+                fontSize={12}
                 lineHeight="16px"
                 fontWeight="600"
                 color={palette.slate}
@@ -256,12 +259,12 @@ export function FilesTree({
                 {head.label}
               </Text>
               <Text
-                fontFamily="mono"
-                fontSize={10}
-                lineHeight="12px"
+                fontFamily="sans"
+                fontSize={11}
+                lineHeight="16px"
                 fontWeight="600"
-                letterSpacing={0.8}
-                textTransform="uppercase"
+                letterSpacing={0.15}
+                textTransform="none"
                 color={palette.faint}
                 flexShrink={0}
               >
@@ -286,7 +289,8 @@ export function FilesTree({
               {body.map((row, index) => {
                 // The shared folder is level 1 and heads the card, so its children sit flush.
                 const depth = row.level - 2
-                const lit = focused === row.key
+                const lit = focused === row.key || row.path === selected
+                const open = canOpen(row) && onOpen ? () => onOpen(row.path) : undefined
                 return (
                   <View
                     key={row.key}
@@ -296,13 +300,13 @@ export function FilesTree({
                     role="treeitem"
                     aria-level={row.level - 1}
                     aria-expanded={row.opens ? row.open : undefined}
-                    tabIndex={lit || (focused === undefined && index === 0) ? 0 : -1}
+                    tabIndex={focused === row.key || (focused === undefined && index === 0) ? 0 : -1}
                     onFocus={() => setFocused(row.key)}
                     onBlur={() => setFocused(undefined)}
                     onMouseEnter={() => setHovered(row.key)}
                     onMouseLeave={() => setHovered(undefined)}
-                    onClick={row.opens ? () => fold(row.path) : undefined}
-                    cursor={row.opens ? "pointer" : "default"}
+                    onClick={row.opens ? () => fold(row.path) : open}
+                    cursor={row.opens || open ? "pointer" : "default"}
                     position="relative"
                     flexDirection="row"
                     alignItems="center"
@@ -313,7 +317,7 @@ export function FilesTree({
                     backgroundColor={
                       lit ? palette.accentSoft : { default: "transparent", hover: palette.hoverRow }
                     }
-                    style={{ boxShadow: lit ? `inset 2px 0 0 ${palette.accent}` : "none" }}
+                    borderRadius={6}
                   >
                     {/* One guide per ancestor, through the centre of that ancestor's arrow, so the
                         lines of consecutive rows join into one (§6). */}
@@ -333,7 +337,7 @@ export function FilesTree({
                       width={ARROW_SLOT}
                       flexShrink={0}
                       textAlign="center"
-                      fontFamily="mono"
+                      fontFamily="sans"
                       fontSize={9}
                       lineHeight="12px"
                       color={palette.faint}
@@ -351,10 +355,10 @@ export function FilesTree({
                       minWidth={0}
                       marginLeft={8}
                       numberOfLines={1}
-                      fontFamily="mono"
-                      fontSize={row.kind === "more" ? 11 : 12.5}
+                      fontFamily="sans"
+                      fontSize={row.kind === "more" ? 11 : 13}
                       lineHeight="16px"
-                      fontWeight={isWatched(row) ? "600" : row.kind === "path" ? "500" : "400"}
+                      fontWeight={lit ? "600" : isWatched(row) ? "500" : "400"}
                       color={
                         isWatched(row)
                           ? palette.ink
@@ -365,7 +369,7 @@ export function FilesTree({
                     >
                       {row.label}
                     </Text>
-                    <Text {...META} marginLeft={12}>
+                    <Text {...META} marginLeft={5}>
                       {metaOf(row)}
                     </Text>
                     {row.remove === undefined ? (
@@ -415,7 +419,7 @@ function RemoveControl({
       width={REMOVE_SLOT}
       flexShrink={0}
       textAlign="center"
-      fontFamily="mono"
+      fontFamily="sans"
       fontSize={14}
       lineHeight="16px"
       color={{ default: palette.faint, hover: palette.dangerFg }}

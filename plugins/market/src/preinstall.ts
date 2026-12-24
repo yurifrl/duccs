@@ -1,4 +1,4 @@
-import type { TaskDefinition } from "@duck/contracts"
+import type { CoreServices } from "@duck/contracts"
 
 import type { FolderSource } from "./definitions/folder-source"
 
@@ -12,30 +12,21 @@ const PREFIX = "preinstalled/"
  * seen, so a duck the person later changes is never written over, and a file that appears in a
  * later build or a later folder is added when it first appears.
  */
-export function createPreinstallTask(sources: readonly FolderSource[]): TaskDefinition {
-  return {
-    id: "add-on-first-start",
-    start(services, state) {
-      let stopped = false
-      void (async () => {
-        for (const source of sources) {
-          for (const entryId of source.addedOnFirstStart()) {
-            if (stopped) return
-            const key = `${PREFIX}${entryId}`
-            if ((await state.get(key)) !== undefined) continue
-            // A duck the person already has under this id is theirs; it is left as it is.
-            if ((await services.ducks.get(entryId)) === undefined) {
-              await source.install({ entryId })
-            }
-            await state.set(key, { at: Date.now() })
-          }
-        }
-      })().catch((error: unknown) => {
-        process.stderr.write(`market: adding on first start failed: ${String(error)}\n`)
-      })
-      return () => {
-        stopped = true
-      }
-    },
+export async function preinstall(
+  sources: readonly FolderSource[],
+  { ducks, state }: Pick<CoreServices, "ducks" | "state">,
+): Promise<void> {
+  // Preserve folder priority for duplicate IDs. Distinct definitions can install together.
+  const selected = new Map<string, FolderSource>()
+  for (const source of sources) {
+    for (const id of source.addedOnFirstStart()) if (!selected.has(id)) selected.set(id, source)
   }
+  await Promise.all(
+    [...selected].map(async ([entryId, source]) => {
+      const key = PREFIX + entryId
+      if ((await state.get(key)) !== undefined) return
+      if ((await ducks.get(entryId)) === undefined) await source.install({ entryId })
+      await state.set(key, { at: Date.now() })
+    }),
+  )
 }

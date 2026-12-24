@@ -205,7 +205,7 @@ export type PageManifest = z.infer<typeof PageManifestSchema>
  * library it draws with.
  */
 export const CanvasCreateArgsSchema = z.object({
-  title: z.string(),
+  title: z.string().trim().min(1),
   /** What the renderer stores, patches and draws: its spec, its program or its page. */
   source: z.unknown(),
 })

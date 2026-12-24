@@ -54,9 +54,11 @@ export function tintOf(color: string): DuckTint {
 }
 
 const SIZES = {
-  md: { size: 25, fontSize: 9.5, radius: 12.5 },
-  sm: { size: 24, fontSize: 9, radius: 12 },
-  bub: { size: 18, fontSize: 7.5, radius: 9 },
+  profile: { size: 44, fontSize: 16, radius: 12 },
+  message: { size: "var(--message-size, 33px)", fontSize: 13, radius: 9 },
+  md: { size: 28, fontSize: 11, radius: 8 },
+  sm: { size: 24, fontSize: 10, radius: 7 },
+  bub: { size: 18, fontSize: 9, radius: 5 },
 } as const
 
 /** The two letters a name shows: first letters of its first two words. */
@@ -69,7 +71,7 @@ export function initials(name: string): string {
     .join("")
 }
 
-/** A round initials chip; a duck's tint comes from its family (§3, §11). */
+/** An initials chip; a duck's tint comes from its family (§3, §11). */
 export function Avatar({ name, tint, size = "md" }: { name: string; tint: Tint; size?: keyof typeof SIZES }) {
   const colors = TINT_COLORS[tint]
   const box = SIZES[size]
@@ -81,18 +83,21 @@ export function Avatar({ name, tint, size = "md" }: { name: string; tint: Tint; 
       width={box.size}
       height={box.size}
       borderRadius={box.radius}
-      backgroundColor={palette.sendOff}
+      backgroundColor={tint === "you" ? "#b66566" : palette.accent}
+      style={{
+        backgroundImage: `linear-gradient(145deg, color-mix(in srgb, ${colors.color} 33%, transparent), transparent)`,
+      }}
       aria-hidden
     >
       <Text
-        fontFamily="mono"
+        fontFamily="sans"
         fontSize={box.fontSize}
         lineHeight={`${box.fontSize}px`}
         fontWeight="600"
         letterSpacing={0.2}
-        color={colors.color}
+        color={palette.sendOn}
       >
-        {initials(name)}
+        {initials(name).toUpperCase()}
       </Text>
     </View>
   )

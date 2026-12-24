@@ -114,6 +114,7 @@ export function fakeEngine(): Engine {
     reader: {
       entries: async () => [],
       live: async () => ({ text: "", calls: [], running: false }),
+      diagnostics: async () => ({ running: false, nestedCalls: 0, compactions: 0 }),
       pending: async () => [],
       idle: async () => {},
       document: async () => undefined,
@@ -299,6 +300,9 @@ export function scriptedEngine(): ScriptedEngine {
       async live() {
         return { text: "", calls: [], running: false }
       },
+      async diagnostics() {
+        return { running: false, nestedCalls: 0, compactions: 0 }
+      },
       async pending(conversationId) {
         return (parked.get(conversationId) ?? []).map((held) => ({
           conversationId,
@@ -451,7 +455,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       delete: async () => {},
       list: async () => [],
     },
-    commands: { register: () => {} },
+    commands: { define: () => {}, register: () => {} },
     save: {
       targets: () => [],
       run: async () => ({ path: "" }),

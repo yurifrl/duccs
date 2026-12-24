@@ -11,6 +11,7 @@ import {
   type ToolResult,
 } from "@duck/contracts"
 
+import type { DebugTrace } from "../debug/trace"
 import type { WaitTable } from "../engine/waits"
 import type { HookBus } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
@@ -73,6 +74,8 @@ export interface ToolPipelineOptions {
   progress(live: LivePart): void
   /** Writes the documents a directly answered call produced (§5, §12). */
   write(writes: DocumentWrite[]): Promise<void>
+  /** The recent lines of each conversation's trace, for the debug views (§8). */
+  trace?: DebugTrace
 }
 
 /** One call to run: what the engine parked, or what a driver's own loop asked for. */
@@ -217,25 +220,43 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   }
 
   async function runOne(call: ParkedCall, turn: TurnRef): Promise<void> {
+    const startedAt = Date.now()
+    options.trace?.note(call.conversationId, "tool", `${call.name} started`)
     let slot = await slotOf(call.conversationId, turn)
     const performed = await perform(call, turn, () => slot++)
     if (performed.kind === "failed") {
+      options.trace?.note(call.conversationId, "error", `${call.name} failed · ${performed.output}`)
       await settle(call, performed.output)
       return
     }
     const held = { conversationId: call.conversationId, callId: call.callId, wait: call.wait }
     if (performed.kind === "held") {
+      options.trace?.note(
+        call.conversationId,
+        "tool",
+        `${call.name} held${performed.until === undefined ? "" : ` until ${new Date(performed.until).toISOString()}`}`,
+      )
       waits.park({ ...held, ...(performed.until === undefined ? {} : { until: performed.until }) })
       return
     }
     const { result, stream } = performed
     if (result.park !== undefined) {
+      options.trace?.note(
+        call.conversationId,
+        "tool",
+        `${call.name} parked${result.park.until === undefined ? "" : ` until ${new Date(result.park.until).toISOString()}`}`,
+      )
       waits.park(
         { ...held, ...(result.park.until === undefined ? {} : { until: result.park.until }) },
         result.park.wait,
       )
       return
     }
+    options.trace?.note(
+      call.conversationId,
+      "tool",
+      `${call.name} done in ${Date.now() - startedAt}ms`,
+    )
     await commitResult(call, result, stream, await options.promotes(call.conversationId))
   }
 
@@ -246,8 +267,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
    * waits here, in memory, for `answer`: such a wait does not outlive the process.
    */
   async function direct(call: CallRequest, turn: TurnRef, nextSlot: () => number): Promise<DirectAnswer> {
+    const startedAt = Date.now()
+    options.trace?.note(call.conversationId, "tool", `${call.name} started`)
     const performed = await perform(call, turn, nextSlot)
     if (performed.kind === "failed") {
+      options.trace?.note(call.conversationId, "error", `${call.name} failed · ${performed.output}`)
       await options.discards(call.conversationId)
       return { output: performed.output, failed: true }
     }
@@ -280,6 +304,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     const writes = [...(result.documents ?? []), ...(await options.promotes(call.conversationId))]
     if (writes.length > 0) await options.write(writes)
     if (result.part !== undefined) stream(result.part)
+    options.trace?.note(call.conversationId, "tool", `${call.name} done in ${Date.now() - startedAt}ms`)
     return { output: result.output, ...(result.part === undefined ? {} : { part: result.part }) }
   }
 

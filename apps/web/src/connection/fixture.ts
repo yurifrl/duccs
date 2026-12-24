@@ -1073,6 +1073,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: {
       id: "one-pass-canvas",
+      surfaceId: "one-pass-canvas",
       roomId: "one-pass",
       duckId: "canvas",
       type: "canvas.json-render",
@@ -1085,6 +1086,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: {
       id: "one-pass-explain",
+      text: "The walk, in plain words.",
       roomId: "one-pass",
       duckId: "explainer",
       type: "markdown",
@@ -1097,6 +1099,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: {
       id: "one-pass-page",
+      surfaceId: "one-pass-page",
       roomId: "one-pass",
       duckId: "html",
       type: "html",
@@ -1109,6 +1112,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: {
       id: "messages-catalog-canvas",
+      surfaceId: "messages-catalog-canvas",
       roomId: "messages-catalog",
       duckId: "canvas",
       type: "canvas.json-render",
@@ -1121,6 +1125,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: {
       id: "messages-catalog-explain",
+      text: "One block per message.",
       roomId: "messages-catalog",
       duckId: "explainer",
       type: "markdown",
@@ -1133,6 +1138,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: {
       id: "messages-catalog-page",
+      surfaceId: "messages-catalog-page",
       roomId: "messages-catalog",
       duckId: "html",
       type: "html",
@@ -1152,24 +1158,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "Walk it once, with both hands.",
       version: 3,
-      contentHash: "a3f2",
-      bodyHash: "7c19",
-    },
-  },
-  {
-    kind: "surface",
-    id: "surface/one-pass-explain",
-    version: 1,
-    body: {
-      id: "one-pass-explain",
-      roomId: "one-pass",
-      ownerDuckId: "explainer",
-      renderer: "openui",
-      placement: "tab",
-      title: "The walk, in plain words.",
-      version: 1,
-      contentHash: "0d4e",
-      bodyHash: "b815",
+      sourceHash: "7c19",
     },
   },
   {
@@ -1184,8 +1173,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "One HTML page, written by the HTML Duck.",
       version: 2,
-      contentHash: "6e1b",
-      bodyHash: "39af",
+      sourceHash: "39af",
     },
   },
   {
@@ -1200,24 +1188,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "One block per message.",
       version: 1,
-      contentHash: "c7a0",
-      bodyHash: "2f63",
-    },
-  },
-  {
-    kind: "surface",
-    id: "surface/messages-catalog-explain",
-    version: 1,
-    body: {
-      id: "messages-catalog-explain",
-      roomId: "messages-catalog",
-      ownerDuckId: "explainer",
-      renderer: "openui",
-      placement: "tab",
-      title: "One block per message.",
-      version: 1,
-      contentHash: "84be",
-      bodyHash: "5d27",
+      sourceHash: "2f63",
     },
   },
   {
@@ -1232,8 +1203,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "One HTML page, written by the HTML Duck.",
       version: 2,
-      contentHash: "fa35",
-      bodyHash: "91c4",
+      sourceHash: "91c4",
     },
   },
 

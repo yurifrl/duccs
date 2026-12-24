@@ -30,7 +30,7 @@ import { conversationLinks, listDocuments, readConversationLink, readDocument } 
 import { createModelCatalog, type EngineModels } from "./model"
 import { applyUnit } from "./transactions"
 import { Answer, AnswerValueSchema, parkOf, registerTool } from "./tools"
-import { entryView, liveView } from "./view"
+import { diagnosticsView, entryView, liveView } from "./view"
 
 export { openEngineStorage, type EngineStorageOptions }
 
@@ -141,6 +141,13 @@ class PiEngine implements EngineHandle {
         const state = watch.value.docs["pi.live"] as unknown as LiveState | undefined
         await watch.stop()
         return liveView(state)
+      },
+      diagnostics: async (conversationId) => {
+        const conversation = await this.#resolve(conversationId)
+        const watch = await conversation.watch(context)
+        const state = watch.value.docs["pi.live"] as unknown as LiveState | undefined
+        await watch.stop()
+        return diagnosticsView(state)
       },
       pending: (conversationId) => this.#pending(conversationId),
       idle: async (conversationId) => {

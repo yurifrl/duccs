@@ -5,9 +5,9 @@ import type { TamaguiElement } from "tamagui"
  * A dropdown's open state: Escape and a press outside its root close it. The one home of that
  * rule, for every chip in a message that opens something under itself.
  */
-export function useDropdown() {
+export function useDropdown<T extends TamaguiElement | HTMLElement = TamaguiElement>() {
   const [open, setOpen] = useState(false)
-  const root = useRef<TamaguiElement | null>(null)
+  const root = useRef<T | null>(null)
 
   useEffect(() => {
     if (!open) return

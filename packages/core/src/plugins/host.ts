@@ -3,11 +3,9 @@ import { pathToFileURL } from "node:url"
 
 import {
   CORE_COMMAND_NAMES,
-  type CommandPayloads,
   type Commands,
   type CoreServices,
   type HookSubscription,
-  type PluginCommandName,
   type PluginLoadReport,
   type PluginManifest,
   type PluginPort,
@@ -15,7 +13,6 @@ import {
   type StatePort,
 } from "@duck/contracts"
 
-import type { CommandClient } from "../client/commands"
 import { type HookBus, isHookName } from "../hooks/bus"
 import { describeError, type Logger, scopedLog } from "../log"
 import {
@@ -84,18 +81,9 @@ export interface LoadReport {
   failures: PluginFailure[]
 }
 
-/** The handler one command name carries, as the wire contract declared it (§11). */
-type PluginCommandHandlerOf<K extends PluginCommandName> = (
-  payload: CommandPayloads[K],
-) => unknown | Promise<unknown>
-
-/** The handler a plugin's command runs with: the payload the wire declared (§11). */
-export type PluginCommandHandler = (
-  payload: unknown,
-  client: CommandClient,
-) => unknown | Promise<unknown>
-
 export interface PluginHostOptions {
+  /** One-shot commands load registrations without arming long-lived plugin tasks. */
+  runTasks?: boolean
   log: Logger
   bus: HookBus
   /** The build's version; the host refuses a plugin that needs another one. */
@@ -107,7 +95,7 @@ export interface PluginHostOptions {
    * command name is refused, and so is a name another plugin already claimed,
    * so a command never has two sources of truth (§11).
    */
-  claimCommand(name: PluginCommandName, handler: PluginCommandHandler): () => void
+  registrar: Commands<() => void>
   /** A plugin's own key-value store, scoped to its id by the core (§2, §5). */
   stateFor(owner: string): StatePort
   /** The repo's `plugins/` folders, read last. */
@@ -183,23 +171,20 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
   /** The commands port one plugin sees: every claim carries its owner (§11). */
   function commandsOf(owner: string, releases: (() => void)[]): Commands {
+    function claim(id: string, register: () => () => void) {
+      if (CORE_COMMANDS.includes(id)) throw new Error(`"${id}" is the core's command`)
+      const held = claimed.get(id)
+      if (held !== undefined) throw new Error(`"${id}" is already answered by plugin "${held}"`)
+      const release = register()
+      claimed.set(id, owner)
+      releases.push(() => {
+        release()
+        if (claimed.get(id) === owner) claimed.delete(id)
+      })
+    }
     return {
-      register<K extends PluginCommandName>(name: K, handler: PluginCommandHandlerOf<K>) {
-        if (CORE_COMMANDS.includes(name)) {
-          throw new Error(`"${name}" is the core's command and is not a plugin's to answer`)
-        }
-        const held = claimed.get(name)
-        if (held !== undefined) {
-          throw new Error(`"${name}" is already answered by plugin "${held}"`)
-        }
-        const typed = handler as unknown as PluginCommandHandler
-        const release = options.claimCommand(name, typed)
-        claimed.set(name, owner)
-        releases.push(() => {
-          release()
-          if (claimed.get(name) === owner) claimed.delete(name)
-        })
-      },
+      define: (id, definition, handler) => claim(id, () => options.registrar.define(id, definition, handler)),
+      register: (id, handler) => claim(id, () => options.registrar.register(id, handler)),
     }
   }
 
@@ -343,7 +328,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       registers.hooks.push(subscription.hook)
     }
     for (const name of registers.tools) toolServices.set(name, services)
-    for (const task of registrations.tasks ?? []) {
+    for (const task of options.runTasks === false ? [] : registrations.tasks ?? []) {
       try {
         armed.push(task.start(services, services.state))
       } catch (error) {

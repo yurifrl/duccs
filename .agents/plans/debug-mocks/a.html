@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duck. · debug concept A — Inspector</title>
+<link rel="stylesheet" href="./kit.css">
+<style>
+/* Concept A: the Inspector — a right-hand slide-over that replaces the roster. */
+.app { grid-template-columns: 56px 240px minmax(0, 1fr) 232px; }
+.app.inspecting { grid-template-columns: 56px 240px minmax(0, 1fr) 604px; }
+.sidecol {
+  display: flex; min-width: 0; min-height: 0;
+  border-left: var(--rule-hair);
+  background: var(--color-paper);
+}
+.sidecol .roster { flex: 1; border-left: 0; }
+.inspector {
+  display: none;
+  flex: 1; min-width: 0; min-height: 0;
+  flex-direction: column;
+  background: var(--color-paper);
+  box-shadow: var(--shadow-panel);
+  animation: rise 180ms var(--ease-out);
+}
+.app.inspecting .inspector { display: flex; }
+.app.inspecting .roster { display: none; }
+
+.insp-head {
+  flex: none;
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 14px;
+  border-bottom: var(--rule-hair);
+}
+.insp-head .titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.insp-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px; font-weight: 700; letter-spacing: -0.01em;
+  color: var(--color-ink); line-height: 1.15;
+}
+.live-pill {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-ok-soft);
+  border: 1px solid var(--color-ok-line);
+  color: var(--color-ok);
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
+.live-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.8s infinite; }
+.live-pill.is-paused { background: var(--color-paper-2); border-color: var(--color-line); color: var(--color-faint); }
+.live-pill.is-paused .dot { animation: none; }
+
+.insp-scroll {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 12px 14px 16px;
+  display: flex; flex-direction: column; gap: 12px;
+  scrollbar-width: thin;
+}
+
+.summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sum-tile {
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 8px 10px;
+  border: var(--rule-hair); border-radius: 10px;
+  background: var(--color-paper);
+}
+.sum-tile b { font-size: 18px; font-weight: 700; line-height: 1.1; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.sum-tile span { font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-faint); }
+.sum-tile.is-warn { background: var(--color-warn-soft); border-color: var(--color-warn-line); }
+.sum-tile.is-warn b, .sum-tile.is-warn span { color: var(--color-warn); }
+.sum-tile.is-work { background: var(--color-accent-soft); border-color: var(--color-accent-line); }
+.sum-tile.is-work b, .sum-tile.is-work span { color: var(--color-accent-hover); }
+
+.sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+
+.agent-list { display: flex; flex-direction: column; gap: 4px; }
+.agent-row {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; text-align: left;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.agent-row:hover { background: var(--color-paper-2); }
+.agent-row.is-sel { background: var(--color-accent-soft); border-color: var(--color-accent-line); }
+.agent-row .who { flex: 1; min-width: 0; }
+.agent-row .aname { font-size: 13px; font-weight: 600; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-row .asub { font-size: 11px; color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-row .aright { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+.agent-row .atime { font-family: var(--font-mono); font-size: 10px; color: var(--color-faint); font-variant-numeric: tabular-nums; }
+
+.focus {
+  border: var(--rule-hair); border-radius: 12px;
+  background: var(--color-paper);
+  overflow: hidden;
+  animation: rise 160ms var(--ease-out);
+}
+.focus-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 12px 10px;
+  border-bottom: var(--rule-hair);
+}
+.focus-head .fwho { flex: 1; min-width: 0; }
+.focus-head .fname { font-size: 14px; font-weight: 700; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.focus-head .froom { font-family: var(--font-mono); font-size: 10px; color: var(--color-faint); }
+.focus-head .ftime { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--color-muted); flex: none; }
+
+.focus-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+.banner {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--color-line);
+  background: var(--color-paper-2);
+}
+.banner .bic {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--color-paper);
+  border: 1px solid currentColor;
+  flex: none;
+}
+.banner .bic svg { width: 13px; height: 13px; }
+.banner .btitle { font-size: 13px; font-weight: 700; line-height: 1.3; }
+.banner .bline { font-size: 12px; color: var(--color-slate); margin-top: 2px; }
+.banner.tone-warn { background: var(--color-warn-soft); border-color: var(--color-warn-line); color: var(--color-warn); }
+.banner.tone-warn .bline { color: var(--color-slate); }
+.banner.tone-work { background: var(--color-accent-soft); border-color: var(--color-accent-line); color: var(--color-accent-hover); }
+.banner.tone-info { background: var(--color-info-soft); border-color: var(--color-info-line); color: var(--color-info); }
+.banner.tone-idle { background: var(--color-paper-2); border-color: var(--color-line); color: var(--color-muted); }
+
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.fact { min-width: 0; }
+.fact .eyebrow { display: block; font-size: 9px; margin-bottom: 1px; }
+.fact .fv { font-family: var(--font-mono); font-size: 11px; color: var(--color-slate); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.block-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+
+.phases { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ph { min-width: 0; }
+.ph .bar { height: 4px; border-radius: 99px; background: var(--color-line); }
+.ph .plabel {
+  margin-top: 4px;
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.01em; color: var(--color-faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ph .pval { font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); font-variant-numeric: tabular-nums; }
+.ph.is-done .bar { background: var(--color-accent); }
+.ph.is-done .plabel { color: var(--color-muted); }
+.ph.is-done .pval { color: var(--color-accent-hover); }
+.ph.is-current .bar {
+  background: repeating-linear-gradient(135deg, var(--color-warn) 0 5px, rgba(148, 98, 0, 0.35) 5px 10px);
+  background-size: 24px 100%;
+  animation: stripes 0.9s linear infinite;
+}
+.ph.is-current .plabel { color: var(--color-warn); font-weight: 700; }
+.ph.is-current .pval { color: var(--color-warn); }
+
+.waiting { border-top: var(--rule-hair); }
+.wait-row {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--color-line);
+  font-size: 11.5px;
+}
+.wait-row:last-child { border-bottom: 0; }
+.wait-row .wk { font-family: var(--font-mono); font-size: 10px; color: var(--color-faint); text-transform: uppercase; letter-spacing: 0.04em; padding-top: 1px; }
+.wait-row .wv { color: var(--color-slate); min-width: 0; overflow-wrap: anywhere; }
+.wait-row .wv code { font-family: var(--font-mono); font-size: 10.5px; background: var(--color-paper-2); padding: 1px 4px; border-radius: 4px; }
+
+.calls { display: flex; flex-direction: column; gap: 5px; }
+.call {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 9px;
+  border: var(--rule-hair); border-radius: 8px;
+  background: var(--color-paper);
+}
+.call .cname { font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--color-ink); flex: none; }
+.call .cargs { font-family: var(--font-mono); font-size: 10px; color: var(--color-faint); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call .cdur { font-family: var(--font-mono); font-size: 10px; color: var(--color-faint); flex: none; }
+.empty-call {
+  padding: 10px;
+  border: 1px dashed var(--color-line-2); border-radius: 8px;
+  text-align: center; font-size: 11.5px; color: var(--color-faint);
+}
+
+.trace { display: flex; flex-direction: column; }
+.trace-row {
+  display: grid; grid-template-columns: 62px 52px minmax(0, 1fr);
+  gap: 8px; align-items: baseline;
+  padding: 4px 6px;
+  border-radius: 6px;
+  margin: 0 -6px;
+}
+.trace-row .tt { font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); font-variant-numeric: tabular-nums; }
+.trace-row .tk {
+  font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  text-align: center; padding: 1px 5px; border-radius: 4px; border: 1px solid transparent;
+}
+.tk.k-core { background: var(--color-paper-2); color: var(--color-muted); border-color: var(--color-line); }
+.tk.k-engine { background: var(--color-accent-soft); color: var(--color-accent-hover); border-color: var(--color-accent-line); }
+.tk.k-provider { background: var(--color-info-soft); color: var(--color-info); border-color: var(--color-info-line); }
+.tk.k-tool { background: var(--color-ok-soft); color: var(--color-ok); border-color: var(--color-ok-line); }
+.tk.k-err { background: var(--color-err-soft); color: var(--color-err); border-color: var(--color-err-line); }
+.trace-row .tx { font-size: 11.5px; color: var(--color-slate); min-width: 0; overflow-wrap: anywhere; }
+.trace-row.is-last { background: var(--color-warn-soft); }
+.trace-row.is-last .tx { color: var(--color-ink); font-weight: 500; }
+.trace-row.is-last .tt { color: var(--color-warn); }
+
+.insp-foot {
+  flex: none;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 72px 10px 14px;
+  border-top: var(--rule-hair);
+  background: var(--color-paper);
+}
+.insp-foot .btn.is-on { background: var(--color-accent-soft); color: var(--color-accent-hover); }
+.insp-foot .grow { flex: 1; }
+.raw-panel {
+  flex: none;
+  max-height: 240px; overflow: auto;
+  padding: 12px 14px;
+  border-top: var(--rule-hair);
+  background: var(--color-paper-2);
+  scrollbar-width: thin;
+}
+.raw-panel pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px; line-height: 1.5;
+  color: var(--color-slate);
+  white-space: pre-wrap; word-break: break-word;
+}
+</style>
+</head>
+<body>
+<div class="app inspecting" id="app">
+
+  <!-- rail -->
+  <nav class="rail" aria-label="Workspaces">
+    <span class="rail-logo">d</span>
+    <span class="rail-sep"></span>
+    <button class="rail-btn is-on" title="Inbox" aria-label="Inbox">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+    </button>
+    <button class="rail-btn" title="Ducks" aria-label="Ducks">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+    </button>
+    <button class="rail-btn" title="Market" aria-label="Market">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 5 3h14l2 6"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 13h6"/></svg>
+    </button>
+    <button class="rail-btn" title="Settings" aria-label="Settings">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <span class="rail-spacer"></span>
+    <span class="rail-user" title="yuri">yu</span>
+  </nav>
+
+  <!-- sidebar -->
+  <aside class="side">
+    <div class="brand">duck<i></i></div>
+    <div class="side-scroll">
+      <div class="side-label"><span>Channels</span><button aria-label="Add channel">+</button></div>
+      <button class="srow is-on"><span class="hash">#</span><span class="grow">one-pass</span><span class="count">4</span></button>
+      <button class="srow"><span class="hash">#</span><span class="grow">files</span><span class="count is-quiet">1</span></button>
+      <button class="srow"><span class="hash">#</span><span class="grow">web-refresh</span></button>
+      <button class="srow"><span class="hash">#</span><span class="grow">design-review</span></button>
+      <div class="side-label"><span>Ducks</span><button aria-label="Add duck">+</button></div>
+      <button class="srow"><span class="status-dot"></span><span class="grow">Explainer Duck</span></button>
+      <button class="srow"><span class="status-dot"></span><span class="grow">Syntax Helper Duck</span></button>
+      <button class="srow"><span class="status-dot off"></span><span class="grow">Docs Duck</span></button>
+      <button class="srow"><span class="status-dot off"></span><span class="grow">Data Structure Duck</span></button>
+      <div class="side-label"><span>Direct</span></div>
+      <button class="srow"><span class="status-dot"></span><span class="grow">duck</span></button>
+    </div>
+    <div class="side-foot"><span class="dot"></span><span>local core</span><span style="margin-left:auto" class="mono">:4312</span></div>
+  </aside>
+
+  <!-- room -->
+  <main class="room">
+    <div class="room-bar">
+      <span>Room</span><span>/</span><span class="crumb-strong">Local workspace</span>
+      <span class="spacer"></span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    </div>
+    <div class="room-title-row">
+      <div class="room-title">
+        <span class="hash">#</span><h1>one-pass</h1>
+        <span class="topic">one pass, nothing left behind</span>
+      </div>
+      <button class="icon-btn" aria-label="Mute channel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+      </button>
+    </div>
+    <div class="room-meta">4 ducks · local core · 12 messages · 2 in the queue</div>
+    <div class="tabstrip">
+      <span class="tab is-on">Chat <span class="n">12</span></span>
+      <span class="tab">Files <span class="n">3</span></span>
+      <span class="tab">Canvas <span class="n">1</span></span>
+      <span class="tab">Reviews <span class="n">0</span></span>
+    </div>
+
+    <div class="messages scroll">
+      <div class="msg">
+        <span class="avatar" data-duck="you">yu</span>
+        <div class="body">
+          <div class="head"><span class="name">yuri</span><time>09:30</time></div>
+          <p>Which vct is this and which format does it use? Don't guess — seal it off in the schema.</p>
+          <div class="attachment">
+            <span class="tag">JSON</span> schema.json <span class="muted">· 2.4 kB</span>
+          </div>
+        </div>
+      </div>
+      <div class="msg">
+        <span class="avatar" data-duck="exp">ED</span>
+        <div class="body">
+          <div class="head"><span class="name">Explainer Duck</span><span class="role">duck</span><time>09:31</time></div>
+          <p>It resolves to <strong>vct 14</strong> — a packed ledger in the <code class="mono">ledger/v14</code> format. The schema pins every field before any value lands.</p>
+        </div>
+      </div>
+      <div class="msg">
+        <span class="avatar" data-duck="you">yu</span>
+        <div class="body">
+          <div class="head"><span class="name">yuri</span><time>09:31</time></div>
+          <p>Now show me where the packer writes the header, line by line.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="typing">
+      <span class="avatar sm" data-duck="exp">ED</span>
+      <div class="typing-line">
+        <span>Explainer Duck is thinking</span>
+        <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="stuck-time"><span class="pulse-dot">●</span> 1m 44s · no token yet</span>
+      </div>
+    </div>
+
+    <div class="composer">
+      <span class="ph">Message #one-pass…</span>
+      <span class="send" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+      </span>
+    </div>
+  </main>
+
+  <!-- roster + inspector column -->
+  <div class="sidecol">
+    <aside class="roster">
+      <div class="roster-head"><span>Ducks here — 4</span><span>+</span></div>
+      <div class="roster-list">
+        <div class="rrow"><span class="avatar" data-duck="exp">ED<span class="ondot"></span></span><div class="rmeta"><div class="rname">Explainer Duck</div><div class="rsub">answers in #one-pass</div></div></div>
+        <div class="rrow"><span class="avatar" data-duck="syn">SH<span class="ondot"></span></span><div class="rmeta"><div class="rname">Syntax Helper Duck</div><div class="rsub">answers when asked</div></div></div>
+        <div class="rrow"><span class="avatar" data-duck="doc">DD<span class="ondot away"></span></span><div class="rmeta"><div class="rname">Docs Duck</div><div class="rsub">writes the docs</div></div></div>
+        <div class="rrow"><span class="avatar" data-duck="dat">DS<span class="ondot away"></span></span><div class="rmeta"><div class="rname">Data Structure Duck</div><div class="rsub">answers in #one-pass</div></div></div>
+      </div>
+      <div class="add-duck">add a duck to this room</div>
+    </aside>
+
+    <aside class="inspector" id="inspector" aria-label="Inspector">
+      <header class="insp-head">
+        <span class="bug-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
+        </span>
+        <div class="titles">
+          <span class="eyebrow">Debug</span>
+          <h2>Inspector</h2>
+        </div>
+        <span class="live-pill" id="livePill"><span class="dot"></span>live</span>
+        <button class="icon-btn" id="pauseBtn" title="Pause updates" aria-label="Pause updates" aria-pressed="false">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 4v16"/><path d="M15 4v16"/></svg>
+        </button>
+        <button class="icon-btn" id="closeBtn" title="Close inspector" aria-label="Close inspector">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </header>
+
+      <div class="insp-scroll">
+        <section class="summary" id="summary"></section>
+        <section>
+          <div class="sec-head"><span class="eyebrow">Agents — 4</span><span class="eyebrow" style="font-weight:500;letter-spacing:.04em">click to inspect</span></div>
+          <div class="agent-list" id="agentList"></div>
+        </section>
+        <section class="focus" id="focus"></section>
+      </div>
+
+      <div class="raw-panel" id="rawPanel" hidden><pre id="rawJson"></pre></div>
+
+      <footer class="insp-foot">
+        <button class="btn primary" id="copyReport">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+          Copy bug report
+        </button>
+        <span class="grow"></span>
+        <button class="btn ghost" id="rawToggle" aria-pressed="false">Raw JSON</button>
+      </footer>
+    </aside>
+  </div>
+</div>
+
+<button class="bugbtn is-open" id="bugBtn" data-tip="Debug agents" aria-label="Debug agents" aria-pressed="true">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
+</button>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const STEPS = [
+  ["event", "event"], ["routed", "routed"], ["submitted", "submitted"],
+  ["firstToken", "1st token"], ["firstCall", "1st call"],
+  ["partCommitted", "part"], ["posted", "posted"],
+];
+
+const AGENTS = [
+  {
+    id: "exp", duck: "exp", initials: "ED", name: "Explainer Duck", room: "# one-pass",
+    tag: "stuck", pill: "is-warn", pillText: "stuck", tone: "warn",
+    elapsed: 104, active: true,
+    bannerTitle: "Waiting on the model",
+    bannerLine: "No first token after {elapsed} — attempt 2 of 3.",
+    facts: [
+      ["model", "anthropic/claude-sonnet-4-5"],
+      ["provider", "anthropic · direct"],
+      ["submission ref", "wake_9f2c…#retry1"],
+      ["conversation", "ex_2f8b7c"],
+    ],
+    phases: {
+      event: { done: true, val: "0ms" }, routed: { done: true, val: "+8ms" },
+      submitted: { done: true, val: "+14ms" }, firstToken: { current: true, val: "—" },
+      firstCall: { val: "—" }, partCommitted: { val: "—" }, posted: { val: "—" },
+    },
+    waiting: [
+      ["provider", "attempt 2 — request in flight, no response bytes yet"],
+      ["retry loop", "waiting on this attempt · 2 of 3 attempts used"],
+      ["timeout", "none — a stalled request is never aborted by the core"],
+    ],
+    calls: [],
+    emptyCall: "No tool calls in this round — the model has not answered yet.",
+    trace: [
+      { t: "09:31:26.102", k: "core", text: "turn.start — message posted by yuri in #one-pass" },
+      { t: "09:31:26.110", k: "core", text: "routed to Explainer Duck (room slots 2/4)" },
+      { t: "09:31:26.116", k: "engine", text: "submit ref wake_9f2c · model anthropic/claude-sonnet-4-5" },
+      { t: "09:31:26.348", k: "err", text: "attempt 1 → 429 rate_limit_error (232ms)" },
+      { t: "09:31:26.862", k: "engine", text: "submit ref wake_9f2c#retry1 · retry attempt 2" },
+      { t: "09:31:26.998", k: "provider", text: "POST /v1/messages · 1,284 prompt tokens sent" },
+      { t: "09:31:27.004", k: "provider", text: "waiting for first byte · no response yet", last: true },
+    ],
+  },
+  {
+    id: "syn", duck: "syn", initials: "SH", name: "Syntax Helper Duck", room: "# one-pass",
+    tag: "working", pill: "is-work", pillText: "running tool", tone: "work",
+    elapsed: 68, active: true,
+    bannerTitle: "Running a tool",
+    bannerLine: "{elapsed} into the turn · grep_files has been running 6.2s.",
+    facts: [
+      ["model", "openai/gpt-5.2"],
+      ["provider", "openai · direct"],
+      ["submission ref", "wake_71ab"],
+      ["conversation", "ex_71ab02"],
+    ],
+    phases: {
+      event: { done: true, val: "0ms" }, routed: { done: true, val: "+10ms" },
+      submitted: { done: true, val: "+21ms" }, firstToken: { done: true, val: "+590ms" },
+      firstCall: { done: true, val: "+2.1s" }, partCommitted: { current: true, val: "—" },
+      posted: { val: "—" },
+    },
+    waiting: [
+      ["tool", "grep_files — running 6.2s · budget 120s"],
+      ["round", "3 calls this round · turn 1 of 12"],
+      ["input", "next wake is coalesced until this turn ends"],
+    ],
+    calls: [
+      { name: "list_dir", args: '{ path: "src/vct" }', state: "done", dur: "14ms" },
+      { name: "read_file", args: '{ path: "src/vct/pack.ts" }', state: "done", dur: "22ms" },
+      { name: "grep_files", args: '{ pattern: "header", path: "src/vct" }', state: "running", dur: "6.2s" },
+    ],
+    trace: [
+      { t: "09:32:02.014", k: "core", text: "turn.start — message posted by yuri in #one-pass" },
+      { t: "09:32:02.024", k: "core", text: "routed to Syntax Helper Duck (room slots 2/4)" },
+      { t: "09:32:02.035", k: "engine", text: "submit ref wake_71ab · model openai/gpt-5.2" },
+      { t: "09:32:02.625", k: "provider", text: "200 OK · first token (590ms)" },
+      { t: "09:32:04.110", k: "engine", text: "assistant entry · 3 calls — list_dir, read_file, grep_files" },
+      { t: "09:32:04.124", k: "tool", text: "list_dir done in 14ms" },
+      { t: "09:32:04.168", k: "tool", text: "read_file done in 22ms" },
+      { t: "09:33:03.802", k: "tool", text: "grep_files running · 6.2s elapsed", last: true },
+    ],
+  },
+  {
+    id: "doc", duck: "doc", initials: "DD", name: "Docs Duck", room: "# files",
+    tag: "waiting", pill: "is-info", pillText: "waiting", tone: "info",
+    elapsed: 192, countdown: 110, active: true,
+    bannerTitle: "Waiting on a tool answer",
+    bannerLine: "wait_for_save has been parked {elapsed} — deadline in {countdown}.",
+    facts: [
+      ["model", "google/gemini-2.5-flash"],
+      ["provider", "google · direct"],
+      ["submission ref", "wake_3d0e"],
+      ["conversation", "ex_3d0e91"],
+    ],
+    phases: {
+      event: { done: true, val: "0ms" }, routed: { done: true, val: "+9ms" },
+      submitted: { done: true, val: "+18ms" }, firstToken: { done: true, val: "+1.2s" },
+      firstCall: { done: true, val: "+2.1s" }, partCommitted: { current: true, val: "—" },
+      posted: { val: "—" },
+    },
+    waiting: [
+      ["parked call", "wait_for_save — key w_82f1 · callId c_4b90"],
+      ["deadline", "09:35:00 — {countdown} left"],
+      ["after crash", "report interrupted — never re-run"],
+    ],
+    calls: [
+      { name: "wait_for_save", args: '{ key: "draft:ledger", until: "09:35:00" }', state: "waiting", dur: "3m 12s" },
+    ],
+    trace: [
+      { t: "09:29:58.006", k: "core", text: "turn.start — message posted by yuri in #files" },
+      { t: "09:29:58.015", k: "core", text: "routed to Docs Duck (room slots 1/4)" },
+      { t: "09:29:58.024", k: "engine", text: "submit ref wake_3d0e · model google/gemini-2.5-flash" },
+      { t: "09:29:59.212", k: "provider", text: "200 OK · first token (1.2s)" },
+      { t: "09:30:00.108", k: "engine", text: "assistant entry · 1 call — wait_for_save" },
+      { t: "09:30:01.004", k: "engine", text: "parked — key w_82f1, deadline 09:35:00" },
+      { t: "09:30:01.010", k: "core", text: "wait held by core · waiting for answer", last: true },
+    ],
+  },
+  {
+    id: "dat", duck: "dat", initials: "DS", name: "Data Structure Duck", room: "# one-pass",
+    tag: "queued", pill: "is-idle", pillText: "queued", tone: "idle",
+    elapsed: 2, active: true,
+    bannerTitle: "Queued behind a run",
+    bannerLine: "Waiting for a room slot for {elapsed} — 2 of 4 slots in use.",
+    facts: [
+      ["model", "anthropic/claude-sonnet-4-5"],
+      ["provider", "anthropic · direct"],
+      ["submission ref", "— not submitted yet"],
+      ["conversation", "ex_993c40"],
+    ],
+    phases: {
+      event: { done: true, val: "0ms" }, routed: { done: true, val: "+6ms" },
+      submitted: { current: true, val: "—" }, firstToken: { val: "—" },
+      firstCall: { val: "—" }, partCommitted: { val: "—" }, posted: { val: "—" },
+    },
+    waiting: [
+      ["room slot", "waiting for capacity — 2 of 4 slots in use"],
+      ["running ahead", "Syntax Helper Duck · {elapsed}"],
+      ["coalescing", "a newer wake replaces the queued input"],
+    ],
+    calls: [],
+    emptyCall: "The turn has not reached the engine yet.",
+    trace: [
+      { t: "09:33:08.102", k: "core", text: "wake — message posted by yuri in #one-pass" },
+      { t: "09:33:08.108", k: "core", text: "routed — waiting for a room slot" },
+      { t: "09:33:08.110", k: "core", text: "slot queued · coalescing input", last: true },
+    ],
+  },
+];
+
+const ICONS = {
+  warn: '<span class="spinner"></span>',
+  work: '<span class="spinner"></span>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  idle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>',
+};
+
+const app = document.getElementById("app");
+const agentList = document.getElementById("agentList");
+const focusEl = document.getElementById("focus");
+const summaryEl = document.getElementById("summary");
+const rawPanel = document.getElementById("rawPanel");
+const rawJson = document.getElementById("rawJson");
+const livePill = document.getElementById("livePill");
+const toast = document.getElementById("toast");
+const bugBtn = document.getElementById("bugBtn");
+let selected = "exp";
+let paused = false;
+
+const fmt = (s) => {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return s + "s";
+  return Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
+};
+const agentOf = (id) => AGENTS.find((a) => a.id === id);
+const fill = (text, id) =>
+  text.replace("{elapsed}", `<span class="mono" data-elapsed="${id}"></span>`)
+      .replace("{countdown}", `<span class="mono" data-countdown="${id}"></span>`);
+
+function renderSummary() {
+  const counts = {};
+  for (const a of AGENTS) counts[a.tag] = (counts[a.tag] ?? 0) + 1;
+  const tiles = [
+    ["stuck", counts.stuck ?? 0, "is-warn"],
+    ["working", counts.working ?? 0, "is-work"],
+    ["waiting", counts.waiting ?? 0, ""],
+    ["queued", counts.queued ?? 0, ""],
+  ];
+  summaryEl.innerHTML = tiles.map(([label, n, cls]) =>
+    `<div class="sum-tile ${cls}"><b>${n}</b><span>${label}</span></div>`).join("");
+}
+
+function renderList() {
+  agentList.innerHTML = AGENTS.map((a) => `
+    <button class="agent-row ${a.id === selected ? "is-sel" : ""}" data-id="${a.id}" aria-pressed="${a.id === selected}">
+      <span class="avatar" data-duck="${a.duck}">${a.initials}</span>
+      <span class="who">
+        <span class="aname">${a.name}</span>
+        <span class="asub">${a.room} · ${a.bannerTitle.toLowerCase()}</span>
+      </span>
+      <span class="aright">
+        <span class="pill ${a.pill}"><span class="dot"></span>${a.pillText}</span>
+        <span class="atime" data-elapsed="${a.id}"></span>
+      </span>
+    </button>`).join("");
+  for (const row of agentList.querySelectorAll(".agent-row")) {
+    row.addEventListener("click", () => { selected = row.dataset.id; renderList(); renderFocus(); renderRaw(); });
+  }
+}
+
+function renderFocus() {
+  const a = agentOf(selected);
+  const phases = STEPS.map(([key, label]) => {
+    const p = a.phases[key] ?? {};
+    const cls = p.done ? "is-done" : p.current ? "is-current" : "";
+    return `<div class="ph ${cls}">
+      <div class="bar"></div>
+      <div class="plabel">${label}</div>
+      <div class="pval">${p.current && !p.val ? "now" : (p.val ?? "—")}</div>
+    </div>`;
+  }).join("");
+
+  const calls = a.calls.length === 0
+    ? `<div class="empty-call">${a.emptyCall}</div>`
+    : `<div class="calls">${a.calls.map((c) => {
+        const pill = c.state === "done" ? `<span class="pill is-ok"><span class="dot"></span>done</span>`
+          : c.state === "running" ? `<span class="pill is-work"><span class="dot pulse-dot"></span>running</span>`
+          : `<span class="pill is-info"><span class="dot"></span>waiting</span>`;
+        return `<div class="call">
+          <span class="cname">${c.name}</span>
+          <span class="cargs">${c.args.replace(/</g, "&lt;")}</span>
+          ${pill}
+          <span class="cdur">${c.dur}</span>
+        </div>`;
+      }).join("")}</div>`;
+
+  focusEl.innerHTML = `
+    <div class="focus-head">
+      <span class="avatar lg" data-duck="${a.duck}">${a.initials}</span>
+      <div class="fwho">
+        <div class="fname">${a.name}</div>
+        <div class="froom">${a.room} · ${a.facts[3][1]}</div>
+      </div>
+      <span class="pill ${a.pill}"><span class="dot"></span>${a.pillText}</span>
+      <span class="ftime" data-elapsed="${a.id}"></span>
+    </div>
+    <div class="focus-body">
+      <div class="banner tone-${a.tone}">
+        <span class="bic">${ICONS[a.tone]}</span>
+        <div>
+          <div class="btitle">${a.bannerTitle}</div>
+          <div class="bline">${fill(a.bannerLine, a.id)}</div>
+        </div>
+      </div>
+      <div class="facts">
+        ${a.facts.map(([k, v]) => `<div class="fact"><span class="eyebrow">${k}</span><div class="fv">${v}</div></div>`).join("")}
+      </div>
+      <div>
+        <div class="block-title"><span class="eyebrow">Turn phase</span><span class="eyebrow" style="font-weight:500">timings from event</span></div>
+        <div class="phases">${phases}</div>
+      </div>
+      <div>
+        <div class="block-title"><span class="eyebrow">Waiting on</span></div>
+        <div class="waiting">
+          ${a.waiting.map(([k, v]) => `<div class="wait-row"><span class="wk">${k}</span><span class="wv">${fill(v, a.id)}</span></div>`).join("")}
+        </div>
+      </div>
+      <div>
+        <div class="block-title"><span class="eyebrow">The round — tool calls</span><span class="eyebrow" style="font-weight:500">${a.calls.length} total</span></div>
+        ${calls}
+      </div>
+      <div>
+        <div class="block-title"><span class="eyebrow">Trace</span><span class="eyebrow" style="font-weight:500">${a.trace.length} events</span></div>
+        <div class="trace">
+          ${a.trace.map((r) => `<div class="trace-row ${r.last ? "is-last" : ""}">
+            <span class="tt">${r.t}</span>
+            <span class="tk k-${r.k}">${r.k}</span>
+            <span class="tx">${r.text.replace(/</g, "&lt;")}</span>
+          </div>`).join("")}
+        </div>
+      </div>
+    </div>`;
+  paintElapsed();
+}
+
+function snapshot(a) {
+  return {
+    agent: a.name,
+    room: a.room,
+    conversationId: a.facts[3][1],
+    queue: { state: a.tag === "queued" ? "queued" : "running", roomSlots: { used: 2, limit: 4 } },
+    clock: Object.fromEntries(STEPS.filter(([k]) => a.phases[k]?.val && a.phases[k].val !== "—").map(([k]) => [k, a.phases[k].val])),
+    live: {
+      running: a.tag !== "queued",
+      textLength: 0,
+      calls: a.calls.map((c) => ({ name: c.name, state: c.state, elapsed: c.dur })),
+      failure: null,
+    },
+    waits: a.calls.filter((c) => c.state === "waiting").map((c) => ({ name: c.name, key: "w_82f1", deadline: "09:35:00" })),
+    trace: a.trace.map((r) => ({ at: r.t, source: r.k, text: r.text })),
+  };
+}
+
+function renderRaw() {
+  rawJson.textContent = JSON.stringify(snapshot(agentOf(selected)), null, 2);
+}
+
+function paintElapsed() {
+  for (const el of document.querySelectorAll("[data-elapsed]")) {
+    const a = agentOf(el.dataset.elapsed);
+    if (a) el.textContent = fmt(a.elapsed);
+  }
+  for (const el of document.querySelectorAll("[data-countdown]")) {
+    const a = agentOf(el.dataset.countdown);
+    if (a && a.countdown !== undefined) el.textContent = fmt(a.countdown);
+  }
+}
+
+function showToast(text) {
+  toast.textContent = text;
+  toast.classList.add("is-on");
+  clearTimeout(showToast.t);
+  showToast.t = setTimeout(() => toast.classList.remove("is-on"), 1600);
+}
+
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); showToast(done); }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); showToast(done); } catch { showToast("copy failed"); }
+    ta.remove();
+  }
+}
+
+setInterval(() => {
+  if (paused) return;
+  for (const a of AGENTS) {
+    if (!a.active) continue;
+    a.elapsed += 1;
+    if (a.countdown !== undefined) a.countdown = Math.max(0, a.countdown - 1);
+  }
+  paintElapsed();
+}, 1000);
+
+document.getElementById("copyReport").addEventListener("click", () => {
+  const a = agentOf(selected);
+  const lines = [
+    "duck debug report — " + new Date().toISOString(),
+    `agent: ${a.name} (${a.room})`,
+    `state: ${a.pillText} · ${fmt(a.elapsed)}`,
+    `banner: ${a.bannerTitle} — ${a.bannerLine.replace(/\{[a-z]+\}/g, (m) => m === "{elapsed}" ? fmt(a.elapsed) : fmt(a.countdown ?? 0))}`,
+    ...a.facts.map(([k, v]) => `${k}: ${v}`),
+    "trace:",
+    ...a.trace.map((r) => `  ${r.t} [${r.k}] ${r.text}`),
+    "",
+    JSON.stringify(snapshot(a), null, 2),
+  ];
+  copyText(lines.join("\n"), "bug report copied");
+});
+
+document.getElementById("rawToggle").addEventListener("click", (e) => {
+  const on = rawPanel.hidden;
+  rawPanel.hidden = !on;
+  e.currentTarget.classList.toggle("is-on", on);
+  e.currentTarget.setAttribute("aria-pressed", String(on));
+  e.currentTarget.textContent = on ? "Hide JSON" : "Raw JSON";
+});
+
+document.getElementById("pauseBtn").addEventListener("click", (e) => {
+  paused = !paused;
+  livePill.classList.toggle("is-paused", paused);
+  livePill.innerHTML = `<span class="dot"></span>${paused ? "paused" : "live"}`;
+  e.currentTarget.setAttribute("aria-pressed", String(paused));
+  e.currentTarget.style.color = paused ? "var(--color-warn)" : "";
+});
+
+function setInspecting(on) {
+  app.classList.toggle("inspecting", on);
+  app.classList.toggle("inspecting-off", !on);
+  bugBtn.classList.toggle("is-open", on);
+  bugBtn.setAttribute("aria-pressed", String(on));
+}
+document.getElementById("closeBtn").addEventListener("click", () => setInspecting(false));
+bugBtn.addEventListener("click", () => setInspecting(!app.classList.contains("inspecting")));
+
+renderSummary();
+renderList();
+renderFocus();
+renderRaw();
+paintElapsed();
+</script>
+</body>
+</html>

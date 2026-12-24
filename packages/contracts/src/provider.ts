@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { providerEntry, type Settings } from "./settings"
 
 /**
@@ -20,80 +21,87 @@ export type JsonSchema = Record<string, unknown>
 export const MODEL_DRIVER_ID = "model"
 
 /** What a provider's status line says: it can run a turn, needs a key, is not installed, or failed. */
-export interface ProviderStatus {
-  state: "connected" | "not-connected" | "not-downloaded" | "error"
+export const ProviderStatusSchema = z.object({
+  state: z.enum(["connected", "not-connected", "not-downloaded", "error"]),
   /** The one line the providers list shows under the name. */
-  line: string
-}
+  line: z.string(),
+})
+export type ProviderStatus = z.infer<typeof ProviderStatusSchema>
 
 /** A model a provider offers: the id a duck names in its `ModelRef`, and the name a list shows. */
-export interface ProviderModel {
-  id: string
-  name: string
-}
+export const ProviderModelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+})
+export type ProviderModel = z.infer<typeof ProviderModelSchema>
 
 /** A provider's runtime, as its source reports it (§3): what is here, and what an update found. */
-export interface ProviderVersion {
-  version: string
+export const ProviderVersionSchema = z.object({
+  version: z.string(),
   /** Who put it there: the person, or the app's own bundle. */
-  installedBy?: string
+  installedBy: z.string().optional(),
   /** The newer version `providers.checkUpdate` found, when it found one. */
-  available?: string
-}
+  available: z.string().optional(),
+})
+export type ProviderVersion = z.infer<typeof ProviderVersionSchema>
 
 /**
  * Where a provider's key is, as its row says it (§3, §11): saved in the app's own store, or taken
  * from the environment the app was started in. A saved key wins over the environment, so the two
  * are never both "the key in use" and the page never has to say which one wins.
  */
-export interface ProviderKey {
+export const ProviderKeySchema = z.object({
   /** A key is saved for this provider, and the Remove control acts on it. */
-  saved: boolean
+  saved: z.boolean(),
   /** What the key in use came from, when one was found and none was saved: e.g. `OPENAI_API_KEY`. */
-  source?: string
-}
+  source: z.string().optional(),
+})
+export type ProviderKey = z.infer<typeof ProviderKeySchema>
 
 /** A provider (§3): a place a duck's models come from, and the driver a turn on it runs. */
-export interface Provider {
+export const ProviderSchema = z.object({
   /** What `ModelRef.provider` names: "claude", "omp", "aihub". */
-  id: string
-  name: string
+  id: z.string(),
+  name: z.string(),
   /** The registered driver that runs a duck on this provider; the id a plugin registered. */
-  driver: string
-  status: ProviderStatus
-  models: ProviderModel[]
+  driver: z.string(),
+  status: ProviderStatusSchema,
+  models: ProviderModelSchema.array(),
   /** The runtime behind the provider: its version, who installed it, an update that exists. */
-  version?: ProviderVersion
+  version: ProviderVersionSchema.optional(),
   /** The provider's own settings, drawn by `SchemaForm`; the core knows none of its fields. */
-  configSchema?: JsonSchema
+  configSchema: z.record(z.string(), z.unknown()).optional(),
   /** The person added it, so it can be edited and deleted. */
-  custom?: boolean
+  custom: z.boolean().optional(),
   /**
    * The last answer to the provider's own usage command (§3): what an agent says about its plan,
    * kept so the page shows it without asking again on every read.
    */
-  usage?: string
+  usage: z.string().optional(),
   /** Where this provider's key is; a source that knows nothing about keys leaves it out (§11). */
-  key?: ProviderKey
-}
+  key: ProviderKeySchema.optional(),
+})
+export type Provider = z.infer<typeof ProviderSchema>
 
 /** A provider its source found on this computer but has not added (§3): "Found on this computer". */
-export interface FoundProvider {
+export const FoundProviderSchema = z.object({
   /** The id it takes once added; a found runtime the person adds keeps the id it was found by. */
-  id: string
-  name: string
+  id: z.string(),
+  name: z.string(),
   /** What it is, in one line: where it was found and the version it reports. */
-  line: string
-}
+  line: z.string(),
+})
+export type FoundProvider = z.infer<typeof FoundProviderSchema>
 
 /** An entry in a provider's registry (§3): an agent or runtime the person may install. */
-export interface RegistryEntry {
-  id: string
+export const RegistryEntrySchema = z.object({
+  id: z.string(),
   /** The source whose registry lists it: an install goes back to the one that search answered from. */
-  source: string
-  name: string
-  description: string
-}
+  source: z.string(),
+  name: z.string(),
+  description: z.string(),
+})
+export type RegistryEntry = z.infer<typeof RegistryEntrySchema>
 
 /**
  * A place providers come from (§2, §3), registered by a plugin. It lists what it offers right now,
@@ -135,27 +143,30 @@ export const PROVIDER_VERBS = ["scan", "registry", "restart", "checkUpdate"] as 
 export type ProviderVerb = (typeof PROVIDER_VERBS)[number]
 
 /** A provider source as the page sees it (§3): the providers it lists now, and the verbs it carries. */
-export interface ProviderSourceInfo {
-  id: string
+export const ProviderSourceInfoSchema = z.object({
+  id: z.string(),
   /**
    * The provider ids it lists. The first source to list an id owns it, so the verbs behind that row
    * are the ones here and not another source's.
    */
-  providers: string[]
-  verbs: ProviderVerb[]
-}
+  providers: z.string().array(),
+  verbs: z.enum(PROVIDER_VERBS).array(),
+})
+export type ProviderSourceInfo = z.infer<typeof ProviderSourceInfoSchema>
 
 /** The providers and the sources behind them, as the sources answer (§3). */
-export interface ProviderRows {
-  providers: Provider[]
-  sources: ProviderSourceInfo[]
-}
+export const ProviderRowsSchema = z.object({
+  providers: ProviderSchema.array(),
+  sources: ProviderSourceInfoSchema.array(),
+})
+export type ProviderRows = z.infer<typeof ProviderRowsSchema>
 
 /** What `providers.list` answers (§3): every provider the sources offer now, and the sources behind them. */
-export interface ProviderCatalog extends ProviderRows {
+export const ProviderCatalogSchema = ProviderRowsSchema.extend({
   /** Whether this computer has a store a key can be saved in; without one the page says so (§11). */
-  keyStoreAvailable: boolean
-}
+  keyStoreAvailable: z.boolean(),
+})
+export type ProviderCatalog = z.infer<typeof ProviderCatalogSchema>
 
 /** The verbs behind one provider: those of the source that lists it (§3). */
 export function providerVerbs(catalog: ProviderCatalog, providerId: string): ProviderVerb[] {

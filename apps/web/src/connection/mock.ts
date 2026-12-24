@@ -1,12 +1,15 @@
 import {
   type CommandName,
   type CommandPayloads,
+  type DebugAgent,
+  type DebugSnapshot,
   type DocumentEnvelope,
   type DocumentKind,
   type DuckSpec,
   DuckSpecSchema,
   InstalledSkillSchema,
   isEnabled,
+  MAX_PARALLEL_TURNS_PER_ROOM,
   MAX_PATH_CHOICES,
   MAX_TREE_FILES,
   memorySecrets,
@@ -20,6 +23,7 @@ import {
   SurfaceSchema,
   type Tab,
   TabSchema,
+  updatedPage,
   tabNameOf,
   type WatchList,
   WatchListSchema,
@@ -49,7 +53,7 @@ import {
   mockDuckSpec,
   roomLogIndexBody,
 } from "./fixture"
-import type { Link, LinkState, Reply } from "./socket"
+import type { Link, LinkState, Reply } from "@duck/client"
 
 /** The mark a sample entry carries when it names more than one file (§6). */
 const GLOB_MARK = /[*?[\]{}!]/
@@ -214,6 +218,113 @@ export function openMock(
       return spec.success ? [spec.data] : []
     })
 
+  /** The sample debug snapshot: every room's ducks, with a few active states so the views draw without a core (§8). */
+  const debugSnapshot = (): DebugSnapshot => {
+    const rooms = all().flatMap((document) => {
+      if (document.kind !== "room") return []
+      const parsed = RoomSchema.safeParse(document.body)
+      return parsed.success ? [parsed.data] : []
+    })
+    const specs = new Map(ducks().map((spec) => [spec.id, spec]))
+    const agents: DebugAgent[] = []
+    for (const room of rooms) {
+      for (const duckId of room.duckIds) {
+        const spec = specs.get(duckId)
+        if (spec === undefined) continue
+        const model = spec.model
+        agents.push({
+          conversationId: `${room.id}#${duckId}`,
+          roomId: room.id,
+          roomName: room.name,
+          duckId,
+          duckName: spec.name,
+          ...(model === undefined ? {} : { model: `${model.provider}/${model.model}` }),
+          queue: "idle",
+          phase: "idle",
+          timeoutMs: spec.limits.turnTimeoutMs,
+          timings: {},
+          live: { textLength: 0, calls: [], running: false },
+          engine: { running: false, nestedCalls: 0, compactions: 0 },
+          waits: [],
+          trace: [],
+        })
+      }
+    }
+    // A few active sample agents, so the debug views show every state in the sample build: a
+    // model request that has not answered yet, a running tool, a parked call and a queued turn.
+    const stamp = Date.now()
+    const model = agents[0]
+    if (model !== undefined) {
+      model.queue = "running"
+      model.phase = "model"
+      model.startedAt = stamp - 104_000
+      model.timeoutMs = 120_000
+      model.timings = { event: stamp - 104_000, routed: stamp - 103_600, submitted: stamp - 103_400 }
+      model.live = { textLength: 0, calls: [], running: true }
+      model.engine = { running: true, turns: 0, generationAttempt: 2, nestedCalls: 0, compactions: 0 }
+      model.trace = [
+        { at: stamp - 104_000, source: "routed", text: "event routed · message posted in #one-pass" },
+        { at: stamp - 103_400, source: "engine", text: `submitted to engine · ${model.model ?? "default model"}` },
+        { at: stamp - 103_300, source: "provider", text: "provider refused the turn (model_error: 503) — retry 1" },
+      ]
+    }
+    const tool = agents[1]
+    if (tool !== undefined) {
+      tool.queue = "running"
+      tool.phase = "tool"
+      tool.startedAt = stamp - 12_000
+      tool.timeoutMs = 120_000
+      tool.timings = { event: stamp - 12_000, routed: stamp - 11_800, submitted: stamp - 11_700, firstToken: stamp - 11_500 }
+      tool.live = {
+        textLength: 84,
+        calls: [{ callId: "call-1", name: "grep_files", state: "running" }],
+        running: true,
+      }
+      tool.engine = { running: true, turns: 1, generationAttempt: 1, nestedCalls: 0, compactions: 0 }
+      tool.trace = [
+        { at: stamp - 12_000, source: "routed", text: "event routed · message posted in #one-pass" },
+        { at: stamp - 11_980, source: "engine", text: `submitted to engine · ${tool.model ?? "default model"}` },
+        { at: stamp - 11_500, source: "engine", text: "first token · 84 char(s)" },
+        { at: stamp - 11_400, source: "engine", text: "first call · grep_files" },
+        { at: stamp - 11_300, source: "tool", text: "grep_files started" },
+      ]
+    }
+    const parked = agents[2]
+    if (parked !== undefined) {
+      parked.queue = "running"
+      parked.phase = "parked"
+      parked.startedAt = stamp - 192_000
+      parked.timeoutMs = 120_000
+      parked.timings = { event: stamp - 192_000, routed: stamp - 191_700, submitted: stamp - 191_500, firstToken: stamp - 191_000, firstCall: stamp - 190_800 }
+      parked.live = {
+        textLength: 120,
+        calls: [{ callId: "call-2", name: "wait_for_save", state: "waiting" }],
+        running: true,
+      }
+      parked.engine = { running: true, turns: 1, generationAttempt: 1, nestedCalls: 0, compactions: 0 }
+      parked.waits = [{ callId: "call-2", name: "wait_for_save", until: stamp + 110_000 }]
+      parked.trace = [
+        { at: stamp - 192_000, source: "routed", text: "event routed · message posted in #files" },
+        { at: stamp - 191_980, source: "engine", text: `submitted to engine · ${parked.model ?? "default model"}` },
+        { at: stamp - 190_800, source: "tool", text: "wait_for_save started" },
+        { at: stamp - 190_700, source: "tool", text: "wait_for_save parked" },
+      ]
+    }
+    const queued = agents[3]
+    if (queued !== undefined) {
+      queued.queue = "queued"
+      queued.phase = "queued"
+      queued.startedAt = stamp - 2_000
+      queued.timings = { event: stamp - 2_000, routed: stamp - 1_990 }
+      queued.trace = [
+        { at: stamp - 2_000, source: "routed", text: "event routed · message posted in #one-pass" },
+        { at: stamp - 1_990, source: "core", text: "waiting for a room slot" },
+      ]
+    }
+
+    return { generatedAt: stamp, roomLimit: MAX_PARALLEL_TURNS_PER_ROOM, agents }
+  }
+
   /**
    * The sample list as the files tab draws it (§6). The sample data has no disk behind it, so an
    * entry's kind and the files it covers are read from the sample file list; the core reads both
@@ -223,22 +334,22 @@ export function openMock(
     const entries: WatchEntry[] = (watchOf(roomId)?.paths ?? []).map((path) => {
       const prefix = prefixOf(path)
       const glob = prefix !== path
-      const covers = MOCK_PATHS.filter((file) => file.startsWith(`${prefix}/`))
+      const covers = [...files.keys()].filter((file) => file.startsWith(`${prefix}/`))
       const kind: WatchEntry["kind"] = glob
         ? "glob"
         : MOCK_PATHS.some((file) => file.startsWith(`${path}/`))
           ? "folder"
           : "file"
-      const files = kind === "file" ? [path] : covers
+      const listed = kind === "file" ? [path] : covers
       return {
         path,
         kind,
         folder: glob ? prefix : path.replace(/\/[^/]*$/, "") || "/",
-        files: files.slice(0, MAX_TREE_FILES).map((file) => {
+        files: listed.slice(0, MAX_TREE_FILES).map((file) => {
           const saved = MOCK_SAVED[file]
           return saved === undefined ? { path: file } : { path: file, at: saved }
         }),
-        total: files.length,
+        total: listed.length,
       }
     })
     return { roomId, entries }
@@ -458,13 +569,21 @@ export function openMock(
     },
   })
 
-  /** One handler per command, each with its own payload type: no casts (§11). */
+  /** Only commands the fixture can serve need a mock handler (§11). */
   const handlers: {
-    [K in CommandName]: (payload: CommandPayloads[K]) => Reply<K> | Promise<Reply<K>>
+    [K in CommandName]?: (payload: CommandPayloads[K]) => Reply<K> | Promise<Reply<K>>
   } = {
     auth: () => {
       deliver()
       return { ok: true, payload: null }
+    },
+    "room.list": () => ({ ok: true, payload: { rooms: all().flatMap((doc) =>
+      doc.kind === "room" ? [RoomSchema.parse(doc.body)] : []) } }),
+    "duck.list": () => ({ ok: true, payload: { ducks: ducks().map(({ id, name }) => ({ id, name })) } }),
+    "message.list": ({ roomId, after, limit = 50 }) => {
+      const messages = messagesOf(roomId)
+      const start = messages.findIndex((message) => message.id === after) + 1
+      return { ok: true, payload: { messages: messages.slice(start, start + limit) } }
     },
     "room.create": ({ name, duckIds }) => {
       const created = RoomSchema.safeParse({
@@ -570,7 +689,7 @@ export function openMock(
       for (const document of all()) {
         if (document.kind !== "tab") continue
         const tab = TabSchema.safeParse(document.body)
-        if (!tab.success || tab.data.duckId !== save.duckId) continue
+        if (!tab.success || tab.data.pinned !== undefined || tab.data.duckId !== save.duckId) continue
         const name = tabNameOf(spec.data, tab.data.type)
         if (name === undefined || name === tab.data.title) continue
         renamed.push(wrote("tab", document.id, { ...tab.data, title: name }))
@@ -632,6 +751,12 @@ export function openMock(
       return { ok: true, payload: null }
     },
     "watch.get": ({ roomId }) => ({ ok: true, payload: mockTree(roomId) }),
+    "page.update": (update) => {
+      const document = all().find((item) => item.kind === "tab" && TabSchema.safeParse(item.body).data?.id === update.tabId)
+      if (!document) return { ok: false, error: { code: "unsupported", message: "Missing page" } }
+      commit("tab", document.id, updatedPage(document.body, update))
+      return { ok: true, payload: null }
+    },
     "watch.set": (set) => {
       // The list is stored exactly as it arrived; the watcher trims nothing (§4).
       commit("room-watch", `room-watch/${set.roomId}`, {
@@ -676,7 +801,10 @@ export function openMock(
       }
       return { ok: true, payload: { path, text, truncated: false } }
     },
-    "file.write": ({ path, text }) => {
+    "file.write": ({ path, text, expected }) => {
+      if (expected !== undefined && (files.get(path) ?? null) !== expected) {
+        return { ok: false, error: { code: "not-found", message: "File changed on disk or already exists." } }
+      }
       files.set(path, text)
       return { ok: true, payload: { path, bytes: new TextEncoder().encode(text).byteLength } }
     },
@@ -733,7 +861,6 @@ export function openMock(
     "market.update": () => unsourced("update"),
     // A surface's bytes live with the core's store, so the mock names the gap
     // rather than drawing an empty canvas (§6).
-    "surface.read": () => unanswerable("surface read"),
     "surface.versions": ({ surfaceId }) => ({
       ok: true,
       payload: {
@@ -744,7 +871,6 @@ export function openMock(
         }),
       },
     }),
-    "skill.create": () => unanswerable("skill create"),
     "skill.list": () => ({
       ok: true,
       payload: {
@@ -755,12 +881,10 @@ export function openMock(
         }),
       },
     }),
-    "prompt.resolve": () => unanswerable("prompt resolve"),
     "replay.list": () => ({ ok: true, payload: { changes: [] } }),
-    "replay.run": () => unanswerable("replay"),
     "reactions.list": () => ({ ok: true, payload: { records: [] } }),
     "message.steps": () => ({ ok: true, payload: { steps: [] } }),
-    "routine.run": () => unanswerable("routine run"),
+    "debug.snapshot": () => ({ ok: true, payload: debugSnapshot() }),
     "settings.get": () => ({ ok: true, payload: stored }),
     "settings.set": async ({ settings, key }) => {
       if (key !== undefined) {
@@ -830,7 +954,6 @@ export function openMock(
       return { ok: true, payload: provider?.version ?? { version: "0.0.0" } }
     },
     "save.targets": () => ({ ok: true, payload: { targets: [] } }),
-    "save.run": () => unanswerable("save run"),
   }
 
   const answer = <K extends CommandName>(
@@ -839,7 +962,7 @@ export function openMock(
   ): Reply<K> | Promise<Reply<K>> =>
     closed
       ? { ok: false, error: { code: "closed", message: "the mock is closed" } }
-      : handlers[command](payload)
+      : handlers[command]?.(payload) ?? unanswerable(command)
 
   const tick = setTimeout(deliver, 0)
 

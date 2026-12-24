@@ -2,16 +2,13 @@ import { WORK_MOUNT, type Tool } from "@duck/contracts"
 import { z } from "zod"
 
 import { refused } from "./refused"
-import { surfacePart, writeSurface } from "./surface"
-import { readPageFiles, titleOf } from "./work"
+import { publicationFields, publishFiles, surfacePart } from "./surface"
+import { readPageFiles } from "./work"
 
 export const publishParameters = z.object({
   /** A file or folder inside `/work`; the whole folder when left out. */
   path: z.string().optional(),
-  /** `inline` puts the page in this message; `tab` puts it in the duck's HTML tab. */
-  placement: z.enum(["inline", "tab"]).optional(),
-  /** The surface's title; the page's own `<title>` when left out. */
-  title: z.string().optional(),
+  ...publicationFields,
 })
 
 /**
@@ -28,7 +25,8 @@ export const publish: Tool = {
   parameters: publishParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
-    const { path = "", placement = "inline", title } = publishParameters.parse(args)
+    const input = publishParameters.parse(args)
+    const { path = "" } = input
     const folder = ctx.mounts[WORK_MOUNT]
     if (folder === undefined) {
       return {
@@ -40,13 +38,7 @@ export const publish: Tool = {
 
     try {
       const files = readPageFiles(folder, path)
-      const written = await writeSurface(ctx, {
-        renderer: "html",
-        placement,
-        title: title ?? titleOf(files),
-        source: files,
-        files,
-      })
+      const written = await publishFiles(ctx, files, input)
       return {
         output: `published ${Object.keys(files).length} file(s) as ${written.surfaceId} v${written.version}`,
         part: surfacePart(written),

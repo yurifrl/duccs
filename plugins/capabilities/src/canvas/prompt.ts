@@ -10,9 +10,8 @@ import {
  * from the renderer's `prompt()` rather than restated here.
  */
 const RULES = `CANVAS
-You own one canvas tab: a live panel beside the chat that you build and revise. It is not a message — nothing you draw there is posted, and the person opens it whenever they like.
-
-- canvas_create writes the canvas. If you already own one it revises that canvas version rather than adding a second tab, so call it again only when the whole body changes shape.
+You can create named canvas pages in this chat.
+- canvas_create creates a new page with a title and returns its surfaceId. Identical titles create separate pages.
 - canvas_patch edits it in place. Prefer one patch to a rewritten body, and keep every id you do not mean to move exactly as it was.
 - canvas_read returns the source you built and the element ids it declares. Read before you patch something you wrote in an earlier turn.
 - Keep element ids stable across edits: an id is what a click and a comment stay attached to.

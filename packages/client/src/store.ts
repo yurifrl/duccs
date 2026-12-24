@@ -87,7 +87,11 @@ export function keyOf(kind: DocumentKind, id: string): DocumentKey {
   return `${kind}/${id}`
 }
 
-export const EMPTY_STORE: Store = { documents: new Map(), header: EMPTY_HEADER, reported: new Set() }
+export const EMPTY_STORE: Store = {
+  documents: new Map(),
+  header: EMPTY_HEADER,
+  reported: new Set(),
+}
 
 /**
  * A snapshot replaces the store: the core just told us everything it holds. A
@@ -98,6 +102,7 @@ export type SnapshotScope = "all" | "room"
 
 export function applySnapshot(
   snapshot: {
+    roomId?: string
     documents: readonly DocumentEnvelope[]
     views?: readonly PluginViewRef[]
     capabilities?: readonly RegisteredCapability[]
@@ -107,7 +112,7 @@ export function applySnapshot(
     definitionFolder?: string
   },
   previous: Store = EMPTY_STORE,
-  scope: SnapshotScope = "all",
+  scope: SnapshotScope = snapshot.roomId === undefined ? "all" : "room",
 ): Store {
   const documents =
     scope === "all" ? new Map<DocumentKey, DocumentEnvelope>() : new Map(previous.documents)

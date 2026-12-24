@@ -17,10 +17,10 @@ import {
   type SnapshotHeader,
   type SnapshotScope,
   type Store,
-} from "../state/store"
-import type { Launch } from "./launch"
+} from "@duck/client"
+import type { Launch } from "@duck/client"
 import { openMock, type MockLink } from "./mock"
-import { OFFLINE, openLink, type Link, type LinkState, type Reply } from "./socket"
+import { OFFLINE, openLink, type Link, type LinkState, type Reply } from "@duck/client"
 
 /**
  * Holds the one connection and the documents it delivered (§11). A snapshot
@@ -75,7 +75,7 @@ export function useCore(launch: Launch): Core {
   useEffect(() => {
     const onEvent = (event: WireEvent) => {
       if (event.type === "snapshot") {
-        const next = scope.current
+        const next = event.payload.operations ? undefined : scope.current
         scope.current = "all"
         setStore((held) => applySnapshot(event.payload, held, next))
         setLive(EMPTY_LIVE)

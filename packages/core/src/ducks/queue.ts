@@ -18,6 +18,13 @@ export interface QueuedTurn {
   roomId: string
 }
 
+/** One active slot as a debug view reads it. */
+export interface QueueEntry {
+  conversationId: string
+  roomId: string
+  state: Exclude<QueueState, "idle">
+}
+
 export interface TurnQueue {
   /**
    * Offers work for one conversation. Runs now when the conversation is idle,
@@ -31,6 +38,8 @@ export interface TurnQueue {
   running(): number
   /** One conversation's place in the queue: nothing, running, or waiting behind it. */
   state(conversationId: string): QueueState
+  /** Every conversation with a running or waiting turn, and the room places per room. */
+  snapshot(): { roomLimit: number; entries: QueueEntry[] }
 }
 
 interface Slot {
@@ -147,6 +156,18 @@ export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
       const slot = slots.get(conversationId)
       if (slot === undefined) return "idle"
       return slot.running ? "running" : "queued"
+    },
+
+    snapshot() {
+      const entries: QueueEntry[] = []
+      for (const [conversationId, slot] of slots) {
+        entries.push({
+          conversationId,
+          roomId: slot.roomId,
+          state: slot.running ? "running" : "queued",
+        })
+      }
+      return { roomLimit, entries }
     },
   }
 }

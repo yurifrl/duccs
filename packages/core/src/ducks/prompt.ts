@@ -41,7 +41,7 @@ export const REPLY_RULES = [
 
 /** The parts a turn posts: what it wrote, without the reply that only says it stays silent. */
 export function spokenParts(parts: readonly MessagePart[]): MessagePart[] {
-  return parts.filter((part) => !(part.type === "text" && part.text.trim() === SILENT_REPLY))
+  return parts.filter((part) => !(part.type === "text" && "text" in part && part.text.trim() === SILENT_REPLY))
 }
 
 export interface PromptInput {

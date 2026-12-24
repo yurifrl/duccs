@@ -12,24 +12,61 @@ export type DebugAction = {
   run: () => void
 }
 
-/** The colour of everything debug: nothing else in the app uses it, so it never reads as layout. */
-const DEBUG = "#b0308a"
+/** The bug glyph on the blue debug button. */
+function BugIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m8 2 1.88 1.88" />
+      <path d="M14.12 3.88 16 2" />
+      <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1" />
+      <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6" />
+      <path d="M12 20v-9" />
+      <path d="M6.53 9C4.6 8.8 3 7.1 3 5" />
+      <path d="M6 13H2" />
+      <path d="M3 21c0-2.1 1.7-3.9 3.8-4" />
+      <path d="M20.97 5c0 2.1-1.6 3.8-3.5 4" />
+      <path d="M22 13h-4" />
+      <path d="M17.2 17c2.1.1 3.8 1.9 3.8 4" />
+    </svg>
+  )
+}
 
 /**
- * The debug control (§11): one small round button floating over the corner of the window, in a
- * colour the app's own design never uses, that opens a list of debug actions when hovered or
- * pressed. Nothing for debugging lives in the layout itself; with no actions it draws nothing.
+ * The debug control sits in the room toolbar or floats over standalone pages. Pressing it opens the debug views when `onOpen` is given; hovering shows the
+ * debug actions menu. Nothing for debugging lives in the layout itself; with no actions it
+ * draws nothing.
  */
-export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; state?: string }) {
+export function DebugDot({
+  actions,
+  state,
+  onOpen,
+  top = false,
+}: {
+  actions: readonly DebugAction[]
+  state?: string
+  onOpen?: () => void
+  top?: boolean
+}) {
   const [open, setOpen] = useState(false)
-  if (actions.length === 0) return null
+  if (actions.length === 0 && onOpen === undefined) return null
 
   return (
     <View
-      position="fixed"
-      right={14}
-      bottom={14}
-      zIndex={1000}
+      position={top ? "relative" : "fixed"}
+      right={top ? undefined : 14}
+      bottom={top ? undefined : 14}
+      flexDirection={top ? "column-reverse" : "column"}
+      zIndex={top ? 12 : 1000}
       alignItems="flex-end"
       gap={6}
       onMouseEnter={() => setOpen(true)}
@@ -38,17 +75,32 @@ export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; 
       {open ? (
         <View
           role="menu"
+          position="absolute"
+          right={0}
+          top={top ? 32 : undefined}
+          bottom={top ? undefined : 36}
+          width="min(330px, 95vw)"
           aria-label="debug actions"
           minWidth={210}
           borderWidth={1}
-          borderStyle="dashed"
-          borderColor={DEBUG}
+          borderColor={palette.line2}
           borderRadius={10}
           backgroundColor={palette.paper2}
           padding={5}
           gap={1}
         >
-          <Text fontFamily="mono" fontSize={8.5} lineHeight="12px" fontWeight="600" letterSpacing={1.1} textTransform="uppercase" color={DEBUG} paddingHorizontal={7} paddingTop={3} paddingBottom={4}>
+          <Text
+            fontFamily="sans"
+            fontSize={11}
+            lineHeight="16px"
+            fontWeight="600"
+            letterSpacing={1.1}
+            textTransform="uppercase"
+            color={palette.accentDark}
+            paddingHorizontal={7}
+            paddingTop={3}
+            paddingBottom={4}
+          >
             debug{state === undefined ? "" : ` · ${state}`}
           </Text>
           {actions.map((action) => (
@@ -60,11 +112,18 @@ export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; 
               backgroundColor={{ default: "transparent", hover: palette.card }}
               {...pressable(action.run, action.label)}
             >
-              <Text display="block" fontFamily="mono" fontSize={10.5} lineHeight="14px" fontWeight="600" color={palette.ink}>
+              <Text
+                display="block"
+                fontFamily="sans"
+                fontSize={13}
+                lineHeight="19px"
+                fontWeight="600"
+                color={palette.ink}
+              >
                 {action.label}
               </Text>
               {action.note === undefined ? null : (
-                <Text display="block" fontSize={10} lineHeight="14px" color={palette.muted}>
+                <Text display="block" fontSize={11} lineHeight="16px" color={palette.muted}>
                   {action.note}
                 </Text>
               )}
@@ -73,19 +132,20 @@ export function DebugDot({ actions, state }: { actions: readonly DebugAction[]; 
         </View>
       ) : null}
       <View
-        width={22}
-        height={22}
-        borderRadius={11}
-        borderWidth={1}
-        borderStyle="dashed"
-        borderColor={DEBUG}
-        backgroundColor={palette.paper2}
+        width={top ? 30 : 34}
+        height={top ? 30 : 34}
+        borderRadius={top ? 6 : 17}
+        color={top ? palette.muted : palette.railOnFg}
+        backgroundColor={top ? { default: "transparent", hover: palette.hoverRow } : palette.accent}
         alignItems="center"
         justifyContent="center"
-        opacity={open ? 1 : 0.55}
-        {...pressable(() => setOpen((shown) => !shown), "debug actions", open)}
+        {...pressable(
+          onOpen === undefined ? () => setOpen((shown) => !shown) : onOpen,
+          onOpen === undefined ? "debug actions" : "open debug views",
+          open,
+        )}
       >
-        <View width={6} height={6} borderRadius={3} backgroundColor={DEBUG} />
+        <BugIcon />
       </View>
     </View>
   )

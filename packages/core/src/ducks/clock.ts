@@ -4,20 +4,11 @@
  * runs one turn at a time in a room; a turn that starts clears the last one.
  */
 
-/** The steps a turn is measured at, in the order they happen. */
-export const TURN_STEPS = [
-  "event",
-  "routed",
-  "submitted",
-  "firstToken",
-  "firstCall",
-  "partCommitted",
-  "posted",
-] as const
+import type { TurnTimingStep, TurnTimings } from "@duck/contracts"
 
-export type TurnStep = (typeof TURN_STEPS)[number]
+export { TURN_STEPS, type TurnTimings } from "@duck/contracts"
 
-export type TurnTimings = Partial<Record<TurnStep, number>>
+export type TurnStep = TurnTimingStep
 
 export interface TurnClock {
   /** The event's own arrival, which every later mark is an offset from (§4). */
@@ -26,6 +17,8 @@ export interface TurnClock {
   mark(conversationId: string, step: TurnStep, at?: number): void
   /** What was marked, and forgets the turn. */
   take(conversationId: string): TurnTimings
+  /** What was marked, without forgetting it, so a debug view can read it mid-turn. */
+  peek(conversationId: string): TurnTimings | undefined
 }
 
 /** How many unfinished turns the clock holds before it drops the oldest (§5). */
@@ -55,6 +48,11 @@ export function createTurnClock(): TurnClock {
       const timings = open.get(conversationId) ?? {}
       open.delete(conversationId)
       return timings
+    },
+
+    peek(conversationId) {
+      const timings = open.get(conversationId)
+      return timings === undefined ? undefined : { ...timings }
     },
   }
 }

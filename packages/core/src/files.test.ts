@@ -21,6 +21,35 @@ function tree(): { root: string; work: string; dataDir: string; done: () => void
 }
 
 describe("the editor's file commands (§10)", () => {
+  test("create and save both protect changes already on disk", async () => {
+    const place = tree()
+    try {
+      const rules = watchRules([place.work])
+      const path = join(place.work, "pool.zig")
+      const save = (text: string, expected: string | null) =>
+        writeWatchedFile(path, text, rules, place.dataDir, expected)
+      await save("original", null)
+      await expect(save("", null)).rejects.toThrow()
+      await save("draft", "original")
+      writeFileSync(path, "external")
+      await expect(save("replacement", "draft")).rejects.toThrow("Changed on disk")
+      expect(readFileSync(path, "utf8")).toBe("external")
+    } finally {
+      place.done()
+    }
+  })
+
+  test("refuses binary content instead of decoding it into a draft", async () => {
+    const place = tree()
+    try {
+      const path = join(place.work, "binary")
+      writeFileSync(path, Buffer.from([0, 255]))
+      await expect(readWatchedFile(path, watchRules([place.work]), place.dataDir)).rejects.toThrow("UTF-8")
+    } finally {
+      place.done()
+    }
+  })
+
   test("saves and reads back a file inside a watched folder", async () => {
     const place = tree()
     try {

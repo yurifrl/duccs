@@ -1,6 +1,12 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
   COMMAND_TIMEOUT_MS,
+  DESCRIBE,
+  INVOKE,
+  OperationInfoSchema,
+  type OperationClient,
+  type OperationResult,
+  type SurfaceClient,
   EVENT_PAYLOAD_SCHEMAS,
   ReplyFrameSchema,
   WIRE_CLOSE_POLICY_VIOLATION,
@@ -51,7 +57,6 @@ export type Reply<K extends CommandName> =
   | { ok: true; payload: CommandReplies[K] }
   | { ok: false; error: ReplyError }
 
-
 /** A reply as it arrives, before a caller types its payload. */
 type Settled = { payload?: unknown; error?: ReplyError }
 
@@ -67,6 +72,9 @@ const TIMED_OUT: ReplyError = { code: "timeout", message: "the core did not answ
 export interface LinkOptions {
   url: string
   token: string
+  surface?: SurfaceClient
+  onReady?: () => void
+  reconnect?: boolean
   onEvent: (event: WireEvent) => void
   onState: (state: LinkState, detail?: string) => void
   socket?: SocketFactory
@@ -94,7 +102,13 @@ type Inbound =
 function normalize(name: string, payload: unknown): unknown {
   if (name !== "snapshot") return payload
   if (typeof payload !== "object" || payload === null) return payload
-  return { views: [], capabilities: [], tabTypes: [], renderers: [], ...(payload as Record<string, unknown>) }
+  return {
+    views: [],
+    capabilities: [],
+    tabTypes: [],
+    renderers: [],
+    ...(payload as Record<string, unknown>),
+  }
 }
 
 /** Names a frame the client would not read, and answers what a refusal is (§11). */
@@ -144,7 +158,8 @@ function decode(raw: unknown, refuse: Refuse): Inbound | undefined {
   const frame = WireFrameSchema.safeParse(value)
   if (!frame.success) return refuse(claimedType(value))
   const name = frame.data.type
-  if (!(name in EVENT_PAYLOAD_SCHEMAS)) return refuse(`an event type the contract has no payload for: "${name}"`)
+  if (!(name in EVENT_PAYLOAD_SCHEMAS))
+    return refuse(`an event type the contract has no payload for: "${name}"`)
   const schema = EVENT_PAYLOAD_SCHEMAS[name as EventName]
   const payload = schema.safeParse(normalize(name, frame.data.payload))
   if (!payload.success) return refuse(`a "${name}" payload the contract will not carry`)
@@ -155,7 +170,7 @@ function decode(raw: unknown, refuse: Refuse): Inbound | undefined {
 }
 
 /** Opens the socket and keeps it open until `close()` is called. */
-export function openLink(options: LinkOptions): Link {
+export function openLink(options: LinkOptions): Link & OperationClient {
   const timer = options.timer ?? REAL_TIMER
   const backoff = options.backoff ?? { baseMs: 500, maxMs: 8_000 }
   const makeSocket: SocketFactory =
@@ -166,6 +181,7 @@ export function openLink(options: LinkOptions): Link {
   let closed = false
   let cancelRetry: (() => void) | undefined
   let authed = false
+  let supportsInvoke = false
   // One link's own log once per kind: a producer that streams refusals is named by the
   // connection it broke, and a fresh link starts its own account of what it has said (§11).
   const refuse = refusals()
@@ -178,7 +194,7 @@ export function openLink(options: LinkOptions): Link {
   }
 
   const schedule = () => {
-    if (closed) return
+    if (closed || options.reconnect === false) return
     const delay = Math.min(backoff.maxMs, backoff.baseMs * 2 ** attempt)
     attempt += 1
     cancelRetry = timer.after(delay, () => {
@@ -194,28 +210,37 @@ export function openLink(options: LinkOptions): Link {
     const next = makeSocket(options.url)
     socket = next
     next.onopen = () => {
-      attempt = 0
-      options.onState("live")
+      supportsInvoke = false
       authed = true
       next.send(
         JSON.stringify({
           v: WIRE_VERSION,
           type: "auth",
           id: "auth",
-          payload: { token: options.token },
+          payload: { token: options.token, surface: options.surface },
         }),
       )
+      options.onState("live")
     }
     next.onmessage = (message) => {
       const inbound = decode(message.data, refuse)
       if (inbound === undefined) return
       if (inbound.kind === "event") {
+        if (inbound.event.type === "snapshot") {
+          attempt = 0
+          supportsInvoke = !!inbound.event.payload.operations
+          options.onReady?.()
+        }
         options.onEvent(inbound.event)
+        return
+      }
+      if (inbound.id === "auth" && !inbound.error) {
+        attempt = 0
+        options.onReady?.()
         return
       }
       const settle = pending.get(inbound.id)
       if (settle === undefined) return
-      pending.delete(inbound.id)
       settle({ payload: inbound.payload, error: inbound.error })
     }
     // A transport error is followed by a close; the close path owns the retry.
@@ -223,7 +248,8 @@ export function openLink(options: LinkOptions): Link {
     // A refusal is the core turning this client away, not a socket that slipped: the same
     // handshake would be refused the same way, so the link stops rather than retrying.
     next.onclose = (event) => {
-      if (socket === next) socket = undefined
+      if (socket !== next) return
+      socket = undefined
       authed = false
       failPending()
       if (event.code === WIRE_CLOSE_POLICY_VIOLATION) {
@@ -240,11 +266,43 @@ export function openLink(options: LinkOptions): Link {
 
   connect()
 
+  function call(type: string, payload: unknown, signal?: AbortSignal): Promise<OperationResult> {
+    if (!socket || !authed) return Promise.resolve({ ok: false, error: OFFLINE })
+    const id = String(++nextId)
+    const waiting = Promise.withResolvers<OperationResult>()
+    const abort = () =>
+      pending.get(id)?.({ error: { code: "cancelled", message: "Request cancelled" } })
+    const deadline = timer.after(COMMAND_TIMEOUT_MS, () => pending.get(id)?.({ error: TIMED_OUT }))
+    pending.set(id, (settled) => {
+      deadline()
+      pending.delete(id)
+      signal?.removeEventListener("abort", abort)
+      waiting.resolve(
+        settled.error
+          ? { ok: false, error: settled.error }
+          : { ok: true, payload: settled.payload },
+      )
+    })
+    if (signal?.aborted) abort()
+    else {
+      signal?.addEventListener("abort", abort, { once: true })
+      try {
+        socket.send(JSON.stringify({ v: WIRE_VERSION, type, id, payload }))
+      } catch {
+        pending.get(id)?.({ error: OFFLINE })
+      }
+    }
+    return waiting.promise
+  }
+
   return {
-    request<K extends CommandName>(
-      command: K,
-      payload: CommandPayloads[K],
-    ): Promise<Reply<K>> {
+    async describe() {
+      const result = await call(DESCRIBE, {})
+      if (!result.ok) throw new Error(result.error.message)
+      return OperationInfoSchema.array().parse(result.payload)
+    },
+    invoke: (id, input, signal) => call(INVOKE, { id, input }, signal),
+    request<K extends CommandName>(command: K, payload: CommandPayloads[K]): Promise<Reply<K>> {
       if (!socket || !authed) return Promise.resolve({ ok: false, error: OFFLINE })
       if (!COMMAND_PAYLOAD_SCHEMAS[command].safeParse(payload).success) {
         return Promise.resolve({
@@ -252,35 +310,19 @@ export function openLink(options: LinkOptions): Link {
           error: { code: "invalid", message: `${command} carries a payload the contract rejects` },
         })
       }
-      nextId += 1
-      const id = `${command}-${nextId}`
-      const waiting = Promise.withResolvers<Reply<K>>()
-      // The wait ends on a reply, on a close, or here: a reply lost on a live socket is a failure
-      // the caller can see, not a promise nothing ever settles (§11).
-      const deadline = timer.after(COMMAND_TIMEOUT_MS, () => {
-        pending.delete(id)
-        waiting.resolve({ ok: false, error: TIMED_OUT })
-      })
-      pending.set(id, (settled) => {
-        deadline()
-        if (settled.error) {
-          waiting.resolve({ ok: false, error: settled.error })
-          return
-        }
-        // The core validated the payload against this command's schema (§11).
-        const settledPayload = settled.payload as CommandReplies[K]
-        waiting.resolve({ ok: true, payload: settledPayload })
-      })
-      socket?.send(JSON.stringify({ v: WIRE_VERSION, type: command, id, payload }))
-      return waiting.promise
+      const reply = supportsInvoke
+        ? call(INVOKE, { id: command, input: payload })
+        : call(command, payload)
+      return reply as Promise<Reply<K>>
     },
     close() {
       closed = true
       cancelRetry?.()
       cancelRetry = undefined
       failPending()
-      socket?.close()
+      const current = socket
       socket = undefined
+      current?.close()
     },
   }
 }

@@ -2,16 +2,13 @@ import { PAGE_ENTRY, type Tool } from "@duck/contracts"
 import { z } from "zod"
 
 import { refused } from "./refused"
-import { surfacePart, writeSurface } from "./surface"
-import { refuseOversize, titleOf } from "./work"
+import { publicationFields, publishFiles, surfacePart } from "./surface"
+import { refuseOversize } from "./work"
 
 export const writePageParameters = z.object({
   /** The page's HTML, as the model wrote it. */
   html: z.string(),
-  /** `inline` puts the page in this message; `tab` puts it in the duck's HTML tab. */
-  placement: z.enum(["inline", "tab"]).optional(),
-  /** The surface's title; the page's own `<title>` when left out. */
-  title: z.string().optional(),
+  ...publicationFields,
 })
 
 /**
@@ -28,20 +25,15 @@ export const writePage: Tool = {
   parameters: writePageParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
-    const { html, placement = "inline", title } = writePageParameters.parse(args)
+    const input = writePageParameters.parse(args)
+    const { html } = input
     if (html.trim().length === 0) {
       return { output: "write_page needs the page's HTML; this one is empty." }
     }
     try {
       refuseOversize(PAGE_ENTRY, new TextEncoder().encode(html).length)
       const files = { [PAGE_ENTRY]: html }
-      const written = await writeSurface(ctx, {
-        renderer: "html",
-        placement,
-        title: title ?? titleOf(files),
-        source: files,
-        files,
-      })
+      const written = await publishFiles(ctx, files, input)
       return {
         output: `wrote the page as ${written.surfaceId} v${written.version}`,
         part: surfacePart(written),

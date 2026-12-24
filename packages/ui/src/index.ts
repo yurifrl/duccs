@@ -4,7 +4,7 @@
  * pure component per catalog block. Nothing here talks to a socket or holds
  * state; a later task adds a component by adding a file and a line here.
  */
-export { Text, View, TextArea } from "tamagui"
+export { Text, View, TextArea, useMedia } from "tamagui"
 export {
   media,
   pageBleed,
@@ -92,14 +92,18 @@ export {
   type SidebarRoom,
   type SidebarDuck,
 } from "./shell/Sidebar"
-export { RoomHeader } from "./shell/RoomHeader"
-export { TabStrip, type RoomTab, type TabStatus } from "./shell/TabStrip"
+export { RoomHeader, PanelToggle } from "./shell/RoomHeader"
+export { TabStrip, TabButton, type RoomTab, type TabStatus } from "./shell/TabStrip"
 export { Composer, type ComposerRef, type MentionDuck } from "./shell/Composer"
 export { authorOf, authorTitle, Message, SystemLine, type MessageAuthorView } from "./shell/Message"
 export { EmptyState } from "./shell/EmptyState"
 export { ThinkingLine, thinkingText } from "./shell/ThinkingLine"
 export { DuckSheet, type DuckDraft, type DuckSheetProps } from "./shell/DuckSheet"
-export { namesAPath, shortPath } from "./shell/short-path"
+export {
+  UnsavedDuckChangesDialog,
+  type UnsavedDuckChangesDialogProps,
+} from "./shell/UnsavedDuckChangesDialog"
+export { namesAPath, shortPath, tailOfPath } from "./shell/short-path"
 export { FilesTree, type FilesTreeProps } from "./shell/FilesTree"
 export { THREAD_PANEL_WIDTH, ThreadPanel, type ThreadReply } from "./shell/ThreadPanel"
 export { clock } from "./shell/clock"
@@ -125,4 +129,5 @@ export { InlineSurface } from "./blocks/InlineSurface"
 export { ChannelDucks, type ChannelDuck } from "./shell/ChannelDucks"
 export { CreateChannel, type CreateChannelProps } from "./shell/CreateChannel"
 export { DebugDot, type DebugAction } from "./shell/DebugDot"
+export { DebugWorkspace, type DebugView, type DebugWorkspaceProps } from "./shell/DebugWorkspace"
 export { debounce, type Debounced, type Timer } from "./shell/debounce"

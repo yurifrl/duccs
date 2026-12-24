@@ -172,6 +172,9 @@ export const SQLITE_BUSY_TIMEOUT_MS = 5000
  */
 export const COMMAND_TIMEOUT_MS = 1_200_000
 
+/** Maximum UTF-8 JSON payload for a single operation response. */
+export const MAX_OPERATION_RESULT_BYTES = 16 * 1024 * 1024
+
 /** The wire contract's version, matched by both ends (§11). */
 export const WIRE_VERSION = 1
 

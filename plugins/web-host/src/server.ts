@@ -395,25 +395,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     port,
     origin,
     pagesOrigin,
-    pages: {
-      file(pluginId, path) {
-        return `${origin}${PLUGIN_PREFIX}${encodeURIComponent(pluginId)}/${path}`
-      },
-      page(roomId, surfaceId, version) {
-        return pageUrl(pagesOrigin, roomId, surfaceId, version)
-      },
-      publish(surfaceId, version, files) {
-        const base = under(options.pubDir, surfaceId)
-        if (base === undefined) return
-        writePageFolder(join(base, `v${version}`), files)
-      },
-      preview(entryId, files) {
-        const folder = under(join(options.pubDir, "preview"), entryId)
-        if (folder === undefined) throw new Error(`"${entryId}" is not a market entry id`)
-        writePageFolder(folder, files)
-        return previewUrl(pagesOrigin, entryId)
-      },
-    },
+    pages: createPageStore(options.pubDir, () => ({ origin, pagesOrigin })),
     appUrl(token) {
       const url = new URL(origin)
       url.searchParams.set(WIRE_TOKEN_PARAM, token)
@@ -474,4 +456,31 @@ function previewPolicy(appOrigin: string): string {
 /** One directive's sources, or `'none'` when the folder asked for nothing (§6). */
 function sources(list: readonly string[]): string {
   return list.length === 0 ? "'none'" : list.join(" ")
+}
+
+/** Publishing needs only the data directory. A browser session supplies the origins lazily. */
+export function createPageStore(
+  pubDir: string,
+  host: () => Pick<WebHost, "origin" | "pagesOrigin"> | undefined,
+): PageServer {
+  return {
+    file(pluginId, path) {
+      return `${host()?.origin ?? ""}${PLUGIN_PREFIX}${encodeURIComponent(pluginId)}/${path}`
+    },
+    page(roomId, surfaceId, version) {
+      return pageUrl(host()?.pagesOrigin ?? "", roomId, surfaceId, version)
+    },
+    publish(surfaceId, version, files) {
+      const base = under(pubDir, surfaceId)
+      if (base === undefined) return
+      writePageFolder(join(base, `v${version}`), files)
+    },
+    preview(entryId, files) {
+      const folder = under(join(pubDir, "preview"), entryId)
+      if (folder === undefined) throw new Error(`"${entryId}" is not a market entry id`)
+      writePageFolder(folder, files)
+      return previewUrl(host()?.pagesOrigin ?? "", entryId)
+    },
+
+  }
 }

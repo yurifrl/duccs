@@ -9,7 +9,16 @@ import {
   type Settings,
 } from "@duck/contracts"
 import { readSettingsFile } from "@duck/contracts/settings-file"
-import { type Core, createCore, createLogger, type Logger, resolvePaths, scopedLog } from "@duck/core"
+import {
+  acquireLock,
+  ensurePaths,
+  type Core,
+  createCore,
+  createLogger,
+  type Logger,
+  resolvePaths,
+  scopedLog,
+} from "@duck/core"
 import {
   createEngine,
   createModelCatalog,
@@ -19,8 +28,9 @@ import {
   openEngineStorage,
   reactionModel,
 } from "@duck/engine-pi"
-import { createWebHost, type WebHost } from "@duck/plugin-web-host"
+import { createPageStore, createWebHost, type WebHost } from "@duck/plugin-web-host"
 
+import { serveLocal } from "./pipe"
 import { keychainSecrets } from "./keychain"
 
 /**
@@ -49,7 +59,9 @@ function versionAt(root: string): string {
   const file = join(root, "package.json")
   const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
   const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined
+    typeof parsed === "object" && parsed !== null && "version" in parsed
+      ? parsed.version
+      : undefined
   if (typeof version !== "string" || version.length === 0) {
     throw new Error(`${file} declares no version, and the plugin gate compares against it`)
   }
@@ -97,6 +109,7 @@ export async function defaultModel(
 export interface StartOptions {
   /** The data folder the app runs on, as `resolveDataDir` decided it (§12). */
   dataDir: string
+  mcpToken?: string
   /** The config folder, as `resolveConfigDir` decided it; the data folder when left out (§11). */
   configDir?: string
   /** A catalog the caller built; the tests hand in the engine's scripted provider (§5). */
@@ -108,12 +121,16 @@ export interface StartOptions {
   log?: Logger
 }
 
-export interface Running {
+export interface Running extends Application {
+  readonly host: WebHost
+  readonly url: string
+}
+
+export interface Application {
   readonly core: Core
   readonly engine: EngineHandle
-  readonly host: WebHost
-  /** The line the app prints: the loopback address with the token already in it (§11). */
-  readonly url: string
+  web(): Promise<WebHost>
+  connections(): number
   readonly token: string
   /** Closes the socket, releases the folder lock and closes the engine (§5, §12). */
   stop(): Promise<void>
@@ -127,49 +144,76 @@ function lastOpen(dataDir: string): { file: string; at: number | undefined } {
   return { file, at: Number.isFinite(at) ? at : undefined }
 }
 
-/**
- * Starts everything on one data folder (§1): the database first, then the engine,
- * the page server, the core, the web host, the plugins. The lock is taken by the
- * core, so a second process on the same data folder is refused before the socket
- * ever listens.
- */
-export async function start(options: StartOptions): Promise<Running> {
+/** Keep UI startup and catch-up out of one-shot commands. */
+async function opened(core: Core) {
+  const last = lastOpen(core.paths.dataDir)
+  const awayMs = last.at === undefined ? 0 : Math.max(0, Date.now() - last.at)
+  writeFileSync(last.file, String(Date.now()))
+  await core.opened(
+    ChangeCursorSchema.parse({ roomId: "app", files: {}, at: last.at ?? 0 }) satisfies ChangeCursor,
+    awayMs,
+  )
+}
+
+export async function openApplication(
+  options: StartOptions,
+  mode: "command" | "session",
+  onEmpty?: () => void,
+): Promise<Application> {
   const log = options.log ?? createLogger()
   const paths = resolvePaths(options.dataDir, options.configDir)
-  adoptOldSettings(paths.dataDir, paths.settingsFile)
-  const settings = options.settings ?? readSettingsFile(paths.settingsFile)
-  const secrets = options.secrets ?? keychainSecrets()
-  const models = options.models ?? createModelCatalog(secrets, scopedLog(log, "engine"))
-
-  const token = randomBytes(24).toString("hex")
-  const storage = await openEngineStorage(paths.database)
-  const engine = await createEngine({
-    storage,
-    models,
-    report: (report) =>
-      // An Error has no fields of its own to serialize, so its text is what is logged.
-      log.warn("engine", "engine report", {
-        kind: report.kind,
-        error: report.error instanceof Error ? (report.error.stack ?? report.error.message) : report.error,
-      }),
-  })
-
+  ensurePaths(paths)
+  const session = mode === "session"
+  const channel = session ? randomBytes(24).toString("hex") : "command"
+  const lock = acquireLock(paths.lock, paths.dataDir, channel)
   let core: Core | undefined
-  const host = createWebHost({
-    appDist: join(repoRoot(), "apps", "web", "dist"),
-    pubDir: join(paths.dataDir, "pub"),
-    pluginFolders: () =>
-      core === undefined ? [] : core.plugins.plugins().map((p) => ({ id: p.id, dir: p.dir })),
-    log,
-  })
+  let engine: EngineHandle | undefined
+  let host: WebHost | undefined
+  let local: Awaited<ReturnType<typeof serveLocal>> | undefined
+  let stopping: Promise<void> | undefined
+
+  async function shutdown() {
+    try {
+      local?.close()
+      core?.close()
+      host?.close()
+      await engine?.close()
+    } finally {
+      lock.release()
+    }
+  }
+  const stop = () => (stopping ??= shutdown())
 
   try {
+    adoptOldSettings(paths.dataDir, paths.settingsFile)
+    const settings = options.settings ?? readSettingsFile(paths.settingsFile)
+    const secrets = options.secrets ?? keychainSecrets()
+    const models = options.models ?? createModelCatalog(secrets, scopedLog(log, "engine"))
+    const token = randomBytes(24).toString("hex")
+    const storage = await openEngineStorage(paths.database)
+    try {
+      engine = await createEngine({
+        storage,
+        models,
+        report: ({ kind, error }) =>
+          log.warn("engine", "engine report", {
+            kind,
+            error: error instanceof Error ? (error.stack ?? error.message) : error,
+          }),
+      })
+    } catch (error) {
+      await storage.host.close()
+      throw error
+    }
     core = await createCore({
       storage,
       engine,
       paths,
+      lock,
       token,
-      pages: host.pages,
+      runTasks: session,
+      mcpToken: options.mcpToken,
+      pages: createPageStore(paths.pub, () => host),
       secrets,
       appVersion: APP_VERSION,
       settings: { ...settings, defaultModel: await defaultModel(models, settings) },
@@ -177,41 +221,57 @@ export async function start(options: StartOptions): Promise<Running> {
       providers: [engineProviders(models)],
       log,
     })
+    const running = core
+    const report = await running.load()
+    if (session) await running.resume()
+
+    let opening: Promise<WebHost> | undefined
+    async function openWeb() {
+      host = createWebHost({
+        appDist: join(repoRoot(), "apps", "web", "dist"),
+        pubDir: paths.pub,
+        pluginFolders: () => running.plugins.plugins().map(({ id, dir }) => ({ id, dir })),
+        log,
+      })
+      host.listen(running.clients)
+      await opened(running)
+      return host
+    }
+    const web = () => (opening ??= openWeb())
+    if (session) {
+      local = await serveLocal(
+        channel,
+        running.clients,
+        async () => {
+          const server = await web()
+          return {
+            url: server.appUrl(token),
+            built: server.built,
+            plugins: report.plugins.map(({ id }) => id),
+            failures: report.failures.map(
+              (failure) =>
+                `${failure.pluginId ?? failure.dir} (${failure.stage}): ${failure.reason}`,
+            ),
+          }
+        },
+        onEmpty,
+      )
+    }
+    return { core, engine, token, web, stop, connections: () => local?.count() ?? 0 }
   } catch (error) {
-    host.close()
-    await engine.close()
+    await stop()
     throw error
   }
-  const running = core
+}
 
-  host.listen({ attach: (socket) => running.clients.attach(socket) })
-
-  const opened = lastOpen(paths.dataDir)
-  const awayMs = opened.at === undefined ? 0 : Math.max(0, Date.now() - opened.at)
-  writeFileSync(opened.file, String(Date.now()))
-
-  await running.load()
-  await running.resume()
-  await running.opened(
-    ChangeCursorSchema.parse({
-      // The cursor the window last saw is the app's own; `app` names it before a room is open (§4).
-      roomId: "app",
-      files: {},
-      at: opened.at ?? 0,
-    }) satisfies ChangeCursor,
-    awayMs,
-  )
-
-  return {
-    core: running,
-    engine,
-    host,
-    url: host.appUrl(token),
-    token,
-    async stop() {
-      running.close()
-      host.close()
-      await engine.close()
-    },
+/** Programmatic composition for an embedded web host. */
+export async function start(options: StartOptions): Promise<Running> {
+  const app = await openApplication(options, "session")
+  try {
+    const host = await app.web()
+    return { ...app, host, url: host.appUrl(app.token) }
+  } catch (error) {
+    await app.stop()
+    throw error
   }
 }

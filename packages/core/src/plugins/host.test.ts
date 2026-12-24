@@ -5,7 +5,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { createHookBus } from "../hooks/bus"
 import { fakeServices, quietLogger, tempProject, type TempProject } from "../testing"
-import { createPluginHost, type PluginCommandHandler, type PluginHost } from "./host"
+import { createCommandTable } from "../client/commands"
+import { createPluginHost, type PluginHost } from "./host"
 
 const folders: TempProject[] = []
 
@@ -28,18 +29,19 @@ function projectWithPlugin(
   return project
 }
 
-function hostFor(project: TempProject, appVersion = "1.0.0", log = quietLogger()): PluginHost {
-  const route = new Map<string, PluginCommandHandler>()
+function hostFor(
+  project: TempProject,
+  appVersion = "1.0.0",
+  log = quietLogger(),
+  commands = createCommandTable(),
+): PluginHost {
   return createPluginHost({
     log,
     bus: createHookBus({ log }),
     appVersion,
     services: fakeServices(),
     installedDir: join(project.root, "installed"),
-    claimCommand: (name, handler) => {
-      route.set(name, handler)
-      return () => route.delete(name)
-    },
+    registrar: { define: commands.define, register: commands.on },
     stateFor: () => ({
       get: async () => undefined,
       set: async () => {},
@@ -52,6 +54,34 @@ function hostFor(project: TempProject, appVersion = "1.0.0", log = quietLogger()
 const MANIFEST = { id: "echo", name: "Echo", version: "1.0.0", appVersion: ">=1.0.0" }
 
 describe("plugin host", () => {
+  test("the plugin owns its operations until unload", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      MANIFEST,
+      `
+      import { operations } from ${JSON.stringify(import.meta.resolve("@duck/contracts"))}
+      export default ({commands}) => {
+        commands.define("echo.check", operations["duck.versions"], (_, context) => ({
+          versions: ["send" in context || "snapshot" in context ? 0 : 1]
+        }))
+        return {}
+      }`,
+    )
+    const commands = createCommandTable()
+    const host = hostFor(project, undefined, undefined, commands)
+    expect((await host.load()).failures).toEqual([])
+    const client = commands.direct("mcp")
+    expect(commands.describe("cli").map(({ id }) => id)).toEqual(["echo.check"])
+    expect(await client.invoke("echo.check", { duckId: "a" })).toEqual({
+      ok: true,
+      payload: { versions: [1] },
+    })
+    host.unloadAll()
+    expect(await client.describe()).toEqual([])
+    expect(commands.describe("cli")).toEqual([])
+    client.close()
+  })
+
   test("loads a plugin and holds what it registered", async () => {
     const project = projectWithPlugin(
       "echo",

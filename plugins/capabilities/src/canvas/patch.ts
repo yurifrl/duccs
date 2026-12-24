@@ -23,7 +23,7 @@ export const canvasPatch: Tool = {
     if ("refusal" in found) return { output: found.refusal }
 
     const held = await ctx.services.surfaces.read(surfaceId)
-    if (held === undefined) return { output: `there is no surface "${surfaceId}" to patch` }
+    if (held === undefined || held.surface.roomId !== ctx.roomId) return { output: `there is no surface "${surfaceId}" to patch` }
     if (held.surface.ownerDuckId !== ctx.duckId) {
       return { output: `"${surfaceId}" is not this duck's canvas, so it is not this duck's to edit` }
     }

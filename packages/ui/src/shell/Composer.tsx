@@ -2,7 +2,6 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { Text, TextArea, View, type TamaguiElement } from "tamagui"
 
 import { palette } from "../theme"
-import { Avatar } from "./Avatar"
 import { pressable } from "./pressable"
 import { shortPath } from "./short-path"
 
@@ -201,7 +200,7 @@ export function Composer({
       maxWidth={900}
       marginHorizontal="auto"
       paddingTop={status === undefined ? 14 : 4}
-      paddingBottom={18}
+      paddingBottom={12}
       style={{
         background: palette.paper,
       }}
@@ -210,26 +209,26 @@ export function Composer({
 
       <View
         display="grid"
-        gridTemplateColumns="25px minmax(0,1fr) auto"
+        gridTemplateColumns="minmax(0,1fr) auto"
         gap={12}
-        alignItems="start"
+        alignItems="center"
         backgroundColor={palette.card}
-        borderRadius={8}
-        paddingTop={12}
-        paddingBottom={12}
+        borderRadius={10}
+        borderWidth={1}
+        borderColor={palette.line2}
+        paddingTop={9}
+        paddingBottom={9}
         paddingLeft={12}
-        paddingRight={12}
+        paddingRight={9}
       >
-        <View marginTop={2}>
-          <Avatar tint="you" name="you" />
-        </View>
-
         <View minWidth={0} position="relative">
           {refs.length === 0 ? null : (
             <View flexDirection="row" flexWrap="wrap" gap={6} paddingTop={2} paddingBottom={6}>
               {refs.map((ref, index) => (
                 <View
                   key={`${ref.kind}:${ref.id}`}
+                  maxWidth="100%"
+                  minWidth={0}
                   flexDirection="row"
                   alignItems="center"
                   gap={5}
@@ -241,7 +240,7 @@ export function Composer({
                   borderRadius={6}
                 >
                   <Text
-                    fontFamily="mono"
+                    fontFamily="sans"
                     fontSize={7.5}
                     lineHeight="7.5px"
                     fontWeight="600"
@@ -252,18 +251,22 @@ export function Composer({
                     {ref.kind === "duck" ? "@" : "file"}
                   </Text>
                   <Text
-                    fontFamily="mono"
-                    fontSize={10}
-                    lineHeight="10px"
+                    fontFamily="sans"
+                    fontSize={11}
+                    lineHeight="14px"
+                    flexShrink={1}
+                    minWidth={0}
+                    numberOfLines={1}
                     fontWeight="500"
                     color={ref.kind === "duck" ? palette.syn : palette.slate}
                   >
-                    {ref.kind === "duck" ? ref.id : shortPath(ref.id, home)}
+                    {ref.kind === "duck" ? ref.id : ref.id.split("/").at(-1)}
                   </Text>
                   <View
                     {...pressable(() => dropRef(index), `remove ${ref.id}`)}
-                    width={13}
-                    height={13}
+                    flexShrink={0}
+                    width={16}
+                    height={16}
                     borderRadius={4}
                     alignItems="center"
                     justifyContent="center"
@@ -281,6 +284,7 @@ export function Composer({
           <TextArea
             ref={area}
             aria-label="message"
+            aria-description={hint}
             value={value}
             onChangeText={change}
             placeholder={placeholder}
@@ -298,11 +302,7 @@ export function Composer({
             minHeight={22}
             maxHeight={MAX_FIELD_HEIGHT}
             style={{ resize: "none", outline: "none" }}
-            onKeyDown={(event: {
-              key: string
-              shiftKey: boolean
-              preventDefault: () => void
-            }) => {
+            onKeyDown={(event: { key: string; shiftKey: boolean; preventDefault: () => void }) => {
               if (shown) {
                 if (event.key === "ArrowDown") {
                   event.preventDefault()
@@ -351,7 +351,7 @@ export function Composer({
                 marginTop={6}
                 marginBottom={3}
                 marginHorizontal={7}
-                fontFamily="mono"
+                fontFamily="sans"
                 fontSize={8}
                 lineHeight="8px"
                 fontWeight="600"
@@ -386,7 +386,7 @@ export function Composer({
                     paddingHorizontal={3}
                   >
                     <Text
-                      fontFamily="mono"
+                      fontFamily="sans"
                       fontSize={7.5}
                       lineHeight="7.5px"
                       fontWeight="600"
@@ -398,7 +398,7 @@ export function Composer({
                     </Text>
                   </View>
                   <Text
-                    fontFamily="mono"
+                    fontFamily="sans"
                     fontSize={11.5}
                     lineHeight="14px"
                     fontWeight="600"
@@ -424,57 +424,29 @@ export function Composer({
           ) : null}
         </View>
 
-        <View
-          {...(canSend ? pressable(onSend, "send message") : {})}
-          alignSelf="end"
-          alignItems="center"
-          justifyContent="center"
-          flexDirection="row"
-          gap={6}
-          height={28}
-          paddingHorizontal={9}
-          borderRadius={7}
-          backgroundColor={{
-            default: canSend ? palette.accent : palette.sendOff,
-            hover: canSend ? palette.accentDark : palette.sendOff,
-          }}
-          cursor={canSend ? "pointer" : "default"}
+        <button
+          type="button"
+          className="send-message"
+          title={hint}
+          aria-label="send message"
+          disabled={!canSend}
+          onClick={onSend}
         >
-          <Text
-            fontFamily="mono"
-            fontSize={9.5}
-            lineHeight="9.5px"
-            fontWeight="600"
-            letterSpacing={0.76}
-            textTransform="uppercase"
-            color={canSend ? palette.sendOn : palette.sendOffFg}
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            aria-hidden="true"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
           >
-            send
-          </Text>
-          <Text
-            fontFamily="mono"
-            fontSize={11}
-            lineHeight="11px"
-            color={canSend ? palette.sendOn : palette.sendOffFg}
-            opacity={0.8}
-          >
-            ↵
-          </Text>
-        </View>
+            <path d="M10 16V4m-5 5 5-5 5 5" />
+          </svg>
+        </button>
       </View>
-
-      <Text
-        marginTop={7}
-        marginHorizontal={2}
-        fontFamily="mono"
-        fontSize={9.5}
-        lineHeight="13.3px"
-        fontWeight="500"
-        letterSpacing={0.29}
-        color={palette.faint}
-      >
-        {hint}
-      </Text>
     </View>
   )
 }

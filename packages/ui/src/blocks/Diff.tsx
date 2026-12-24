@@ -60,6 +60,7 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
           flexDirection="row"
           alignItems="center"
           gap={9}
+          flexWrap="wrap"
           borderRadius={5}
         >
           <Text
@@ -71,9 +72,10 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
             color={palette.slate}
             flexShrink={1}
             minWidth={0}
-            wordBreak="break-all"
+            numberOfLines={1}
+            maxWidth="100%"
           >
-            {data.file}
+            {data.file.split("/").at(-1)}
           </Text>
           <View flexDirection="row" gap={6}>
             <Text fontFamily="mono" fontSize={9.5} lineHeight="9.5px" fontWeight="700" color={palette.addFg}>
@@ -85,15 +87,13 @@ export function DiffBlock({ data, framed = true }: { data: DiffProps; framed?: b
           </View>
           <View marginLeft="auto" flexShrink={0} flexDirection="row" alignItems="center" gap={7}>
             <Text
-              fontFamily="mono"
-              fontSize={9}
-              lineHeight="9px"
-              fontWeight="600"
-              letterSpacing={0.9}
-              textTransform="uppercase"
+              fontFamily="sans"
+              fontSize={11}
+              lineHeight="16px"
+              fontWeight="500"
               color={palette.muted}
             >
-              {open ? "hide diff" : "view diff"}
+              {open ? "Hide diff" : "View diff"}
             </Text>
             <Text
               fontSize={12}

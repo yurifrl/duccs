@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Taste · slack</title>
+<style>:root{
+--canvas:#141414;--canvas-ink:#8a8a8a;--canvas-ink-strong:#ededed;--canvas-panel:rgba(28,28,28,.92);--canvas-line:rgba(255,255,255,.1);
+--taste-ground:#fdfdfd;
+--taste-panel:#501967;
+--taste-raised:#3b0056;
+--taste-line:#ececec;
+--taste-ink:#313335;
+--taste-ink-soft:#646166;
+--taste-accent:#813789;
+--taste-selected:#f8edff;
+--taste-sans:system-ui,sans-serif;
+}</style><script src="canvas.js"></script></head><body>
+<!--
+Source: https://slack.com/help/articles/115004846068-Slack-updates-and-changes · code channel, first desktop frame · 1460 × 1000 · source.png is the reference: not committed, remove it before sharing
+Feels: A saturated frame, an orderly channel list and a bright desk for the work.
+Rules:
+ - Give the icon rail ≈10% and the channel column ≈28% of this narrow workspace.
+ - Let the #501967 sidebar fade toward #722f73 below the fold. Keep content #fdfdfd.
+ - Use ≈18/24 at 700 for room names, 15/22 at 400 for navigation and 11/16 for rail labels.
+ - Inset the selected row 8px with a 5px radius. Round the large white content plane by 8px.
+Swaps: Lato → system-ui. Type and spacing estimated by eye from desktop stills at ≈2×.
+Avoid: Oversized titles, heavy shadows and promotional copy.
+-->
+<template id="source" data-name="Source · slack · 1460 × 1000" data-w="720">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+:host{padding:0}img{width:100%;display:block}
+</style>
+<img src="source.png" alt="Original slack desktop reference">
+</template>
+<template id="palette" data-name="Palette · visible surfaces" data-w="660">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+header{display:flex;height:85px;border:1px solid var(--taste-line)}section{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-top:14px}div{font-size:12px}i{display:block;width:38px;height:24px;border:1px solid var(--taste-line);border-radius:4px;margin-bottom:5px}
+</style>
+<header><span style="background:#fdfdfd;flex:605339"></span><span style="background:#501967;flex:161659"></span><span style="background:#3b0056;flex:125458"></span><span style="background:#ececec;flex:180396"></span><span style="background:#313335;flex:0"></span><span style="background:#646166;flex:0"></span><span style="background:#813789;flex:30534"></span><span style="background:#f8edff;flex:0"></span></header><section><div><i style="background:#fdfdfd"></i>#fdfdfd · Canvas</div><div><i style="background:#501967"></i>#501967 · Sidebar</div><div><i style="background:#3b0056"></i>#3b0056 · Rail</div><div><i style="background:#ececec"></i>#ececec · Preview</div><div><i style="background:#313335"></i>#313335 · Header</div><div><i style="background:#646166"></i>#646166 · Secondary</div><div><i style="background:#813789"></i>#813789 · Search</div><div><i style="background:#f8edff"></i>#f8edff · Selection</div></section>
+</template>
+<template id="fonts" data-name="Fonts · workspace sans" data-w="510">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+strong{font-size:58px;display:block}p{font-size:14px}
+</style>
+Lato → system-ui<strong>Aa</strong>ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz 0123456789<p style="font-weight:700">700 · Room, Active</p><p style="font-weight:400">400 · Item</p><p style="font-weight:600">600 · Rail</p>
+</template>
+<template id="type" data-name="Type scale · desktop" data-w="558">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+div{display:flex;align-items:center;justify-content:space-between;padding:8px 0}small{font-size:12px;color:var(--taste-ink-soft)}
+</style>
+<div><span style="font:700 18px/24px var(--taste-sans)">launch-room</span><small>Room · 700 · 18/24 · 0</small></div><div><span style="font:400 15px/22px var(--taste-sans)">Threads from the studio</span><small>Item · 400 · 15/22 · 0</small></div><div><span style="font:700 15px/22px var(--taste-sans)">Weekly builds</span><small>Active · 700 · 15/22 · 0</small></div><div><span style="font:600 11px/16px var(--taste-sans)">Inbox</span><small>Rail · 600 · 11/16 · 0</small></div>
+</template>
+<template id="signature" data-name="Signature · channel and workspace" data-w="630">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+:host{background:var(--taste-raised);padding:10px 6px 6px 0}main{display:grid;grid-template-columns:68px 198px 1fr}aside{font:600 11px/16px var(--taste-sans);color:white;text-align:center}i{display:block;margin:14px auto 5px;font:22px/36px var(--taste-sans);width:36px;border-radius:8px;background:#ffffff33}section{padding:15px 8px;background:linear-gradient(var(--taste-panel),#722f73);color:#f5ecf7;border-radius:8px 0 0 8px}h3{margin:0 9px 14px;font-size:18px}p{margin:3px 0;padding:4px 12px}p:last-child{background:var(--taste-selected);color:var(--taste-raised);border-radius:5px}article{background:var(--taste-ground);border-radius:8px}b{display:block;padding:14px 20px;font-size:18px;border-bottom:1px solid var(--taste-line)}article p{margin:14px 9px}
+</style>
+<main><aside><i>⌂</i>Base<i>◌</i>Direct<i>▤</i>Notes</aside><section><h3>Orchard ⌄</h3><p>◉　Replies</p><p>➤　Outbox</p><p>⌄　Design</p><p>＃　critique</p><p>＃　print-lab</p></section><article><b>＃ print-lab ⌄</b><p>↳　3 new replies</p></article></main>
+</template>
+<template id="search" data-name="Search · global field" data-w="552">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+:host{background:var(--taste-raised)}input{background:var(--taste-accent);border:0;width:100%;padding:5px 10px;border-radius:5px;color:white}
+</style>
+<input value="⌕　Find a conversation" aria-label="Search workspace">
+</template>
+<template id="composer" data-name="Composer · compact" data-w="452">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+div{display:flex;border:1px solid #bcbcbc;border-radius:10px;padding:9px;align-items:center;color:var(--taste-ink-soft);gap:12px}input{min-width:0;flex:1;border:none;background:none;color:inherit;font:inherit}
+</style>
+<div>＋<input placeholder="Write to the team" aria-label="Compose">➤　⌄</div>
+</template>
+<template id="application" data-name="Application · pinned sketch" data-w="415">
+<style>
+:host{display:block;background:var(--taste-ground);color:var(--taste-ink);font:15px/1.4 var(--taste-sans);padding:20px}
+*{box-sizing:border-box}:focus-visible{outline:2px solid var(--taste-accent);outline-offset:2px}
+strong{font-size:18px}p{border-left:4px solid var(--taste-panel);padding:5px 12px;background:var(--taste-selected)}
+</style>
+<strong>Sketch review</strong><p>Two proofs await approval.<br>Due tomorrow at noon</p><label><input type="checkbox"> Send me a reminder</label>
+</template>
+</body></html>

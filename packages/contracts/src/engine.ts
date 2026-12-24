@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import type { DebugEngine } from "./debug"
 import type { DocumentKind, DocumentRetire, DocumentWrite } from "./documents"
 import type { ModelRef } from "./duck"
 import { type MessagePart, MessagePartSchema } from "./message"
@@ -197,6 +198,8 @@ export interface EngineReader {
   ): Promise<ConversationEntry[]>
   /** What a turn has produced so far: the growing text and the calls of the round (§5). */
   live(conversationId: ConversationId): Promise<LiveTurn>
+  /** What the engine is waiting on or retrying right now, for the debug views (§5, §11). */
+  diagnostics(conversationId: ConversationId): Promise<DebugEngine>
   /** The calls parked right now, waiting on the core to answer them (§5). */
   pending(conversationId: ConversationId): Promise<ParkedCall[]>
   /** Resolves once nothing in the conversation can run, a parked call excepted (§5). */

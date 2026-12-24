@@ -13,7 +13,7 @@ import {
   roomListings,
   rooms,
   unreadOfRoom,
-} from "./store"
+} from "@duck/client"
 
 const room = (version: number, name: string): DocumentEnvelope => ({
   kind: "room",

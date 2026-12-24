@@ -1,6 +1,6 @@
 import type { ConnectionState } from "@duck/contracts"
 
-import { Text, View } from "tamagui"
+import { View } from "tamagui"
 
 import { palette } from "../theme"
 import { pressable } from "./pressable"
@@ -90,49 +90,28 @@ export function Rail({
       backgroundColor={palette.railBg}
       color={palette.railInk}
       gap={8}
-      paddingTop={8}
+      paddingTop={6}
       paddingBottom={{ default: 12, narrow: 8 }}
       width={{ default: 48, narrow: "100%" }}
       paddingHorizontal={{ default: 0, narrow: 12 }}
       position="sticky"
       top={0}
-      height={{ default: "100vh", narrow: RAIL_BAR_HEIGHT }}
+      height={{ default: "100%", narrow: RAIL_BAR_HEIGHT }}
       zIndex={20}
       flexShrink={0}
     >
-      <View
-        alignItems="center"
-        justifyContent="center"
-        width={40}
-        height={40}
-        borderRadius={16}
-        backgroundColor={palette.railLogo}
-        marginBottom={{ default: 8, narrow: 0 }}
-        marginRight={{ default: 0, narrow: 6 }}
-        aria-hidden
-      >
-        <Text
-          fontFamily="sans"
-          fontSize={16}
-          lineHeight="16px"
-          fontWeight="700"
-          color={palette.ink}
-        >
-          d
-        </Text>
-      </View>
 
       {SECTIONS.map((item) => {
         const on = item.id === section
         return (
           <View
             key={item.id}
-            width={40}
-            height={40}
+            width={34}
+            height={34}
             alignItems="center"
             justifyContent="center"
-            borderRadius={on ? 8 : 16}
-            backgroundColor={{ default: on ? palette.railOn : palette.paper, hover: on ? palette.railOn : palette.railHover }}
+            borderRadius={8}
+            backgroundColor={{ default: on ? palette.accent : "transparent", hover: on ? palette.accent : palette.railHover }}
             color={{ default: on ? palette.railOnFg : palette.railFg, hover: on ? palette.railOnFg : palette.railHoverFg }}
             {...pressable(() => onSection(item.id), item.label, on)}
           >

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
-import { palette } from "../theme"
+import { marks, palette } from "../theme"
 import { pressable, switchable } from "./pressable"
 
 /**
@@ -10,33 +10,25 @@ import { pressable, switchable } from "./pressable"
  * and the providers page it opens read the same way.
  */
 
-export const KICKER = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12.35px",
-  fontWeight: "600",
-  letterSpacing: 1.4,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
+export const KICKER = marks.kicker
 export const LABEL = {
-  fontFamily: "mono",
-  fontSize: 8.5,
-  lineHeight: "8.5px",
+  fontFamily: "sans",
+  fontSize: 12,
+  lineHeight: "18px",
   fontWeight: "600",
-  letterSpacing: 0.94,
-  textTransform: "uppercase",
-  color: palette.faint,
+  textTransform: "capitalize",
+  color: palette.slate,
 } as const
 
 export const NOTE = {
+  fontFamily: "sans",
   fontSize: 11,
   lineHeight: "15.5px",
   color: palette.faint,
 } as const
 
 export const NAME = {
+  fontFamily: "sans",
   fontSize: 13,
   lineHeight: "17.5px",
   fontWeight: "600",
@@ -51,29 +43,16 @@ export const MONO = {
   color: palette.ink,
 } as const
 
-export const META = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "13px",
-  letterSpacing: 0.28,
-  color: palette.faint,
-} as const
-
+export const META = NOTE
 export const CHIP = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "9.5px",
+  fontFamily: "sans",
+  fontSize: 12,
+  lineHeight: "16px",
   fontWeight: "600",
-  letterSpacing: 0.57,
-  textTransform: "uppercase",
 } as const
 
 export const LINK = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12px",
-  fontWeight: "600",
-  letterSpacing: 0.38,
+  ...CHIP,
   color: palette.muted,
 } as const
 
@@ -85,18 +64,18 @@ export const EMPTY = {
 } as const
 
 export const FIELD = {
-  minHeight: 32,
+  minHeight: 35,
   paddingVertical: 7,
   paddingHorizontal: 9,
-  backgroundColor: palette.card,
+  backgroundColor: palette.paper2,
   borderWidth: 1,
   borderColor: palette.line2,
   borderRadius: 7,
   color: palette.ink,
   placeholderTextColor: palette.placeholder,
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "17px",
+  fontFamily: "sans",
+  fontSize: 13,
+  lineHeight: "19px",
   outline: "none",
 } as const
 
@@ -109,7 +88,7 @@ export const TITLE = {
 } as const
 
 /**
- * A section of the page: a mono kicker, an optional line of plain speech, a hairline above. A
+ * A section of the page: a section heading, an optional line of plain speech, a hairline above. A
  * section whose verb exists carries it on the right of its kicker ("Scan again", "Hide all"). A
  * section whose name is the provider's own schema's heading draws no kicker, only the hairline,
  * so its fields stand as rows of a card under nothing.
@@ -269,7 +248,7 @@ export function Chevron() {
   )
 }
 
-/** The round "×" that closes a sheet or a dialog, in the one size the app draws it. */
+/** The "×" that closes a sheet or a dialog, in the one size the app draws it. */
 export function CloseButton({
   label,
   onPress,
@@ -290,15 +269,13 @@ export function CloseButton({
       flexShrink={0}
       alignItems="center"
       justifyContent="center"
-      borderRadius={11}
-      borderWidth={1}
-      borderColor={palette.line2}
-      backgroundColor={palette.card}
+      borderRadius={6}
+      backgroundColor={{ default: "transparent", hover: palette.hoverRow }}
       opacity={disabled ? 0.45 : 1}
     >
-      <Text fontFamily="mono" fontSize={11} lineHeight="11px" color={palette.muted}>
-        ×
-      </Text>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={palette.muted} strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" />
+      </svg>
     </View>
   )
 }
@@ -542,7 +519,7 @@ export function ChipButton({
   )
 }
 
-/** A mono text control: a verb that belongs to one row. */
+/** A text control: a verb that belongs to one row. */
 export function Verb({
   label,
   onPress,

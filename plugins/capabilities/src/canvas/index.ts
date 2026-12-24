@@ -22,7 +22,7 @@ import { canvasRead } from "./read"
 export function createCanvasCapability(renderers: Registry<Renderer>): Capability {
   return {
     id: "canvas",
-    description: "Build and revise the canvas tab beside the chat.",
+    description: "Build and revise named canvas pages in this chat.",
     configSchema: CanvasCapabilityConfigSchema,
     tools: [canvasCreate, canvasPatch, canvasRead],
     promptSection: (config) => canvasPrompt(config, renderers),

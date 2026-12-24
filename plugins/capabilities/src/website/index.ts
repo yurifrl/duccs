@@ -1,4 +1,4 @@
-import type { Capability } from "@duck/contracts"
+import { type Capability, HTML_TAB_TYPE } from "@duck/contracts"
 
 import { WebsiteCapabilityConfigSchema } from "./config"
 import { type FetchText, fetchText } from "./site"
@@ -8,7 +8,7 @@ import { createSitePages } from "./site-pages"
 /** What every duck with the capability is told, whatever site it knows (§3). */
 export const WEBSITE_PROMPT = [
   "You know one website. `show_page` puts one of its pages in the room as a frame, in the message",
-  "or in your tab. Nothing else on the web is yours to show: a path off your own site is refused,",
+  "or as a named page with placement tab and a title. A path off your own site is refused,",
   "and an address you invent will not resolve.",
 ].join("\n")
 
@@ -38,6 +38,7 @@ export function createWebsiteCapability(read: FetchText): Capability {
     id: "website",
     description: "Know one website: its page list, and showing its pages.",
     configSchema: WebsiteCapabilityConfigSchema,
+    tabTypes: [HTML_TAB_TYPE],
     tools: [createSitePages(read), createShowPage(read)],
     promptSection: websitePrompt,
     replay: "recorded",

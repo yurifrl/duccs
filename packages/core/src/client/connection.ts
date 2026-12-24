@@ -1,8 +1,9 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
-  type CommandName,
-  CommandNameSchema,
-  type CommandPayloads,
+  DESCRIBE,
+  INVOKE,
+  InvocationSchema,
+  type SurfaceClient,
   type DocumentEnvelope,
   type EventPayloads,
   type ReplyError,
@@ -17,14 +18,14 @@ import {
 } from "@duck/contracts"
 import type { LivePart } from "../ducks/parts"
 import { describeError, type Logger } from "../log"
-import { type CommandClient, CommandError, type CommandTable } from "./commands"
+import { type CommandTable } from "./commands"
 import { inRoom } from "./scope"
 
 /**
  * One connection's protocol (§11), transport-agnostic: commands in, a snapshot
  * and then patches out. A socket hands its frames here as text; nothing in this
  * module knows how the bytes arrive, so `plugins/web-host` mounts it on its own
- * Bun server and a terminal client attaches to the same logic.
+ * Bun server and local clients attach through a private socket.
  *
  * The first frame carries the token. It is minted at launch, lives in memory
  * only, and a socket whose first frame does not match is closed before it can
@@ -42,6 +43,7 @@ export type SnapshotPayload = Extract<WireEvent, { type: "snapshot" }>["payload"
 
 export interface ClientHubOptions {
   token: string
+  mcpToken?: string
   log: Logger
   /**
    * What a client reads on auth, and the room-scoped set it reads on
@@ -61,7 +63,7 @@ export interface ClientConnection {
 }
 
 export interface ClientHub {
-  attach(socket: ClientSocket): ClientConnection
+  attach(socket: ClientSocket, localToken?: string): ClientConnection
   /** One patch carrying every document one commit changed (§11). */
   publish(changes: DocumentEnvelope[]): void
   progress(live: LivePart): void
@@ -77,15 +79,17 @@ type Phase = "auth" | "open" | "closed"
 export function createClientHub(options: ClientHubOptions): ClientHub {
   const { log } = options
   /** Every socket past the token check, and the room it last opened (§11). */
-  const live = new Map<ClientSocket, { roomId?: string }>()
+  const live = new Map<ClientSocket, { roomId?: string; events: boolean }>()
 
   function broadcast(event: WireEvent): void {
     const frame = JSON.stringify(event)
-    for (const socket of live.keys()) socket.send(frame)
+    for (const [socket, session] of live) if (session.events) socket.send(frame)
   }
 
   return {
-    attach(socket) {
+    attach(socket, localToken) {
+      let surface: SurfaceClient = "web"
+      const lifetime = new AbortController()
       let phase: Phase = "auth"
       // Frames run one after another, in arrival order, so a client never sees
       // the answer to its second command before the first one's.
@@ -100,6 +104,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
       function closeSocket(code: number, reason: string): void {
         if (phase === "closed") return
         log.warn("client", "socket closed before it could be served", { reason })
+        lifetime.abort()
         phase = "closed"
         live.delete(socket)
         socket.close(code, reason)
@@ -163,50 +168,16 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         id?: string
         payload: unknown
       }): Promise<void> {
-        const name = CommandNameSchema.safeParse(frame.type)
-        if (!name.success) {
-          return reject(frame.id, {
-            code: "unsupported",
-            message: `no command named ${frame.type}`,
-          })
-        }
-        const payload = COMMAND_PAYLOAD_SCHEMAS[name.data].safeParse(frame.payload)
-        if (!payload.success) {
-          return reject(frame.id, {
-            code: "refused",
-            message: `bad ${name.data} payload: ${payload.error.message}`,
-          })
-        }
-
-        const client: CommandClient = { id: frame.id, send: emit, snapshot: sendSnapshot }
-        let answer: { handled: boolean; payload?: unknown }
-        try {
-          answer = await options.commands.handle(
-            name.data,
-            payload.data as CommandPayloads[CommandName],
-            client,
-          )
-        } catch (error) {
-          // A command that answers with its own code and line — one this build
-          // cannot serve, or one it refuses — replies with that reason (§11).
-          if (error instanceof CommandError) {
-            return replyError(frame.id, { code: error.code, message: error.message })
-          }
-          log.error("client", "command handler failed", {
-            command: name.data,
-            error: describeError(error),
-          })
-          return replyError(frame.id, { code: "failed", message: `${name.data} failed` })
-        }
-        if (!answer.handled) {
-          return replyError(frame.id, {
-            code: "unsupported",
-            message: `no handler for ${name.data}`,
-          })
-        }
-        // A command's answer is the handler's value; a command with nothing to
-        // add replies with `null`, and the state itself arrives as a patch.
-        reply(frame.id, answer.payload ?? null)
+        if (frame.type === DESCRIBE) return reply(frame.id, options.commands.describe(surface))
+        const answer = await options.commands.invoke(frame.type, frame.payload, {
+          id: frame.id,
+          surface,
+          signal: lifetime.signal,
+          send: emit,
+          snapshot: sendSnapshot,
+        })
+        if (!answer.ok) return reject(frame.id, answer.error)
+        reply(frame.id, answer.payload)
       }
 
       async function onFrame(text: string): Promise<void> {
@@ -223,30 +194,38 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         if (phase === "auth") {
           if (frame.data.type !== "auth") return refuse("the first frame must be auth")
           const auth = COMMAND_PAYLOAD_SCHEMAS.auth.safeParse(frame.data.payload)
-          if (!auth.success || auth.data.token !== options.token) return refuse("auth refused")
+          if (!auth.success) return refuse("auth refused")
+          surface = auth.data.surface ?? "web"
+          const restricted = options.mcpToken && auth.data.token === options.mcpToken
+          if (restricted ? surface !== "mcp" : auth.data.token !== (localToken ?? options.token))
+            return refuse("auth refused")
           phase = "open"
-          live.set(socket, {})
-          await sendSnapshot()
+          const events = surface === "web"
+          live.set(socket, { events })
+          if (events) await sendSnapshot()
+          else reply(frame.data.id, null)
           return
+        }
+
+        let command = frame.data
+        if (command.type === INVOKE) {
+          const call = InvocationSchema.safeParse(command.payload)
+          if (!call.success || call.data.id === DESCRIBE)
+            return reject(command.id, {
+              code: "refused",
+              message: "Invalid operation envelope",
+            })
+          command = { ...command, type: call.data.id, payload: call.data.input }
         }
 
         // A command a person answers — the machine's file dialog — holds its reply open for as
         // long as they browse. It leaves the ordered queue here, so the frames behind it still run
         // while it waits (§2, §11).
-        if (WAITS_FOR_PERSON[frame.data.type] === true) {
-          void dispatch({
-            type: frame.data.type,
-            id: frame.data.id,
-            payload: frame.data.payload,
-          }).catch((error: unknown) => {
-            log.error("client", "a command answered by a person threw", {
-              command: frame.data.type,
-              error: describeError(error),
-            })
-          })
+        if (WAITS_FOR_PERSON[command.type] === true) {
+          void dispatch(command).catch(() => drop("the core could not serve that frame"))
           return
         }
-        await dispatch({ type: frame.data.type, id: frame.data.id, payload: frame.data.payload })
+        await dispatch(command)
       }
 
       return {
@@ -262,6 +241,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         },
 
         closed() {
+          lifetime.abort()
           phase = "closed"
           live.delete(socket)
         },
@@ -275,6 +255,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
     publish(changes) {
       if (changes.length === 0) return
       for (const [socket, opened] of live) {
+        if (!opened.events) continue
         const mine = changes.filter((change) => inRoom(change, opened.roomId))
         if (mine.length === 0) continue
         socket.send(JSON.stringify({ v: WIRE_VERSION, type: "patch", payload: { changes: mine } }))

@@ -1,4 +1,5 @@
 export * from "./catalog"
+export * from "./debug"
 export * from "./documents"
 export * from "./duck"
 export * from "./engine"

@@ -78,6 +78,7 @@ describe("surfaces", () => {
     expect(tabs).toHaveLength(1)
     expect(tabs[0]?.id).toBe(surfaceTabId(canvas.surface.id))
     expect(tabs[0]?.body).toEqual({
+      pinned: false,
       id: surfaceTabId(canvas.surface.id),
       roomId: ROOM,
       duckId: DUCK,

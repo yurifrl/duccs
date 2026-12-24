@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
 
 /**
@@ -10,6 +11,8 @@ export interface LockOwner {
   pid: number
   startedAt: number
   dataDir: string
+  /** A command holds the folder briefly. A session publishes a private pipe. */
+  channel?: string
 }
 
 export class StorageLockError extends Error {
@@ -36,19 +39,21 @@ export interface StorageLock {
   release(): void
 }
 
-/** The owner a lock file names, or null when it is gone or unreadable. */
+/** The owner a lock file names, or null when it is gone or malformed. */
 export function readLockOwner(file: string): LockOwner | null {
   let parsed: unknown
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"))
-  } catch {
-    return null
+  } catch (error) {
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
+      return null
+    throw error
   }
   if (typeof parsed !== "object" || parsed === null) return null
-  const { pid, startedAt, dataDir } = parsed as Partial<LockOwner>
+  const { pid, startedAt, dataDir, channel } = parsed as Partial<LockOwner>
   if (typeof pid !== "number" || typeof startedAt !== "number" || typeof dataDir !== "string")
     return null
-  return { pid, startedAt, dataDir }
+  return { pid, startedAt, dataDir, ...(typeof channel === "string" ? { channel } : {}) }
 }
 
 function isAlive(pid: number): boolean {
@@ -61,31 +66,40 @@ function isAlive(pid: number): boolean {
   }
 }
 
-export function acquireLock(file: string, dataDir: string): StorageLock {
-  const owner: LockOwner = { pid: process.pid, startedAt: Date.now(), dataDir }
-  const content = JSON.stringify(owner)
+/** A live owner is authoritative even while its transport is still starting. */
+export function liveLockOwner(file: string): LockOwner | null {
+  const owner = readLockOwner(file)
+  return owner && isAlive(owner.pid) ? owner : null
+}
+
+export function acquireLock(file: string, dataDir: string, channel?: string): StorageLock {
+  const owner: LockOwner = { pid: process.pid, startedAt: Date.now(), dataDir, channel }
+  // Serialize the check and replacement of a stale PID across concurrent starts.
+  // SQLite drops the advisory lock on process death. Never open the user database here.
+  const gate = new Database(file + ".guard")
   try {
-    writeFileSync(file, content, { flag: "wx" })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-    const held = readLockOwner(file)
-    // The owner is alive, so the folder is taken — including when it is this
-    // process, because a second core in one process is still a second writer.
-    if (held && isAlive(held.pid)) throw new StorageLockError(file, held)
-    // The process that wrote it is gone: the file is stale, and the folder is free.
-    unlinkSync(file)
+    gate.exec("PRAGMA busy_timeout = 3000; BEGIN IMMEDIATE")
+    const held = liveLockOwner(file)
+    if (held) throw new StorageLockError(file, held)
     try {
-      writeFileSync(file, content, { flag: "wx" })
-    } catch (retry) {
-      if ((retry as NodeJS.ErrnoException).code !== "EEXIST") throw retry
-      throw new StorageLockError(file, readLockOwner(file))
+      unlinkSync(file)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
+    writeFileSync(file, JSON.stringify(owner), { flag: "wx", mode: 0o600 })
+  } finally {
+    gate.close()
   }
+
+  let released = false
   return {
     file,
     owner,
-    release: () => {
-      if (readLockOwner(file)?.pid === owner.pid) unlinkSync(file)
+    release() {
+      if (released) return
+      released = true
+      const held = readLockOwner(file)
+      if (held?.pid === owner.pid && held.startedAt === owner.startedAt) unlinkSync(file)
     },
   }
 }

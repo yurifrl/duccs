@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord/json"
 import type { EntryRecord, LiveState, ToolSlot } from "@earendil-works/pi-durable"
 import type { Message } from "@earendil-works/pi-ai"
 
-import type { ConversationEntry, LiveCall, LiveTurn } from "@duck/contracts"
+import type { ConversationEntry, DebugEngine, LiveCall, LiveTurn } from "@duck/contracts"
 
 /**
  * Entries the engine keeps for its own bookkeeping (§5). They carry context — the system text, a reset, a compaction
@@ -84,6 +84,26 @@ function callView(slot: ToolSlot): LiveCall {
     name: slot.name,
     state: slot.status,
     ...(slot.output === undefined ? {} : { output: slot.output }),
+  }
+}
+
+/** What the engine is waiting on or retrying right now, for the debug views (§5). */
+export function diagnosticsView(state: LiveState | undefined): DebugEngine {
+  if (state === undefined) return { running: false, nestedCalls: 0, compactions: 0 }
+  const generation = state.generation
+  return {
+    running: state.run !== undefined,
+    ...(state.run === undefined ? {} : { turns: state.run.turns }),
+    ...(generation === undefined ? {} : { generationAttempt: generation.attempt }),
+    ...(generation?.retry === undefined
+      ? {}
+      : { retryAt: generation.retry.at, retryError: generation.retry.error }),
+    ...(generation?.deferred === undefined ? {} : { deferredAt: generation.deferred.pollAt }),
+    nestedCalls: state.nestedTools?.length ?? 0,
+    compactions: state.compactions?.length ?? 0,
+    ...(state.compactionFailure === undefined
+      ? {}
+      : { compactionFailure: state.compactionFailure.error }),
   }
 }
 

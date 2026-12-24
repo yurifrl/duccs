@@ -41,3 +41,21 @@ describe("write_page", () => {
     expect(core.versions.length).toBe(0)
   })
 })
+
+test("duplicate page titles create independent pages and edits use the returned id", async () => {
+  const core = fakePageCore()
+  const ctx = core.context()
+  const args = { placement: "tab", title: "Notes", html: "<p>Hello</p>" }
+  await Promise.all([writePage.execute(args, ctx), writePage.execute(args, ctx)])
+  const [a, b] = core.versions
+  expect(a?.surface.id).not.toBe(b?.surface.id)
+  const edit = { surfaceId: a?.surface.id, html: "<p>Edited</p>" }
+  await Promise.all([
+    writePage.execute(edit, { ...ctx, duckId: "other" }),
+    writePage.execute(edit, { ...ctx, roomId: "other" }),
+  ])
+  expect(core.versions).toHaveLength(2)
+  await writePage.execute(edit, ctx)
+  expect(core.versions[2]?.surface.id).toBe(a?.surface.id)
+  expect(core.versions[2]?.surface.version).toBe(2)
+})

@@ -250,6 +250,9 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     async live() {
       return { text: "", calls: [], running: false }
     },
+    async diagnostics() {
+      return { running: false, nestedCalls: 0, compactions: 0 }
+    },
     async pending() {
       return []
     },
@@ -310,6 +313,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
   }
 
   const commands: Commands = {
+    define() { throw new Error("no operation registration in this test") },
     register() {
       throw new Error("no command registration in this test")
     },

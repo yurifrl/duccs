@@ -13,7 +13,7 @@ import { join } from "node:path"
 
 import {
   FILES_TAB_TYPE,
-  COMMAND_NAMES,
+  CORE_COMMAND_NAMES,
   EVENT_PAYLOAD_SCHEMAS,
   type EventName,
   type EventPayloads,
@@ -573,10 +573,10 @@ describe("core", () => {
     expect(second.paths.dataDir).toBe(first.paths.dataDir)
   })
 
-  test("every command in the wire contract has a handler, and auth is the connection's", async () => {
+  test("only implemented operations are discoverable", async () => {
     const core = await coreFor(project())
 
-    const missing = COMMAND_NAMES.filter((name) => name !== "auth").filter(
+    const missing = CORE_COMMAND_NAMES.filter((name) => name !== "auth").filter(
       (name) => !core.commands.has(name),
     )
     expect(missing).toEqual([])
@@ -769,13 +769,13 @@ describe("core", () => {
     expect(read).toMatchObject({ payload: { definitionFolders: ["~/team-ducks"] } })
   })
 
-  test("a duck's tab carries the name its config sets, and a rename reaches the open tab", async () => {
+  test("named pages keep chat pins and renames through duck saves and content edits", async () => {
     const core = await coreFor(project())
     const spec = duckSpec({ id: "painter", tabs: { names: { html: "sketches" } } })
     await core.registry.save(spec)
     const room = await core.rooms.create({ name: "the room", duckIds: [spec.id] })
 
-    await core.surfaces.create({
+    const created = await core.surfaces.create({
       roomId: room.id,
       duckId: spec.id,
       renderer: "html",
@@ -783,11 +783,17 @@ describe("core", () => {
       title: "Heap vs stack",
       source: { html: "<p>v1</p>" },
     })
-    expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "sketches" }])
+    const [page] = await core.rooms.tabs(room.id)
+    expect(page).toMatchObject({ title: "Heap vs stack", pinned: false })
+    if (!page) throw new Error("missing page")
+    const target = { roomId: room.id, tabId: page.id }
+    await core.commands.handle("page.update", { ...target, change: { title: "My page" } }, STUB_CLIENT)
+    await core.commands.handle("page.update", { ...target, change: { pinned: true } }, STUB_CLIENT)
+    await core.surfaces.write(created.surface.id, { source: { html: "v2" } })
 
     const renamed = { ...spec, tabs: { names: { html: "drawings" } } }
     await core.commands.handle("duck.save", { duckId: spec.id, spec: renamed }, STUB_CLIENT)
-    expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "drawings" }])
+    expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "My page", pinned: true }])
   })
 
   test("adding to the watch list posts one message naming what was added, and no more", async () => {

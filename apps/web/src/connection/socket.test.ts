@@ -7,7 +7,7 @@ import {
   type WireEvent,
 } from "@duck/contracts"
 
-import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
+import { openLink, type LinkState, type SocketLike, type Timer } from "@duck/client"
 
 /** The smallest socket the module talks to, driven by hand. */
 class FakeSocket implements SocketLike {
@@ -86,6 +86,22 @@ const SNAPSHOT = {
 } as const
 
 describe("openLink", () => {
+  test("a core advertising operations receives the typed request in an invocation", async () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+    socket.deliver({ ...SNAPSHOT, payload: { ...SNAPSHOT.payload, operations: true } })
+    const result = link.request("room.list", {})
+    const frame = JSON.parse(socket.sent[1]!)
+    expect(frame).toMatchObject({
+      type: "operation.invoke",
+      payload: { id: "room.list", input: {} },
+    })
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id: frame.id, ok: true, payload: { rooms: [] } })
+    expect(await result).toEqual({ ok: true, payload: { rooms: [] } })
+    link.close()
+  })
+
   test("the first frame carries the token, and a snapshot is delivered", () => {
     const { link, sockets, events } = harness()
     const socket = sockets[0]!

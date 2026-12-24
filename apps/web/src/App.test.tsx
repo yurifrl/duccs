@@ -63,7 +63,7 @@ async function settle(milliseconds = 0): Promise<void> {
 }
 
 /** Draws the app as the browser does, on the URL the launch reads its token from. */
-async function mountApp(): Promise<Page> {
+async function renderApp() {
   FakeSocket.made.length = 0
   // Static imports cannot work: these modules read the document at load, and it exists only now.
   const { createRoot } = await import("react-dom/client")
@@ -79,10 +79,8 @@ async function mountApp(): Promise<Page> {
       </UiProvider>,
     )
   })
-  const socket = FakeSocket.made[0]
-  if (socket === undefined) throw new Error("the app opened no socket")
   return {
-    socket,
+    container,
     text: () => container.textContent ?? "",
     close: async () => {
       await act(async () => {
@@ -91,6 +89,13 @@ async function mountApp(): Promise<Page> {
       container.remove()
     },
   }
+}
+
+async function mountApp(): Promise<Page> {
+  const page = await renderApp()
+  const socket = FakeSocket.made[0]
+  if (socket === undefined) throw new Error("the app opened no socket")
+  return { ...page, socket }
 }
 
 /** The socket the link opened on its own retry, once it has. */
@@ -163,5 +168,126 @@ describe("the app's first moment", () => {
     } finally {
       await page.close()
     }
+  })
+})
+
+type MockRoom = Awaited<ReturnType<typeof renderApp>> & {
+  click: (label: string, index?: number) => Promise<void>
+}
+
+async function withMockRoom(check: (room: MockRoom) => Promise<void>) {
+  const original = window.location.href
+  window.history.replaceState(null, "", "/?mock=1")
+  const page = await renderApp()
+  try {
+    await settle()
+    const click = async (label: string, index = 0) => {
+      const button = Array.from(page.container.querySelectorAll("button")).filter(
+        (node) => node.textContent?.trim() === label,
+      )[index]
+      if (!button) throw new Error(`Missing button: ${label}`)
+      await act(async () => button.click())
+      await settle()
+    }
+    await check({ ...page, click })
+  } finally {
+    await page.close()
+    window.history.replaceState(null, "", original)
+  }
+}
+
+test("Files and Pages keep the room navigation, conversation and unsent draft mounted", async () => {
+  await withMockRoom(async ({ container, click }) => {
+    const only = <T extends HTMLElement>(selector: string) => {
+      const nodes = container.querySelectorAll<T>(selector)
+      expect(nodes.length).toBe(1)
+      return nodes.item(0)
+    }
+    const navigation = () => only('[aria-label="room views"]')
+    const workspace = () => only('[aria-label="Channel workspace"]')
+    const log = () => only('[role="log"][aria-label="room log"]')
+    const composer = () => only<HTMLTextAreaElement>('textarea[aria-label="message"]')
+    const strip = navigation()
+    const rail = only('[role="navigation"][aria-label="sections"]')
+    const sidebar = only('[aria-label="library"][role="complementary"]')
+    const heading = only("header")
+    const shell = workspace()
+    const roomLog = log()
+    const field = composer()
+    const draft = "Explain this allocation"
+    await act(async () => {
+      // Use the native setter so React observes the input as a user edit.
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
+      setter.call(field, draft)
+      field.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    const expectSameRoom = () => {
+      expect(workspace() === shell).toBe(true)
+      expect(navigation() === strip).toBe(true)
+      expect(rail.isConnected && sidebar.isConnected && heading.isConnected).toBe(true)
+      expect(log() === roomLog).toBe(true)
+      expect(composer() === field).toBe(true)
+      expect(field.value).toBe(draft)
+    }
+    const select = async (tab: string) => {
+      const button = only(`[aria-label="${tab} tab"]`)
+      await act(async () => button.click())
+      await settle()
+      expectSameRoom()
+      expect(button.getAttribute("aria-pressed")).toBe("true")
+    }
+    const pages = '[aria-label="Pages in this chat"]'
+    await select("files")
+    const toggle = only('[aria-label="Toggle navigation"]')
+    const channels = only('[aria-label="sections"] [aria-label="channels"]')
+    await act(async () => toggle.click())
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    expect(getComputedStyle(sidebar).display).toBe("none")
+    expect(getComputedStyle(rail).display).not.toBe("none")
+    expectSameRoom()
+    await act(async () => channels.click())
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    expect(getComputedStyle(sidebar).display).not.toBe("none")
+    expectSameRoom()
+    await act(async () => only('[aria-label="Hide chat"]').click())
+    expectSameRoom()
+    expect(field.closest("[hidden]")).not.toBeNull()
+    await act(async () => only('[aria-label="Show chat"]').click())
+    expectSameRoom()
+    expect(field.closest("[hidden]")).toBeNull()
+    await click("Pages 3")
+    expect(container.querySelector(pages)).not.toBeNull()
+    expectSameRoom()
+    await select("chat")
+    expect(container.querySelector(pages)).toBeNull()
+
+    // A docked draft belongs only to its channel, including after switching back.
+    const openRoom = async (name: string) => {
+      await act(async () => only(`[aria-label^="open ${name}"]`).click())
+      await settle()
+    }
+    await openRoom("messages-catalog")
+    expect(composer().value).toBe("")
+    await openRoom("one-pass")
+    expect(composer().value).toBe(draft)
+  })
+})
+
+test("unpinning a duck page keeps it in this chat's directory and allows repinning", async () => {
+  await withMockRoom(async (page) => {
+    const { click } = page
+    const pinned = () => page.container.querySelector('[aria-label="walkthrough tab"]')
+    expect(pinned()).not.toBeNull()
+    await click("Pages 3")
+    await click("Unpin")
+    expect(pinned()).toBeNull()
+    expect(page.text()).toContain("Canvas Duck")
+    await click("Pin")
+    expect(pinned()).not.toBeNull()
+    await click("Unpin", 1)
+    const notes = page.container.querySelector<HTMLButtonElement>('button[title="one-pass-explain"]')
+    if (!notes) throw new Error("Missing notes page")
+    await act(async () => notes.click())
+    expect(page.text()).toContain("The walk, in plain words.")
   })
 })

@@ -10,6 +10,23 @@ This means you must not work in a "solve the problem at all costs" way. A change
 work but adds a duplicate, a special case, or a shortcut across package boundaries is a bad change, even
 if every test passes. A smaller change that fits the design is better than a complete one that does not.
 
+## Keep the user in the design loop
+
+Before implementing a design, share the approach and the patterns you plan to reuse. Explain
+which choices are open, what each would mean for the user, and what you recommend. Let the
+user decide product and architecture questions before building on those decisions.
+
+If the code reveals a constraint, show a concrete example and explain how it affects the next
+extension. For example, if adding a page type requires editing a fixed list in the shell, show
+where that coupling lives and discuss how a capability could register the type instead.
+Keep investigating independent questions while waiting for the user's input.
+
+## Update the user's running app
+
+Work on `main` in the main checkout. For web changes, rebuild with `bun run build:web` and
+verify the bundle served by the user's running app. A separate preview can help test the UI,
+but it does not update the app the user has open.
+
 ## Make it right, not make it work
 
 This code is open, and it is read and judged by people who never see the request it answered. Write

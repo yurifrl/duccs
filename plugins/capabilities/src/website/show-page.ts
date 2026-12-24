@@ -9,7 +9,7 @@ export const showPageParameters = z.object({
   /** The page's path on the duck's site, such as `/docs/walk`. */
   path: z.string().min(1),
   /** What the frame calls the page; the site's own name for it when left out. */
-  title: z.string().optional(),
+  title: z.string().trim().min(1).optional(),
   /** Where it is shown: in this message (the default) or in the duck's HTML tab. */
   placement: z.enum(["inline", "tab"]).optional(),
 })
@@ -52,6 +52,7 @@ export function createShowPage(read: FetchText): Tool {
         return { output: await quote(read, url) }
       }
 
+      if (placement === "tab" && !title) return { output: "Give the new page a title." }
       const written = await writeSurface(ctx, {
         renderer: "html",
         placement: placement ?? "inline",

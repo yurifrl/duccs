@@ -14,9 +14,9 @@ import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { pageBleed, pageGutter, palette } from "../theme"
-import { initials, TINT_COLORS, type Tint } from "./Avatar"
+import { Avatar, TINT_COLORS, type Tint } from "./Avatar"
 import { Markdown } from "../marks"
-import { Card, CloseButton, META, NAME, ProviderMark } from "./page-parts"
+import { Card, CloseButton, META, NAME, ProviderMark, CHIP, NOTE, KICKER, LABEL, Field, FIELD } from "./page-parts"
 import { PromptEditor } from "./PromptEditor"
 import { pressable, switchable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
@@ -126,26 +126,6 @@ const TRIGGER_PARAM: Record<string, string> = {
   message: "pattern",
 }
 
-const KICKER = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12.35px",
-  fontWeight: "600",
-  letterSpacing: 1.33,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const LABEL = {
-  fontFamily: "mono",
-  fontSize: 8.5,
-  lineHeight: "8.5px",
-  fontWeight: "600",
-  letterSpacing: 0.94,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
 /** A line that stays one line, cut with an ellipsis. */
 const LINE = {
   whiteSpace: "nowrap",
@@ -153,42 +133,7 @@ const LINE = {
   textOverflow: "ellipsis",
 } as const
 
-const NOTE = {
-  fontFamily: "mono",
-  fontSize: 9,
-  lineHeight: "13.5px",
-  fontWeight: "500",
-  letterSpacing: 0.18,
-  color: palette.faint,
-} as const
-
-const FIELD = {
-  marginTop: 5,
-  minHeight: 30,
-  paddingVertical: 6,
-  paddingHorizontal: 9,
-  backgroundColor: palette.card,
-  borderWidth: 1,
-  borderColor: palette.line2,
-  borderRadius: 7,
-  color: palette.ink,
-  placeholderTextColor: palette.placeholder,
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "17px",
-  outline: "none",
-} as const
-
-const AREA = { ...FIELD, fontSize: 12.5, lineHeight: "18.75px" } as const
-
-const CHIP = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "9.5px",
-  fontWeight: "600",
-  letterSpacing: 0.57,
-  textTransform: "uppercase",
-} as const
+const AREA = { ...FIELD, minHeight: 62 } as const
 
 /** One line of text where a newline would break the field's shape. */
 function singleLine(text: string): string {
@@ -294,21 +239,11 @@ function Check({
         ) : null}
       </View>
       <View flex={1} minWidth={0}>
-        <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="600" color={palette.slate}>
+        <Text fontFamily="sans" fontSize={12} lineHeight="17px" fontWeight="600" color={palette.slate}>
           {label}
         </Text>
         <Text {...NOTE}>{note}</Text>
       </View>
-    </View>
-  )
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <View>
-      <Text {...LABEL}>{label}</Text>
-      {hint === undefined ? null : <Text {...NOTE} marginTop={4}>{hint}</Text>}
-      {children}
     </View>
   )
 }
@@ -395,15 +330,7 @@ function Button({
       borderColor={primary ? palette.accent : palette.line2}
       backgroundColor={primary ? palette.accent : palette.card}
     >
-      <Text
-        fontFamily="mono"
-        fontSize={10}
-        lineHeight="10px"
-        fontWeight="600"
-        letterSpacing={0.6}
-        textTransform="uppercase"
-        color={primary ? palette.sendOn : palette.muted}
-      >
+      <Text {...CHIP} textTransform="capitalize" color={primary ? palette.sendOn : palette.muted}>
         {label}
       </Text>
     </View>
@@ -1181,7 +1108,7 @@ export function DuckSheet(props: DuckSheetProps) {
                                   >
                                     {model.name}
                                   </Text>
-                                  <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" color={palette.faint}>
+                                  <Text fontFamily="sans" fontSize={12} lineHeight="17px" color={palette.faint}>
                                     {model.id}
                                   </Text>
                                 </View>
@@ -1439,7 +1366,7 @@ export function DuckSheet(props: DuckSheetProps) {
                 disabled={busy}
                 placeholder="go, md"
                 rows={1}
-                {...AREA}
+                {...FIELD}
               />
             </Field>
           ) : null}
@@ -1675,28 +1602,7 @@ export function DuckSheet(props: DuckSheetProps) {
           </View>
 
           <View flexDirection="row" alignItems="flex-start" gap={12} marginTop={9}>
-            <View
-              width={44}
-              height={44}
-              flexShrink={0}
-              alignItems="center"
-              justifyContent="center"
-              borderRadius={22}
-              backgroundColor={palette.sendOff}
-              aria-hidden
-            >
-              <Text
-                fontFamily="mono"
-                fontSize={14}
-                lineHeight="14px"
-                fontWeight="600"
-                letterSpacing={0.3}
-                color={colors.color}
-              >
-                {initials(draft.name || "duck")}
-              </Text>
-            </View>
-
+            <Avatar size="profile" tint={tint} name={draft.name || "duck"} />
             <View flex={1} minWidth={0}>
               <Text
                 fontFamily="sans"
@@ -1708,7 +1614,7 @@ export function DuckSheet(props: DuckSheetProps) {
               >
                 {draft.name.trim().length === 0 ? "A duck with one job." : draft.name}
               </Text>
-              <Text marginTop={4} fontFamily="mono" fontSize={9} lineHeight="13.5px" color={palette.muted}>
+              <Text marginTop={4} {...NOTE}>
                 {`${wordCount} ${wordCount === 1 ? "word" : "words"} of instruction · ${draft.capabilities.length} ${
                   draft.capabilities.length === 1 ? "capability" : "capabilities"
                 }`}
@@ -1772,7 +1678,7 @@ export function DuckSheet(props: DuckSheetProps) {
           <Button label="cancel" disabled={saving} onPress={onCancel} />
           <View flex={1} />
           {props.readOnly === true ? null : (
-            <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
+            <Text {...NOTE}>
               {saving ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
             </Text>
           )}

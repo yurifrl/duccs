@@ -17,6 +17,9 @@ export type Room = z.infer<typeof RoomSchema>
 
 /** A tab beside the chat; the type says what it can show (§6). */
 export const TabSchema = z.object({
+  /** Older tabs remain visible until unpinned. */
+  pinned: z.boolean().optional(),
+  text: z.string().optional(),
   id: z.string().min(1),
   roomId: z.string().min(1),
   /** The duck that owns the tab. Left out on a tab the channel has by itself, such as files (§6). */
@@ -178,4 +181,22 @@ export type WakeRequest = z.infer<typeof WakeRequestSchema>
 export interface RoomWatch {
   roomId: string
   watch: WatchList
+}
+
+/** Page metadata belongs to the chat, independently of content versions. */
+export const PageUpdateSchema = z.object({
+  roomId: z.string().min(1),
+  tabId: z.string().min(1),
+  change: z.union([
+    z.object({ title: z.string().trim().min(1) }).strict(),
+    z.object({ pinned: z.boolean() }).strict(),
+  ]),
+})
+
+export function updatedPage(body: unknown, update: z.infer<typeof PageUpdateSchema>): Tab {
+  const page = TabSchema.parse(body)
+  if (page.roomId !== update.roomId || page.id !== update.tabId || isChannelTab(page)) {
+    throw new Error("No such page in this chat")
+  }
+  return { ...page, pinned: page.pinned ?? true, ...update.change }
 }

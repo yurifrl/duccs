@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { WIRE_SOCKET_PATH } from "@duck/contracts"
 
-import { readLaunch } from "./launch"
+import { readLaunch } from "@duck/client"
 
 /**
  * What the launch URL says about reaching the core (§11): the address the app

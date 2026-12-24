@@ -252,7 +252,7 @@ function Panel({
     <View
       role="region"
       aria-label={`${typeof title === "string" ? title : kicker} panel`}
-      height={{ default: "100vh", narrow: "100dvh" }}
+      height={{ default: "100%", narrow: "100dvh" }}
       minHeight={0}
       flexDirection="column"
       backgroundColor={palette.paper}

@@ -12,16 +12,23 @@
   "engines": {
     "bun": ">=1.4.4"
   },
+  "bin": { "ducc": "./scripts/ducc.ts" },
   "scripts": {
-    "dev": "bun run packages/app/src/index.ts",
+    "dev": "bun run build:web && bun run packages/app/src/index.ts",
     "dev:web": "bun run --cwd apps/web dev",
     "build:web": "bun run --cwd apps/web build",
     "dev:desktop": "bun run --cwd apps/desktop dev",
     "build:desktop": "bun run scripts/build-core.ts && bun run --cwd apps/desktop build",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun run --workspaces --if-present typecheck",
+    "cli": "bun scripts/ducc.ts",
+    "mcp": "bun scripts/ducc.ts mcp",
+    "operations:manifest": "bun packages/app/scripts/operations.ts",
+    "check:operations": "bun test packages/contracts/test/wire.test.ts packages/core/src/client packages/core/src/plugins/host.test.ts packages/app/src/operations.test.ts packages/app/src/local.test.ts packages/core/src/storage/lock.test.ts packages/app/src/manifests.test.ts apps/web/src/connection"
   },
   "devDependencies": {
+    "@duck/cli": "0.0.0",
+    "@duck/mcp": "0.0.0",
     "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }

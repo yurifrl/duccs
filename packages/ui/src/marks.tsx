@@ -21,9 +21,9 @@ const BODY = {
 
 const LEAD = {
   fontFamily: "sans",
-  fontSize: 14,
-  lineHeight: "22.68px",
-  color: palette.ink,
+  fontSize: 13,
+  lineHeight: "19.5px",
+  color: palette.slate,
 } as const
 
 /** One string's mentions and code spans, for a line that is not markdown. */

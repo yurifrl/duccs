@@ -29,15 +29,14 @@ export function BrowseFiles({ busy, onPick }: { busy: boolean; onPick: () => voi
       opacity={busy ? 0.55 : 1}
     >
       <Text
-        fontFamily="mono"
-        fontSize={8.5}
-        lineHeight="8.5px"
-        fontWeight="600"
-        letterSpacing={0.68}
-        textTransform="uppercase"
+        fontFamily="sans"
+        fontSize={12}
+        lineHeight="18px"
+        fontWeight="500"
+        letterSpacing={0}
         color={palette.slate}
       >
-        {busy ? "opening…" : "browse…"}
+        {busy ? "Opening…" : "Browse…"}
       </Text>
     </View>
   )

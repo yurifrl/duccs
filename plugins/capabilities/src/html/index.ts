@@ -1,4 +1,4 @@
-import type { Capability } from "@duck/contracts"
+import { type Capability, HTML_TAB_TYPE } from "@duck/contracts"
 import { z } from "zod"
 
 import { HTML_PROMPT } from "./prompt"
@@ -12,8 +12,9 @@ import { writePage } from "./write-page"
  */
 export const htmlCapability: Capability = {
   id: "html",
-  description: "Publish a page it built, and show it in a message or its HTML tab.",
+  description: "Publish named HTML pages or show inline previews.",
   configSchema: z.object({}),
+  tabTypes: [HTML_TAB_TYPE],
   tools: [publish, writePage],
   promptSection: HTML_PROMPT,
   replay: "recorded",

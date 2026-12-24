@@ -15,6 +15,7 @@ export {
   acquireLock,
   type LockOwner,
   readLockOwner,
+  liveLockOwner,
   type StorageLock,
   StorageLockError,
 } from "./storage/lock"

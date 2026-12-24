@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -14,6 +15,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@duck/client": "0.0.0",
     "@duck/contracts": "0.0.0",
     "@duck/core": "0.0.0",
     "@duck/engine-pi": "0.0.0",
@@ -21,6 +23,7 @@
     "@earendil-works/pi-ai": "1.8.0"
   },
   "devDependencies": {
-    "@duck/plugin-capabilities": "0.0.0"
+    "@duck/plugin-capabilities": "0.0.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
   }
 }

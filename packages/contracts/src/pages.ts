@@ -156,6 +156,8 @@ export function pageHost(kind: "page" | "preview", identity: readonly string[]):
  * is the page's identity, not the listener's.
  */
 function pageAddress(pagesOrigin: string, host: string, path: string): string {
+  // A headless publisher has no listener. The UI supplies the isolated origin when it opens.
+  if (pagesOrigin === "") return path
   const url = new URL(pagesOrigin)
   url.hostname = host
   return `${url.origin}${path}`

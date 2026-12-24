@@ -1,3 +1,4 @@
+import type { DefineOperation } from "./operation"
 import type { z } from "zod"
 
 import type { MessagePart } from "./catalog"
@@ -160,7 +161,8 @@ export interface StatePort {
  * The commands no core handler answers (§11). A plugin registers only those:
  * the core keeps its own, and one command is answered by one plugin.
  */
-export interface Commands {
+export interface Commands<Release = void> {
+  define: DefineOperation<Release>
   /**
    * Claims one command. A name in `CORE_COMMAND_NAMES` is refused, and so is a
    * name another plugin already claimed — a second registration of the same
@@ -170,7 +172,7 @@ export interface Commands {
   register<K extends PluginCommandName>(
     name: K,
     handler: (payload: CommandPayloads[K]) => Promise<CommandReplies[K]> | CommandReplies[K],
-  ): void
+  ): Release
 }
 
 /**

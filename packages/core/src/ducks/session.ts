@@ -28,6 +28,7 @@ import { describeError, type Logger } from "../log"
 import type { RoomLog } from "../rooms/log"
 import type { DocumentStore } from "../storage/documents"
 import type { TurnClock, TurnTimings } from "./clock"
+import type { DebugTrace } from "../debug/trace"
 import type { TurnRef } from "./parts"
 import type { TurnQueue } from "./queue"
 import type { DuckRegistry } from "./registry"
@@ -91,6 +92,8 @@ export interface SessionOptions {
   documents: DocumentStore
   /** Where a turn's milliseconds go, for the reaction record and the drive script (§8). */
   clock?: TurnClock
+  /** The recent lines of each conversation's trace, for the debug views (§8). */
+  trace?: DebugTrace
   roomLog: RoomLog
   catalog: DuckCatalog
   waits: WaitTable
@@ -213,6 +216,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       })
     }
     try {
+      if (!scratch) options.trace?.note(resolved.conversationId, "core", "turn started")
       const written =
         resolved.driver === MODEL_DRIVER_ID
           ? await runModelTurn(request, resolved, (id) => {
@@ -231,6 +235,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
+      if (!scratch) {
+        options.trace?.note(
+          resolved.conversationId,
+          "core",
+          held > 0 ? `turn parked · ${held} call(s) waiting` : `turn settled · ${parts.length} part(s)`,
+        )
+      }
       edge("settled", outcome)
       return {
         outcome,
@@ -247,6 +258,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         costUsd: 0,
         error: describeError(error),
       }
+      if (!scratch) options.trace?.note(resolved.conversationId, "error", `turn failed · ${outcome.error ?? "unknown error"}`)
       edge("settled", outcome)
       log.error("ducks", "a turn failed and the room was told", {
         duckId: spec.id,
@@ -289,6 +301,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       ...(request.scratch === undefined ? {} : { replay: true }),
     }
     started(turn.id)
+    if (request.scratch === undefined) {
+      options.trace?.note(
+        conversationId,
+        "engine",
+        `submitted to engine · ${model.provider}/${model.model}${model.thinking === undefined ? "" : ` · thinking ${model.thinking}`}`,
+      )
+    }
     await engine.submit(conversationId, request.instruction, request.ref)
     options.clock?.mark(conversationId, "submitted")
     await drive(conversationId, resolved.spec, turn)
@@ -303,6 +322,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         attempt,
         detail: failure.detail,
       })
+      if (request.scratch === undefined) {
+        options.trace?.note(
+          conversationId,
+          "provider",
+          `provider refused the turn (${failure.reason}${failure.detail === undefined ? "" : `: ${failure.detail}`}) — retry ${attempt}`,
+        )
+      }
       await pause(PROVIDER_RETRY_PAUSE_MS * attempt)
       await engine.submit(conversationId, request.instruction, `${request.ref}#retry${attempt}`)
       await drive(conversationId, resolved.spec, turn)
@@ -373,8 +399,14 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   async function markFirstSteps(conversationId: string): Promise<void> {
     if (options.clock === undefined) return
     const live = await engine.reader.live(conversationId)
-    if (live.text !== "") options.clock.mark(conversationId, "firstToken")
-    if (live.calls.length > 0) options.clock.mark(conversationId, "firstCall")
+    if (live.text !== "" && options.clock.peek(conversationId)?.firstToken === undefined) {
+      options.clock.mark(conversationId, "firstToken")
+      options.trace?.note(conversationId, "engine", `first token · ${live.text.length} char(s)`)
+    }
+    if (live.calls.length > 0 && options.clock.peek(conversationId)?.firstCall === undefined) {
+      options.clock.mark(conversationId, "firstCall")
+      options.trace?.note(conversationId, "engine", `first call · ${live.calls.map((call) => call.name).join(", ")}`)
+    }
   }
 
   /** A code duck: its driver returns the parts, and no model is called (§3). */

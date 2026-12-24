@@ -1,11 +1,25 @@
-import type { CommandName, CommandPayloads, WireEvent } from "@duck/contracts"
+import {
+  type CommandName,
+  type CommandPayloads,
+  type CommandReplies,
+  type InvocationContext,
+  type OperationClient,
+  type OperationDefinition,
+  type OperationInfo,
+  type OperationName,
+  type OperationPolicy,
+  type OperationResult,
+  type SurfaceClient,
+  type WireEvent,
+  localPolicy,
+  operations,
+  describeOperation,
+  type DefineOperation,
+  MAX_OPERATION_RESULT_BYTES,
+  DESCRIBE,
+  INVOKE,
+} from "@duck/contracts"
 
-/**
- * The command dispatch table (§11). The connection owns the protocol; the
- * package that names a command owns its handler and registers it here, so a
- * command whose part of the app is not built yet is refused by name instead of
- * being answered with a guess.
- */
 /**
  * A command that answers with its own code and one line the client shows as is,
  * instead of the generic failure a thrown error becomes (§11).
@@ -36,57 +50,152 @@ export class CommandRefusedError extends CommandError {
   }
 }
 
-/** What a handler is given besides its payload. */
+/** Session services provided by the host, never taken from request data. */
 export interface CommandClient {
-  /** Sends one of the core's events to the client that asked. */
   send(event: WireEvent): void
-  /** Sends this client a snapshot, of one room when it names one (§11). */
   snapshot(roomId?: string): Promise<void>
-  /** The frame's id, so the reply can name the command it answers (§11). */
   readonly id?: string
+  readonly surface?: SurfaceClient
+  readonly signal?: AbortSignal
 }
 
-/**
- * A command's handler. What it returns is the reply's payload, so a command
- * that has an answer hands it back instead of inventing an event for it.
- */
-export type CommandHandler<K extends CommandName> = (
+export type CommandHandler<K extends OperationName> = (
   payload: CommandPayloads[K],
   client: CommandClient,
-) => unknown | Promise<unknown>
+) => CommandReplies[K] | Promise<CommandReplies[K]>
+
+type Handler = (payload: unknown, client: CommandClient & InvocationContext) => unknown
 
 export interface CommandTable {
-  /** Registers one command's handler; a second registration replaces the first. */
-  on<K extends CommandName>(name: K, handler: CommandHandler<K>): () => void
+  on<K extends OperationName>(name: K, handler: CommandHandler<K>): () => void
+  define: DefineOperation<() => void>
   has(name: CommandName): boolean
-  /** Runs the handler; `handled: false` when nobody registered one. */
+  describe(surface: SurfaceClient): OperationInfo[]
+  invoke(
+    id: string,
+    input: unknown,
+    client: CommandClient & InvocationContext,
+  ): Promise<OperationResult>
+  idle(): Promise<void>
+  direct(surface: "cli" | "mcp"): OperationClient
   handle(
-    name: CommandName,
-    payload: CommandPayloads[CommandName],
+    name: string,
+    payload: unknown,
     client: CommandClient,
   ): Promise<{ handled: boolean; payload?: unknown }>
 }
 
-type AnyHandler = (payload: unknown, client: CommandClient) => unknown
+interface Entry {
+  definition: OperationDefinition
+  info: OperationInfo
+  handler: Handler
+}
 
-export function createCommandTable(): CommandTable {
-  const handlers: Record<string, AnyHandler> = {}
+export function createCommandTable(policy: OperationPolicy = localPolicy): CommandTable {
+  const entries = new Map<string, Entry>()
+  const pending = new Set<Promise<OperationResult>>()
+
+  function register(id: string, definition: OperationDefinition, handler: Handler) {
+    if (entries.has(id) || id === INVOKE || id === DESCRIBE)
+      throw new Error(`Duplicate operation ${id}`)
+    const entry = { definition, info: describeOperation(id, definition), handler }
+    entries.set(id, entry)
+    return () => {
+      if (entries.get(id) === entry) entries.delete(id)
+    }
+  }
+
+  function describe(surface: SurfaceClient) {
+    return [...entries.values()]
+      .filter(({ info, definition }) => policy(info.id, definition, surface))
+      .map(({ info }) => info)
+      .sort((a, b) => a.id.localeCompare(b.id))
+  }
+
+  async function handle(id: string, input: unknown, client: CommandClient) {
+    const surface = client.surface ?? "web"
+    const entry = entries.get(id)
+    const definition =
+      entry?.definition ??
+      (Object.hasOwn(operations, id) ? operations[id as OperationName] : undefined)
+    if (!definition) return { handled: false }
+    if (!policy(id, definition, surface)) throw new CommandRefusedError("Operation denied")
+    if (client.signal?.aborted) throw new CommandError("cancelled", "Request cancelled")
+    const parsed = definition.input.safeParse(input)
+    if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path.join(".")
+      throw new CommandRefusedError(`bad ${id} payload${field ? " at " + field : ""}`)
+    }
+    if (!entry) throw new CommandUnavailableError(`${id} is unavailable`)
+    const result = await entry.handler(parsed.data, { ...client, surface })
+    const output = definition.output.safeParse(result)
+    if (!output.success) throw new CommandError("failed", `Invalid ${id} result`)
+    return { handled: true, payload: output.data }
+  }
+
+  async function dispatch(
+    id: string,
+    input: unknown,
+    client: CommandClient & InvocationContext,
+  ): Promise<OperationResult> {
+    try {
+      const result = await handle(id, input, client)
+      if (!result.handled) throw new CommandError("unsupported", "Unknown operation")
+      // Direct and remote callers see the same JSON value, even for plugin-defined outputs.
+      const json = JSON.stringify(result.payload)
+      if (json === undefined) throw new CommandError("failed", "Missing operation result")
+      if (Buffer.byteLength(json) > MAX_OPERATION_RESULT_BYTES) {
+        throw new CommandError("too_large", "Operation result exceeds the response limit")
+      }
+      return { ok: true, payload: JSON.parse(json) }
+    } catch (error) {
+      return {
+        ok: false,
+        error:
+          error instanceof CommandError
+            ? { code: error.code, message: error.message }
+            : { code: "failed", message: "Operation failed" },
+      }
+    }
+  }
+
+  const invoke: CommandTable["invoke"] = (id, input, client) => {
+    const task = dispatch(id, input, client)
+    pending.add(task)
+    void task.then(() => pending.delete(task))
+    return task
+  }
 
   return {
-    on(name, handler) {
-      const registered = handler as AnyHandler
-      handlers[name] = registered
-      return () => {
-        if (handlers[name] === registered) delete handlers[name]
-      }
+    on: (name, handler) => register(name, operations[name], handler as Handler),
+    define(id, definition, handler) {
+      if (Object.hasOwn(operations, id)) throw new Error(`Reserved operation ${id}`)
+      return register(id, definition, (input, { surface, id, signal }) =>
+        handler(input as Parameters<typeof handler>[0], { surface, id, signal }),
+      )
     },
-
-    has: (name) => name in handlers,
-
-    async handle(name, payload, client) {
-      const handler = handlers[name]
-      if (!handler) return { handled: false }
-      return { handled: true, payload: await handler(payload, client) }
+    has: (name) => entries.has(name),
+    describe,
+    handle,
+    invoke,
+    async idle() {
+      await Promise.all(pending)
+    },
+    direct(surface) {
+      const scope = new AbortController()
+      return {
+        describe: async () => describe(surface),
+        invoke: (id, input, signal) =>
+          invoke(id, input, {
+            surface,
+            signal: signal ? AbortSignal.any([scope.signal, signal]) : scope.signal,
+            send() {},
+            snapshot: async () => {
+              throw new CommandRefusedError("No interactive session")
+            },
+          }),
+        close: () => scope.abort(),
+      }
     },
   }
 }

@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>duck. · debug concept C — Theater</title>
+<link rel="stylesheet" href="./kit.css">
+<style>
+/* Concept C: the Theater — full-screen debug workspace with a shared timeline. */
+
+.theater {
+  position: fixed; inset: 0; z-index: 50;
+  display: none; flex-direction: column;
+  background: var(--color-paper-2);
+}
+.theater.is-open { display: flex; }
+
+/* ── header ─────────────────────────────────────────────── */
+.thead {
+  flex: none;
+  display: flex; align-items: center; gap: 10px;
+  height: 54px;
+  padding: 0 16px;
+  background: var(--color-paper);
+  border-bottom: var(--rule-hair);
+}
+.thead .titles { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.thead h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15;
+  color: var(--color-ink); white-space: nowrap;
+}
+.thead .grow { flex: 1; }
+.tlegend { display: flex; align-items: center; gap: 11px; margin-left: 10px; }
+.tlegend span { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); white-space: nowrap; }
+.lgd { width: 10px; height: 8px; border-radius: 2px; border: 1px solid; flex: none; }
+.lgd.model { background: var(--color-accent-soft); border-color: var(--color-accent-line); }
+.lgd.tool { background: var(--color-ok-soft); border-color: var(--color-ok-line); }
+.lgd.stuck { background: repeating-linear-gradient(115deg, rgba(250, 166, 26, .34) 0 3px, rgba(250, 166, 26, .14) 3px 6px); border-color: var(--color-warn-line); }
+.lgd.wait { background: var(--color-info-soft); border-color: var(--color-info-line); }
+.lgd.queued { background: transparent; border: 1px dashed var(--color-line-2); }
+
+/* ── layout ─────────────────────────────────────────────── */
+.tmain {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px 18px 16px;
+  overflow: hidden;
+}
+
+.pcard {
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  display: flex; flex-direction: column; min-height: 0;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(6, 6, 7, 0.04);
+}
+.pcard-head {
+  flex: none;
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px;
+  border-bottom: var(--rule-hair);
+}
+.pcard-head .ptitle { font-size: 12.5px; font-weight: 700; color: var(--color-ink); letter-spacing: -0.005em; }
+.pcard-head .psub { font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); }
+.pcard-head .grow { flex: 1; }
+.pcard-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; scrollbar-width: thin; }
+
+/* ── timeline ───────────────────────────────────────────── */
+.tlcard { flex: none; }
+.tl-body { padding: 6px 14px 10px; }
+
+.tl-ruler { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; height: 22px; }
+.ticks-ruler {
+  position: relative; height: 100%; margin: 0 8px;
+  border-bottom: 1px dashed var(--color-line);
+}
+.tick-mark {
+  position: absolute; top: 0; transform: translateX(-50%);
+  font-family: var(--font-mono); font-size: 9px; color: var(--color-faint);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  padding: 0 2px; background: var(--color-paper);
+}
+.tick-mark.is-first { left: -10px !important; transform: none; }
+.tick-mark.is-last { right: -10px; left: auto !important; transform: none; }
+.tick-mark.is-now { color: var(--color-accent-hover); font-weight: 700; }
+
+.tl-row { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; height: 48px; }
+.tl-gut {
+  display: flex; align-items: center; gap: 8px;
+  height: 38px; padding: 0 8px; margin-right: 6px;
+  border-radius: 9px; border: 1px solid transparent;
+  text-align: left; min-width: 0;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.tl-gut:hover { background: var(--color-paper-2); }
+.tl-gut.is-sel { background: var(--color-accent-soft); border-color: var(--color-accent-line); }
+.tl-gut .who { flex: 1; min-width: 0; }
+.tl-gut .gname { display: block; font-size: 12.5px; font-weight: 600; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.tl-gut .gsub { display: block; font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.tl-gut .gtime { font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--color-muted); flex: none; font-variant-numeric: tabular-nums; }
+.tl-gut.is-stuck .gtime { color: var(--color-warn); }
+
+.track {
+  position: relative; height: 38px; margin: 0 8px;
+  border-radius: 8px;
+  background-image: repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), var(--color-line) calc(25% - 1px) 25%);
+  transition: background-color var(--dur-fast) var(--ease-out);
+  cursor: pointer;
+}
+.track::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
+  background: var(--color-line); opacity: .55;
+}
+.track.is-sel { background-color: rgba(88, 101, 242, 0.055); }
+.track:hover { background-color: rgba(6, 6, 7, 0.025); }
+
+.nowline {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 2px;
+  background: var(--color-accent); opacity: .4; z-index: 2; pointer-events: none;
+}
+
+.bar {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  height: 17px; box-sizing: border-box;
+  border-radius: 5px; border: 1px solid;
+  display: flex; align-items: center;
+  padding: 0 6px;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  z-index: 3;
+}
+.bar.model { background: var(--color-accent-soft); border-color: var(--color-accent-line); color: var(--color-accent-hover); }
+.bar.tool { background: var(--color-ok-soft); border-color: var(--color-ok-line); color: var(--color-ok-ink); }
+.bar.tool.running {
+  background-image: repeating-linear-gradient(115deg, rgba(35, 165, 90, .28) 0 10px, rgba(35, 165, 90, .12) 10px 20px);
+  background-size: 28px 100%;
+  animation: stripes 1.8s linear infinite;
+}
+.bar.stuck {
+  background-color: var(--color-warn-soft);
+  background-image: repeating-linear-gradient(115deg, rgba(250, 166, 26, .34) 0 10px, rgba(250, 166, 26, .12) 10px 20px);
+  background-size: 28px 100%;
+  animation: stripes 2.2s linear infinite;
+  border-color: var(--color-warn-line);
+  color: var(--color-warn-ink);
+}
+.bar.wait { background: var(--color-info-soft); border-color: var(--color-info-line); color: var(--color-info); }
+.bar.queued { background: transparent; border: 1px dashed var(--color-line-2); color: var(--color-muted); padding: 0; min-width: 8px; }
+.bar.is-clipped { border-top-left-radius: 0; border-bottom-left-radius: 0; padding-left: 12px; }
+
+.tick { position: absolute; top: 50%; transform: translateY(-50%); width: 2px; height: 9px; border-radius: 1px; background: var(--color-faint); z-index: 4; }
+.tick.ok { background: var(--color-ok); }
+.tick.err { background: var(--color-warn); height: 14px; width: 3px; }
+.tick-label {
+  position: absolute; top: -2px; transform: translateX(-50%);
+  font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.02em;
+  color: var(--color-warn-ink); white-space: nowrap; z-index: 5;
+  padding: 0 3px; border-radius: 3px; background: var(--color-paper);
+}
+.bar-note {
+  position: absolute; right: 0; top: 1px;
+  font-family: var(--font-mono); font-size: 9px; color: var(--color-muted);
+  white-space: nowrap; z-index: 4; padding: 0 2px; background: var(--color-paper); border-radius: 3px;
+}
+
+/* ── lower 3-panel grid ─────────────────────────────────── */
+.lower { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr) 338px; gap: 12px; }
+
+/* roster */
+.arow {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; text-align: left;
+  padding: 7px 8px; margin-bottom: 4px;
+  border-radius: 10px; border: 1px solid transparent;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.arow:hover { background: var(--color-paper-2); }
+.arow.is-sel { background: var(--color-accent-soft); border-color: var(--color-accent-line); }
+.arow .who { flex: 1; min-width: 0; }
+.arow .aname { display: block; font-size: 12.5px; font-weight: 600; color: var(--color-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.arow .asub { display: block; font-size: 10px; color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.arow .aright { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.arow .atime { font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); font-variant-numeric: tabular-nums; }
+
+.st {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border-radius: var(--radius-pill);
+  border: 1px solid; font-family: var(--font-mono); font-size: 8.5px; font-weight: 600;
+  letter-spacing: 0.02em; white-space: nowrap;
+}
+.st .dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.st.warn { background: var(--color-warn-soft); border-color: var(--color-warn-line); color: var(--color-warn-ink); }
+.st.warn .dot { animation: pulse 1.6s ease-in-out infinite; }
+.st.work { background: var(--color-accent-soft); border-color: var(--color-accent-line); color: var(--color-accent-hover); }
+.st.info { background: var(--color-info-soft); border-color: var(--color-info-line); color: var(--color-info); }
+.st.idle { background: var(--color-paper-2); border-color: var(--color-line); color: var(--color-muted); }
+
+.meterbox { flex: none; padding: 9px 12px 10px; border-top: var(--rule-hair); background: var(--color-paper); }
+.meter-row { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: 9.5px; color: var(--color-faint); margin-bottom: 5px; }
+.meter-row b { color: var(--color-muted); font-weight: 600; }
+.meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.meter i { height: 4px; border-radius: 99px; background: var(--color-line); }
+.meter i.on { background: var(--color-accent); }
+.meter i.warn { background: var(--color-warn); }
+.meter-hint { margin-top: 7px; font-size: 10.5px; color: var(--color-faint); line-height: 1.35; }
+
+/* detail */
+.det-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: var(--rule-hair); }
+.det-head .who { flex: 1; min-width: 0; }
+.det-head .dname { font-size: 14.5px; font-weight: 700; color: var(--color-ink); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.det-head .dsub { font-family: var(--font-mono); font-size: 10px; color: var(--color-faint); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.det-head .dtime { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--color-muted); flex: none; font-variant-numeric: tabular-nums; }
+
+.bnr {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 9px 11px; border-radius: 10px;
+  border: 1px solid var(--color-line); background: var(--color-paper-2);
+  margin-bottom: 11px;
+}
+.bnr .bic {
+  width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; flex: none;
+  background: var(--color-paper); border: 1px solid currentColor;
+}
+.bnr .bic svg { width: 12px; height: 12px; }
+.bnr .btitle { font-size: 13px; font-weight: 700; line-height: 1.3; }
+.bnr .bline { font-size: 12px; color: var(--color-slate); margin-top: 1px; }
+.bnr.tone-warn { background: var(--color-warn-soft); border-color: var(--color-warn-line); color: var(--color-warn-ink); }
+.bnr.tone-warn .bline { color: #6b4a12; }
+.bnr.tone-work { background: var(--color-accent-soft); border-color: var(--color-accent-line); color: var(--color-accent-hover); }
+.bnr.tone-info { background: var(--color-info-soft); border-color: var(--color-info-line); color: var(--color-info); }
+.bnr.tone-idle { background: var(--color-paper-2); border-color: var(--color-line); color: var(--color-muted); }
+
+.sect { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sect .eyebrow { font-size: 9px; }
+.sect .sect-note { font-family: var(--font-mono); font-size: 9px; color: var(--color-faint); }
+
+.psteps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.pstep { border: 1px solid var(--color-line); border-radius: 8px; padding: 5px 8px 6px; background: var(--color-paper-2); min-width: 0; }
+.pstep .pl { display: flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pstep .pl i { width: 5px; height: 5px; border-radius: 50%; flex: none; background: var(--color-line-2); }
+.pstep.done .pl i { background: var(--color-ok); }
+.pstep.current { background: var(--color-warn-soft); border-color: var(--color-warn-line); }
+.pstep.current .pl { color: var(--color-warn-ink); }
+.pstep.current .pl i { background: var(--color-warn); animation: pulse 1.4s ease-in-out infinite; }
+.pstep.future { opacity: .55; }
+.pstep .pv { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--color-ink); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+
+.det-cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
+.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; }
+.fitem { min-width: 0; }
+.fitem .fk { font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-faint); margin-bottom: 1px; }
+.fitem .fv { font-family: var(--font-mono); font-size: 10.5px; color: var(--color-slate); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.wlist .wrow { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--color-line); font-size: 11px; line-height: 1.35; }
+.wlist .wrow:last-child { border-bottom: 0; }
+.wlist .wk { flex: none; width: 48px; font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-faint); padding-top: 2px; }
+.wlist .wv { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--color-slate); }
+
+.det-actions { flex: none; display: flex; align-items: center; gap: 7px; padding: 9px 12px; border-top: var(--rule-hair); background: var(--color-paper); }
+.btn.danger { color: var(--color-warn-ink); border-color: var(--color-warn-line); background: var(--color-paper); }
+.btn.danger:hover { background: var(--color-warn-soft); }
+
+/* stream */
+.stream-body { flex: 1; min-height: 0; overflow-y: auto; padding: 7px 10px 10px; scrollbar-width: thin; }
+.slrow { display: flex; align-items: flex-start; gap: 7px; padding: 5px 4px; border-bottom: 1px dashed var(--color-line); font-size: 11px; line-height: 1.35; }
+.slrow:last-child { border-bottom: 0; }
+.slrow .stime { flex: none; width: 70px; font-family: var(--font-mono); font-size: 8.5px; color: var(--color-faint); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.slrow .sdot { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-top: 4px; background: var(--duck); }
+.slrow .stext { flex: 1; min-width: 0; color: var(--color-slate); overflow-wrap: anywhere; }
+.slrow .skind {
+  flex: none; padding: 1px 4px; border-radius: 3px; margin-top: 1px;
+  font-family: var(--font-mono); font-size: 8px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase;
+  border: 1px solid var(--color-line); background: var(--color-paper-2); color: var(--color-muted);
+}
+.slrow .skind.k-core { background: var(--color-paper-2); border-color: var(--color-line); color: var(--color-muted); }
+.slrow .skind.k-engine { background: var(--color-accent-soft); border-color: var(--color-accent-line); color: var(--color-accent-hover); }
+.slrow .skind.k-provider { background: var(--color-info-soft); border-color: var(--color-info-line); color: var(--color-info); }
+.slrow .skind.k-tool { background: var(--color-ok-soft); border-color: var(--color-ok-line); color: var(--color-ok-ink); }
+.slrow.is-warn { background: var(--color-warn-soft); border-radius: 6px; border-bottom-color: transparent; }
+.slrow.is-warn .stext { color: var(--color-warn-ink); font-weight: 500; }
+.slrow .skind.k-err { background: var(--color-warn-soft); border-color: var(--color-warn-line); color: var(--color-warn); }
+
+.chips { display: flex; align-items: center; gap: 5px; margin-left: 6px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-line);
+  background: var(--color-paper-2);
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.chip .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.chip.is-warn { background: var(--color-warn-soft); border-color: var(--color-warn-line); color: var(--color-warn); }
+.chip.is-work { background: var(--color-accent-soft); border-color: var(--color-accent-line); color: var(--color-accent-hover); }
+.chip.is-info { background: var(--color-info-soft); border-color: var(--color-info-line); color: var(--color-info); }
+.chip.is-idle { background: var(--color-paper-2); border-color: var(--color-line); color: var(--color-muted); }
+
+/* raw modal */
+.rawmodal { position: fixed; inset: 0; z-index: 70; display: none; place-items: center; background: rgba(6, 6, 7, 0.35); padding: 24px; }
+.rawmodal.is-open { display: grid; }
+.rawcard {
+  width: min(720px, 100%); max-height: min(78vh, 640px);
+  display: flex; flex-direction: column;
+  background: var(--color-paper); border: 1px solid var(--color-line); border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(6, 6, 7, 0.22); overflow: hidden;
+}
+.rawcard .pcard-head { padding: 10px 12px; }
+.rawcard pre {
+  flex: 1; min-height: 0; overflow: auto;
+  margin: 0; padding: 12px 14px;
+  font-family: var(--font-mono); font-size: 10.5px; line-height: 1.55; color: var(--color-slate);
+  background: var(--color-paper-2); scrollbar-width: thin;
+}
+.jk { color: var(--color-accent-hover); }
+.js { color: var(--color-ok-ink); }
+.jn { color: var(--color-warn-ink); }
+.jb { color: #b45309; }
+
+@media (max-width: 1120px) {
+  .tlegend { display: none; }
+  .lower { grid-template-columns: 200px minmax(0, 1fr); }
+  .pcard.stream { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- rail -->
+  <nav class="rail" aria-label="Workspaces">
+    <span class="rail-logo">d</span>
+    <span class="rail-sep"></span>
+    <button class="rail-btn is-on" title="Inbox" aria-label="Inbox">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+    </button>
+    <button class="rail-btn" title="Ducks" aria-label="Ducks">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+    </button>
+    <button class="rail-btn" title="Market" aria-label="Market">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 5 3h14l2 6"/><path d="M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 13h6"/></svg>
+    </button>
+    <button class="rail-btn" title="Settings" aria-label="Settings">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <span class="rail-spacer"></span>
+    <span class="rail-user" title="yuri">yu</span>
+  </nav>
+
+  <!-- sidebar -->
+  <aside class="side">
+    <div class="brand">duck<i></i></div>
+    <div class="side-scroll">
+      <div class="side-label"><span>Channels</span><button aria-label="Add channel">+</button></div>
+      <button class="srow is-on"><span class="hash">#</span><span class="grow">one-pass</span><span class="count">4</span></button>
+      <button class="srow"><span class="hash">#</span><span class="grow">files</span><span class="count is-quiet">1</span></button>
+      <button class="srow"><span class="hash">#</span><span class="grow">web-refresh</span></button>
+      <button class="srow"><span class="hash">#</span><span class="grow">design-review</span></button>
+      <div class="side-label"><span>Ducks</span><button aria-label="Add duck">+</button></div>
+      <button class="srow"><span class="status-dot"></span><span class="grow">Explainer Duck</span></button>
+      <button class="srow"><span class="status-dot"></span><span class="grow">Syntax Helper Duck</span></button>
+      <button class="srow"><span class="status-dot off"></span><span class="grow">Docs Duck</span></button>
+      <button class="srow"><span class="status-dot off"></span><span class="grow">Data Structure Duck</span></button>
+      <div class="side-label"><span>Direct</span></div>
+      <button class="srow"><span class="status-dot"></span><span class="grow">duck</span></button>
+    </div>
+    <div class="side-foot"><span class="dot"></span><span>local core</span><span style="margin-left:auto" class="mono">:4312</span></div>
+  </aside>
+
+  <!-- room -->
+  <main class="room">
+    <div class="room-bar">
+      <span>Room</span><span>/</span><span class="crumb-strong">Local workspace</span>
+      <span class="spacer"></span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+    </div>
+    <div class="room-title-row">
+      <div class="room-title">
+        <span class="hash">#</span><h1>one-pass</h1>
+        <span class="topic">one pass, nothing left behind</span>
+      </div>
+      <button class="icon-btn" aria-label="Mute channel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+      </button>
+    </div>
+    <div class="room-meta">4 ducks · local core · 12 messages · 2 in the queue</div>
+    <div class="tabstrip">
+      <span class="tab is-on">Chat <span class="n">12</span></span>
+      <span class="tab">Files <span class="n">3</span></span>
+      <span class="tab">Canvas <span class="n">1</span></span>
+      <span class="tab">Reviews <span class="n">0</span></span>
+    </div>
+
+    <div class="messages scroll">
+      <div class="msg">
+        <span class="avatar" data-duck="you">yu</span>
+        <div class="body">
+          <div class="head"><span class="name">yuri</span><time>09:30</time></div>
+          <p>Which vct is this and which format does it use? Don't guess — seal it off in the schema.</p>
+          <div class="attachment"><span class="tag">JSON</span> schema.json <span class="muted">· 2.4 kB</span></div>
+        </div>
+      </div>
+      <div class="msg">
+        <span class="avatar" data-duck="exp">ED</span>
+        <div class="body">
+          <div class="head"><span class="name">Explainer Duck</span><span class="role">duck</span><time>09:31</time></div>
+          <p>It resolves to <strong>vct 14</strong> — a packed ledger in the <code class="mono">ledger/v14</code> format. The schema pins every field before any value lands.</p>
+        </div>
+      </div>
+      <div class="msg">
+        <span class="avatar" data-duck="you">yu</span>
+        <div class="body">
+          <div class="head"><span class="name">yuri</span><time>09:31</time></div>
+          <p>Now show me where the packer writes the header, line by line.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="typing">
+      <span class="avatar sm" data-duck="exp">ED</span>
+      <div class="typing-line">
+        <span>Explainer Duck is thinking</span>
+        <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="stuck-time"><span class="pulse-dot">●</span> 1m 44s · no token yet</span>
+      </div>
+    </div>
+  </main>
+
+  <aside class="roster">
+    <div class="roster-head"><span>Ducks here — 4</span><span>+</span></div>
+    <div class="roster-list">
+      <div class="rrow"><span class="avatar" data-duck="exp">ED<span class="ondot"></span></span><div class="rmeta"><div class="rname">Explainer Duck</div><div class="rsub">answers in #one-pass</div></div></div>
+      <div class="rrow"><span class="avatar" data-duck="syn">SH<span class="ondot"></span></span><div class="rmeta"><div class="rname">Syntax Helper Duck</div><div class="rsub">answers when asked</div></div></div>
+      <div class="rrow"><span class="avatar" data-duck="doc">DD<span class="ondot away"></span></span><div class="rmeta"><div class="rname">Docs Duck</div><div class="rsub">writes the docs</div></div></div>
+      <div class="rrow"><span class="avatar" data-duck="dat">DS<span class="ondot away"></span></span><div class="rmeta"><div class="rname">Data Structure Duck</div><div class="rsub">answers in #one-pass</div></div></div>
+    </div>
+    <div class="add-duck">add a duck to this room</div>
+  </aside>
+</div>
+
+<!-- ══ Debug Theater ══════════════════════════════════════════ -->
+<section class="theater is-open" id="theater" aria-label="Debug theater">
+  <header class="thead">
+    <span class="bug-badge" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
+    </span>
+    <div class="titles">
+      <span class="eyebrow">Debug · live snapshot</span>
+      <h2>What the agents are doing</h2>
+    </div>
+    <div class="chips">
+      <span class="chip is-warn"><span class="dot"></span>1 stuck</span>
+      <span class="chip is-work">2 running</span>
+      <span class="chip is-info">1 waiting</span>
+      <span class="chip is-idle">1 queued</span>
+    </div>
+    <div class="tlegend" aria-hidden="true">
+      <span><i class="lgd model"></i>model</span>
+      <span><i class="lgd tool"></i>tool</span>
+      <span><i class="lgd stuck"></i>no response</span>
+      <span><i class="lgd wait"></i>parked</span>
+      <span><i class="lgd queued"></i>queued</span>
+      <span><i class="lgd"></i>|</span>
+      <span><i class="lgd" style="background:var(--color-ok);border-color:var(--color-ok)"></i>ok</span>
+      <span><i class="lgd" style="background:var(--color-warn);border-color:var(--color-warn)"></i>error</span>
+    </div>
+    <span class="grow"></span>
+    <span class="live-pill" id="livePill"><span class="dot"></span>live</span>
+    <button class="icon-btn" id="pauseBtn" title="Pause updates" aria-label="Pause updates" aria-pressed="false">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 4v16"/><path d="M15 4v16"/></svg>
+    </button>
+    <button class="btn ghost sm" id="rawAllBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>
+      Raw JSON
+    </button>
+    <button class="icon-btn" id="closeBtn" title="Close theater (Esc)" aria-label="Close debug theater">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+    </button>
+  </header>
+
+  <div class="tmain">
+    <!-- shared timeline -->
+    <section class="pcard tlcard">
+      <div class="pcard-head">
+        <span class="ptitle">Timeline</span>
+        <span class="psub">every active agent on one clock · last 2m</span>
+        <span class="grow"></span>
+        <span class="psub">click a lane to focus it</span>
+      </div>
+      <div class="tl-body">
+        <div class="tl-ruler">
+          <div></div>
+          <div class="ticks-ruler" id="ruler"></div>
+        </div>
+        <div id="lanes"></div>
+      </div>
+    </section>
+
+    <!-- 3 panels -->
+    <div class="lower">
+      <!-- roster + slots -->
+      <section class="pcard">
+        <div class="pcard-head">
+          <span class="ptitle">Agents</span>
+          <span class="psub">4 in room</span>
+          <span class="grow"></span>
+          <span class="psub" id="roomNow">now 09:33:05</span>
+        </div>
+        <div class="pcard-body" id="rosterList"></div>
+        <div class="meterbox">
+          <div class="meter-row"><span>room slots</span><b id="slotText">2 / 4</b></div>
+          <div class="meter" id="slotMeter"><i class="on"></i><i class="warn"></i><i></i><i></i></div>
+          <div class="meter-hint" id="slotHint">Every duck runs one turn per room. One slot is stuck.</div>
+        </div>
+      </section>
+
+      <!-- selected agent detail -->
+      <section class="pcard">
+        <div class="det-head" id="detHead"></div>
+        <div class="pcard-body" id="detBody"></div>
+        <div class="det-actions" id="detActions"></div>
+      </section>
+
+      <!-- merged event stream -->
+      <section class="pcard stream">
+        <div class="pcard-head">
+          <span class="ptitle">Event stream</span>
+          <span class="psub">all agents · newest last</span>
+          <span class="grow"></span>
+          <span class="live-pill"><span class="dot"></span>live</span>
+        </div>
+        <div class="stream-body" id="streamBody"></div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<!-- raw JSON modal -->
+<div class="rawmodal" id="rawModal" role="dialog" aria-modal="true" aria-label="Raw snapshot JSON">
+  <div class="rawcard">
+    <div class="pcard-head">
+      <span class="ptitle" id="rawTitle">Raw snapshot</span>
+      <span class="psub">what a debug.state command returns</span>
+      <span class="grow"></span>
+      <button class="btn primary sm" id="copyRawBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+        Copy
+      </button>
+      <button class="icon-btn" id="rawCloseBtn" title="Close" aria-label="Close raw JSON">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <pre id="rawPre"></pre>
+  </div>
+</div>
+
+<button class="bugbtn is-open" id="bugBtn" data-tip="Debug agents" aria-label="Debug agents" aria-pressed="true">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>
+</button>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="./data.js"></script>
+<script>
+(() => {
+  const AGENTS = window.AGENTS;
+  const fmt = window.fmt;
+  const WIN = 120;
+  const byId = (id) => AGENTS.find((a) => a.id === id);
+
+  let selected = "exp";
+  let paused = false;
+  let rawTarget = null;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  /* timeline segments, in seconds relative to now (negative = past, 0 = now) */
+  function segmentsOf(a) {
+    const start = -a.elapsed;
+    const ticks = [];
+    let bars = [];
+    let note = null;
+    let stuck = false;
+    if (a.id === "exp") {
+      stuck = true;
+      bars = [{ from: start + 1, to: 0, cls: "model stuck", text: "claude-sonnet-4-5 · attempt 2 — no response · " + fmt(a.elapsed) }];
+      ticks.push({ t: start + 0.02, cls: "ok" }, { t: start + 1, cls: "err", label: "429" });
+    } else if (a.id === "syn") {
+      bars = [
+        { from: start + 0.4, to: start + 2.1, cls: "model", text: "" },
+        { from: start + 2.15, to: 0, cls: "tool running", text: "grep_files · 9.8s" },
+      ];
+      ticks.push({ t: start + 0.02, cls: "ok" }, { t: start + 0.6, cls: "ok" }, { t: start + 2.1, cls: "ok" }, { t: start + 2.13, cls: "ok" });
+    } else if (a.id === "doc") {
+      bars = [{ from: start, to: 0, cls: "wait is-clipped", text: "« wait_for_save — parked 3m 12s · deadline in " + fmt(a.countdown) }];
+    } else if (a.id === "dat") {
+      bars = [{ from: start, to: 0, cls: "queued", text: "" }];
+      note = "queued " + fmt(a.elapsed) + " → waiting for a slot";
+      ticks.push({ t: start, cls: "ok" });
+    }
+    return { bars, ticks, note, stuck };
+  }
+
+  const pos = (t) => ((WIN + t) / WIN) * 100;
+  const width = (from, to) => Math.max(0.3, ((to - from) / WIN) * 100);
+
+  function renderRuler() {
+    const labels = ["-2m", "-1m 30s", "-1m", "-30s", "now"];
+    $("ruler").innerHTML = labels.map((l, i) => {
+      const cls = i === 0 ? " is-first" : i === labels.length - 1 ? " is-last is-now" : "";
+      return `<span class="tick-mark${cls}" style="left:${i * 25}%">${l}</span>`;
+    }).join("");
+  }
+
+  function renderLanes() {
+    const lanes = AGENTS.map((a) => {
+      const seg = segmentsOf(a);
+      const bars = seg.bars.map((b) => {
+        const left = pos(b.from), w = width(b.from, b.to);
+        return `<div class="bar ${b.cls}${left < 0.5 ? " is-clipped" : ""}" style="left:${left}%;width:${Math.min(100 - left, w)}%">${esc(b.text)}</div>`;
+      }).join("");
+      const ticks = seg.ticks.map((t) => {
+        const p = pos(t.t);
+        const label = t.label ? `<span class="tick-label" style="left:${p}%">${esc(t.label)}</span>` : "";
+        return `<i class="tick ${t.cls}" style="left:${p}%"></i>${label}`;
+      }).join("");
+      const note = seg.note ? `<span class="bar-note">${esc(seg.note)}</span>` : "";
+      const statePill = `<span class="st ${a.tone === "work" ? "work" : a.tone === "warn" ? "warn" : a.tone === "info" ? "info" : "idle"}"><span class="dot"></span>${esc(a.pillText)}</span>`;
+      return `
+        <div class="tl-row" data-id="${a.id}">
+          <button class="tl-gut${a.id === selected ? " is-sel" : ""}${a.tone === "warn" ? " is-stuck" : ""}" data-id="${a.id}" title="Focus ${esc(a.name)}">
+            <span class="avatar sm" data-duck="${a.duck}">${a.initials}</span>
+            <span class="who"><span class="gname">${esc(a.name)}</span><span class="gsub" id="lane-sub-${a.id}">${esc(a.tag)} · ${fmt(a.elapsed)}</span></span>
+            <span class="gtime" data-elapsed="${a.id}"></span>
+          </button>
+          <div class="track${a.id === selected ? " is-sel" : ""}" data-id="${a.id}" role="button" tabindex="0" aria-label="Select ${esc(a.name)} lane">
+            ${bars}${ticks}${note}
+            <span class="nowline"></span>
+          </div>
+        </div>`;
+    }).join("");
+    $("lanes").innerHTML = lanes;
+    $("lanes").querySelectorAll(".track, .tl-gut").forEach((el) => {
+      el.addEventListener("click", () => select(el.dataset.id));
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(el.dataset.id); } });
+      el.addEventListener("mouseenter", () => hover(el.dataset.id, true));
+      el.addEventListener("mouseleave", () => hover(el.dataset.id, false));
+    });
+    window.paintElapsed();
+  }
+
+  function hover(id, on) {
+    document.querySelectorAll(".tl-row").forEach((row) => {
+      if (row.dataset.id !== id) return;
+      row.querySelector(".track").style.backgroundImage = on
+        ? "repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), var(--color-line) calc(25% - 1px) 25%)" : "";
+      row.querySelector(".gname").style.textDecoration = on ? "underline" : "";
+    });
+  }
+
+  function renderRoster() {
+    $("rosterList").innerHTML = AGENTS.map((a) => {
+      const stCls = a.tone === "work" ? "work" : a.tone === "warn" ? "warn" : a.tone === "info" ? "info" : "idle";
+      return `
+        <button class="arow${a.id === selected ? " is-sel" : ""}" data-id="${a.id}">
+          <span class="avatar" data-duck="${a.duck}">${a.initials}</span>
+          <span class="who">
+            <span class="aname">${esc(a.name)}</span>
+            <span class="asub">${esc(a.sub)}</span>
+          </span>
+          <span class="aright">
+            <span class="st ${stCls}"><span class="dot"></span>${esc(a.pillText)}</span>
+            <span class="atime" data-elapsed="${a.id}"></span>
+          </span>
+        </button>`;
+    }).join("");
+    $("rosterList").querySelectorAll(".arow").forEach((el) => el.addEventListener("click", () => select(el.dataset.id)));
+    window.paintElapsed();
+  }
+
+  const ICONS = {
+    stuck: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+    work: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>`,
+    info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>`,
+    idle: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  };
+
+  function renderDetail() {
+    const a = byId(selected);
+    const banner = window.fill(a.bannerLine, a.id);
+    const phases = window.STEPS.map(([k, label]) => {
+      const ph = a.phases[k] || {};
+      const cls = ph.current ? "current" : ph.done ? "done" : "future";
+      const val = ph.val || "—";
+      return `<div class="pstep ${cls}"><div class="pl"><i></i>${esc(label)}</div><div class="pv">${esc(val)}</div></div>`;
+    }).join("");
+    const facts = a.facts.map(([k, v]) => `<div class="fitem"><div class="fk">${esc(k)}</div><div class="fv" title="${esc(v)}">${esc(v)}</div></div>`).join("");
+    const waiting = a.waiting.map(([k, v]) => `<div class="wrow"><span class="wk">${esc(k)}</span><span class="wv">${esc(window.fill(v, a.id))}</span></div>`).join("");
+
+    $("detHead").innerHTML = `
+      <span class="avatar lg" data-duck="${a.duck}">${a.initials}</span>
+      <div class="who">
+        <div class="dname">${esc(a.name)}</div>
+        <div class="dsub"><span>${esc(a.room)}</span><span>·</span><span>${esc(a.tag)}</span></div>
+      </div>
+      <span class="st ${a.tone === "work" ? "work" : a.tone === "warn" ? "warn" : a.tone === "info" ? "info" : "idle"}"><span class="dot"></span>${esc(a.pillText)}</span>
+      <span class="dtime" data-elapsed="${a.id}"></span>`;
+
+    $("detBody").innerHTML = `
+      <div class="bnr tone-${a.tone}">
+        <span class="bic">${ICONS[a.tone] || ICONS.idle}</span>
+        <div>
+          <div class="btitle">${esc(a.bannerTitle)}</div>
+          <div class="bline">${banner}</div>
+        </div>
+      </div>
+      <div class="sect"><span class="eyebrow">This turn</span><span class="sect-note" id="detClockNote">${esc(a.tag)}</span></div>
+      <div class="psteps">${phases}</div>
+      <div class="det-cols">
+        <div>
+          <div class="sect"><span class="eyebrow">Facts</span></div>
+          <div class="fgrid">${facts}</div>
+        </div>
+        <div>
+          <div class="sect"><span class="eyebrow">Waiting on</span></div>
+          <div class="wlist">${waiting}</div>
+        </div>
+      </div>`;
+
+    $("detActions").innerHTML = `
+      <button class="btn primary sm" id="copyOne">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+        Copy report
+      </button>
+      <button class="btn sm" id="rawOne">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>
+        Raw JSON
+      </button>
+      <span class="grow"></span>
+      ${a.tone === "warn" ? `<button class="btn sm danger" id="interruptBtn">Interrupt</button>` : ""}`;
+    $("copyOne").addEventListener("click", () => window.copyText(window.reportOf(byId(selected)), "Bug report copied to clipboard"));
+    $("rawOne").addEventListener("click", () => openRaw(byId(selected)));
+    const intr = $("interruptBtn");
+    if (intr) intr.addEventListener("click", () => window.showToast("Interrupt only works in the real build — nothing changed here"));
+    window.paintElapsed();
+  }
+
+  function paintStream() {
+    const rows = [];
+    for (const a of AGENTS) {
+      for (const r of a.trace) rows.push({ ...r, agent: a });
+    }
+    rows.sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
+    const latest = rows.length ? rows[rows.length - 1].t : "";
+    $("streamBody").innerHTML = rows.map((r) =>
+      `<div class="slrow${r.last ? " is-warn" : ""}">
+        <span class="stime">${esc(r.t.slice(3))}</span>
+        <span class="sdot" data-duck="${r.agent.duck}" title="${esc(r.agent.name)}"></span>
+        <span class="stext">${esc(r.text)}</span>
+        <span class="skind k-${esc(r.k)}">${esc(r.k)}</span>
+      </div>`).join("");
+    $("streamBody").scrollTop = $("streamBody").scrollHeight;
+  }
+
+  function select(id) {
+    selected = id;
+    renderLanes();
+    renderRoster();
+    renderDetail();
+  }
+
+  /* raw JSON modal */
+  function jsonHtml(obj) {
+    const raw = JSON.stringify(obj, null, 2);
+    return esc(raw)
+      .replace(/(&quot;)([^&]+?)(&quot;)(\s*:)/g, '<span class="jk">$1$2$3</span>$4')
+      .replace(/(:\s*)(&quot;[^&]*?&quot;)/g, '$1<span class="js">$2</span>')
+      .replace(/(:\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="jn">$2</span>')
+      .replace(/(:\s*)(true|false|null)/g, '$1<span class="jb">$2</span>');
+  }
+
+  function openRaw(a) {
+    rawTarget = a === "all" ? AGENTS.map((x) => window.snapshotOf(x)) : window.snapshotOf(a);
+    $("rawTitle").textContent = a === "all" ? "Raw snapshot — all agents" : "Raw snapshot — " + a.name;
+    $("rawPre").innerHTML = jsonHtml(rawTarget);
+    $("rawModal").classList.add("is-open");
+  }
+
+  function closeRaw() {
+    rawTarget = null;
+    $("rawModal").classList.remove("is-open");
+  }
+
+  /* controls */
+  $("bugBtn").addEventListener("click", () => {
+    const open = $("theater").classList.toggle("is-open");
+    $("bugBtn").classList.toggle("is-open", open);
+    $("bugBtn").setAttribute("aria-pressed", String(open));
+  });
+  $("closeBtn").addEventListener("click", () => {
+    $("theater").classList.remove("is-open");
+    $("bugBtn").classList.remove("is-open");
+    $("bugBtn").setAttribute("aria-pressed", "false");
+  });
+  $("pauseBtn").addEventListener("click", () => {
+    paused = !paused;
+    $("pauseBtn").setAttribute("aria-pressed", String(paused));
+    const pill = $("livePill");
+    pill.classList.toggle("is-paused", paused);
+    pill.innerHTML = paused ? '<span class="dot"></span>paused' : '<span class="dot"></span>live';
+    window.showToast(paused ? "Updates paused" : "Live updates resumed");
+  });
+  $("rawAllBtn").addEventListener("click", () => openRaw("all"));
+  $("copyRawBtn").addEventListener("click", () => {
+    if (rawTarget !== null) window.copyText(JSON.stringify(rawTarget, null, 2), "Raw snapshot copied");
+  });
+  $("rawCloseBtn").addEventListener("click", closeRaw);
+  $("rawModal").addEventListener("click", (e) => { if (e.target === $("rawModal")) closeRaw(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if ($("rawModal").classList.contains("is-open")) closeRaw();
+    else if ($("theater").classList.contains("is-open")) $("closeBtn").click();
+  });
+
+  /* boot */
+  renderRuler();
+  renderLanes();
+  renderRoster();
+  renderDetail();
+  paintStream();
+
+  /* live ticks */
+  let nowSec = 5;
+  setInterval(() => {
+    if (paused) return;
+    nowSec += 1;
+    for (const a of AGENTS) {
+      if (!a.active) continue;
+      a.elapsed += 1;
+      if (a.countdown !== undefined) a.countdown = Math.max(0, a.countdown - 1);
+    }
+    window.paintElapsed();
+    $("roomNow").textContent = "now 09:33:" + String(nowSec).padStart(2, "0");
+    const line = byId(selected).bannerLine.replace(/\{[a-z]+\}/g, (m) => {
+      const a = byId(selected);
+      return fmt(m === "{elapsed}" ? a.elapsed : a.countdown ?? 0);
+    });
+    const b = document.querySelector("#detBody .bline");
+    if (b) b.textContent = line;
+    const laneSub = document.getElementById("lane-sub-" + selected);
+    const sa = byId(selected);
+    if (laneSub) laneSub.textContent = sa.tag + " · " + fmt(sa.elapsed);
+  }, 1000);
+})();
+</script>
+</body>
+</html>

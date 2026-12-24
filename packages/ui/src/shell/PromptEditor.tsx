@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { Text, View } from "tamagui"
 
 import { Markdown } from "../marks"
-import { palette } from "../theme"
+import { FAMILY, palette } from "../theme"
+import { NOTE, KICKER } from "./page-parts"
 
 /**
  * The editor markdown is written in (§3, §8): a duck's prompt, a memory. While the field has
@@ -83,15 +84,15 @@ export function PromptEditor({
         borderBottomColor={palette.line}
         backgroundColor={palette.paper2}
       >
-        <Text fontFamily="mono" fontSize={8.5} lineHeight="12px" fontWeight="600" letterSpacing={0.94} textTransform="uppercase" color={palette.faint}>
+        <Text {...KICKER}>
           markdown
         </Text>
-        <Text fontFamily="mono" fontSize={9} lineHeight="12px" color={palette.faint}>
+        <Text {...NOTE}>
           {words === 1 ? "1 word" : `${words} words`}
         </Text>
         <View flex={1} />
         {disabled ? null : (
-          <Text fontFamily="mono" fontSize={9} lineHeight="12px" color={palette.faint}>
+          <Text {...NOTE}>
             {writing ? "editing" : "click to edit"}
           </Text>
         )}
@@ -120,7 +121,7 @@ export function PromptEditor({
             overflow: "hidden",
             background: "transparent",
             color: palette.ink,
-            font: `${roomy ? 14 : 13}px/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace`,
+            font: `${roomy ? 14 : 13}px/1.65 ${FAMILY.sans}`,
             tabSize: 2,
           }}
         />
