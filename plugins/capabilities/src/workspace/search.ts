@@ -5,6 +5,7 @@ import {
   type Tool,
   type ToolContext,
 } from "@duck/contracts"
+import { isInternal } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
@@ -46,6 +47,7 @@ async function searchFolder(
   found: string[],
   scanned: { files: number },
   maxFiles: number,
+  exclude?: string,
 ): Promise<void> {
   let entries
   try {
@@ -58,10 +60,11 @@ async function searchFolder(
   for (const entry of entries) {
     if (found.length >= MAX_TOOL_SEARCH_MATCHES || scanned.files >= maxFiles) return
     const childAbsolute = join(absolute, entry.name)
+    if (exclude && isInternal(exclude, childAbsolute)) continue
     const childPath = `${path}/${entry.name}`
     if (entry.isDirectory()) {
       if (!SKIP_FOLDERS.has(entry.name)) {
-        await searchFolder(childAbsolute, childPath, match, found, scanned, maxFiles)
+        await searchFolder(childAbsolute, childPath, match, found, scanned, maxFiles, exclude)
       }
       continue
     }
@@ -84,9 +87,10 @@ export async function runSearch(
   input: { pattern: string; path: string },
   mounts: ToolContext["mounts"],
   maxFiles: number = MAX_SEARCH_SCAN_FILES,
+  ctx?: ToolContext,
 ): Promise<{ output: string }> {
   const { pattern, path } = input
-  const found = await resolveMountPath(mounts, path)
+  const found = await resolveMountPath(mounts, path, { ctx })
   if ("error" in found) return { output: found.error }
 
   let match: RegExp
@@ -108,7 +112,7 @@ export async function runSearch(
   const lines: string[] = []
   const scanned = { files: 0 }
   if (details.isDirectory()) {
-    await searchFolder(found.absolute, path, match, lines, scanned, maxFiles)
+    await searchFolder(found.absolute, path, match, lines, scanned, maxFiles, found.exclude)
   } else if (details.isFile()) {
     scanned.files += 1
     const file = await readTextFile(found.absolute, path, MAX_SEARCH_FILE_BYTES)
@@ -145,6 +149,6 @@ export const search: Tool = {
   parameters: searchParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
-    return await runSearch(searchParameters.parse(args), ctx.mounts)
+    return await runSearch(searchParameters.parse(args), ctx.mounts, MAX_SEARCH_SCAN_FILES, ctx)
   },
 }

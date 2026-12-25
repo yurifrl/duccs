@@ -12,6 +12,7 @@ const WORKSPACE_PROMPT = [
   "Your folders are mounts: `/work` is scratch space for this room, `/home` is what you keep across",
   "rooms, and both are yours to change. `/watch` is the room's files and `/skills` holds your skills;",
   "both are read-only, so reading them is how you use them.",
+  "Use list without a path to find shared workspace roots. Use their full paths and respect read-only access.",
   "- `read` returns one file's text.",
   "- `write` replaces a whole file, making it and the folders above it if they are new.",
   "- `edit` swaps one exact piece of a file's text; send enough of it to name one place, or pass",

@@ -273,3 +273,23 @@ describe("parameters", () => {
     expect(editParameters.safeParse({ path: "/work/a.md", old: "a", new: "b" }).success).toBe(true)
   })
 })
+
+test("workspace tools recheck read, write and revocation on every call", async () => {
+  // A real /home/user/project sits under the virtual /home mount on Linux.
+  // Use the test directory's parent to exercise the same overlap on any machine.
+  const ctx = callContext(fakeCore(), { mounts: { [tmpdir()]: work } })
+  const file = join(root, "example.zig")
+  await writeFile(file, "original")
+  const grant = { duckId: ctx.duckId, access: "read" as "read" | "write", context: false, wake: false }
+  const project = { id: "zig", name: "zig", root, kind: "dir" as const, roomId: ctx.roomId, grants: [grant], watches: [] }
+  const roots = [project]
+  ctx.services.workspaces = { forDuck: async () => roots }
+  expect((await read.execute({ path: file }, ctx)).output).toBe("original")
+  expect((await write.execute({ path: file, content: "no" }, ctx)).output).toContain("read-only")
+  expect(await readFile(file, "utf8")).toBe("original")
+  grant.access = "write"
+  await edit.execute({ path: file, old: "original", new: "edited" }, ctx)
+  expect(await readFile(file, "utf8")).toBe("edited")
+  roots.length = 0
+  expect((await read.execute({ path: file }, ctx)).output).not.toContain("edited")
+})

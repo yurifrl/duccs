@@ -29,12 +29,12 @@ export const edit: Tool = {
   description:
     "Replace one exact piece of a file's text. Send the old text long enough to appear once; if it " +
     "appears more than once the call is refused, and replaceAll: true changes every occurrence. " +
-    "Only /work and /home may be edited.",
+    "Only folders with write access may be edited.",
   parameters: editParameters,
   afterCrash: "interrupt",
   async execute(args, ctx) {
     const { path, old: before, new: after, replaceAll } = editParameters.parse(args)
-    const found = await resolveMountPath(ctx.mounts, path, { write: true })
+    const found = await resolveMountPath(ctx.mounts, path, { write: true, ctx })
     if ("error" in found) return { output: found.error }
 
     const file = await readTextFile(found.absolute, path, MAX_TOOL_READ_BYTES)

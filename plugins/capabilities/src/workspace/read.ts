@@ -23,7 +23,7 @@ export const read: Tool = {
   afterCrash: "rerun",
   async execute(args, ctx) {
     const { path } = readParameters.parse(args)
-    const found = await resolveMountPath(ctx.mounts, path)
+    const found = await resolveMountPath(ctx.mounts, path, { ctx })
     if ("error" in found) return { output: found.error }
 
     const file = await readTextFile(found.absolute, path, MAX_TOOL_READ_BYTES)

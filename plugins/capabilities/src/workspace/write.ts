@@ -25,13 +25,13 @@ export const write: Tool = {
   name: "write",
   description:
     "Write a whole file, creating it and the folders above it if they are new. Each call replaces " +
-    "the file, so send the complete text. Only /work and /home may be written; /watch and /skills " +
+    "the file, so send the complete text. Only writable folders accept changes. /watch and /skills " +
     "are read-only. To change part of an existing file, edit it instead.",
   parameters: writeParameters,
   afterCrash: "interrupt",
   async execute(args, ctx) {
     const { path, content } = writeParameters.parse(args)
-    const found = await resolveMountPath(ctx.mounts, path, { write: true })
+    const found = await resolveMountPath(ctx.mounts, path, { write: true, ctx })
     if ("error" in found) return { output: found.error }
 
     try {
