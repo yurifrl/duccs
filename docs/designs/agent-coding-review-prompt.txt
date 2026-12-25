@@ -1,0 +1,18 @@
+/$egm-review docs/designs/agent-coding.md
+
+Run the full EGM review with independent fresh-context
+subagents and a consolidated report.
+
+The canonical design is docs/designs/agent-coding.md.
+The previous review's 18 findings have been addressed
+in the design. The workspace system is already implemented.
+
+Validate implementation readiness against the current
+codebase. Check architecture, integration, reuse and
+feasibility.
+
+Once approved, I intend to use independent implementation
+subagents working from the design, with separate reviewers
+and visual verification against the committed mocks.
+
+Do not start implementation yet.
