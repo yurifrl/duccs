@@ -5,3 +5,8 @@ tasks:
     desc: Start the core and the web app
     cmds:
       - bun run dev
+
+  run:desktop:
+    desc: Start the desktop app
+    cmds:
+      - bun run dev:desktop
