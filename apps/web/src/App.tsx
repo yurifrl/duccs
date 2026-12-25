@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react"
 import { ChatDock } from "./ChatDock"
 import "./workspace.css"
 import { useFiles } from "./files/use-files"
+import { useWorkspaces } from "./files/use-workspaces"
+import "./files/workspaces.css"
 import { Pages, PagesMenu } from "./Pages"
 import type {
   ChangeRecord,
@@ -15,7 +17,6 @@ import type {
   MarketTarget,
   Message,
   MessagePart,
-  PathChoice,
   PluginViewRef,
   ReactionRecord,
   ReplayResult,
@@ -60,7 +61,7 @@ import {
   type DuckDraft,
   DuckSheet,
   EmptyState,
-  FilesTree,
+  BrowseFiles,
   type FindSurfaceFn,
   InlineSurface,
   LibraryPane,
@@ -120,6 +121,7 @@ import {
   tabsOfRoom,
   unreadOfRoom,
   watchOf,
+  workspaces,
 } from "@duck/client"
 
 const BLANK: DuckDraft = {
@@ -395,7 +397,7 @@ export function App() {
   /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
   const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
-  const [picking, setPicking] = useState(false)
+  const [watchRevision, refreshWatches] = useState(0)
   const [thread, setThread] = useState<string | undefined>(undefined)
   const [sheet, setSheet] = useState<DuckEditor | undefined>(undefined)
   /** Set only after an attempted exit that would discard a changed duck draft. */
@@ -540,7 +542,8 @@ export function App() {
   /** The channel's own files tab, and whether it is the one on screen (§6). */
   const filesTab = roomTabs.find((item) => item.type === FILES_TAB_TYPE)
   const onFiles = filesTab !== undefined && tab === filesTab.id
-  const files = useFiles(request, roomId, section==="channels" && onFiles)
+  const files = useFiles(request, roomId, section === "channels" && onFiles)
+  const spaces = useWorkspaces(workspaces(store), roomId, request, setNotice, files.open)
   const inRoom = section === "channels" && room !== undefined
   const sidebarOpen = !inRoom || (channelListOpen ?? !narrow)
   const surfaces = surfacesOfRoom(store, roomId)
@@ -671,33 +674,34 @@ export function App() {
     })()
   }, [workshop, request, room])
 
-  /**
-   * The watch list's paths, joined so the tree reloads when the document changes and not on every
-   * message: the key is the list itself, so a duck's tool editing it reloads the tree too (§4, §6).
-   */
-  const watchKey = useMemo(() => (watchOf(store, roomId)?.paths ?? []).join("\n"), [store, roomId])
-  const watched = useMemo(() => (watchKey === "" ? [] : watchKey.split("\n")), [watchKey])
-  /** The core's home folder, so a path reads as `~/…` here (§7, §11). */
+  const legacy = watchOf(store, roomId)?.paths ?? []
+  const entries = tree?.roomId === roomId && tree ? tree.entries : []
+  const paused = new Set(entries.filter((item) => item.paused).map((item) => item.path))
+  const activeLegacy = legacy.filter((path) => !paused.has(path))
+  const attachedCount = activeLegacy.length + spaces.linked.length
+  const watched = [...activeLegacy, ...spaces.marked]
   const home = store.header.home
+  // Disk changes already arrive as edit cards. Only those cards invalidate the expanded folders.
+  const lastEdit = messages.findLast((message) => message.parts.some((part) => part.type === "data-edit"))
+  const revision = JSON.stringify([watchRevision, lastEdit?.id])
+  const watchKey = JSON.stringify([legacy, ...spaces.linked.map(({ id, watches }) => [id, watches])])
+  const refreshTree = useCallback(() => refreshWatches((held) => held + 1), [])
 
-  // Search and the tree use the same watch snapshot. Only an open file explorer needs polling.
+  // A watch snapshot is a small list of explicit marks plus any older watch entries.
   useEffect(() => {
     if ((!onFiles && !searchOpen) || roomId === undefined || !inRoom || state !== "live") return
     let live = true
-    let timer: ReturnType<typeof setTimeout>
-    async function refresh(roomId: string) {
-      const read = await request("watch.get", { roomId })
+    void request("watch.get", { roomId }).then((read) => {
       if (!live) return
       if (read.ok) setTree(read.payload)
       else setNotice(read.error)
-      if (onFiles) timer = setTimeout(() => void refresh(roomId), 4000)
-    }
-    void refresh(roomId)
+    })
+    window.addEventListener("focus", refreshTree)
     return () => {
       live = false
-      clearTimeout(timer)
+      window.removeEventListener("focus", refreshTree)
     }
-  }, [onFiles, searchOpen, roomId, request, watchKey, inRoom, state])
+  }, [onFiles, searchOpen, roomId, request, watchKey, inRoom, state, revision, refreshTree])
   const openRoom = (next: string) => {
     setRoomId(next)
     setSection("channels")
@@ -732,36 +736,6 @@ export function App() {
     if (roomId === undefined) return
     const saved = await request("watch.set", { roomId, paths })
     if (!saved.ok) setNotice(saved.error)
-  }
-  /** What the disk holds for a typed prefix, asked of the watcher through `files.complete` (§6). */
-  const complete = useCallback(
-    async (prefix: string): Promise<readonly PathChoice[]> => {
-      const answered = await request("files.complete", { prefix })
-      if (!answered.ok) {
-        setNotice(answered.error)
-        return []
-      }
-      return answered.payload.choices
-    },
-    [request],
-  )
-
-  /**
-   * The machine's own file dialog, opened by the core (§7): the page asks for it
-   * and the watcher plugin runs it, so no picker is drawn here. What the person
-   * chose joins the room's watch list in one `watch.set`; a cancel adds nothing.
-   */
-  const pick = async () => {
-    if (roomId === undefined || picking) return
-    setPicking(true)
-    const picked = await request("files.pick", { roomId })
-    setPicking(false)
-    if (!picked.ok) {
-      setNotice(picked.error)
-      return
-    }
-    if (picked.payload.paths.length === 0) return
-    await setWatch([...watched, ...picked.payload.paths])
   }
 
   /**
@@ -1153,7 +1127,7 @@ export function App() {
           ? {}
           : { owner: { name: spec.name, tint: tintOf(spec.color), about: spec.title } }
       if (item.type === FILES_TAB_TYPE) {
-        status[item.id] = { count: watched.length, dot }
+        status[item.id] = { count: attachedCount, dot }
         continue
       }
       const surface = surfaceOfTab(surfaces, item)
@@ -1164,7 +1138,7 @@ export function App() {
       }
     }
     return status
-  }, [store, messages, roomTabs, surfaces, unread, readAt, watched.length])
+  }, [store, messages, roomTabs, surfaces, unread, readAt, attachedCount])
   const directory = {
     pages: roomTabs.filter((item) => !isChannelTab(item)),
     status: tabStatus,
@@ -1225,7 +1199,10 @@ export function App() {
       />
     )
 
-  const entries = tree && tree.roomId === roomId ? tree.entries : []
+  const visibleFiles = [...new Set([
+    ...entries.flatMap((entry) => entry.files.map((file) => file.path)),
+    ...files.tabs.map((file) => file.path),
+  ])]
   const searchItems = searchOpen
     ? [
         ...directory.pages.map((page) => ({
@@ -1233,16 +1210,14 @@ export function App() {
           kind: "Page",
           open: () => directory.open(page.id),
         })),
-        ...entries.flatMap((entry) =>
-          entry.files.map((item) => ({
-            name: item.path,
-            kind: "File",
-            open: () => {
-              if (filesTab) setTab(filesTab.id)
-              void files.open(item.path)
-            },
-          })),
-        ),
+        ...visibleFiles.map((path) => ({
+          name: path,
+          kind: "File",
+          open: () => {
+            if (filesTab) setTab(filesTab.id)
+            void files.open(path)
+          },
+        })),
       ]
     : []
   const conversation = room && (
@@ -1366,7 +1341,7 @@ export function App() {
           name: duck.spec?.name ?? duck.id,
           role: duck.spec?.title ?? "duck",
         }))}
-        files={watched}
+        files={[...new Set([...watched, ...visibleFiles])]}
         refs={refs}
         home={home}
         onRefsChange={(refs) => updateDraft({ refs })}
@@ -1505,6 +1480,7 @@ export function App() {
           </div>
         )}
 
+        {spaces.picker && <BrowseFiles {...spaces.picker} home={home} />}
         {section === "library" && sheet !== undefined ? (
           duckEditor("page")
         ) : section === "library" ? (
@@ -1634,8 +1610,15 @@ export function App() {
                   ) : activeTab.type === FILES_TAB_TYPE ? (
                     <Suspense fallback={<p>Opening files…</p>}>
                       <FileEditor
+                        key={JSON.stringify([roomId, ...spaces.linked.map(({ id }) => id)])}
                         files={files}
-                        folders={entries.filter((item) => item.kind === "folder").map((item) => item.path)}
+                        spaces={spaces}
+                        entries={entries}
+                        home={home}
+                        refresh={refreshTree}
+                        revision={revision}
+                        onRemove={(path) => void setWatch(legacy.filter((one) => one !== path))}
+                        ducks={allDucks.filter((duck) => room.duckIds.includes(duck.id))}
                         ask={(selection) => {
                           const path = files.current?.path
                           if (!path) return
@@ -1659,19 +1642,6 @@ export function App() {
                               ?.focus(),
                           )
                         }}
-                        tree={
-                          <FilesTree
-                            entries={entries}
-                            selected={files.current?.path}
-                            onOpen={(path) => void files.open(path)}
-                            home={home}
-                            picking={picking}
-                            onComplete={complete}
-                            onAdd={(path) => void setWatch([...watched, path])}
-                            onRemove={(path) => void setWatch(watched.filter((one) => one !== path))}
-                            onPick={() => void pick()}
-                          />
-                        }
                       />
                     </Suspense>
                   ) : (
