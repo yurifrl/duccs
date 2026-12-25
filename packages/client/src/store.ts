@@ -21,6 +21,11 @@ import {
 } from "@duck/contracts"
 import type { z } from "zod"
 
+/** Saved folders arrive through the same snapshot and patches as channels. */
+export function workspaces(store: Store) {
+  return bodiesOf(store, "workspaces")[0]?.folders ?? []
+}
+
 /**
  * The files a room watches, from its `room-watch` document (§4). The contract
  * names the list under `watch`; a core that sends the list itself is read the
