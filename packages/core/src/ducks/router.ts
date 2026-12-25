@@ -3,6 +3,8 @@ import {
   MAX_WAKES_PER_CAUSALITY,
   MAX_WAKE_DEPTH,
   hearsDuck,
+  markedGrant,
+  type ChannelWorkspace,
   type DuckSpec,
   type Message,
   type Room,
@@ -29,6 +31,7 @@ export interface RouteInput {
   specs: readonly DuckSpec[]
   /** The room's watch list, for a `file` event: without one the room asked for nothing (§4). */
   watch?: WatchList
+  workspaces?: readonly ChannelWorkspace[]
   /** The room's own fan-out, inside the design's cap (§4). */
   fanOutPerSave?: number
 }
@@ -102,11 +105,9 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
     case "message":
       return specs.filter((spec) => !spec.blind || mentions(event.message, spec))
     case "file": {
-      // The watcher only reports watched paths, so an event with a watch list
-      // is one this room asked for (§4). The card is the system's own line, so
-      // a duck is woken only by the patterns it named.
+      // Each workspace opts ducks in separately. Loose watches retain pattern routing.
       if (watch === undefined) return []
-      return fileListeners(specs, [event.change.path])
+      return fileListeners(specs, [event.change.path], input.workspaces)
     }
     case "call":
       return specs.filter((spec) => spec.id === event.duckId)
@@ -122,6 +123,7 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
       return fileListeners(
         specs,
         event.changes.map((change) => change.path),
+        input.workspaces,
       )
     case "turn":
       return specs.filter((spec) => spec.id === event.message.author)
@@ -133,8 +135,15 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
  * no file pattern is not woken by saves, and a save is the system speaking, so `wakesOnDucks` and
  * `wakesDucks` take no part here.
  */
-function fileListeners(specs: readonly DuckSpec[], paths: readonly string[]): DuckSpec[] {
-  return specs.filter((spec) => coversFiles(spec, paths))
+function fileListeners(
+  specs: readonly DuckSpec[],
+  paths: readonly string[],
+  workspaces: readonly ChannelWorkspace[] = [],
+): DuckSpec[] {
+  return specs.filter((spec) => paths.some((path) => {
+    const grant = markedGrant(workspaces, path, spec.id)
+    return grant === undefined ? coversFiles(spec, [path]) : grant?.wake === true
+  }))
 }
 
 /**
