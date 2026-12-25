@@ -10,6 +10,7 @@ const ROOMLESS_KINDS: Partial<Record<DocumentEnvelope["kind"], true>> = {
   "duck-memory": true,
   "duck-budget": true,
   settings: true,
+  workspaces: true,
   skill: true,
   plugin: true,
   "market-catalog": true,
