@@ -1,5 +1,5 @@
-import { HOME_MOUNT, WORK_MOUNT } from "@duck/contracts"
-import { containPath } from "@duck/contracts/watch-paths"
+import { containsPath, HOME_MOUNT, WORK_MOUNT, workspaceForPath, workspaceGrant, type ToolContext } from "@duck/contracts"
+import { containPath, workspacePath } from "@duck/contracts/watch-paths"
 
 /**
  * The folders a duck may change (§7). Presence of a mount is the permission; this list is the
@@ -8,7 +8,7 @@ import { containPath } from "@duck/contracts/watch-paths"
 export const WRITABLE_MOUNTS: readonly string[] = [WORK_MOUNT, HOME_MOUNT]
 
 /** One path resolved to the host folder behind its mount, or the line that refused it. */
-export type MountedPath = { absolute: string } | { error: string }
+export type MountedPath = { absolute: string; exclude?: string } | { error: string }
 
 /** The mount a duck-earned path sits under: the longest key that names it, and the rest. */
 export function mountFor(
@@ -17,7 +17,7 @@ export function mountFor(
 ): { mount: string; rest: string } | undefined {
   let found: string | undefined
   for (const mount of Object.keys(mounts)) {
-    if (path === mount || path.startsWith(`${mount}/`)) {
+    if (containsPath(mount, path)) {
       if (found === undefined || mount.length > found.length) found = mount
     }
   }
@@ -32,7 +32,7 @@ export function mountFor(
 export async function resolveMountPath(
   mounts: Readonly<Record<string, string>>,
   path: string,
-  options: { write?: boolean } = {},
+  options: { write?: boolean; ctx?: ToolContext } = {},
 ): Promise<MountedPath> {
   if (path.includes("\0")) return { error: "A path may not contain a NUL byte." }
   if (!path.startsWith("/")) {
@@ -40,6 +40,24 @@ export async function resolveMountPath(
   }
 
   const named = mountFor(mounts, path)
+  const ctx = options.ctx
+  if (ctx?.services.workspaces) {
+    // A Linux project under /home/user must win over the duck's virtual /home.
+    // Resolve it on every call so a running turn also sees revocations.
+    const { roomId, duckId } = ctx
+    const roots = await ctx.services.workspaces.forDuck(roomId, duckId)
+    const folder = workspaceForPath(roots, path)
+    if (folder) {
+      const { access } = workspaceGrant(folder, duckId)
+      if (access === "none" || (options.write && access !== "write")) {
+        return { error: "This workspace is read-only." }
+      }
+      const exclude = ctx.services.paths.dataDir
+      const target = await workspacePath(folder, path, exclude)
+      if ("refusal" in target) return { error: target.refusal }
+      return { ...target, exclude }
+    }
+  }
   if (named === undefined) {
     const known = Object.keys(mounts)
     return {
