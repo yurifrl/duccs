@@ -1,0 +1,3 @@
+{"issue_id":"tk-gke","action":"save","at":"2026-12-25T18:04:49.354Z","actor":null,"data":{"status":"open","title":"Google Docs-style inline comments"}}
+{"issue_id":"tk-gke","action":"dependency_added","at":"2026-12-25T18:04:49.355Z","actor":"yuri","data":{"target":"tk-vfr","type":"blocks"}}
+{"issue_id":"tk-gke","action":"save","at":"2026-12-25T18:05:59.839Z","actor":null,"data":{"status":"open","title":"Google Docs-style inline comments"}}

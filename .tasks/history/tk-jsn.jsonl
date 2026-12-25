@@ -1,0 +1,5 @@
+{"issue_id":"tk-jsn","action":"save","at":"2026-12-25T18:04:50.092Z","actor":null,"data":{"status":"open","title":"Agent access to debugger state and stack traces"}}
+{"issue_id":"tk-jsn","action":"dependency_added","at":"2026-12-25T18:04:50.093Z","actor":"yuri","data":{"target":"tk-han","type":"blocks"}}
+{"issue_id":"tk-jsn","action":"dependency_added","at":"2026-12-25T18:04:50.094Z","actor":"yuri","data":{"target":"tk-tgg","type":"blocks"}}
+{"issue_id":"tk-jsn","action":"dependency_added","at":"2026-12-25T18:04:50.094Z","actor":"yuri","data":{"target":"tk-g4a","type":"blocks"}}
+{"issue_id":"tk-jsn","action":"save","at":"2026-12-25T18:06:00.416Z","actor":null,"data":{"status":"open","title":"Agent access to debugger state and stack traces"}}

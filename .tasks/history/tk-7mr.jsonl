@@ -1,0 +1,3 @@
+{"issue_id":"tk-7mr","action":"save","at":"2026-12-25T18:04:22.083Z","actor":null,"data":{"status":"open","title":"Memory inspector"}}
+{"issue_id":"tk-7mr","action":"dependency_added","at":"2026-12-25T18:04:22.085Z","actor":"yuri","data":{"target":"tk-uxt","type":"blocks"}}
+{"issue_id":"tk-7mr","action":"save","at":"2026-12-25T18:05:59.022Z","actor":null,"data":{"status":"open","title":"Memory inspector"}}

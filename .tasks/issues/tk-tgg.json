@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-tgg",
+  "title": "Call stack and thread inspector",
+  "description": "Expose stopped program threads, frames and source locations in the coding debugger. Distinguish the current source revision from the build under inspection. Keep the existing duck inspector separate.\n\n## Acceptance Criteria\n\n- [ ] A selected frame belongs to the current stop. Switching frames updates the source without changing the selected run.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:22.153Z",
+  "updated_at": "2026-12-25T18:05:58.845Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "debugging"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 9 and 10",
+  "acceptance_criteria": "Show measure above main in the C++ fixture. Switch frames and open the matching line. A controlled fault shows a mapped stack. Reject stale frame handles on resume and flag unavailable thread selection.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/debug.png",
+      "metadata": {}
+    },
+    {
+      "path": "reports/Agent coding in Duccs.md",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-tgg",
+      "depends_on_id": "tk-uxt",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:22.153Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 1,
+  "dependent_count": 2,
+  "comments": [],
+  "comment_count": 0
+}

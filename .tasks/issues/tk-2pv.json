@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-2pv",
+  "title": "SDK extensions for editor integrations",
+  "description": "Let a plugin contribute CodeMirror actions, extensions and decorations to the existing Files editor. Keep one set of shared editor modules and clean up contributions when the owner unloads.\n\n## Acceptance Criteria\n\n- [ ] Two simultaneously open files keep separate editor state when a module is reloaded.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:03:38.597Z",
+  "updated_at": "2026-12-25T18:06:01.427Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "capabilities"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 2 and 5",
+  "acceptance_criteria": "Load, replace and remove a test extension. The active document, focus, selection, undo history and read-only previews survive. A late load from a retired plugin cannot replace the current extension.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/code.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [],
+  "dependency_count": 0,
+  "dependent_count": 4,
+  "comments": [],
+  "comment_count": 0
+}

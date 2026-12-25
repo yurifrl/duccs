@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-kir",
+  "title": "Plugin-provided IDE panels",
+  "description": "Render registered plugin panels in the shared dock with a scoped room, editor and cancellation signal. Reuse the plugin view loader and the existing navigation and fonts.\n\n## Acceptance Criteria\n\n- [ ] Closing one plugin’s panel leaves unrelated panels and their subscriptions active.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:00.766Z",
+  "updated_at": "2026-12-25T18:06:00.952Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "layout"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 2, 5 and 6",
+  "acceptance_criteria": "Install a panel-only module, open its panel, hot-replace it and unload it. Retire the old subscriptions. Keep chat, unsaved code and live duck-created pages usable through the whole sequence.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/code.png",
+      "metadata": {}
+    },
+    {
+      "path": ".agents/plans/editor-mocks/pages.png",
+      "metadata": {}
+    },
+    {
+      "path": ".agents/plans/editor-mocks/modules.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-kir",
+      "depends_on_id": "tk-qdf",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:00.766Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 1,
+  "dependent_count": 2,
+  "comments": [],
+  "comment_count": 0
+}

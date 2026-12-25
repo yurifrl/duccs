@@ -1,0 +1,3 @@
+{"issue_id":"tk-cax","action":"save","at":"2026-12-25T18:04:00.378Z","actor":null,"data":{"status":"open","title":"Complete removal of capability-specific settings from duck configuration"}}
+{"issue_id":"tk-cax","action":"dependency_added","at":"2026-12-25T18:04:00.379Z","actor":"yuri","data":{"target":"tk-vcu","type":"blocks"}}
+{"issue_id":"tk-cax","action":"save","at":"2026-12-25T18:06:01.377Z","actor":null,"data":{"status":"open","title":"Complete removal of capability-specific settings from duck configuration"}}

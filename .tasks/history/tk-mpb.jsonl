@@ -1,0 +1,4 @@
+{"issue_id":"tk-mpb","action":"save","at":"2026-12-25T18:03:39.596Z","actor":null,"data":{"status":"open","title":"Semantic autocomplete"}}
+{"issue_id":"tk-mpb","action":"dependency_added","at":"2026-12-25T18:03:39.597Z","actor":"yuri","data":{"target":"tk-rlq","type":"blocks"}}
+{"issue_id":"tk-mpb","action":"dependency_added","at":"2026-12-25T18:03:39.598Z","actor":"yuri","data":{"target":"tk-2pv","type":"blocks"}}
+{"issue_id":"tk-mpb","action":"save","at":"2026-12-25T18:05:58.008Z","actor":null,"data":{"status":"open","title":"Semantic autocomplete"}}

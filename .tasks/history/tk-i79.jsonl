@@ -1,0 +1,4 @@
+{"issue_id":"tk-i79","action":"save","at":"2026-12-25T18:04:48.307Z","actor":null,"data":{"status":"open","title":"Automatic active-file awareness"}}
+{"issue_id":"tk-i79","action":"dependency_added","at":"2026-12-25T18:04:48.308Z","actor":"yuri","data":{"target":"tk-2pv","type":"blocks"}}
+{"issue_id":"tk-i79","action":"dependency_added","at":"2026-12-25T18:04:48.314Z","actor":"yuri","data":{"target":"tk-i5z","type":"blocks"}}
+{"issue_id":"tk-i79","action":"save","at":"2026-12-25T18:05:59.471Z","actor":null,"data":{"status":"open","title":"Automatic active-file awareness"}}

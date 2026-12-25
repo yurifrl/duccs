@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-yof",
+  "title": "Memory leak detection",
+  "description": "Expose leak classes supplied by a collector and distinguish lost allocations, still-reachable memory and invalid accesses. Keep provenance when importing a report independently from a run.\n\n## Acceptance Criteria\n\n- [ ] Imported reports without a verified build association remain independent of the active run.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:22.236Z",
+  "updated_at": "2026-12-25T18:05:59.377Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "debugging"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 9 and 10",
+  "acceptance_criteria": "Use the reference Memcheck report to show 32 bytes definitely lost and 128 bytes still reachable. A sample or snapshot without a leak classification must not claim a leak. Open the allocation stack for the lost block.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/heap.png",
+      "metadata": {}
+    },
+    {
+      "path": "reports/Agent coding in Duccs.md",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-yof",
+      "depends_on_id": "tk-5nn",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:22.236Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 1,
+  "dependent_count": 0,
+  "comments": [],
+  "comment_count": 0
+}

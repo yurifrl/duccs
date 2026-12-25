@@ -1,0 +1,3 @@
+{"issue_id":"tk-5nn","action":"save","at":"2026-12-25T18:04:21.492Z","actor":null,"data":{"status":"open","title":"Heap inspector"}}
+{"issue_id":"tk-5nn","action":"dependency_added","at":"2026-12-25T18:04:21.495Z","actor":"yuri","data":{"target":"tk-kir","type":"blocks"}}
+{"issue_id":"tk-5nn","action":"save","at":"2026-12-25T18:05:59.102Z","actor":null,"data":{"status":"open","title":"Heap inspector"}}

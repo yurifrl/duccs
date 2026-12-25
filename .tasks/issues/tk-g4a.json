@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-g4a",
+  "title": "Variables, expressions and watches",
+  "description": "Load scopes, locals, nested values and user-requested expressions lazily for the selected frame. Only offer watches that pass real tests for that target. Preserve explicit consent for evaluation.\n\n## Acceptance Criteria\n\n- [ ] Expanding a variable loads only the requested children. A frame change invalidates the previous selection.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:22.612Z",
+  "updated_at": "2026-12-25T18:05:58.910Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "debugging"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 9 and 10",
+  "acceptance_criteria": "At the C++ stop show local = 42 and row.len = 37, expand a child and check a supported expression. Invalidate old references on resume. A failing expression must leave the editor usable and the failure visible.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/debug.png",
+      "metadata": {}
+    },
+    {
+      "path": "reports/Agent coding in Duccs.md",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-g4a",
+      "depends_on_id": "tk-tgg",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:22.612Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 1,
+  "dependent_count": 1,
+  "comments": [],
+  "comment_count": 0
+}

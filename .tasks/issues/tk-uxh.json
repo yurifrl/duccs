@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-uxh",
+  "title": "Agent access to linting and compiler errors",
+  "description": "Let a duck with the corresponding language or build grant retrieve bounded diagnostics, compiler output and mapped errors for the captured revision or build. Keep live and historical results distinct.\n\n## Acceptance Criteria\n\n- [ ] Build diagnostics and live editor problems remain distinguishable after a source change.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:49.505Z",
+  "updated_at": "2026-12-25T18:06:00.294Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "agents"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 4, 6 and 8",
+  "acceptance_criteria": "Introduce the fixture typo, compare the editor and duck location and message, then rebuild and change the source. A query about the old build retains its original identity. Check denial separately for each grant.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/code.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-uxh",
+      "depends_on_id": "tk-han",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:49.505Z",
+      "created_by": "yuri",
+      "metadata": {}
+    },
+    {
+      "issue_id": "tk-uxh",
+      "depends_on_id": "tk-l9j",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:49.505Z",
+      "created_by": "yuri",
+      "metadata": {}
+    },
+    {
+      "issue_id": "tk-uxh",
+      "depends_on_id": "tk-xus",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:49.505Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 3,
+  "dependent_count": 1,
+  "comments": [],
+  "comment_count": 0
+}

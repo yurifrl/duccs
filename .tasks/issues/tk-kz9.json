@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-kz9",
+  "title": "SDK extensions for custom panels",
+  "description": "Extend the plugin view contract and registration snapshot to support named panels without requiring a page tab. Keep existing page renderers compatible.\n\n## Acceptance Criteria\n\n- [ ] An installed replacement and a bundled fallback with the same plugin ID cannot display the previous owner’s view.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:03:38.520Z",
+  "updated_at": "2026-12-25T18:06:01.604Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "capabilities"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Group 2",
+  "acceptance_criteria": "Load a panel-only plugin in a test host, then replace and unload it in a live window. Reject duplicate panel keys and ignore late imports from retired owners. Existing duck-created pages still render.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/modules.png",
+      "metadata": {}
+    },
+    {
+      "path": ".agents/plans/editor-mocks/pages.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [],
+  "dependency_count": 0,
+  "dependent_count": 1,
+  "comments": [],
+  "comment_count": 0
+}

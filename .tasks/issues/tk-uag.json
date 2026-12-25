@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-uag",
+  "title": "Agent access to memory and allocation reports",
+  "description": "Expose separate coding.memory and coding.heap reads for a shared stop or report. Enforce the 256-byte memory bound, bounded stack pages, report identity and independent grant checks.\n\n## Acceptance Criteria\n\n- [ ] The same query on an unrelated report or a different window is refused before evidence is returned.",
+  "status": "open",
+  "priority": 2,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:50.718Z",
+  "updated_at": "2026-12-25T18:06:00.475Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "agents"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 4, 6 and 9",
+  "acceptance_criteria": "Verify the four fixture bytes and a ranked allocation site against the UI. Deny memory while retaining heap access and repeat in reverse. Reject a 257-byte read. Confirm private values stay out of logs and replay.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/memory.png",
+      "metadata": {}
+    },
+    {
+      "path": ".agents/plans/editor-mocks/heap.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-uag",
+      "depends_on_id": "tk-han",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:50.718Z",
+      "created_by": "yuri",
+      "metadata": {}
+    },
+    {
+      "issue_id": "tk-uag",
+      "depends_on_id": "tk-7mr",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:50.718Z",
+      "created_by": "yuri",
+      "metadata": {}
+    },
+    {
+      "issue_id": "tk-uag",
+      "depends_on_id": "tk-5nn",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:50.718Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 3,
+  "dependent_count": 0,
+  "comments": [],
+  "comment_count": 0
+}

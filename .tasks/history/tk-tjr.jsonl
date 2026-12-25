@@ -1,0 +1,4 @@
+{"issue_id":"tk-tjr","action":"save","at":"2026-12-25T18:03:39.649Z","actor":null,"data":{"status":"open","title":"Go to definition and find references"}}
+{"issue_id":"tk-tjr","action":"dependency_added","at":"2026-12-25T18:03:39.650Z","actor":"yuri","data":{"target":"tk-rlq","type":"blocks"}}
+{"issue_id":"tk-tjr","action":"dependency_added","at":"2026-12-25T18:03:39.651Z","actor":"yuri","data":{"target":"tk-2pv","type":"blocks"}}
+{"issue_id":"tk-tjr","action":"save","at":"2026-12-25T18:05:58.072Z","actor":null,"data":{"status":"open","title":"Go to definition and find references"}}

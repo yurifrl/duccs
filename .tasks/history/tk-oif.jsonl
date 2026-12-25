@@ -1,0 +1,4 @@
+{"issue_id":"tk-oif","action":"save","at":"2026-12-25T18:04:50.160Z","actor":null,"data":{"status":"open","title":"Agent-created highlights and discussion threads"}}
+{"issue_id":"tk-oif","action":"dependency_added","at":"2026-12-25T18:04:50.162Z","actor":"yuri","data":{"target":"tk-gke","type":"blocks"}}
+{"issue_id":"tk-oif","action":"dependency_added","at":"2026-12-25T18:04:50.167Z","actor":"yuri","data":{"target":"tk-han","type":"blocks"}}
+{"issue_id":"tk-oif","action":"save","at":"2026-12-25T18:05:59.945Z","actor":null,"data":{"status":"open","title":"Agent-created highlights and discussion threads"}}

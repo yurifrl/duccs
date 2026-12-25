@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-qdf",
+  "title": "Fully modular, draggable panels",
+  "description": "Extend ChatDock with Dockview Core and stable panel containers. Keep the current room header, navigation, editor, conversation and Pages directory. Preserve collapse to accessible icons.\n\n## Acceptance Criteria\n\n- [ ] Collapsing Chat, the tree or navigation leaves a labeled icon that restores the panel and keyboard focus.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:00.325Z",
+  "updated_at": "2026-12-25T18:06:00.692Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "layout"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Group 5",
+  "acceptance_criteria": "Move Chat left, right and below the editor at desktop and half width. Confirm a single mounted conversation, composer and editor with the original draft, undo, focus and scroll position.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/code.png",
+      "metadata": {}
+    },
+    {
+      "path": ".agents/plans/editor-mocks/half.png",
+      "metadata": {}
+    },
+    {
+      "path": ".agents/plans/editor-mocks/pages.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-qdf",
+      "depends_on_id": "tk-kz9",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:00.325Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 1,
+  "dependent_count": 3,
+  "comments": [],
+  "comment_count": 0
+}

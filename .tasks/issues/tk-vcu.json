@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-vcu",
+  "title": "Module-owned configuration editors",
+  "description": "Extend the current capability SDK so modules own schema, defaults, validation, settings views and reset behavior. Reuse SchemaForm when a custom editor is unnecessary.\n\n## Acceptance Criteria\n\n- [ ] Validation errors appear next to the affected field. Cancel and Reset act on the current draft.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:03:38.558Z",
+  "updated_at": "2026-12-25T18:06:01.254Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "capabilities"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Group 2",
+  "acceptance_criteria": "Register a settings-only module. Verify identical validation in Settings and the duck editor. Cancel preserves the original value. Saving one duck’s settings leaves a second duck unchanged.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/modules.png",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [],
+  "dependency_count": 0,
+  "dependent_count": 3,
+  "comments": [],
+  "comment_count": 0
+}

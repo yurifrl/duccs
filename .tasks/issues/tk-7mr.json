@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "_type": "issue",
+  "id": "tk-7mr",
+  "title": "Memory inspector",
+  "description": "Add a bounded memory inspector for the selected stop with address navigation, hex and text views, unreadable ranges and labeled historical captures. Keep reads separate from writes.\n\n## Acceptance Criteria\n\n- [ ] After execution resumes, a saved memory capture remains labeled with its original run and stop.",
+  "status": "open",
+  "priority": 1,
+  "issue_type": "task",
+  "owner": null,
+  "assignee": null,
+  "created_by": "yuri",
+  "created_at": "2026-12-25T18:04:22.079Z",
+  "updated_at": "2026-12-25T18:05:59.020Z",
+  "started_at": null,
+  "closed_at": null,
+  "due_at": null,
+  "defer_until": null,
+  "parent": null,
+  "sprint": null,
+  "labels": [
+    "agent-coding",
+    "debugging"
+  ],
+  "notes": null,
+  "design": "docs/designs/agent-coding.md · Groups 9 and 10",
+  "acceptance_criteria": "Read the known bytes 44 55 43 43 at the fixture stop, display a partial read accurately and reject stale requests on resume. Match the memory view against the same program and stop.",
+  "estimated_minutes": null,
+  "spec_id": null,
+  "external_ref": null,
+  "branch": null,
+  "metadata": {},
+  "attachments": [
+    {
+      "path": ".agents/plans/editor-mocks/memory.png",
+      "metadata": {}
+    },
+    {
+      "path": "reports/Agent coding in Duccs.md",
+      "metadata": {}
+    },
+    {
+      "path": "docs/designs/agent-coding.md",
+      "metadata": {
+        "kind": "plan"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "issue_id": "tk-7mr",
+      "depends_on_id": "tk-uxt",
+      "type": "blocks",
+      "created_at": "2026-12-25T18:04:22.079Z",
+      "created_by": "yuri",
+      "metadata": {}
+    }
+  ],
+  "dependency_count": 1,
+  "dependent_count": 1,
+  "comments": [],
+  "comment_count": 0
+}
