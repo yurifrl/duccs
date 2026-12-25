@@ -28,6 +28,7 @@ export type TreeRow = {
   open: boolean
   /** The entry the row removes, when the row is the entry itself (§6). */
   remove?: WatchEntry
+  missing?: boolean
   /** How many files the entry covers, for the count it prints on the right (§6). */
   count?: number
   /** When the room last recorded a change in this file, when it has (§4). */
@@ -198,6 +199,7 @@ function entryRow(entry: WatchEntry, level: number, walk: Walk): void {
     opens,
     open,
     remove: entry,
+    missing: entry.kind === "file" && entry.total === 0,
     ...(entry.kind === "file"
       ? entry.files[0]?.at === undefined
         ? {}

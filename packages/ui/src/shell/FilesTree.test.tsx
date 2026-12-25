@@ -11,15 +11,7 @@ const NOOP = () => undefined
 function markup(entries: readonly WatchEntry[]): string {
   return renderToString(
     <UiProvider>
-      <FilesTree
-        entries={entries}
-        home={HOME}
-        picking={false}
-        onComplete={async () => []}
-        onAdd={NOOP}
-        onRemove={NOOP}
-        onPick={NOOP}
-      />
+      <FilesTree entries={entries} home={HOME} onRemove={NOOP} />
     </UiProvider>,
   )
 }
@@ -65,9 +57,13 @@ describe("the files tab", () => {
     ])
   })
 
+  test("distinguishes a missing path from an available file", () => {
+    expect(markup([{ path: "/gone.cpp", kind: "file", folder: "/", total: 0, files: [] }])).toContain("Missing")
+  })
+
   test("says in one line that nothing is watched (§6)", () => {
     const drawn = markup([])
-    expect(drawn).toContain("nothing watched. add a path above.")
+    expect(drawn).toContain("No watched files")
     expect(drawn).not.toContain('role="tree"')
   })
 })
