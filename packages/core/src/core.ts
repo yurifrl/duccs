@@ -4,6 +4,7 @@ import { registerProviders } from "./operations/providers"
 import { registerRooms } from "./operations/rooms"
 import { registerSurfaces } from "./operations/surfaces"
 import { registerWorkshop } from "./operations/workshop"
+import { openWorkspaces } from "./workspaces"
 import { registerWorkspace } from "./operations/workspace"
 import { openSave } from "./rooms/save"
 import { installedSkills } from "./ducks/skills"
@@ -84,7 +85,7 @@ import {
 import { openMarket } from "./market/dispatch"
 import { openProviders } from "./providers/dispatch"
 import { openSurfaceStore } from "./rooms/surfaces"
-import { openWatchStore, type WatchStore } from "./rooms/watch"
+import { openWatchStore, watchPermissions, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
 import { acquireLock, type StorageLock, StorageLockError } from "./storage/lock"
 import { migrate } from "./storage/migrations"
@@ -333,7 +334,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
     const ports = createDuckPorts({ engine, session, waits, log, registry, roster })
 
+    const workspaces = openWorkspaces(documents, rooms, paths.dataDir)
     const watch = openWatchStore({
+      workspaces,
       host,
       documents,
       roomLog,
@@ -351,6 +354,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       engine,
       pages: options.pages,
       watch,
+      workspaces: { forDuck: workspaces.forDuck },
       ducks: ports.ducks,
       turns: ports.turns,
       harness: ports.harness,
@@ -435,10 +439,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     registerDucks({ commands, registry, rooms, documents, session })
     registerMarket({ commands, market })
     registerProviders({ commands, providers, paths, documents })
-    registerRooms({ commands, rooms, registry, roomLog, engine, hooks, openChannelTabs, wake })
+    registerRooms({ commands, rooms, revoke: workspaces.revoke, registry, roomLog, engine, hooks, openChannelTabs, wake })
     registerSurfaces({ commands, surfaces, hooks, roomLog, wake })
     registerWorkshop({ commands, registry, catalog, paths, settings: options.settings, watch, rooms, session, reactions })
-    registerWorkspace({ commands, paths, watch, documents, hooks })
+    registerWorkspace({ commands, paths, watch, documents, hooks, workspaces })
     commands.on("save.run", (input) => services.save.run(input))
     commands.on("save.targets", () => ({ targets: services.save.targets() }))
     commands.on("debug.snapshot", async () =>
@@ -489,14 +493,17 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         log.warn("core", "an event names a room that is gone", { roomId: event.roomId })
         return
       }
-      const specs = await roster(event.roomId)
-      const watchList = event.kind === "file" ? await watch.get(event.roomId) : undefined
+      const [specs, scope] = await Promise.all([
+        roster(event.roomId),
+        event.kind === "file" || event.kind === "app" ? watch.scope(room.id) : undefined,
+      ])
       const routed = routeEvent({
+        workspaces: scope?.workspaces,
         event,
         room,
         specs,
         fanOutPerSave: room.fanOutPerSave,
-        ...(watchList === undefined ? {} : { watch: watchList }),
+        watch: scope?.watch,
       })
       clock.mark(conversationFor(room.id, "*"), "event", startedAt)
       for (const target of routed) {
@@ -539,21 +546,28 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         const spec = specs.find((candidate) => candidate.id === wakeTarget.duckId)
         if (spec === undefined) continue
         const why = "why" in wakeTarget ? wakeTarget.why : "a hook asked for it"
-        const watchList = event.kind === "file" ? await watch.get(room.id) : undefined
-        // A hook that names its own text wins; otherwise the input builder says what happened.
-        const injected = askedText(wakeTarget)
-        const instruction =
-          injected ??
-          (await turnInput(spec, event, {
-            ...(watchList === undefined ? {} : { watch: watchList }),
-            ...(event.kind === "file" ? { change: await changeContext(room.id, event) } : {}),
-            // A message is answered with the room's watched files in front of the duck (§4).
-            ...(event.kind === "message" ? { files: (await watch.state(room.id)).files } : {}),
-          }))
+        const scope = event.kind === "message" || event.kind === "file" || event.kind === "app"
+          ? await watch.scope(room.id) : undefined
+        const permission = scope && watchPermissions(scope, spec.id)
+        // A hook-requested turn is subject to the same checks as an ordinary save.
+        if (event.kind === "file" && !permission?.(event.change.path)?.wake) continue
+        const inputEvent = event.kind === "app"
+          ? { ...event, changes: event.changes.filter(({ path }) => permission?.(path)?.wake) }
+          : event
+        if (inputEvent.kind === "app" && event.kind === "app" && event.changes.length && !inputEvent.changes.length) continue
+        const files = event.kind === "message" && !spec.blind
+          ? (await watch.state(room.id)).files.filter(({ path }) => permission?.(path)?.context)
+          : []
+        const instruction = askedText(wakeTarget) ?? turnInput(spec, inputEvent, {
+          watch: scope?.watch,
+          files,
+          change: event.kind === "file" && permission?.(event.change.path)?.context
+            ? await changeContext(room.id, event) : undefined,
+        })
         const conversationId = conversationFor(room.id, spec.id)
         trace.note(conversationId, "routed", `event routed · ${why}`)
         clock.start(conversationId, startedAt)
-        const opted = await hooks.emit("duck.wake", { spec, event, input: instruction })
+        const opted = await hooks.emit("duck.wake", { spec, event: inputEvent, input: instruction })
         if (opted.drop === true) {
           await reactions.record({
             roomId: room.id,

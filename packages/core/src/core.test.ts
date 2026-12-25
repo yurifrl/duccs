@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { homedir } from "node:os"
@@ -24,7 +25,10 @@ import {
   memorySecrets,
   type SecretStore,
   type Settings,
+  type Workspace,
+  WORKSPACE_LIBRARY,
 } from "@duck/contracts"
+import { roomRules } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "./client/commands"
 import { createCore } from "./core"
 import { SILENT_REPLY } from "./ducks/prompt"
@@ -1369,6 +1373,7 @@ describe("core", () => {
       const core = await coreFor(project())
       const spec = await core.registry.save(duckSpec({ id: "rr", name: "Replay Run" }))
       const room = await core.rooms.create({ name: "RR", duckIds: [spec.spec.id] })
+      await core.watch.setList({ roomId: room.id, paths: ["/project/greeting.txt"] })
 
       await core.watch.settleCard({
         kind: "change",
@@ -1377,7 +1382,7 @@ describe("core", () => {
         change: {
           id: "change_replay",
           roomId: room.id,
-          path: "greeting.txt",
+          path: "/project/greeting.txt",
           at: Date.now(),
           hash: "def456",
           diff: "+Hello",
@@ -1633,6 +1638,247 @@ describe("core", () => {
       expect(Object.keys(core.plugins.registrations().providers)).toEqual(["test-source"])
     })
 
+    test("a workspace is reusable and channel access is independent of watching", async () => {
+      const folder = project()
+      const core = await coreFor(folder)
+      const left = await core.rooms.create({ name: "left" })
+      const right = await core.rooms.create({ name: "right" })
+      const root = join(folder.root, "source")
+      mkdirSync(join(root, "nested"), { recursive: true })
+      const path = join(root, "main.cpp")
+      writeFileSync(path, "v1")
+      const call = async (name: string, data: unknown) =>
+        (await core.commands.handle(name, data, STUB_CLIENT)).payload
+      const chosen = { roomId: left.id, path: root }
+      const ws = await call("workspace.open", chosen) as Workspace
+      expect(ws.channels).toEqual([{ roomId: left.id, watches: [], grants: [] }])
+      expect((await core.watch.lists())[0]?.watch.paths).toEqual([])
+      expect(await call("workspace.browse", { path: root })).toMatchObject({
+        entries: [{ path: "nested", kind: "dir" }],
+      })
+      expect(await call("workspace.browse", chosen)).toMatchObject({
+        entries: [{ path: "nested", kind: "dir" }, { path: "main.cpp", kind: "file" }],
+      })
+      expect(await call("file.read", { roomId: left.id, path })).toMatchObject({ text: "v1" })
+      await expect(call("file.read", { roomId: right.id, path })).rejects.toThrow()
+      await expect(call("file.read", { path })).rejects.toThrow()
+      await expect(call("workspace.browse", { roomId: right.id, path: root })).rejects.toThrow()
+      await call("file.write", { roomId: left.id, path, expected: "v1", text: "v2" })
+      expect((await core.watch.lists())[0]?.workspaces?.[0]?.watches.map((mark) => mark.path)).toEqual([])
+      const other = await call("workspace.open", { path: root, roomId: right.id }) as Workspace
+      expect(other.id).toEqual(ws.id)
+      const change = { kind: "watch", id: ws.id, roomId: left.id, path, enabled: true }
+      await call("workspace.change", change)
+      const lists = await core.watch.lists()
+      expect(lists.find((l) => l.roomId === left.id)?.workspaces?.[0]?.watches.map((mark) => mark.path)).toEqual([path])
+      expect(lists.find((l) => l.roomId === right.id)?.workspaces?.[0]?.watches.map((mark) => mark.path)).toEqual([])
+      expect((await core.roomLog.messages(left.id))).toHaveLength(0)
+      await call("workspace.change", { ...change, enabled: false })
+      expect(await call("file.read", { roomId: left.id, path })).toMatchObject({ text: "v2" })
+      await call("workspace.change", { kind: "link", id: ws.id, roomId: left.id, attached: false })
+      await expect(call("file.write", { roomId: left.id, path, text: "no" })).rejects.toThrow()
+      expect(await call("file.read", { roomId: right.id, path })).toMatchObject({ text: "v2" })
+      expect(await call("workspace.list", {})).toMatchObject({ folders: [{ id: ws.id }] })
+    })
+
+    test("two workspaces and a loose file can share a chat without granting the file's siblings", async () => {
+      const projectDir = project()
+      const core = await coreFor(projectDir)
+      const { id: roomId } = await core.rooms.create({ name: "projects" })
+      const call = async (name: string, data: object) =>
+        (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+      const first = join(projectDir.root, "first")
+      const second = join(projectDir.root, "second")
+      const file = join(projectDir.root, "extra[1].zig")
+      const other = join(projectDir.root, "extra1.zig")
+      mkdirSync(first)
+      mkdirSync(second)
+      writeFileSync(file, "original")
+      writeFileSync(other, "private")
+      const [, , attached] = await Promise.all([
+        call("workspace.open", { path: first }), call("workspace.open", { path: second }),
+        call("workspace.open", { kind: "file", path: file }),
+      ]) as Workspace[]
+      expect((await core.watch.scope(roomId)).workspaces).toHaveLength(3)
+      expect(roomRules(await core.watch.lists())[0]?.rules.folders.size).toBe(0)
+      expect(await call("file.read", { path: file })).toMatchObject({ text: "original" })
+      await call("file.write", { path: file, text: "saved", expected: "original" })
+      await expect(call("file.read", { path: other })).rejects.toThrow()
+      await expect(call("file.write", { path: other, text: "no" })).rejects.toThrow()
+      await expect(call("workspace.browse", { path: projectDir.root })).rejects.toThrow()
+      expect(readFileSync(other, "utf8")).toBe("private")
+      await call("workspace.change", { kind: "watch", id: attached!.id, path: file, enabled: true })
+      const rules = roomRules(await core.watch.lists())[0]!.rules
+      expect(rules.folders.get(projectDir.root)).toBe(false)
+      expect(rules.matches(file)).toBe(true)
+      expect(rules.matches(other)).toBe(false)
+      expect((await core.watch.tree(roomId)).entries[0]).toMatchObject({ path: file, total: 1, kind: "file" })
+      await call("workspace.change", { kind: "link", id: attached!.id, attached: false })
+      await expect(call("file.read", { path: file })).rejects.toThrow()
+      expect(readFileSync(file, "utf8")).toBe("saved")
+    })
+
+    test("a recursive workspace watch starts at the chosen directory and honors exceptions", async () => {
+      const projectDir = project()
+      const core = await coreFor(projectDir)
+      const { id: roomId } = await core.rooms.create({ name: "filters" })
+      const root = join(projectDir.root, "project")
+      const src = join(root, "src")
+      const generated = join(src, "generated")
+      const file = join(src, "skip.rs")
+      mkdirSync(generated, { recursive: true })
+      writeFileSync(file, "ignored")
+      const call = async (name: string, data: object) =>
+        (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+      const broad = join(root, "**")
+      await call("watch.set", { paths: [broad] })
+      const { id } = await call("workspace.open", { path: root }) as Workspace
+      const toggle = (path: string, enabled: boolean) => call("workspace.change", { id, kind: "watch", path, enabled })
+      const active = async () => roomRules(await core.watch.lists())[0]!.rules
+      expect((await active()).folders.size).toBe(0)
+      expect((await core.watch.tree(roomId)).entries).toMatchObject([{ path: broad, paused: true, total: 0 }])
+      await expect(call("watch.set", { paths: [broad, src] })).rejects.toThrow("individual workspace")
+      await toggle(src, true)
+      await Promise.all([toggle(file, false), toggle(generated, false)])
+      const rules = await active()
+      expect([...rules.folders]).toEqual([[src, true]])
+      expect(rules.matches(join(root, "unrelated.cpp"))).toBe(false)
+      expect(rules.matches(join(src, "nested", "future.cpp"))).toBe(true)
+      expect(rules.matches(join(generated, "future.cpp"))).toBe(false)
+      expect(rules.matches(join(src, ".env"))).toBe(false)
+      expect(rules.matches(file)).toBe(false)
+      await toggle(file, true)
+      expect((await active()).matches(file)).toBe(true)
+      await toggle(src, false)
+      expect((await active()).folders.size).toBe(0)
+      await toggle(root, true)
+      expect((await active()).matches(file)).toBe(true)
+      await toggle(root, false)
+      expect((await active()).matches(file)).toBe(false)
+      await call("workspace.change", { kind: "link", id, attached: false })
+      expect((await active()).matches(file)).toBe(true)
+    })
+
+    test("workspace moves retain marks and cannot overwrite siblings or follow links", async () => {
+      const folder = project()
+      const core = await coreFor(folder)
+      const { id: roomId } = await core.rooms.create({ name: "move" })
+      const root = join(folder.root, "project")
+      mkdirSync(root)
+      const call = async (name: string, data: object) =>
+        (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+      const { id } = await call("workspace.open", { path: root }) as Workspace
+      const path = join(root, "new.rs")
+      const dir = join(root, "src")
+      const to = join(dir, "main.rs")
+      await call("workspace.mkdir", { path: dir })
+      await call("file.write", { path, text: "fn main() {}", expected: null })
+      await call("workspace.change", { kind: "watch", id, path, enabled: true })
+      await call("workspace.move", { path, to })
+      expect((await core.watch.lists())[0]?.workspaces?.[0]?.watches.map((mark) => mark.path)).toEqual([to])
+      await call("file.write", { path, text: "keep", expected: null })
+      await expect(call("workspace.move", { path: to, to: path })).rejects.toThrow("already exists")
+      expect(readFileSync(path, "utf8")).toBe("keep")
+      await expect(call("workspace.remove", { path: dir })).rejects.toThrow()
+      await expect(call("workspace.remove", { path: root })).rejects.toThrow()
+      await call("workspace.change", { kind: "watch", id, path: dir, enabled: true })
+      expect((await core.watch.scope(roomId)).workspaces?.[0]?.watches).toEqual([
+        { path: dir, kind: "dir", enabled: true },
+      ])
+      const escape = join(root, "elsewhere")
+      symlinkSync(folder.root, escape)
+      await expect(call("file.write", { path: join(escape, "leak"), text: "no" })).rejects.toThrow()
+      await expect(call("workspace.browse", { path: escape })).rejects.toThrow()
+      await expect(call("workspace.open", { path: core.paths.dataDir })).rejects.toThrow()
+      await call("workspace.remove", { path: to })
+      await call("workspace.remove", { path: dir })
+      expect(existsSync(dir)).toBe(false)
+    })
+
+    test("saved workspace files retain their existing chat, grant and notification choices", async () => {
+      const folder = project()
+      const core = await coreFor(folder)
+      await core.load()
+      const { spec } = await core.registry.save(duckSpec({ id: "tutor" }))
+      const { id: roomId } = await core.rooms.create({ name: "test", duckIds: [spec.id] })
+      const grant = { duckId: spec.id, access: "read", context: true, wake: false }
+      const path = join(folder.root, "main.c")
+      writeFileSync(path, "first")
+      const original = { folders: [{
+        id: "old", root: folder.root, name: "source",
+        channels: [{ roomId, files: ["main.c"], notify: false, grants: [grant] }],
+      }] }
+      await core.documents.write([{ kind: "workspaces", id: WORKSPACE_LIBRARY, body: original }])
+      const call = async (name: string, payload: object) =>
+        (await core.commands.handle(name, payload, STUB_CLIENT)).payload
+      const selected = { kind: "file", path: "main.c", enabled: true }
+      expect(await call("workspace.list", {})).toMatchObject({
+        folders: [{ kind: "dir", channels: [{ roomId, grants: [grant], watches: [{ ...selected, quiet: true }] }] }],
+      })
+      expect((await core.documents.read("workspaces", WORKSPACE_LIBRARY))?.body).toEqual(original)
+      expect((await core.services.workspaces?.forDuck(roomId, spec.id))?.[0]?.root).toBe(folder.root)
+      expect(await core.watch.openCard({ roomId, path, at: 1 })).toBe("")
+      const change = (at: number) => core.watch.settleCard({
+        kind: "change", roomId, at, part: { type: "text", text: "saved" },
+        change: { id: "change-" + at, path, roomId, hash: "h", at, diff: "+first" },
+      })
+      await change(1)
+      expect(await core.watch.changes(roomId)).toHaveLength(1)
+      expect(await core.roomLog.messages(roomId)).toHaveLength(0)
+      await call("workspace.change", { kind: "watch", roomId, id: "old", path, enabled: true })
+      const saved = (await core.documents.read("workspaces", WORKSPACE_LIBRARY))?.body
+      expect(saved).toMatchObject({
+        folders: [{ kind: "dir", channels: [{ roomId, watches: [selected], grants: [grant] }] }],
+      })
+      await change(2)
+      expect(await core.roomLog.messages(roomId)).toHaveLength(1)
+    })
+
+    test("a watch posts a change in its channel while context and wake stay opt-in", async () => {
+      const folder = project()
+      const engine = scriptedEngine()
+      const core = await coreFor(folder, { engine })
+      await core.load()
+      const { spec } = await core.registry.save(duckSpec({ id: "tutor", caresAbout: ["**"] }))
+      const { id: roomId } = await core.rooms.create({ name: "test", duckIds: [spec.id] })
+      const call = async (name: string, data: object) =>
+        (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+      const { id } = await call("workspace.open", { path: folder.root }) as Workspace
+      const path = join(folder.root, "main.c")
+      writeFileSync(path, "saved-secret")
+      await call("workspace.change", { id, kind: "watch", path, enabled: true })
+      await core.watch.saveState(roomId, { files: [{ path, size: 12, hash: "h", content: "saved-secret" }] })
+      const save = (at: number) => core.watch.settleCard({
+        kind: "change", roomId, at,
+        change: { id: "change-" + at, path, roomId, hash: "h", at, diff: "+saved-secret" },
+        part: { type: "text", text: "saved a file" },
+      })
+      await save(1)
+      expect(engine.turns).toHaveLength(0)
+      expect(await core.roomLog.messages(roomId)).toHaveLength(1)
+      expect(await core.watch.changes(roomId)).toHaveLength(1)
+      const message = await core.roomLog.append({
+        roomId, author: "you", parts: [{ type: "text", text: "question" }], unreadTabs: [],
+      })
+      await core.wake({ kind: "message", roomId, id: "msg1", message })
+      expect(engine.turns[0]?.input).not.toContain("saved-secret")
+      const grant = { access: "read", context: true, wake: false, duckId: spec.id }
+      await call("workspace.change", { id, kind: "grant", grant })
+      await core.wake({ kind: "message", roomId, id: "msg2", message })
+      expect(engine.turns[1]?.input).toContain("saved-secret")
+      await call("workspace.change", { id, kind: "grant", grant: { ...grant, wake: true } })
+      await save(3)
+      expect(engine.turns[2]?.input).toContain("saved-secret")
+      await call("workspace.change", { id, kind: "grant", grant: { ...grant, context: false, wake: true } })
+      await save(4)
+      expect(engine.turns[3]?.input).toContain("main.c")
+      expect(engine.turns[3]?.input).not.toContain("saved-secret")
+      await expect(call("replay.run", { duckId: spec.id, changeId: "change-3" })).rejects.toThrow("current permissions")
+      await core.commands.handle("room.roster.remove", { roomId, duckId: spec.id }, STUB_CLIENT)
+      await core.commands.handle("room.roster.add", { roomId, duckId: spec.id }, STUB_CLIENT)
+      expect(await core.services.workspaces?.forDuck(roomId, spec.id)).toEqual([])
+    })
+
     test("file.write and file.read round-trip a file the room watches (§10)", async () => {
       const folder = project()
       const core = await coreFor(folder)
@@ -1642,13 +1888,13 @@ describe("core", () => {
 
       const writeResult = await core.commands.handle(
         "file.write",
-        { path: file, text: "Hello World" },
+        { roomId: room.id, path: file, text: "Hello World" },
         STUB_CLIENT,
       )
       expect(writeResult.handled).toBe(true)
       expect(writeResult.payload).toMatchObject({ path: file, bytes: 11 })
 
-      const readResult = await core.commands.handle("file.read", { path: file }, STUB_CLIENT)
+      const readResult = await core.commands.handle("file.read", { roomId: room.id, path: file }, STUB_CLIENT)
       expect(readResult.handled).toBe(true)
       expect(readResult.payload).toMatchObject({
         path: file,
@@ -1664,7 +1910,7 @@ describe("core", () => {
       await expect(
         core.commands.handle(
           "file.write",
-          { path: join(folder.root, "outside.txt"), text: "no" },
+          { roomId: "unconnected", path: join(folder.root, "outside.txt"), text: "no" },
           STUB_CLIENT,
         ),
       ).rejects.toThrow("is not watched here, so nothing reads or saves it")
