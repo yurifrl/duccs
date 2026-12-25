@@ -1,4 +1,7 @@
+import { lstat } from "node:fs/promises"
+import { dirname } from "node:path"
 import {
+  type ChannelWorkspace,
   type CardOpen,
   type CardSettle,
   type ChangeCursor,
@@ -18,6 +21,10 @@ import {
   type WatchEntry,
   type WatchList,
   WatchListSchema,
+  workspacesIn,
+  markedGrant,
+  watchForPath,
+  workspaceForPath,
   type WatchTree,
 } from "@duck/contracts"
 import {
@@ -26,13 +33,17 @@ import {
   isFolder,
   isInternal,
   normalizeWatchPath,
+  overlapsWorkspace,
   watchEntryKind,
+  watchRules,
+  workspacePath,
 } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "../client/commands"
 
 import type { HookBus } from "../hooks/bus"
 import type { Logger } from "../log"
 import type { DocumentStore } from "../storage/documents"
+import type { WorkspaceStore } from "../workspaces"
 import type { RoomLog } from "./log"
 
 /**
@@ -74,6 +85,7 @@ function runningCard(path: string): MessagePart {
 }
 
 export interface WatchStoreOptions {
+  workspaces?: Pick<WorkspaceStore, "list" | "connected">
   host: HostDatabase
   documents: DocumentStore
   roomLog: RoomLog
@@ -96,6 +108,8 @@ export interface WatchStore {
   setList(list: WatchList): Promise<void>
   /** One room's watch list; empty when the room never set one (§4). */
   get(roomId: string): Promise<WatchList>
+  /** The active legacy entries, connected roots and exact marks, read together. */
+  scope(roomId: string): Promise<RoomWatch>
   /** One room's list with what each entry is and holds: what `watch.get` answers (§4, §6). */
   tree(roomId: string): Promise<WatchTree>
   /** The files a room's watch remembers: what a save is diffed against (§4). */
@@ -110,6 +124,7 @@ export interface WatchStore {
   changesSince(roomId: string, at: number): Promise<ChangeRecord[]>
   /** The room's most recent changes, newest first, for the workshop's replay list (§8). */
   changes(roomId: string, limit?: number): Promise<ChangeRecord[]>
+  change(id: string): Promise<ChangeRecord | undefined>
   /** Drops change records older than `before`, so the buffer stays the reuse window's (§4). */
   pruneChanges(before: number): Promise<number>
   noteDigest(digest: Digest): Promise<void>
@@ -122,6 +137,16 @@ function watchingLine(added: readonly string[]): string {
   const named = (path: string) => `${isFolder(path) ? "folder" : "file"} \`${path}\``
   if (added.length === 1) return `Now watching the ${named(added[0] as string)}.`
   return `Now watching ${added.length} more: ${added.map(named).join(", ")}.`
+}
+
+/** Every turn, including catch-up and manual replay, honors the current marks and grants. */
+export function watchPermissions(scope: RoomWatch, duckId: string) {
+  const legacy = watchRules(scope.watch.paths)
+  return (path: string) => {
+    const grant = markedGrant(scope.workspaces ?? [], path, duckId)
+    if (grant !== undefined) return grant
+    return legacy.matches(path) ? { context: true, wake: true } : null
+  }
 }
 
 export function openWatchStore(options: WatchStoreOptions): WatchStore {
@@ -202,13 +227,35 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     }
   }
 
-  /** Every room's list, as stored: the watcher and a tool read the same paths (§7). */
+  function bind(watch: WatchList, linked: ChannelWorkspace[]): RoomWatch {
+    const { roomId } = watch
+    if (!linked.length) return { roomId, watch }
+    const paused: string[] = []
+    const paths: string[] = []
+    for (const path of watch.paths) {
+      if (overlapsWorkspace(path, linked)) paused.push(path)
+      else paths.push(path)
+    }
+    return { roomId, watch: { roomId, paths }, workspaces: linked, ...(paused.length ? { paused } : {}) }
+  }
+
+  async function scope(roomId: string) {
+    const [watch, linked] = await Promise.all([readList(roomId), options.workspaces?.connected(roomId) ?? []])
+    return bind(watch, linked)
+  }
+
+  /** All rooms use the same scope as the file operations, duck tools and watcher. */
   async function lists(): Promise<RoomWatch[]> {
-    const written = await documents.list("room-watch")
-    return written.map((document) => ({
-      roomId: document.id,
-      watch: RoomWatchBodySchema.parse(document.body).watch,
-    }))
+    const [written, library] = await Promise.all([
+      documents.list("room-watch"), options.workspaces?.list() ?? [],
+    ])
+    const rooms = new Map(written.map((doc) => [doc.id, RoomWatchBodySchema.parse(doc.body).watch]))
+    for (const folder of library) {
+      for (const { roomId } of folder.channels) {
+        if (!rooms.has(roomId)) rooms.set(roomId, { roomId, paths: [] })
+      }
+    }
+    return Array.from(rooms, ([roomId, watch]) => bind(watch, workspacesIn(library, roomId)))
   }
 
   /**
@@ -226,15 +273,15 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
    * for the client; the count is not, so the tab can say how many more there are.
    */
   async function readTree(roomId: string): Promise<WatchTree> {
-    const list = await readList(roomId)
+    const [{ watch, workspaces = [], paused = [] }, changes] = await Promise.all([
+      scope(roomId), recentChanges(roomId),
+    ])
     const lastAt = new Map<string, number>()
-    for (const change of await recentChanges(roomId)) {
+    for (const change of changes) {
       if (!lastAt.has(change.path)) lastAt.set(change.path, change.at)
     }
-    const entries: WatchEntry[] = []
-    for (const path of list.paths) {
-      const covered = await entryFiles(path, dataDir)
-      entries.push({
+    function entry(path: string, covered: string[]): WatchEntry {
+      return {
         path,
         kind: watchEntryKind(path),
         folder: entryFolder(path),
@@ -243,27 +290,59 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           const at = lastAt.get(one)
           return at === undefined ? { path: one } : { path: one, at }
         }),
-      })
+      }
     }
+    const entries = await Promise.all([
+      ...watch.paths.map(async (path) => entry(path, await entryFiles(path, dataDir))),
+      ...workspaces.flatMap((folder) => folder.watches.filter((mark) => mark.enabled).map(async ({ path, kind }) => {
+        const checked = await workspacePath(folder, path, dataDir)
+        const item = "absolute" in checked ? await lstat(path).catch(() => undefined) : undefined
+        const present = kind === "file" ? item?.isFile() : item?.isDirectory()
+        const files = present && kind === "file" ? [{ path, at: lastAt.get(path) }] : []
+        return {
+          workspaceId: folder.id, path, folder: dirname(path), kind: kind === "dir" ? "folder" : "file",
+          total: files.length, files, missing: !present,
+        } satisfies WatchEntry
+      })),
+      ...paused.map((path) => ({ ...entry(path, []), paused: true })),
+    ])
     return { roomId, entries }
+  }
+
+  /** Recheck a debounced change against the current subscription, including a disconnect. */
+  function delivery(room: RoomWatch, path: string, workspaceRoot?: string) {
+    const folder = workspaceForPath(room.workspaces ?? [], path)
+    if (workspaceRoot && folder?.root !== workspaceRoot) return
+    const mark = folder && watchForPath(folder.watches, path)
+    if (folder && !mark?.enabled) return
+    return { room, notify: !mark?.quiet }
   }
 
   return {
     lists,
-    get: readList,
+    scope,
+    get: async (roomId) => (await scope(roomId)).watch,
     tree: readTree,
 
     onListsChanged(listener) {
       listeners.add(listener)
+      const unsubscribe = documents.subscribe((changes) => {
+        if (changes.some((doc) => doc.kind === "workspaces")) listener()
+      })
       return () => {
+        unsubscribe()
         listeners.delete(listener)
       }
     },
 
     async setList(list) {
       const stored = storedList(list)
-      const before = new Set((await this.get(stored.roomId)).paths)
+      const { watch, workspaces = [], paused = [] } = await scope(stored.roomId)
+      const before = new Set([...watch.paths, ...paused])
       const added = stored.paths.filter((path) => !before.has(path))
+      if (added.some((path) => overlapsWorkspace(path, workspaces))) {
+        throw new CommandRefusedError("Mark individual workspace files in the channel’s Files tab.")
+      }
       await documents.write([
         {
           kind: "room-watch",
@@ -314,6 +393,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async openCard(card) {
+      if (!delivery(await scope(card.roomId), card.path, card.workspaceRoot)?.notify) return ""
       const message = await roomLog.append({
         roomId: card.roomId,
         author: SYSTEM_AUTHOR,
@@ -351,7 +431,11 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         return
       }
 
-      if (card.runningCard === undefined) {
+      const active = delivery(await scope(card.roomId), card.change.path, card.workspaceRoot)
+      if (!active?.notify) {
+        if (card.runningCard) await roomLog.remove({ roomId: card.roomId, messageId: card.runningCard })
+        if (!active) return
+      } else if (card.runningCard === undefined) {
         await roomLog.append({
           roomId: card.roomId,
           author: SYSTEM_AUTHOR,
@@ -382,9 +466,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
       }
 
       await recordChange(card.change)
-      const roomWatch = await readList(card.roomId)
-      const rooms: RoomWatch[] = [{ roomId: card.roomId, watch: roomWatch }]
-      const draft = await hooks.emit("files.changed", { change: card.change, rooms })
+      const draft = await hooks.emit("files.changed", { change: card.change, rooms: [active.room] })
       await options.fanOut(
         { kind: "file", id: card.change.id, roomId: card.roomId, change: card.change },
         draft.wake ?? [],
@@ -392,10 +474,13 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async noteDigest(digest) {
-      const listed = digest.paths.slice(0, 5).join(", ")
-      const rest = digest.total - Math.min(digest.paths.length, 5)
+      const room = await scope(digest.roomId)
+      const visible = digest.paths.filter((path) => delivery(room, path)?.notify)
+      if (!visible.length) return
+      const listed = visible.slice(0, 5).join(", ")
+      const rest = visible.length - Math.min(visible.length, 5)
       const text = [
-        `Catch-up covered ${digest.total} files and reached these first: ${listed}`,
+        `Catch-up covered ${visible.length} files and reached these first: ${listed}`,
         rest > 0 ? `${rest} more were not read; saving them brings them back.` : "",
       ]
         .filter((line) => line !== "")
@@ -414,6 +499,12 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     changes: recentChanges,
+    async change(id) {
+      const [row] = await host.all<ChangeRow & { room_id: string }>(
+        "SELECT id, room_id, path, at, hash, diff, deleted, too_large FROM watch_change WHERE id = ?", id,
+      )
+      return row ? toChange(row.room_id, row) : undefined
+    },
 
     async pruneChanges(before) {
       const rows = await host.all<{ id: string }>(
