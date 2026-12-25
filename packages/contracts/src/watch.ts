@@ -14,6 +14,8 @@ import type { ChangeCursor, ChangeRecord, RoomWatch, WatchList } from "./room"
  * system's own line, so the plugin names no duck.
  */
 export interface CardOpen {
+  /** The original workspace, so a late save cannot be treated as a loose watch. */
+  workspaceRoot?: string
   roomId: string
   path: string
   /** Epoch ms of the group's first save. */
@@ -30,6 +32,7 @@ export interface CardOpen {
 export type CardSettle =
   | {
       kind: "change"
+      workspaceRoot?: string
       roomId: string
       at: number
       change: ChangeRecord

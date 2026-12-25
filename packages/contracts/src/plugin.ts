@@ -23,6 +23,7 @@ import type { ProjectPaths } from "./settings"
 import type { SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
+import type { ChannelWorkspace } from "./workspace"
 
 /**
  * One version a range may name: `1`, `1.2`, `1.2.3`, each part a number or `x`
@@ -302,6 +303,8 @@ export interface CoreServices {
   engine: Engine
   /** The watch tables behind the watcher (§4, §12). */
   watch: WatchPort
+  /** Local folders explicitly shared with this duck. Older hosts have no shared folders. */
+  workspaces?: { forDuck(roomId: string, duckId: string): Promise<ChannelWorkspace[]> }
   /** The roster and the chain rules behind `ask_duck` (§3, §5). */
   ducks: DuckPort
   /** Admits a duck's turn for a driver, and reads back what it wrote (§3, §5). */

@@ -36,7 +36,10 @@ import {
   SurfaceSchema,
 } from "./surface"
 import { ReactionRecordSchema, ReplayResultSchema, ResolvedPromptSchema } from "./workshop"
-import { FileReadReplySchema, FileWriteReplySchema } from "./workspace"
+import {
+  FileReadReplySchema, FileWriteReplySchema, WorkspaceChangeSchema, WorkspaceDirectorySchema,
+  WorkspaceEntrySchema, WorkspaceLibrarySchema, WorkspaceSchema,
+} from "./workspace"
 
 export const SurfaceClientSchema = z.enum(["web", "cli", "mcp"])
 export type SurfaceClient = z.infer<typeof SurfaceClientSchema>
@@ -221,14 +224,52 @@ export const operations = {
     z.object({ roomId: z.string().min(1) }),
     z.object({ paths: z.array(z.string()) }),
   ),
+  "workspace.list": query("List local workspaces and connected channels", z.object({}), WorkspaceLibrarySchema),
+  "workspace.open": write(
+    "Connect a saved folder or an individual file to a channel",
+    z.object({
+      path: z.string().min(1),
+      kind: WorkspaceEntrySchema.shape.kind.optional(),
+      roomId: z.string().min(1).optional(),
+    }),
+    WorkspaceSchema,
+  ),
+  "workspace.change": write("Update a workspace or channel subscription", WorkspaceChangeSchema, z.null()),
+  "workspace.browse": query(
+    "List one directory in a workspace or the local picker",
+    z.object({
+      path: z.string().min(1),
+      roomId: z.string().min(1).optional(),
+      offset: z.number().int().nonnegative().optional(),
+      hidden: z.boolean().optional(),
+      picker: WorkspaceEntrySchema.shape.kind.optional(),
+    }),
+    WorkspaceDirectorySchema,
+  ),
+  "workspace.mkdir": write(
+    "Create a folder in a connected workspace",
+    z.object({ roomId: z.string().min(1), path: z.string().min(1) }),
+    z.null(),
+  ),
+  "workspace.move": write(
+    "Rename or move a file within a connected workspace",
+    z.object({ roomId: z.string().min(1), path: z.string().min(1), to: z.string().min(1) }),
+    z.null(),
+  ),
+  "workspace.remove": write(
+    "Remove one file or empty directory from a connected workspace",
+    z.object({ roomId: z.string().min(1), path: z.string().min(1) }),
+    z.null(),
+  ),
   "file.read": query(
-    "Read a watched file",
-    z.object({ path: z.string().min(1) }),
+    "Read a file in this channel",
+    z.object({ roomId: z.string().min(1), path: z.string().min(1) }),
     FileReadReplySchema,
   ),
   "file.write": write(
-    "Write a watched file",
+    "Write a file in this channel",
     z.object({
+      roomId: z.string().min(1),
       path: z.string().min(1),
       text: z.string(),
       expected: z.string().nullable().optional(),

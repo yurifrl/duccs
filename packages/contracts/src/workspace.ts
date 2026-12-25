@@ -139,3 +139,115 @@ export const FileWriteReplySchema = z.object({
   bytes: z.number().int().nonnegative().max(MAX_EDIT_FILE_BYTES),
 })
 export type FileWriteReply = z.infer<typeof FileWriteReplySchema>
+
+/** A channel can attach directories and individual files. Only explicit watches reach the watcher. */
+export type WorkspaceKind = WorkspaceEntry["kind"]
+const WorkspaceWatchSchema = WorkspaceEntrySchema.pick({ path: true, kind: true }).extend({
+  /** A disabled child overrides a watched parent. */
+  enabled: z.boolean(),
+  /** Track this file for permitted ducks without posting a card in chat. */
+  quiet: z.boolean().optional(),
+})
+export type WorkspaceWatch = z.infer<typeof WorkspaceWatchSchema>
+
+export const WorkspaceGrantSchema = z.object({
+  duckId: z.string().min(1),
+  access: z.enum(["none", "read", "write"]),
+  context: z.boolean(),
+  wake: z.boolean(),
+})
+export type WorkspaceGrant = z.infer<typeof WorkspaceGrantSchema>
+
+export const WorkspaceChannelSchema = z.object({
+  roomId: z.string().min(1),
+  /** Literal relative paths, with "." standing for the attached item itself. */
+  watches: z.array(WorkspaceWatchSchema),
+  grants: z.array(WorkspaceGrantSchema),
+})
+export type WorkspaceChannel = z.infer<typeof WorkspaceChannelSchema>
+
+export const WorkspaceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(120),
+  root: z.string().min(1),
+  kind: WorkspaceEntrySchema.shape.kind,
+  channels: z.array(WorkspaceChannelSchema),
+})
+export type Workspace = z.infer<typeof WorkspaceSchema>
+export const WorkspaceLibrarySchema = z.object({ folders: z.array(WorkspaceSchema) })
+export const WORKSPACE_LIBRARY = "local"
+
+export type ChannelWorkspace = Omit<Workspace, "channels"> & WorkspaceChannel
+
+/** One view for the explorer, the watcher and duck tools. Files here have absolute paths. */
+export function workspacesIn(folders: readonly Workspace[], roomId: string): ChannelWorkspace[] {
+  return folders.flatMap(({ channels, ...folder }) => {
+    const channel = channels.find((item) => item.roomId === roomId)
+    if (!channel) return []
+    const watches = channel.watches.map((watch) => ({
+      ...watch, path: watch.path === "." ? folder.root : folder.root + "/" + watch.path,
+    }))
+    return [{ ...folder, ...channel, watches }]
+  })
+}
+
+/** Workspace paths use the same slash-separated form on the wire and in the browser. */
+export function containsPath(root: string, path: string): boolean {
+  return path === root || path.startsWith(root === "/" ? root : root + "/")
+}
+
+export function workspaceForPath(folders: readonly ChannelWorkspace[], path: string) {
+  return folders.find(({ root, kind }) => kind === "file" ? path === root : containsPath(root, path))
+}
+
+/** The closest explicit choice wins. A folder covers its visible descendants and future saves. */
+export function watchForPath(watches: readonly WorkspaceWatch[], path: string): WorkspaceWatch | undefined {
+  let closest: WorkspaceWatch | undefined
+  for (const mark of watches) {
+    if (path === mark.path) return mark
+    if (mark.kind !== "dir" || !containsPath(mark.path, path)) continue
+    if (closest && closest.path.length >= mark.path.length) continue
+    // Hidden files or folders must be marked explicitly, as with the original watcher.
+    if (!path.slice(mark.path.length).includes("/.")) closest = mark
+  }
+  return closest
+}
+
+export function watchedIn(folder: ChannelWorkspace, path: string): boolean {
+  return watchForPath(folder.watches, path)?.enabled === true
+}
+
+export const WorkspaceDirectorySchema = z.object({
+  path: z.string(),
+  parent: z.string().optional(),
+  entries: z.array(WorkspaceEntrySchema),
+  total: z.number().int().nonnegative(),
+})
+export type WorkspaceDirectory = z.infer<typeof WorkspaceDirectorySchema>
+
+const folder = WorkspaceSchema.pick({ id: true })
+const channel = folder.extend({ roomId: WorkspaceChannelSchema.shape.roomId })
+export const WorkspaceChangeSchema = z.discriminatedUnion("kind", [
+  folder.extend({ kind: z.literal("rename"), name: WorkspaceSchema.shape.name }),
+  folder.extend({ kind: z.literal("forget") }),
+  channel.extend({ kind: z.literal("link"), attached: z.boolean() }),
+  channel.extend({ kind: z.literal("grant"), grant: WorkspaceGrantSchema }),
+  channel.extend({
+    kind: z.literal("watch"),
+    ...WorkspaceWatchSchema.pick({ path: true, enabled: true, quiet: true }).shape,
+  }),
+])
+export type WorkspaceChange = z.infer<typeof WorkspaceChangeSchema>
+
+/** A workspace grant is resolved afresh per channel and duck for every tool call. */
+export function workspaceGrant(folder: ChannelWorkspace, duckId: string): WorkspaceGrant {
+  return folder.grants.find((grant) => grant.duckId === duckId)
+    ?? { duckId, access: "none", context: false, wake: false }
+}
+
+/** A live subscription takes precedence over any older watch pattern for its workspace. */
+export function markedGrant(folders: readonly ChannelWorkspace[], path: string, duckId: string) {
+  const folder = workspaceForPath(folders, path)
+  if (!folder) return undefined
+  return watchedIn(folder, path) ? workspaceGrant(folder, duckId) : null
+}

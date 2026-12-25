@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import type { ChannelWorkspace } from "./workspace"
 import { MAX_FANOUT_PER_SAVE } from "./limits"
 import type { Message, MessagePart } from "./message"
 import { type SurfaceAction, type SurfaceComment, SurfaceRendererSchema } from "./surface"
@@ -114,6 +115,11 @@ export type WatchEntryFile = z.infer<typeof WatchEntryFileSchema>
 
 /** One entry of a room's watch list, as the files tab draws it (§4, §6). */
 export const WatchEntrySchema = z.object({
+  /** Present for an explicit watch in a connected workspace. */
+  workspaceId: z.string().optional(),
+  missing: z.boolean().optional(),
+  /** Older entries that overlap a connected folder are retained but inactive. */
+  paused: z.boolean().optional(),
   path: z.string().min(1),
   kind: WatchEntryKindSchema,
   /**
@@ -181,6 +187,10 @@ export type WakeRequest = z.infer<typeof WakeRequestSchema>
 export interface RoomWatch {
   roomId: string
   watch: WatchList
+  /** Linked workspace subscriptions are derived from the library, never copied into paths. */
+  workspaces?: ChannelWorkspace[]
+  /** Inactive legacy entries are preserved when a tool updates the rest of the list. */
+  paused?: string[]
 }
 
 /** Page metadata belongs to the chat, independently of content versions. */

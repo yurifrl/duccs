@@ -86,6 +86,9 @@ export const SCHEMA_FORM_MAX_DEPTH = 3
 /** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
 export const MAX_EDIT_FILE_BYTES = 1_048_576
 
+/** Maximum number of concurrent file reads within one room’s baseline or catch-up. */
+export const MAX_WATCH_READS = 8
+
 /** A diff is computed in a pool of this many Workers (§11). */
 export const DIFF_WORKERS = 2
 

@@ -6,6 +6,7 @@ import { MessageSchema } from "./message"
 import { RoomSchema, TabSchema, UnreadSchema, WatchListSchema } from "./room"
 import { SettingsSchema } from "./settings"
 import { SurfaceSchema } from "./surface"
+import { WorkspaceChannelSchema, WorkspaceLibrarySchema, WorkspaceSchema } from "./workspace"
 
 /**
  * Every document kind the engine commits and the wire ships (§12): a room log
@@ -20,6 +21,7 @@ export const DOCUMENT_KINDS = [
   "room-log-segment",
   "room-log-index",
   "room-watch",
+  "workspaces",
   "surface",
   "duck-spec",
   "duck-memory",
@@ -83,6 +85,30 @@ export const RoomWatchBodySchema = z.object({
 })
 export type RoomWatchBody = z.infer<typeof RoomWatchBodySchema>
 
+// Earlier workspace documents stored individual filenames and one notification choice per chat.
+// Normalize on read in both the core and client. The next ordinary edit writes the current format.
+const PreviousFolder = WorkspaceSchema.omit({ kind: true, channels: true }).extend({
+  channels: z.array(WorkspaceChannelSchema.omit({ watches: true }).extend({
+    files: z.array(z.string().min(1)),
+    notify: z.boolean(),
+  })),
+})
+const StoredWorkspaces = z.union([
+  WorkspaceLibrarySchema,
+  z.object({ folders: z.array(PreviousFolder) }).transform(({ folders }) => ({
+    folders: folders.map(({ channels, ...folder }) => ({
+      ...folder,
+      kind: "dir" as const,
+      channels: channels.map(({ files, notify, ...connection }) => ({
+        ...connection,
+        watches: files.map((path) => ({
+          path, kind: "file" as const, enabled: true, ...(!notify && { quiet: true }),
+        })),
+      })),
+    })),
+  })),
+])
+
 /**
  * The body of every document kind (§12). A writer validates what it commits
  * with it and a reader shapes what a patch delivered, so no kind travels with a
@@ -95,6 +121,7 @@ export const DOCUMENT_BODY_SCHEMAS = {
   "room-log-segment": RoomLogSegmentBodySchema,
   "room-log-index": RoomLogIndexBodySchema,
   "room-watch": RoomWatchBodySchema,
+  workspaces: StoredWorkspaces,
   surface: SurfaceSchema,
   "duck-spec": DuckSpecSchema,
   "duck-memory": DuckMemorySchema,
