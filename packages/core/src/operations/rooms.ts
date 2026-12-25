@@ -5,10 +5,11 @@ import type { Core } from "../core"
 type Ports = Pick<
   Core,
   "commands" | "rooms" | "registry" | "roomLog" | "engine" | "hooks" | "wake"
-> & { openChannelTabs: (roomId: string) => Promise<void> }
+> & { revoke: (roomId: string, duckId: string) => Promise<void>; openChannelTabs: (roomId: string) => Promise<void> }
 
 export function registerRooms({
   commands,
+  revoke,
   rooms,
   registry,
   roomLog,
@@ -61,6 +62,7 @@ export function registerRooms({
   })
 
   commands.on("room.roster.remove", async (payload) => {
+    await revoke(payload.roomId, payload.duckId)
     return rooms.removeDuck(payload.roomId, payload.duckId)
   })
 

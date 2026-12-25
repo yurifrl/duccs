@@ -1,17 +1,25 @@
 import { updatedPage } from "@duck/contracts"
-import { type WatchRules, watchRules } from "@duck/contracts/watch-paths"
+import { fileAccess } from "@duck/contracts/watch-paths"
 import { readWatchedFile, writeWatchedFile } from "../files"
 import { CommandRefusedError } from "../client/commands"
 import type { Core } from "../core"
+import type { WorkspaceStore } from "../workspaces"
 
-type Ports = Pick<Core, "commands" | "paths" | "watch" | "documents" | "hooks">
+type Ports = Pick<Core, "commands" | "paths" | "watch" | "documents" | "hooks"> & { workspaces: WorkspaceStore }
 
-export function registerWorkspace({ commands, paths, watch, documents, hooks }: Ports): void {
-  /** Every room's watch list as one rule set: what the editor may open and write (§7, §10). */
-  async function watchedRules(): Promise<WatchRules> {
-    const lists = await watch.lists()
-    return watchRules(lists.flatMap((list) => list.watch.paths))
+export function registerWorkspace({ commands, paths, watch, documents, hooks, workspaces }: Ports): void {
+  async function access(roomId: string) {
+    const scope = await watch.scope(roomId)
+    return fileAccess(scope.watch.paths, scope.workspaces ?? [])
   }
+
+  commands.on("workspace.list", async () => ({ folders: await workspaces.list() }))
+  commands.on("workspace.open", workspaces.open)
+  commands.on("workspace.change", workspaces.change)
+  commands.on("workspace.browse", workspaces.browse)
+  commands.on("workspace.mkdir", workspaces.createFolder)
+  commands.on("workspace.move", workspaces.move)
+  commands.on("workspace.remove", workspaces.remove)
 
   commands.on("files.complete", async (payload) => {
     const answered = await hooks.emit("files.complete", { prefix: payload.prefix })
@@ -42,14 +50,14 @@ export function registerWorkspace({ commands, paths, watch, documents, hooks }: 
   })
 
   commands.on("file.read", async (payload) => {
-    return readWatchedFile(payload.path, await watchedRules(), paths.dataDir)
+    return readWatchedFile(payload.path, await access(payload.roomId), paths.dataDir)
   })
 
   commands.on("file.write", async (payload) => {
     return writeWatchedFile(
       payload.path,
       payload.text,
-      await watchedRules(),
+      await access(payload.roomId),
       paths.dataDir,
       payload.expected,
     )

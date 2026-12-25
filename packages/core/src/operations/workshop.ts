@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import { type Settings } from "@duck/contracts"
 import { type DuckCatalog, resolveDuck } from "../ducks/resolve"
 import type { Core } from "../core"
+import { CommandRefusedError } from "../client/commands"
+import { watchPermissions } from "../rooms/watch"
 
 type Ports = Pick<
   Core,
@@ -57,13 +59,12 @@ export function registerWorkshop({
   commands.on("replay.run", async (payload) => {
     const spec = payload.spec ?? (await registry.get(payload.duckId))
     if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
-    const allRooms = await rooms.list()
-    const room = allRooms.find((r) => r.duckIds.includes(payload.duckId))
-    if (room === undefined) throw new Error(`no room found for duck "${payload.duckId}"`)
-    const changes = await watch.changes(room.id)
-    const change = changes.find((c) => c.id === payload.changeId)
-    if (change === undefined)
-      throw new Error(`change "${payload.changeId}" not found in room "${room.id}"`)
+    const change = await watch.change(payload.changeId)
+    if (!change) throw new CommandRefusedError("This recorded change is no longer available.")
+    const [room, scope] = await Promise.all([rooms.get(change.roomId), watch.scope(change.roomId)])
+    if (!room?.duckIds.includes(payload.duckId) || !watchPermissions(scope, payload.duckId)(change.path)?.context) {
+      throw new CommandRefusedError("This duck cannot replay that file with its current permissions.")
+    }
     const conversationId = `scratch-replay-${randomUUID()}`
     const instruction = change.diff
       ? `File: ${change.path}\n\n${change.diff}`
