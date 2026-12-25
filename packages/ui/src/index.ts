@@ -104,7 +104,10 @@ export {
   type UnsavedDuckChangesDialogProps,
 } from "./shell/UnsavedDuckChangesDialog"
 export { namesAPath, shortPath, tailOfPath } from "./shell/short-path"
-export { FilesTree, type FilesTreeProps } from "./shell/FilesTree"
+export { BrowseFiles, FileDialog } from "./shell/BrowseFiles"
+export { FileGlyph } from "./shell/FileGlyph"
+export type { TreeRow } from "./shell/watch-tree"
+export { FileRows, FilesTree, type FilesTreeProps } from "./shell/FilesTree"
 export { THREAD_PANEL_WIDTH, ThreadPanel, type ThreadReply } from "./shell/ThreadPanel"
 export { clock } from "./shell/clock"
 export { PageHero } from "./shell/PageHero"
