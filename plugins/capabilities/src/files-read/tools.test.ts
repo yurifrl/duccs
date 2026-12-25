@@ -148,6 +148,22 @@ describe("list_files", () => {
 })
 
 describe("search_files", () => {
+  test("a loose file grant is a literal filename, even when it contains glob characters", async () => {
+    const root = await project({ "[ab].c": "needle yes\n", "a.c": "needle no\n" })
+    const path = join(root, "[ab].c")
+    const ctx = overProject(root, [])
+    ctx.services.workspaces = {
+      forDuck: async (roomId, duckId) => [{
+        root: path, name: "[ab].c", id: "file", roomId, kind: "file", watches: [],
+        grants: [{ duckId, access: "read", context: false, wake: false }],
+      }],
+    }
+    const found = await searchFiles.execute({ pattern: "needle" }, ctx)
+    expect(found.output).toBe(path + ":1: needle yes")
+    const sibling = await readFile.execute({ path: join(root, "a.c") }, ctx)
+    expect(sibling.output).not.toContain("needle no")
+  })
+
   test("finds a match with its full path and line", async () => {
     const root = await project({ "src/a.ts": "const a = 1\nconst b = 2\n" })
     const file = join(root, "src/a.ts")

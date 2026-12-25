@@ -7,7 +7,7 @@ import {
   type Tool,
   type ToolContext,
 } from "@duck/contracts"
-import { scanFiles, watchedPath, watchRules } from "@duck/contracts/watch-paths"
+import { fileAccess, scanFiles, watchedPath, watchRules } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 
 import { bounded } from "../output"
@@ -18,10 +18,21 @@ function codeOf(error: unknown): string | undefined {
   return String(error.code)
 }
 
-/** The room's watch list, as the core holds it: a table read, so it is awaited (§4, §12). */
-async function watched(ctx: ToolContext): Promise<string[]> {
-  const lists = await ctx.services.watch.lists()
-  return lists.find((entry) => entry.roomId === ctx.roomId)?.watch.paths ?? []
+/** The tool reads its room and its live grants once, even when searching many files. */
+async function watched(ctx: ToolContext) {
+  const [lists, folders] = await Promise.all([
+    ctx.services.watch.lists(),
+    ctx.services.workspaces?.forDuck(ctx.roomId, ctx.duckId),
+  ])
+  const paths = lists.find((entry) => entry.roomId === ctx.roomId)?.watch.paths ?? []
+  return {
+    paths: [...paths, ...(folders ?? []).map(({ root }) => root)],
+    access: fileAccess(paths, folders ?? []),
+    // A grant covers the attached item. Keep its name literal, even if it contains glob syntax.
+    searchRules: () => watchRules(paths, (folders ?? []).map((folder) => ({
+      ...folder, watches: [{ path: folder.root, kind: folder.kind, enabled: true }],
+    }))),
+  }
 }
 
 /**
@@ -34,7 +45,7 @@ async function watchable(
   path: string,
 ): Promise<{ absolute: string } | { error: string }> {
   const opened = await watchedPath(
-    watchRules(await watched(ctx)),
+    (await watched(ctx)).access,
     ctx.services.paths.dataDir,
     path,
   )
@@ -50,7 +61,7 @@ export const readFileParameters = z.object({
 export const readFile: Tool = {
   name: "read_file",
   description:
-    "Read one file this room watches, read-only. Give its full path on this computer and get " +
+    "Read a shared workspace file or a file this room watches. Give its full path on this computer and get " +
     "its text back; a file inside a watched folder may be read too.",
   parameters: readFileParameters,
   afterCrash: "rerun",
@@ -82,11 +93,11 @@ export const listFilesParameters = z.object({})
 /** The room's watch entries, one per line: what a person asked this room to watch (§4). */
 export const listFiles: Tool = {
   name: "list_files",
-  description: "List the files and folders this room watches, one full path per line.",
+  description: "List the shared workspace roots and watched entries, one full path per line.",
   parameters: listFilesParameters,
   afterCrash: "rerun",
   async execute(_args, ctx) {
-    const paths = await watched(ctx)
+    const { paths } = await watched(ctx)
     if (paths.length === 0) return { output: "This room watches no files." }
     const kept = paths.slice(0, MAX_TOOL_LIST_ENTRIES)
     if (paths.length > kept.length) {
@@ -105,9 +116,9 @@ export const searchFilesParameters = z.object({
 export const searchFiles: Tool = {
   name: "search_files",
   description:
-    "Search the room's watched files with a JavaScript regular expression, one match per line " +
+    "Search shared workspaces and watched files with a JavaScript regular expression, one match per line " +
     "as `path:line: text`, with the full path. A watched folder is searched through its files. " +
-    "Read-only, and bounded to what the room watches.",
+    "Read-only and limited to this duck’s grants.",
   parameters: searchFilesParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
@@ -120,13 +131,13 @@ export const searchFiles: Tool = {
       return { output: `\`${pattern}\` is not a valid regular expression: ${reason}.` }
     }
 
-    const watchedPaths = await watched(ctx)
+    const { paths: watchedPaths, access, searchRules } = await watched(ctx)
     if (watchedPaths.length === 0) {
       return { output: "This room watches no files, so there is nothing to search." }
     }
 
     const files = await scanFiles(
-      watchRules(watchedPaths),
+      searchRules(),
       ctx.services.paths.dataDir,
       MAX_SEARCH_SCAN_FILES,
     )
@@ -135,6 +146,7 @@ export const searchFiles: Tool = {
     for (const path of files) {
       // A watched path may name a file a save will create, or one this build cannot read:
       // it is skipped rather than failing the whole search.
+      if ("refusal" in await watchedPath(access, ctx.services.paths.dataDir, path)) continue
       let text: string
       try {
         text = await readText(path, "utf8")
