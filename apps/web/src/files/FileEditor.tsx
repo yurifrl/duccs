@@ -1,17 +1,25 @@
-import { PanelToggle, tailOfPath } from "@duck/ui"
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { workspaceForPath } from "@duck/contracts"
+import { FileGlyph, PanelToggle, tailOfPath } from "@duck/ui"
+import { Explorer, WatchButton, type ExplorerProps } from "./FileExplorer"
+import type { FileAction } from "./explorer"
+import { FileActionDialog } from "./FileActionDialog"
+import { useLayoutEffect, useRef, useState } from "react"
 import { EditorView } from "@codemirror/view"
 import { openSearchPanel } from "@codemirror/search"
-import { changed, type BufferState, type Files } from "./use-files"
+import { changed, type BufferState } from "./use-files"
 import { codeState, languageOf } from "./code"
 
-function Code({ file, files, ask }: { file: BufferState; files: Files; ask: (selection: string) => void }) {
+type FileEditorProps = ExplorerProps & { ask: (selection: string) => void }
+
+function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask" | "spaces"> & { file: BufferState }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const latest = useRef(files)
   latest.current = files
   const [location, setLocation] = useState("")
   const [compare, setCompare] = useState(false)
+  const watch = spaces.watching(file.path)
+  const status = watch?.quiet ? "Watching quietly" : watch ? "Watching" : "On disk"
   useLayoutEffect(() => {
     const parent = host.current!
     const dark = getComputedStyle(parent).colorScheme !== "light"
@@ -62,6 +70,7 @@ function Code({ file, files, ask }: { file: BufferState; files: Files; ask: (sel
         <span title={file.path}>
           <bdi>{tailOfPath(file.path)}</bdi>
         </span>
+        {workspaceForPath(spaces.linked, file.path) && <WatchButton spaces={spaces} path={file.path} />}
         <button onClick={() => view.current && openSearchPanel(view.current)}>Find</button>
         <button
           onClick={() => {
@@ -88,14 +97,19 @@ function Code({ file, files, ask }: { file: BufferState; files: Files; ask: (sel
           <button onClick={() => setCompare(!compare)}>{compare ? "Hide disk version" : "Compare"}</button>
           <button
             onClick={() => {
-              if (confirm("Replace your draft with the version on disk?"))
+              if (confirm("Replace your draft with the version on disk?")) {
                 files.patch(file.path, (f) => ({ path: f.path, base: f.incoming!, truncated: false }))
+                view.current?.focus()
+              }
             }}
           >
             Reload disk
           </button>
           <button
-            onClick={() => files.patch(file.path, (f) => ({ ...f, base: f.incoming!, incoming: undefined }))}
+            onClick={() => {
+              files.patch(file.path, (f) => ({ ...f, base: f.incoming!, incoming: undefined }))
+              view.current?.focus()
+            }}
           >
             Keep draft
           </button>
@@ -105,28 +119,22 @@ function Code({ file, files, ask }: { file: BufferState; files: Files; ask: (sel
       <div className="code-host" ref={host} />
       <div className="file-status">
         <span>{languageOf(file.path)?.name ?? "Plain text"}</span>
-        <span>{changed(file) ? "Unsaved" : "Watching for changes"}</span>
+        <span>{changed(file) ? "Unsaved" : file.error ? "Unavailable" : status}</span>
         <span>{location}</span>
       </div>
     </>
   )
 }
 
-export default function FileEditor({
-  files,
-  tree,
-  folders,
-  ask,
-}: {
-  files: Files
-  tree: ReactNode
-  folders: string[]
-  ask: (selection: string) => void
-}) {
+export default function FileEditor(props: FileEditorProps) {
+  const { files, spaces, ask, refresh } = props
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
-  const [creating, setCreating] = useState(false)
+  const [action, setAction] = useState<FileAction>()
   const file = files.current
+  const parent = file && workspaceForPath(spaces.linked, file.path)?.kind === "dir"
+    ? file.path.slice(0, file.path.lastIndexOf("/"))
+    : spaces.linked.find((item) => item.kind === "dir")?.root
   useLayoutEffect(() => setDrawer(false), [file?.path])
   return (
     <div
@@ -138,7 +146,6 @@ export default function FileEditor({
         }
         if (e.key === "Escape") {
           setDrawer(false)
-          setCreating(false)
         }
       }}
     >
@@ -153,14 +160,21 @@ export default function FileEditor({
               }}
             />
           )}
-          <span>{file ? "Files" : "Project files"}</span>
-          <button
+          <span>Files</span>
+          <button className="file-open" aria-label="Add workspace" title="Add workspace"
+            onClick={() => spaces.browse("dir")}>
+            <FileGlyph kind="path" />{!file && "Add workspace"}
+          </button>
+          <button className="file-open" aria-label="Add file" title="Add file"
+            onClick={() => spaces.browse("file")}>
+            <FileGlyph kind="content" />{!file && "Add file"}
+          </button>
+          {parent && <button
             type="button"
             title="New file"
             aria-label="New file"
             className="file-new"
-            aria-expanded={creating}
-            onClick={() => setCreating(!creating)}
+            onClick={() => setAction({ kind: "file", path: parent })}
           >
             <svg
               width="16"
@@ -175,7 +189,7 @@ export default function FileEditor({
               <path d="M8 2.5v11M2.5 8h11" />
             </svg>
             {!file && "New file"}
-          </button>
+          </button>}
         </nav>
         {files.tabs.map((f) => (
           <div key={f.path} className={file === f ? "active" : ""}>
@@ -192,29 +206,11 @@ export default function FileEditor({
           </div>
         ))}
       </div>
-      {creating && (
-        <form
-          className="create-file"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const path = String(new FormData(e.currentTarget).get("path")).trim()
-            if (path) void files.open(path, true)
-            setCreating(false)
-          }}
-        >
-          <input
-            name="path"
-            autoFocus
-            required
-            aria-label="New file path"
-            defaultValue={folders[0] ? folders[0] + "/" : ""}
-            placeholder="Full path inside a watched folder"
-          />
-          <button className="primary">Create</button>
-          <button type="button" onClick={() => setCreating(false)}>
-            Cancel
-          </button>
-        </form>
+      {action && (
+        <FileActionDialog action={action} files={files} spaces={spaces} close={(changed) => {
+          setAction(undefined)
+          if (changed) refresh()
+        }} />
       )}
       {files.error && (
         <div role="alert">
@@ -225,14 +221,15 @@ export default function FileEditor({
         <aside
           className={(drawer || !file ? "shown " : "") + (collapsed && file ? "collapsed" : "")}
           onClick={(e) => {
-            if ((e.target as Element).closest("[role=treeitem]:not([aria-expanded])")) setDrawer(false)
+            const el = e.target as Element
+            if (!el.closest("button") && el.closest("[role=treeitem]:not([aria-expanded])")) setDrawer(false)
           }}
         >
-          {tree}
+          <Explorer {...props} act={setAction} />
         </aside>
         {file && (
           <section className="file-buffer">
-            <Code key={file.path} file={file} files={files} ask={ask} />
+            <Code key={file.path} file={file} files={files} ask={ask} spaces={spaces} />
           </section>
         )}
       </div>
