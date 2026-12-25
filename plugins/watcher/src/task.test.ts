@@ -328,3 +328,77 @@ describe("the watcher task", () => {
     stop()
   })
 })
+
+test("an enabled folder catches future files, skips excluded children and stops cleanly", async () => {
+  const root = tempDir()
+  const folder = join(root, "src[1]")
+  const child = join(folder, "lib")
+  const skip = join(child, "generated.cpp")
+  const live = join(child, "later.cpp")
+  mkdirSync(child, { recursive: true })
+  writeFileSync(skip, "skip")
+  writeFileSync(join(root, "sibling.cpp"), "outside")
+  const port = createFakePort()
+  let enabled = true
+  port.lists = async () => [{
+    roomId: "room", watch: { roomId: "room", paths: [] },
+    workspaces: [{
+      id: "source", name: "source", root, kind: "dir", roomId: "room", grants: [],
+      watches: enabled ? [
+        { path: folder, kind: "dir", enabled: true },
+        { path: skip, kind: "file", enabled: false },
+      ] : [],
+    }],
+  }]
+  const stop = start(port)
+  try {
+    await port.waitFor(() => port.states.has("room"), "initial directory scan")
+    expect(port.states.get("room")?.files).toEqual([])
+    writeFileSync(skip, "still ignored")
+    writeFileSync(live, "new")
+    await port.waitFor(() => cards(port).length >= 1, "a new nested file")
+    expect(cards(port).map((card) => card.change.path)).toEqual([live])
+    expect(cards(port)[0]?.workspaceRoot).toBe(root)
+    enabled = false
+    port.watchRoom("room", [])
+    await port.waitFor(() => port.states.get("room")?.files.length === 0, "unwatched folder")
+    expect(port.states.get("room")?.files).toEqual([])
+  } finally {
+    stop()
+  }
+})
+
+test("a workspace only records explicitly marked files, including literal pattern characters", async () => {
+  const dir = tempDir()
+  const marked = join(dir, "row[1].cpp")
+  const neighbor = join(dir, "row1.cpp")
+  writeFileSync(marked, "a")
+  writeFileSync(neighbor, "b")
+  const port = createFakePort()
+  const files: string[] = []
+  port.lists = async () => [{
+    roomId: "room", watch: { roomId: "room", paths: [] },
+    workspaces: [{
+      id: "source", name: "source", root: dir, kind: "dir", roomId: "room", grants: [],
+      watches: files.map((path) => ({ path, kind: "file", enabled: true })),
+    }],
+  }]
+  const stop = start(port)
+  try {
+    await port.waitFor(() => port.states.has("room"), "empty workspace")
+    expect(port.states.get("room")?.files).toEqual([])
+    files.push(marked)
+    port.watchRoom("room", [])
+    await port.waitFor(() => port.states.get("room")?.files.length === 1, "one baseline")
+    expect(port.states.get("room")?.files[0]?.path).toBe(marked)
+    writeFileSync(neighbor, "ignored")
+    writeFileSync(marked, "tracked")
+    await port.waitFor(() => cards(port).length === 1, "one change")
+    expect(cards(port).map((card) => card.change.path)).toEqual([marked])
+    files.length = 0
+    port.watchRoom("room", [])
+    await port.waitFor(() => port.states.get("room")?.files.length === 0, "no more subscriptions")
+  } finally {
+    stop()
+  }
+})

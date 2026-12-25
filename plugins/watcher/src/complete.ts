@@ -1,13 +1,10 @@
-import type { Dirent } from "node:fs"
-import { readdir } from "node:fs/promises"
-
 import {
   type CoreServices,
   type HookHandler,
   MAX_PATH_CHOICES,
   type PathChoice,
 } from "@duck/contracts"
-import { isFolder, isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
+import { directoryEntries, isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
 
 /** What this hook reads from the core: the data folder, which no completion offers (§12). */
 export type CompleteServices = Pick<CoreServices, "paths">
@@ -47,27 +44,17 @@ function askedOf(prefix: string): Asked | undefined {
 async function choicesFor(prefix: string, dataDir: string): Promise<PathChoice[]> {
   const asked = askedOf(prefix)
   if (asked === undefined) return []
-  let held: Dirent[]
+  if (isInternal(dataDir, asked.folder)) return []
   try {
-    held = await readdir(asked.folder, { withFileTypes: true })
+    const choices = await directoryEntries(asked.folder, dataDir, {
+      hidden: asked.start.startsWith("."),
+      prefix: asked.start,
+    })
+    return choices.slice(0, MAX_PATH_CHOICES).map((entry) => ({
+      path: (asked.folder === "/" ? "" : asked.folder) + "/" + entry.path,
+      kind: entry.kind === "dir" ? "folder" : "file",
+    }))
   } catch {
-    // A folder that is not there yet has nothing to offer, which is not an error to report.
     return []
   }
-  const start = asked.start.toLowerCase()
-  // A dot-named entry is offered only when the typed prefix spells the dot, as a watch entry is (§7).
-  const spelled = start.startsWith(".")
-  const choices: PathChoice[] = []
-  for (const entry of held) {
-    if (!entry.name.toLowerCase().startsWith(start)) continue
-    if (entry.name.startsWith(".") && !spelled) continue
-    const path = asked.folder === "/" ? `/${entry.name}` : `${asked.folder}/${entry.name}`
-    if (isInternal(dataDir, path)) continue
-    choices.push({ path, kind: isFolder(path) ? "folder" : "file" })
-  }
-  // Folders first: a slash drills into one, so it is the likeliest next thing typed.
-  choices.sort((a, b) =>
-    a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === "folder" ? -1 : 1,
-  )
-  return choices.slice(0, MAX_PATH_CHOICES)
 }
