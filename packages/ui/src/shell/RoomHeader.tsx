@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
+import { CommandPalette, type PaletteProps } from "./CommandPalette"
 
 /** A dock can finish attaching a panel one frame after its controls update. */
 export function restorePanelFocus(target: HTMLElement) {
@@ -93,28 +94,13 @@ export function RoomHeader({
   project = "Duccs",
   navigation,
   children,
-  searchItems = [],
-  onSearch,
-}: {
+  ...palette
+}: PaletteProps & {
   name: string
   project?: string
   navigation?: ReactNode
   children?: ReactNode
-  searchItems?: { name: string; kind: string; open: () => void }[]
-  onSearch?: (open: boolean) => void
 }) {
-  const search = useRef<HTMLDialogElement>(null)
-  const [term, setTerm] = useState("")
-  useEffect(() => {
-    function find(event: KeyboardEvent) {
-      if (event.key === "k" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault()
-        search.current?.showModal()
-      }
-    }
-    window.addEventListener("keydown", find)
-    return () => window.removeEventListener("keydown", find)
-  }, [])
   return (
     <header className="room-header">
       <div className="room-title">
@@ -132,48 +118,8 @@ export function RoomHeader({
           # {name}
         </span>
       </div>
-      <button
-        aria-label="Find files and pages"
-        className="quick-search"
-        onClick={() => search.current?.showModal()}
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
-          <circle cx="6.5" cy="6.5" r="4.8" />
-          <path d="m10 10 4 4" />
-        </svg>
-        <span>Find files and pages</span>
-        <kbd>⌘ K</kbd>
-      </button>
+      <CommandPalette {...palette} />
       <div className="room-tools">{children}</div>
-      <dialog
-        ref={search}
-        aria-label="Find files and pages"
-        onToggle={(event) => onSearch?.(event.currentTarget.open)}
-        onClose={() => setTerm("")}
-      >
-        <button className="search-close" onClick={() => search.current?.close()}>
-          Close
-        </button>
-        <input
-          autoFocus
-          placeholder="Find files and pages"
-          value={term}
-          onChange={(e) => setTerm(e.target.value)}
-        />
-        {searchItems
-          .filter((item) => item.name.toLowerCase().includes(term.toLowerCase()))
-          .map((item, index) => (
-            <button
-              key={index}
-              onClick={() => {
-                search.current?.close()
-                item.open()
-              }}
-            >
-              <small>{item.kind}</small> {item.name}
-            </button>
-          ))}
-      </dialog>
     </header>
   )
 }
