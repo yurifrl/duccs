@@ -12,6 +12,8 @@ export type BufferState = {
   truncated: boolean
   incoming?: FileReadReply
   error?: string
+  /** Routine reads must not erase a failed save before the user sees it. */
+  saveError?: string
   saving?: boolean
 }
 export const contents = (file: BufferState) => file.editor?.sliceDoc() ?? file.base
@@ -22,10 +24,13 @@ export function fromDisk(file: BufferState, read: FileReadReply): BufferState {
   const replaced = !!read.fileId && !!file.fileId && file.fileId !== read.fileId
   if (changed(file)) {
     if (read.truncated) {
-      return { ...file, incoming: undefined, error: "File grew beyond the edit limit. Keep a copy of your draft." }
+      return {
+        ...file, incoming: undefined, saveError: undefined,
+        error: "File grew beyond the edit limit. Keep a copy of your draft.",
+      }
     }
     if (replaced || (read.text !== file.base && read.text !== contents(file))) {
-      return { ...file, incoming: read, error: replaced ? "The file was replaced on disk." : undefined }
+      return { ...file, incoming: read, saveError: undefined, error: replaced ? "The file was replaced on disk." : undefined }
     }
   }
   if (!replaced && file.base === read.text && file.truncated === read.truncated) {
@@ -85,7 +90,15 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
     setRooms((all) => ({ ...all, [id]: change(all[id] ?? empty) }))
   }
   function patch(path: string, change: (f: BufferState) => BufferState) {
-    update((s) => ({ ...s, tabs: s.tabs.map((f) => (f.path === path ? change(f) : f)) }))
+    update((s) => ({
+      ...s,
+      tabs: s.tabs.map((f) => {
+        if (f.path !== path) return f
+        const next = change(f)
+        // Undo can return to the saved version before or after the failure arrives.
+        return next.saveError && !changed(next) ? { ...next, saveError: undefined } : next
+      }),
+    }))
   }
   function report(error?: string) {
     update((s) => ({ ...s, error }))
@@ -154,14 +167,11 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
     const { path, base } = current
     const text = contents(current)
     pending.current.add(path)
-    patch(path, (f) => ({ ...f, saving: true }))
+    patch(path, (f) => ({ ...f, saving: true, saveError: undefined }))
     try {
       const reply = await request("file.write", { roomId: id, path, text, expected: base })
-      if (!reply.ok) report(reply.error.message)
-      else {
-        patch(path, (f) => ({ ...f, base: text, error: undefined, incoming: undefined }))
-        report()
-      }
+      if (!reply.ok) patch(path, (f) => ({ ...f, saveError: reply.error.message }))
+      else patch(path, (f) => ({ ...f, base: text, error: undefined, incoming: undefined }))
     } finally {
       pending.current.delete(path)
       patch(path, (f) => ({ ...f, saving: false }))
@@ -169,6 +179,7 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
   }
   const path = current?.path
   const base = current?.base
+  const fileId = current?.fileId
   useEffect(() => {
     if (!path || !visible) return
     let active = true
@@ -180,7 +191,7 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
         const result = await request("file.read", { roomId: id, path: target })
         if (!active) return
         patch(target, (f) =>
-          f.base !== base || f.saving
+          f.base !== base || f.fileId !== fileId || f.saving
             ? f
             : result.ok
             ? fromDisk(f, result.payload)
@@ -199,7 +210,7 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
       clearInterval(timer)
       window.removeEventListener("focus", poll)
     }
-  }, [id, visible, path, base, request])
+  }, [id, visible, path, base, fileId, request])
   const dirty = Object.values(rooms).some((s) => s.tabs.some(changed))
   useEffect(() => {
     if (!dirty) return

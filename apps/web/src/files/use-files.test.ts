@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { EditorState } from "@codemirror/state"
-import { changed, contents, fromDisk, relocate, resolveConflict, type BufferState } from "./use-files"
+import { act, createElement } from "react"
+import { changed, contents, fromDisk, relocate, resolveConflict, useFiles, type BufferState, type Files } from "./use-files"
 
 const file: BufferState = { path: "/app/main.c", base: "original", truncated: false }
 const draft = { ...file, editor: EditorState.create({ doc: "my edits" }) }
@@ -15,6 +16,24 @@ test("external edits update a clean buffer but never replace the current draft",
   expect(changed(fromDisk(conflict, { ...read, text: "my edits" }))).toBe(false)
   expect(fromDisk(conflict, { ...read, text: file.base }).incoming).toBeUndefined()
   expect(fromDisk(draft, { ...read, truncated: true }).error).toContain("draft")
+})
+
+test("a save failure belongs to its draft until the disk comparison supersedes it", () => {
+  const failed = { ...draft, saveError: "Save refused" }
+  const read = { path: file.path, text: file.base, truncated: false }
+  expect(fromDisk(failed, read).saveError).toBe(failed.saveError)
+
+  const conflict = fromDisk(failed, { ...read, text: "another writer" })
+  expect(conflict.saveError).toBeUndefined()
+  expect(conflict.incoming?.text).toBe("another writer")
+  const kept = resolveConflict(conflict, "keep")
+  expect(kept.saveError).toBeUndefined()
+  expect(kept.base).toBe("another writer")
+  expect(contents(kept)).toBe("my edits")
+  const reloaded = resolveConflict(conflict, "reload")
+  expect(reloaded.saveError).toBeUndefined()
+  expect(contents(reloaded)).toBe("another writer")
+  expect(fromDisk(failed, { ...read, truncated: true }).saveError).toBeUndefined()
 })
 
 test("acknowledging a replacement updates identity, including when the disk bytes did not change", () => {
@@ -48,4 +67,83 @@ test("moving a folder keeps selection and unsaved edits, and does not touch a si
   expect(relocate(moved, "/code").tabs).toEqual(moved.tabs)
   expect(relocate({ selected: file.path, tabs: [file, other] }, "/app"))
     .toEqual({ selected: other.path, tabs: [other] })
+})
+
+async function withFiles(
+  request: (command: string) => Promise<unknown>,
+  check: (files: () => Files) => Promise<void>,
+) {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
+  await GlobalRegistrator.register()
+  const previous = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT")
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
+  const { createRoot } = await import("react-dom/client")
+  const root = createRoot(document.createElement("div"))
+  let files!: Files
+  function Host() {
+    files = useFiles(request as Parameters<typeof useFiles>[0], "room", true)
+    return null
+  }
+  try {
+    await act(async () => root.render(createElement(Host)))
+    await act(async () => { await files.open(file.path) })
+    await check(() => files)
+  } finally {
+    await act(async () => root.unmount())
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previous)
+    await GlobalRegistrator.unregister()
+  }
+}
+
+test("Undo retires a save refusal even when the refusal arrives after the undo", async () => {
+  const disk = { ok: true, payload: { path: file.path, text: file.base, truncated: false } }
+  const refused = { ok: false, error: { message: "Read only" } }
+  const late = Promise.withResolvers<typeof refused>()
+  let writes = 0
+  await withFiles(async (command) => {
+    if (command === "file.read") return disk
+    return ++writes === 1 ? refused : late.promise
+  }, async (files) => {
+    const edit = (editor?: EditorState) => act(async () => {
+      files().patch(file.path, (f) => ({ ...f, editor }))
+    })
+    await edit(draft.editor)
+    await act(async () => files().save())
+    expect(files().current?.saveError).toBe("Read only")
+    expect(files().error).toBeUndefined()
+    await edit()
+    expect(files().current?.saveError).toBeUndefined()
+
+    await edit(draft.editor)
+    let pending!: Promise<void>
+    await act(async () => { pending = files().save() })
+    await edit()
+    await act(async () => {
+      late.resolve(refused)
+      await pending
+    })
+    expect(files().current?.saveError).toBeUndefined()
+    expect(files().current?.saving).toBe(false)
+  })
+})
+
+test("a late poll cannot reverse an acknowledged replacement with identical text", async () => {
+  const version = (fileId: string) => ({ ok: true, payload: { path: file.path, text: file.base, truncated: false, fileId } })
+  const late = Promise.withResolvers<ReturnType<typeof version>>()
+  let reads = 0
+  await withFiles(async () => {
+    if (++reads === 1) return version("original")
+    if (reads === 2) return late.promise
+    return version("replacement")
+  }, async (files) => {
+    expect(reads).toBe(2)
+    await act(async () => {
+      files().patch(file.path, (f) => fromDisk({ ...f, editor: draft.editor }, version("replacement").payload))
+    })
+    await act(async () => files().patch(file.path, (f) => resolveConflict(f, "keep")))
+    await act(async () => { late.resolve(version("original")) })
+    expect(files().current?.fileId).toBe("replacement")
+    expect(files().current?.incoming).toBeUndefined()
+    expect(contents(files().current!)).toBe("my edits")
+  })
 })

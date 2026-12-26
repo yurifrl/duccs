@@ -161,6 +161,11 @@ export default function FileEditor(props: FileEditorProps) {
   }, [])
   const [action, setAction] = useState<FileAction>()
   const file = files.current
+  const notice = file?.saveError ?? files.error
+  function dismissNotice() {
+    if (file?.saveError) files.patch(file.path, (f) => ({ ...f, saveError: undefined }))
+    else files.report()
+  }
   const parent = file && workspaceForPath(spaces.linked, file.path)?.kind === "dir"
     ? file.path.slice(0, file.path.lastIndexOf("/"))
     : spaces.linked.find((item) => item.kind === "dir")?.root
@@ -240,9 +245,9 @@ export default function FileEditor(props: FileEditorProps) {
           if (changed) refresh()
         }} />
       )}
-      {files.error && (
+      {notice && (
         <div role="alert">
-          {files.error} <button onClick={() => files.report()}>Dismiss</button>
+          {notice} <button onClick={dismissNotice}>Dismiss</button>
         </div>
       )}
       <div className="files-body">
