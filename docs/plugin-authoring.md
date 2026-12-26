@@ -60,7 +60,7 @@ Every kind is a table keyed by id, except tools, which are keyed by the name the
 | kind | shape | use it when |
 | --- | --- | --- |
 | `tools` | `Tool` | the model needs a new verb (§5) |
-| `capabilities` | `Capability` | tools, prompt text and tab types that travel together (§3) |
+| `capabilities` | `Capability` | a grant with tools, instructions, settings and optional client views (§3) |
 | `drivers` | `DuckDriver` | a duck with `driver: "<id>"` runs without the engine (§3) |
 | `renderers` | `Renderer` | a canvas renderer's core half: structure, patch, validate (§6) |
 | `tabTypes` | `TabType` | a tab a client can open, optionally drawn by a renderer (§6). `channel: true` makes it a tab every channel has by itself, with no duck behind it; clients draw those before the ducks' tabs |
@@ -72,8 +72,26 @@ Every kind is a table keyed by id, except tools, which are keyed by the name the
 | `hooks` | `HookSubscription` | you observe or rewrite something the core does (§2) |
 | `tasks` | `TaskDefinition` | durable background work with a start/stop (§5) |
 
-A id already held by another plugin is a refusal, not a silent overwrite. Hook names are the
-exception: several plugins may register the same hook.
+The host refuses IDs already held by another plugin. Several plugins may register the same hook.
+
+## Capability settings
+
+Put the configuration schema on the capability. The host validates its defaults and the
+configuration saved for each duck. A new grant starts with a copy of the current defaults.
+Changing the defaults leaves existing grants alone.
+
+The built-in form follows the schema. To group related fields, declare `groups` with an
+`id`, a `title` and a list of top-level `fields` for each group. A field belongs to at most
+one group. List the operations granted by the capability in `actions`. For a custom form,
+set `settingsEditor` to a key in the browser module's `settings` export. See the
+[coding capability](../plugins/coding/src/index.ts) and its
+[selection editor](../plugins/coding/src/view.tsx).
+
+A settings component receives a `SettingsView`. Its `scope` distinguishes `"defaults"` from
+`"grant"`. Use `duckId` when describing an individual grant. Read the draft from `value`,
+show field errors from `errors` and pass the complete next value to `onChange`, preserving
+unrelated fields. The host owns the save. If the module is unavailable, the saved grant can
+still be revoked.
 
 ## Tools
 
@@ -83,7 +101,7 @@ export const echo: Tool = {
   description: "Repeat the text back.",
   parameters: z.object({ text: z.string() }),
   afterCrash: "rerun",
-  async execute(args, ctx) {
+  async execute(args) {
     const { text } = args as { text: string }
     return { output: text, part: { type: "text", text } }
   },
@@ -94,14 +112,28 @@ export const echo: Tool = {
   reason and never reaches `execute`.
 - `afterCrash` is the one rule the engine and the core both read: `"rerun"` may run again after the
   process died mid-call, `"interrupt"` is reported instead.
-- `output` is the short text the model reads next; `part` is what the room shows. Both land in one
-  commit, so a block and its output are never apart.
+- In an ordinary turn the model reads `output` and the room sees `part`. Both land in one commit.
 - Return `park` to hold the call across a restart: `{ park: { wait: "my_key", until?: epochMs } }`.
   The call holds no process; `services.engine.signal(wait, value)` answers it later, and
   `ctx.progress(part)` streams a part into the room while the turn still runs.
 
-`ctx` carries `roomId`, `duckId`, `conversationId`, `callId`, the `mounts` the duck earned (mount
-path to absolute folder) and `services`.
+`ctx` carries `roomId`, `duckId`, `conversationId`, `callId`, the duck's earned `mounts` and
+`services`. Use `ctx.capabilityId` and `ctx.config` together. They identify the grant that supplied
+the tool and its parsed configuration, even when more than one grant offers the same name.
+`ctx.turnId`, `ctx.signal` and `ctx.origin` come from the running turn. The host omits the origin
+for blind ducks and replays. Use `ctx.signal?.throwIfAborted()` before an expensive operation
+and again after any wait, especially before publishing a result.
+
+A tool with `protected: true` runs only in an authorized private turn. It may read the approved
+input or perform an explicit publication such as adding a review to the room. The host checks
+the live grant before and after execution. Check the scope of each operation inside your tool
+too. The model can choose arguments, but it cannot choose its sender, grant or turn.
+
+For a protected call, the model sees `output`. The host skips the ordinary tool hooks, progress
+parts and stored result parts. Keep the input and result out of logs, durable state, error
+details and follow-up wakes. The room can see a query name and outcome, the final answer and
+any explicit publication. A review is a published room message. Use a stable `actionKey` for the
+same logical action across retries, and check `expectedRevision` for changes to its lifecycle.
 
 ## What `CoreServices` gives you
 
@@ -113,6 +145,12 @@ path to absolute folder) and `services`.
 | `watch` | the watch tables behind the watcher (§4) |
 | `ducks` | the room's roster, and `call` to ask another duck (§3, §5) |
 | `turns` | admits a turn for a driver and reads back what it wrote (§3 step 5) |
+| `harness` | opens an ordinary driver turn with the granted tools |
+| `commands` | registers handlers for existing commands or defines typed operations |
+| `state` | durable key-value storage scoped to the plugin |
+| `access?` | binds a live workspace, resolves current grants and subscribes to permission changes |
+| `messageContext?` | reads the room log epoch and registers a private context provider |
+| `reviews?` | appends authorized, anchored review actions to the room log |
 | `surfaces` | the version store behind a canvas (§6) |
 | `pages` | URLs for your files and published pages, and `publish` (§6, §9) |
 | `unload` | unregisters this plugin, idempotently (§2) |
@@ -122,17 +160,18 @@ owns and exposes; if one is missing, that is a contract change, not a private ta
 
 ## Hooks
 
-A handler gets the payload plus the draft and returns the fields it changes (or nothing, to
-decline). Handlers may be async. Several plugins may register the same hook; they run in
-registration order and each sees the previous one's draft.
+A handler receives the payload and a draft. Return only the fields you change, or return
+`undefined` to leave the draft alone. Handlers may be async. They run in registration order
+and each sees the previous draft. Array fields accumulate.
 
 | hook | payload | draft you may return |
 | --- | --- | --- |
 | `files.changed` | `change`, `rooms` | `wake`, `line` |
 | `files.complete` | `prefix` | `choices` |
+| `files.pick` | `roomId` | `paths`, `error` |
 | `room.message.posted` | `message`, `room` | `wake` |
 | `duck.wake` | `spec`, `event`, `input` | `drop`, `input`, `wake` |
-| `duck.turn.settled` | `duck`, `outcome`, `tokens`, `costUsd` | `wake` |
+| `duck.turn.settled` | `duck`, optional `event`, `outcome`, `tokens`, `costUsd` | `wake` |
 | `prompt.build` | `spec`, `sections` | `sections` |
 | `tool.before` | `name`, `args`, `duck` | `args`, `wait` |
 | `tool.after` | `call`, `result` | `output`, `part` |
@@ -141,9 +180,105 @@ registration order and each sees the previous one's draft.
 | `surface.comment` | `comment`, `element` | `wake`, `line` |
 | `app.opened` | `cursor`, `awayMs` | `wake` |
 
-There is no deny path: `tool.before` rewrites the arguments or parks the call. `duck.wake` is the
-one hook that can stop a turn — `drop: true` means the wake never runs. `prompt.build` receives the
-sections so far and returns the section it adds.
+Return `{ drop: true }` from `duck.wake` to stop the selected turn. A replacement `input` changes
+the public instruction. For message turns the core adds only the file context the duck still
+holds when it runs. A blind duck gets the generic wake notice, including when a hook supplies
+replacement text. Mentioning a blind duck can wake it but never shares the post with it.
+
+`room.message.posted` observes a newly committed public message once. It can request additional
+recipients with `wake: [{ duckId, input }]`. The core skips ducks already selected for this post.
+The hook runs alongside the direct deliveries, so use `duck.wake` for changes to a selected
+duck's input. Follow-up wakes obey the room roster, chain depth and fan-out limits. They carry
+public text only. The optional event on `duck.turn.settled` identifies the originating wake.
+No hook receives the private ticket, captured buffer or private tool output.
+
+`tool.before` can rewrite arguments or park an ordinary call. Use the tool's own authorization
+checks for permissions. A `prompt.build` handler returns the sections it adds. Each handler has
+a deadline defined by `HOOK_DEADLINE_MS`. The system file dialog in `files.pick` has its own
+deadline so a person can choose a path.
+
+## Posting messages
+
+`message.post` takes `roomId` and `text`. Optional `refs` are an ordered array of
+`{ kind, id }` with kind `file`, `duck` or `surface`. To reply, include `threadRoot` from this
+room. Passing an existing reply ID resolves to its root. A missing parent fails with `stale`.
+
+A client that needs receipts supplies both `sendId` and `logEpoch`. Create the UUID once for
+the draft. A workspace view exposes the current epoch, also available in the room log index
+(`0` when absent). An ordinary public post from a workspace can use this pattern.
+
+```ts
+import type { WorkspaceView } from "@duck/contracts"
+
+function preparePost(view: WorkspaceView, text: string) {
+  const post = { roomId: view.room.id, text, sendId: crypto.randomUUID(), logEpoch: view.logEpoch }
+  return async () => {
+    const receipt = await view.send("message.post", post)
+    if (receipt?.logEpoch !== post.logEpoch) throw new Error("Delivery unconfirmed")
+    return receipt.messageId
+  }
+}
+```
+
+The returned function can retry an unchanged draft after a lost reply. The core records the
+receipt with the public message. A retry in the same room and epoch returns the same
+`{ messageId, logEpoch }` without appending, reserving or waking ducks again, even after a
+restart. Changing text, ordered refs, thread argument or `contextId` under that ID fails with
+`conflict`. Clearing a room advances its epoch. Keep the draft on `stale` and let the user
+review it before starting a new send. Older callers omit both fields and get `null` on success.
+
+A receipt confirms the append. Model work continues independently. Clear only the accepted
+draft, keeping edits made while awaiting the reply. Read the posted message's `deliveries`
+for each selected duck. A `pending` delivery settles as `replied`, `silent`, `blocked`, `busy`,
+`revoked`, `interrupted` or `failed`. A reply can include `replyId`. A restart marks unfinished
+deliveries interrupted. Each conversation queues up to `MAX_PENDING_MANUAL_TURNS` questions in
+order beyond the active turn. A full queue reports `busy` for that duck without losing the post.
+
+## Private operations and attachments
+
+Define a plugin operation with `services.commands.define(id, definition, handler)`. The definition
+supplies Zod input and output schemas, a description, an effect and the exposed surfaces.
+Use `expose: ["web"]` and `browserOnly: true` for an operation that requires a live app window.
+The host supplies `context.sender` only for an authenticated app-origin browser socket. A
+claimed surface, a pipe or a caller-supplied ID cannot grant that identity.
+
+The default execution policy orders calls on one connection. Use `execution: { key: "roomId" }`
+to order writes by a validated field, `"parallel"` for independent operations, and `"control"`
+for answers, cancellation and release that must still work when work slots are full. Stop
+on `context.signal` and release resources on `sender.signal`. The latter ends on disconnect or
+plugin unload. The browser calls `view.invoke(id, input, signal)` and checks the returned
+`ok` flag. The request and answer byte limits live in `@duck/contracts`.
+
+A handler can use `sender.send({ pluginId, type: "plugin.request", payload })` for a request
+to the owning window. Its workspace receives the event via `view.onPrivate(handler)` and
+answers through a typed operation. Match the request and original sender before accepting
+an answer. Reject duplicate or late answers once a request has settled. Use `plugin.cancel`
+to stop outstanding work. Private events are scoped to that plugin and socket, so no room
+subscription can replay them.
+
+For a selection, use `view.compose(context)` to attach an in-memory `ComposerContext` to the
+ordinary draft. Only the public question and references belong in its text and refs. The
+first send includes the opaque `contextId` and single-use `ticket`. A receipt lookup needs
+the original `contextId` but can omit the ticket. The digest excludes credentials.
+
+Include the label, optional detail, `claimBy` deadline and revocation `signal` with the capture.
+Supply `onRelease` for cleanup. An expired selection can still have a receipt for an earlier
+attempt. Let the user retry that send, replace the capture or explicitly send the public draft
+alone under a new ID. Keep captures out of local storage.
+
+The host accepts one `MessageContextProvider` through `services.messageContext.register`.
+The coding plugin supplies it in the bundled app. Its `reserve` checks the sending window,
+room, capture and eligible recipients before the append. `bind(messageId)` associates a
+successful reservation with the committed post. `turn(duckId)` gives an authorized recipient
+a `ProtectedTurn` whose `authorize` rechecks access and whose `instruction` reads the approved
+input on demand. Abort a revoked turn and make `release` idempotent. The preview supports
+public receipts only. Use a real local app socket to test private sharing.
+
+A driver opts into private turns by implementing `transient(turn)`. Return a fresh session
+with `run(input)` and asynchronous `close()`. Use the supplied system prompt, model,
+filtered tools, `turn.call` and `turn.signal`. Return only text intended for publication.
+Discard prompts, tool results and provider state on close, including cancellation. A driver
+without this isolated path cannot handle a protected turn.
 
 ## Views
 
@@ -155,13 +290,24 @@ bun build src/view.tsx --outdir dist --target browser --format esm \
   --external @duck/ui --external @duck/contracts
 ```
 
-Name the result in `plugin.json` as `view`, and register at least one `tabType`: a view that draws
-no tab is never offered, because nothing would import it. The watcher ships no view: its `files` tab
-is the channel's own, and the app draws it from `watch.get`, so its manifest names none.
+Name the built module in the manifest's `view` field. A normal tab uses `tabTypes` and the
+module's default export. A capability can also declare `settingsEditor`, `panels` and
+`editorExtensions` without introducing another tab type. Each panel supplies `id`, `title`,
+a `view` key and an optional numeric `order`. The keys refer to the module's `settings`,
+`panels` and `editorExtensions` exports. The watcher has a channel tab drawn by the app,
+so its manifest needs no view.
 
-The app serves the folder at `/plugin/<pluginId>/<path>`, so a view can fetch its own assets by a
-relative path. It receives the room, the ducks and the wire — the same socket the app itself uses —
-and holds no data of its own. The built module is loaded with `import()` on first use.
+A module's optional `workspace(view)` returns the controller shared by its panels and editor
+extensions in one window, room and plugin generation. Use `view.editor` to read the linked
+workspace, current buffer and selection. Return extensions for the existing editor. Subscribe
+to changes through the editor port and dispose workers and listeners when `view.signal`
+aborts. Release outstanding leases and detach subscriptions when the room, connection or
+plugin generation changes. Moving a panel keeps the controller alive. `view.activate(capabilityId, panelId)`
+selects a contributed panel without relying on the room's current layout.
+
+The app imports the built module on first use. A view receives the room, the ducks and the
+same socket the app uses. Load assets relative to the module URL so they follow the current
+plugin release.
 
 ## Published pages
 
@@ -201,9 +347,13 @@ plus `callContext(core, overrides)` to build the `ToolContext` a test needs.
 ```ts
 const core = fakeCore()
 const result = await echo.execute({ text: "hi" }, callContext(core, { roomId: "room-1" }))
+expect(result.output).toBe("hi")
 expect(result.part).toEqual({ type: "text", text: "hi" })
-expect(core.commits).toHaveLength(1)
+expect(core.commits).toHaveLength(0)
 ```
+
+A direct call to `echo.execute` returns the part. During a normal turn the host commits it.
+Only a tool that explicitly requests a commit through its services writes to this fake core.
 
 For a plugin that talks to real core ports, `@duck/core`'s testing module has `fakeServices()`,
 `fakePages()` and `fakeSurfaces()` (a store with nothing behind it), `scriptedEngine()` for a
@@ -211,6 +361,11 @@ conversation you can park calls in, `testHost()` for a real in-memory SQLite hos
 for the wire. `fakeServices()` returns a full `CoreServices`, so a host-side test can pass it
 straight to your `register()`.
 
-Test the behaviour, not the wiring: the parts a call produces, the commit it makes, the wake it
-raises, the refusal it gives. Do not assert on the shape of a registration the host already
-validates.
+Test the parts a call produces, the commit it makes, the wake it raises and the refusal it
+gives. For end-to-end examples, [the message tests](../packages/core/src/core.test.ts)
+exercise posting and retries. [The coding tests](../packages/app/src/coding.test.ts) and
+[load tests](../packages/app/src/coding-load.test.ts) exercise real window identity,
+revocation, interrupted sessions and capacity limits. The
+[Chrome scenario](../packages/app/scripts/coding-scenario.ts) uses two isolated profiles with
+different drafts of the same file. Run `bun run check:coding:web --fixture` after a web build
+to check that each profile receives the correct review, including after a grant change.

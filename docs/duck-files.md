@@ -47,11 +47,10 @@ capabilities:
   - id: canvas            # or an id with its settings
     config:
       renderer: json-render
+      titles:
+        json-render: walkthrough
 caresAbout:
   - "**/*"                # reacts to file changes
-tabs:
-  names:
-    canvas.json-render: walkthrough
 market:                   # optional; what its marketplace card shows
   tagline: One question per change.
   author: you
@@ -60,6 +59,26 @@ market:                   # optional; what its marketplace card shows
 
 A field the file may not have, or a `kind` nothing reads, is refused with the file's path and the
 field's name on the core's log; the file is left out of the marketplace until it is fixed.
+
+## Naming pages and granting access
+
+The module that creates a page owns its title setting. Supply it in that capability’s
+`config` on the duck. Canvas uses `titles` with a key for each renderer, such as
+`json-render` or `openui`. Markdown, HTML and Website use `pageTitle`. Website also
+needs its `site`. An explicit title supplied when creating a page takes precedence.
+
+Changing a default affects future grants. Edit an existing duck to change its own settings.
+Saving updates automatic names for pages with a known producer. A pinned name or a page
+whose producer is unknown keeps its title. If another window saves first, reopen the
+duck to see the current version before applying your edit.
+
+Older files can still contain `tabs.names`. Duccs reads them without rewriting the file.
+It copies a legacy name into an empty setting only when exactly one available producer
+owns that page type and all grants are known. Saving drops an old name only when it matches
+the new setting. Conflicting, ambiguous and unavailable entries survive the migration.
+
+See [coding permissions](coding.md#sharing-a-selection) for how to let a duck answer a
+question about a specific selection without giving it access to browse the folder.
 
 ## Adding a marketplace
 

@@ -1,93 +1,124 @@
 # `apps/desktop`
 
-The Tauri v2 window the product runs in (§11, Stage 10). The shell holds no
-product logic: it starts the core, reads the one line the core prints
+The Tauri v2 shell (§11, Stage 10) starts the core and reads its launch line.
 
 ```text
 ducc: http://127.0.0.1:<port>/?token=<token>
 ```
 
-and sends the window to that address. The token is taken out of the line in
+The shell sends the window to that address. The token is taken out of the line in
 this process and never written to a file or put in the core's command line, so
 it does not show in `ps`.
 
 ## Running it in development
 
-From the repo root:
+Run this command from the repo root.
 
 ```sh
 bun run dev:desktop   # the core from source, the shell in a dev build
 ```
 
-A dev build compiles nothing: `src-tauri/src/lib.rs` starts the core as
-`bun <repo>/packages/app/src/index.ts` and the checkout's own `plugins/` and
-`apps/web/dist` serve the app. Needs `bun` on `PATH` and a healthy checkout.
-The core hands no folder of its own: the app keeps its data in one place per
-user (`$DUCK_DATA_DIR` when set) and the shell never names it.
+The debug shell starts `bun <repo>/packages/app/src/index.ts` and serves the
+selected web release in `apps/web/dist`. Run `bun scripts/build-web.ts --development`
+to prepare the app using cached tools without a download. If none are available,
+the app starts with browser tools unavailable. The app uses `DUCK_DATA_DIR`
+when set.
+
+On the first upgrade from a flat `apps/web/dist/index.html`, the existing core
+still serves the old entry point. Save drafts and let active turns finish, quit
+every client sharing that data folder, then run `bun run dev:desktop` again.
+Opening another window while the old core is active reuses that process.
 
 ## Building it
 
 ```sh
+bun run build:web
 bun run build:desktop
 ```
 
-which is `bun run scripts/build-core.ts` and then `tauri build`. The first half
-writes the bundle into `apps/desktop/src-tauri/core/`:
+The first command prepares a verified web release. Use `bun run build:web --offline`
+when all locked compiler assets are already cached. The second command checks that
+exact release, compiles the core and server plugins, and gives Tauri a verified
+temporary generation as its `core/` resource. Packaging must succeed before the
+generation is selected. A failed package discards the temporary files and leaves
+the previous selection intact. On macOS the app is under
+`apps/desktop/src-tauri/target/release/bundle/macos/DUCC.app`.
 
 ```text
-core/
-  duck-core-<target triple>   the compiled core (bun build --compile)
-  plugins/                    the bundled plugins, in the form the core loads
-  apps/web/dist/              the built React app
+apps/desktop/src-tauri/core/
+  current.json                        current and previous core release IDs
+  releases/<core-id>/
+    duck-core-<target triple>         compiled sidecar
+    plugins/                          server modules and named runtime files
+    apps/web/dist/
+      current.json                    paired web release ID
+      releases/<web-id>/              app, views, workers, tools and notices
 ```
 
-The compiled core is told its build root through `DUCK_CORE_ROOT`, a value
-three folders below the bundle (nothing is created there: it is path
-arithmetic, and the shell's `BUILD_ROOT` owns the value).
+Each release ID covers its sorted file names, sizes and digests. The app reads a
+fresh selection at navigation. Open windows continue to load assets from the
+generation selected at launch. Run `bun run rollback:web` and reload to select
+the prior verified web release. Run `bun run rollback:core` to reselect the
+previous local sidecar. Installed apps carry their own copy.
 
-Quitting — the menu, ⌘Q, or a signal to the shell — stops the core with
-SIGTERM and kills it after three seconds, so no core is left holding the data
-folder's lock.
-
-`tauri build` then carries `core/` as a resource of the app bundle, so a
-release build starts the compiled core from its own resources and reads nothing
-from the checkout. Artifact: `apps/desktop/src-tauri/target/release/bundle/macos/DUCC.app`.
-
-Run the pieces on their own when checking a build:
+## Checking a release
 
 ```sh
-bun run build:web                     # the app the core serves
-bun scripts/build-core.ts             # the bundle above
-DUCK_CORE_ROOT=apps/desktop/src-tauri/core/share/duck/root \
-  apps/desktop/src-tauri/core/duck-core-<target triple>
+bun run check:release
 ```
 
-The core writes into the data folder it resolves — `DUCK_DATA_DIR` points it at
-a scratch one when checking a build.
+This offline check builds a pair under a temporary directory, exercises failed
+publication and verifies the running sidecar's assets. It needs the cached tools.
+Use `bun run check:release --web apps/web/dist` to check an existing web
+release on another host. The check starts the compiled core, injects a broken
+plugin, a missing shared import and a duplicate import map into separate
+builds, compares every served asset with its digest and restarts the same
+installation.
 
-## What is known to be limited
+### Platform coverage
 
-* **Plugins in a compiled core are packed, not installed.** Bun 1.4.4 does not
-  resolve a package for a module it loads from disk when that package's
-  `package.json` has an `exports` map, so the compiled core cannot load an
-  unpacked plugin that imports `@duck/contracts` or `zod`. `build-core.ts`
-  bundles each plugin's entry into one module (`src/index.ts` in the copy) and
-  prints which plugins it could not bundle; those are copied as sources and the
-  core refuses them, exactly as a source run would if they were broken. A
-  plugin that imports a sibling file at run time through a bare specifier is
-  subject to the same limit.
-* **The compiled core needs `DUCK_CORE_ROOT`.** `scripts/build-core.ts`
-  replaces `import.meta.dir` with `process.env.DUCK_CORE_ROOT` at compile time
-  (`import.meta.dir` in a compiled binary is `/$bunfs/root`), so the shell sets
-  it; a binary started by hand needs `<bundle>/share/duck/root` as shown above.
-* **The app is a copy.** `apps/web/dist` is copied into the bundle, so rebuild
-  the web app (`bun run build:web`) before `build:desktop` to ship a change.
-* **The bundle is large** (~110 MB) because the core carries its own Bun
-  runtime; the `.app` adds the webview assets Tauri bundles.
-* **One process per data folder.** The core holds a lock on the data folder, so
-  a second core on the same folder is refused; the shell shows the core's own
-  message in the window.
-* macOS is the only target built and checked here.
+[Tauri configuration](src-tauri/tauri.conf.json) selects the macOS `app`
+bundle only. Linux has a sidecar check and no configured GUI package target.
+Web release `5b4f6c58` served 198 verified files (165,785,860 bytes) on macOS
+arm64 and Linux 6.18.35 aarch64 with Bun 1.4.4. The compiled cores were
+`df09149e` and `2664c92b`, respectively. Both passed restart verification and
+preserved their selections after three failed publications. The offline Linux container
+had two CPUs and 3 GiB of memory. It lacked a browser, Rust and the desktop
+build tools, so Linux desktop packaging and browser behavior remain unverified.
+
+Browser coding tools are experimental. The packaged tests use a disposable
+Chrome profile, check captured requests against the app origin and use
+`pgrep` to sample the core’s children every 100 ms. Short-lived processes and
+worker-internal requests can escape those observations. The 1 GiB per-worker
+memory budget needs attributable peak measurements. The Linux x86-64 and
+16 GiB Apple silicon reference runs also remain open. See the
+[browser test results](../../plugins/coding/README.md#measurement-boundary).
+
+### Starting a selected sidecar
+
+To start a particular sidecar by hand, point `DUCK_CORE_ROOT` three levels below
+the selected generation. The path is virtual and needs no directories created.
+
+```sh
+bun scripts/build-core.ts
+out="${DUCK_CORE_OUT:-apps/desktop/src-tauri/core}"
+id="$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).current)' "$out/current.json")"
+core="$(cd "$out/releases/$id" && pwd)"
+DUCK_CORE_ROOT="$core/share/duck/root" DUCK_DATA_DIR="$(mktemp -d)" "$core"/duck-core-*
+```
+
+## Runtime files
+
+The compiled core carries Bun. Each bundled plugin supplies a required server
+entry, compiled as `src/index.js` to avoid resolving workspace packages at
+runtime. Declare runtime data in the plugin package's `files` list and server
+worker entry points in `ducc.workers`. Its browser view lives in the paired web
+release. A missing or broken entry stops packaging.
+
+The shell sets `DUCK_CORE_ROOT` because `import.meta.dir` in a compiled binary
+points at Bun's virtual filesystem. The launcher connects to a shared core
+for each data folder. Closing the last connection lets that core finish its
+work and release the lock.
 
 ## Where the settings are
 
@@ -97,4 +128,5 @@ a scratch one when checking a build.
 | `DUCK_REPO_ROOT` | the shell | the checkout a dev build reads the core from |
 | `DUCK_BUN` | the shell | the `bun` a dev build starts the core with (default `bun`) |
 | `DUCK_CORE_ROOT` | the compiled core | the folder `repoRoot()` resolves the build root from |
+| `DUCK_WEB_OUT` | web and core build scripts | web release directory for isolated builds (default `apps/web/dist`) |
 | `DUCK_CORE_OUT` | `scripts/build-core.ts` | where to write the bundle (default `apps/desktop/src-tauri/core`) |

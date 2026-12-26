@@ -136,7 +136,13 @@ The [workspace library](../../packages/core/src/workspaces.ts) stores one `works
 channel links. Each link owns its `roomId`, `watches` and `grants`. The same folder can appear
 in several chats under the same name with different rules. Roots cannot overlap within a chat.
 Adding a file inside a linked folder opens it under that folder. A loose file covers exactly
-one literal path, even if the name contains glob characters.
+one literal path, even if the name contains glob characters. Removing its last link drops the
+loose file from the library. A folder stays available for reuse until explicitly forgotten.
+Neither action deletes the item from disk.
+
+Removing a duck from the room discards its grants on every link in that room. Adding it back
+starts with **No access**, **Include in context** off and **Wake on change** off. Other chats
+keep their own grants.
 
 | Choice in Files | Effect in this chat |
 | --- | --- |
@@ -151,7 +157,12 @@ root (`.` for the root). `workspacesIn` projects the links for one room and `wat
 the nearest mark. For example, watch `src/`, exclude `src/generated/`, then re-enable one file
 inside it. A missing explicit mark can still be removed. A move through Files within a workspace
 updates existing marks across its linked chats. Deleting a file or empty folder is a separate
-disk operation.
+disk operation. The library protects all saved roots, including folders saved in other chats.
+Files refuses to move or delete a root or an ancestor of any root.
+
+For a non-text file covered only by a folder watch, the watcher remembers the new snapshot
+without recording a change or waking a duck. Mark the file explicitly to opt it into change
+reporting. This differs from muting the chat card for an otherwise recorded change.
 
 [File operations](../../packages/core/src/operations/workspace.ts) already require `roomId` on
 `file.read` and `file.write`. Resolve the room’s current scope, then apply
@@ -162,6 +173,10 @@ and the `files.read` or `workspace` capability. Writing requires write access an
 These rights cover the attached item, including unwatched files. **Include in context** lets a
 non-blind duck receive watched file content. **Wake on change** can start a turn for a watched
 change. Neither switch grants a file tool or access to an unsaved buffer.
+
+Watched text shares a [65,536-byte limit](../../packages/contracts/src/limits.ts) per turn.
+Each file contributes its entire text if available and within the remaining budget, otherwise
+its path. The default fan-out limit starts at most four eligible ducks per save in routing order.
 
 [Previous watches](../../packages/core/src/rooms/watch.ts) remain compatible. An overlapping
 `room-watch` rule pauses while the workspace is linked and can resume after removal. Other rules
@@ -1085,6 +1100,10 @@ the last observed content for an update and `null` for exclusive creation. Refus
 overwrite from Files. A changed or truncated base yields conflict with the unsaved draft intact.
 Finalize using the same checked target. Recheck external changes on completion and expose the
 observed disk version to other windows.
+
+Older clients can still omit `expected` from `file.write`. This compatibility path participates in
+the same write ordering and authorization checks but can overwrite a newer version because the
+caller supplied no base to compare. The Files editor always sends its base or an explicit `null`.
 
 This orders Duccs writers. An unrelated editor can still change a file between comparison
 and write. Never promise an atomic compare-and-swap with arbitrary external tools. Preserve

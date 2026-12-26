@@ -1,7 +1,8 @@
 # DUCC: Ducks Under Central Command
 
-Ducks read your code and help you think: they explain, render diagrams, ask questions, and never write
-your code for you. Design and decisions live in `.agents/plans/duck-inbox/`.
+Ducks explain code, draw diagrams and ask questions in a shared chat. You choose which files
+they can read or change. Use [the coding workspace](docs/coding.md) to build, run and debug
+a program in your browser, even with no watches or model credentials.
 
 ## Layout
 
@@ -13,7 +14,9 @@ live under `plugins/`, clients under `apps/`.
 
 ```sh
 bun install
-bun run dev            # rebuild the web app, then start the core with per-user data
+bun run dev            # rebuild the UI with locally available tools and start the core
+bun run build:web      # install and verify the full browser toolchain
+bun run check:operations  # check the capability SDK, grant migration and command surfaces
 bun test               # every package's tests
 bunx tsc --noEmit -p packages/core   # any package typechecks the same way
 ```
@@ -21,7 +24,12 @@ bunx tsc --noEmit -p packages/core   # any package typechecks the same way
 The app keeps its data in one folder per user: `~/Library/Application Support/DUCC` on macOS,
 `%APPDATA%/DUCC` on Windows, and `$XDG_DATA_HOME/ducc` (else `~/.local/share/ducc`)
 elsewhere. `DUCK_DATA_DIR` names a different folder, which is what a test or a second install does.
-There is no project folder: a room watches full paths anywhere on the computer.
+Link folders or individual files in **Files**. Each chat has its own watches and duck access.
+To give a duck write access, review both its tool grants and its permissions on the link.
+
+See [duck files and grant settings](docs/duck-files.md), [plugin authoring](docs/plugin-authoring.md)
+and [desktop packaging](apps/desktop/README.md). The [designs](docs/designs/) describe the
+contracts and release criteria.
 
 ## Provider keys
 
