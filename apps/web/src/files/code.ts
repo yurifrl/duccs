@@ -14,6 +14,7 @@ import {
   defaultHighlightStyle,
   foldGutter,
   indentOnInput,
+  indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language"
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
@@ -84,6 +85,9 @@ export function codeState(path: string, text: string, readOnly: boolean, dark: b
       indentWithTab,
     ]),
   ]
+  // Keep Tab, automatic indentation and the footer in sync with the opened source.
+  const indent = text.match(/^(\t| {2,8})(?=\S)/m)?.[1]
+  if (indent) extensions.push(indentUnit.of(indent))
   if (text.includes("\r\n")) extensions.push(EditorState.lineSeparator.of("\r\n"))
   return EditorState.create({ doc: text, extensions })
 }

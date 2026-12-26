@@ -1,3 +1,4 @@
+import { startCompletion } from "@codemirror/autocomplete"
 import type { EditorView } from "@codemirror/view"
 import {
   type ChannelWorkspace, type EditorAccess, type EditorBuffer, type EditorSelection,
@@ -83,6 +84,15 @@ export function editorHost(roomId: string, initial: EditorOptions) {
     workspaces: () => options.linked,
     workspace: (id) => options.linked.find((item) => item.id === id),
     buffer, selection,
+    cursorLine() {
+      const state = mounted?.view.state
+      return state?.doc.lineAt(state.selection.main.head).number
+    },
+    complete() {
+      if (!mounted) return
+      mounted.view.focus()
+      startCompletion(mounted.view)
+    },
     subscribe(onChange) {
       listeners.add(onChange)
       return () => { listeners.delete(onChange) }
@@ -116,7 +126,7 @@ export function editorHost(roomId: string, initial: EditorOptions) {
     },
   }
 
-  return { access, attach, notify, update(next: EditorOptions) { options = next } }
+  return { access, attach, notify, state: () => mounted?.view.state, update(next: EditorOptions) { options = next } }
 }
 
 export type EditorHost = ReturnType<typeof editorHost>
