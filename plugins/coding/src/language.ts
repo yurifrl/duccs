@@ -3,7 +3,8 @@ import { LSPClient, Workspace, type WorkspaceFile } from "@codemirror/lsp-client
 import { ChangeSet, Text } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import { createClangdLanguageServer } from "@wasm-idle/lsp/clangd"
-import { worker } from "./browser/assets"
+import { localBase, worker } from "./browser/assets"
+import { installedTool } from "./browser/compilers"
 import { clangLanguage, standards } from "./browser/clang"
 import { project, uri, workspace, type BrowserInput } from "./browser/project"
 
@@ -59,10 +60,12 @@ export class ProjectWorkspace extends Workspace {
   }
 }
 
-function clangd(base: URL, input: BrowserInput, control: AbortController) {
+async function clangd(base: URL, input: BrowserInput, control: AbortController) {
   const { signal } = control
+  const root = new URL("tools/", localBase(base))
+  const { loader, integrity } = await installedTool(root, "clangd", signal)
   return createClangdLanguageServer({
-    rootUrl: new URL("tools/", base).href,
+    rootUrl: root.href, persistentCache: false, cpp: { loader, integrity },
     workspaceFiles: input.files, compileProfile: { ...standards, sourceLanguage: clangLanguage(input.language) },
     createWorker: () => worker(base, "clangd"), signal, requestTimeoutMs: CODING_LIMITS.semanticMs,
     onStatus: status => { if (status.state === "error") control.abort(new Error(status.message)) },

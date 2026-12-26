@@ -4,6 +4,7 @@ import {
   type DebugStackFrame, type DebugVariable, type ResolvedBreakpoint,
 } from "@wasm-idle/llvm-core/debug"
 import { guestLimits, requireDebugSupport, worker } from "./assets"
+import { installedTool } from "./compilers"
 import type { BrowserBuild } from "./provider"
 
 export type Breakpoint = { path: string; line: number } | { name: string }
@@ -12,6 +13,23 @@ interface Stop { kind: "stopped"; id: string; threadId: number; reason: string; 
 interface Exit { kind: "exited"; exitCode: number | null; stdout: string; stderr: string }
 type State = Stop | Exit
 type Outcome = Omit<Stop, "frames"> | Exit | Error
+
+/** WAMR pauses at proc_exit before the target worker delivers its real status.
+ * The pinned LLDB reports the same exceptionId for traps and exits. Resume only
+ * this exact stop once, within the caller's existing launch or step deadline. */
+export async function targetEvent(
+  pending: Promise<Outcome>, signal: AbortSignal, resume: (threadId: number) => Promise<Outcome>,
+) {
+  let event = await pending
+  signal.throwIfAborted()
+  if (!(event instanceof Error) && event.kind === "stopped" &&
+    event.reason === "exception" && event.description === "Exception: wasi proc exit") {
+    event = await resume(event.threadId)
+    signal.throwIfAborted()
+  }
+  if (event instanceof Error) throw event
+  return event
+}
 
 export function memoryData(result: DebugMemory, count: number): (number | null)[] {
   const gap = result.unreadableBytes ?? 0
@@ -42,9 +60,8 @@ export async function launch(base: URL, build: BrowserBuild, breakpoint: Breakpo
   })
   const path = "path" in breakpoint ? debugPath(breakpoint.path) : undefined
   if (path && !sources.some(file => file.path === path)) throw new Error("Breakpoint is outside the build")
-  const root = new URL("tools/wasm-debug-private/", base)
-  const response = await fetch(new URL("runtime-manifest.v2.json", root), { signal, redirect: "error" })
-  if (!response.ok) throw new Error("Browser debugger is not installed")
+  const { base: root, fetchImpl } = await installedTool(new URL("tools/", base), "wasm-debug-private", signal)
+  const response = await fetchImpl(new URL("runtime-manifest.v2.json", root), { signal })
   const manifest = parseDebugRuntimeManifest(await response.json())
   if (manifest.debugger.transport !== "message-port-jspi-v1") throw new Error("Unsupported LLDB transport")
   let pending = Promise.withResolvers<Outcome>()
@@ -55,7 +72,8 @@ export async function launch(base: URL, build: BrowserBuild, breakpoint: Breakpo
   const lifecycle = AbortSignal.any([live.signal, signal])
   lifecycle.throwIfAborted()
   const session = createBrowserLldbSession({
-    manifest, runtimeBaseUrl: root, module: artifact.bytes, moduleSha256: digest, sources,
+    manifest, runtimeBaseUrl: root, fetchImpl, persistentCache: false,
+    module: artifact.bytes, moduleSha256: digest, sources,
     breakpoints: "line" in breakpoint && path ? [{ source: { path }, lines: [breakpoint.line] }] : [],
     launch: { program: "/workspace/program.wasm", stopOnEntry: "name" in breakpoint },
     requestTimeoutMs: CODING_LIMITS.inspectionMs,
@@ -92,10 +110,13 @@ export async function launch(base: URL, build: BrowserBuild, breakpoint: Breakpo
   // element. Only the last address is the requested data. Carry its bound.
   const handles = new Map<number, "slice" | number | undefined>()
   const memory = new Map<string, number>()
-  async function observe(): Promise<State> {
-    const outcome = await pending.promise
-    if (outcome instanceof Error) throw outcome
-    lifecycle.throwIfAborted()
+  async function resume(command: Step, threadId: number) {
+    pending = Promise.withResolvers<Outcome>()
+    await session.request(command, { threadId })
+    return pending.promise
+  }
+  async function observe(event: Promise<Outcome>): Promise<State> {
+    const outcome = await targetEvent(event, lifecycle, id => resume("continue", id))
     if (outcome.kind === "exited") return state = outcome
     const { stackFrames } = await session.request<{ stackFrames: DebugStackFrame[] }>(
       "stackTrace", { threadId: outcome.threadId, startFrame: 0, levels: 256 })
@@ -120,11 +141,9 @@ export async function launch(base: URL, build: BrowserBuild, breakpoint: Breakpo
     state = undefined
     handles.clear()
     memory.clear()
-    pending = Promise.withResolvers<Outcome>()
     const timeout = setTimeout(() => live.abort(new Error("Debug command timed out")), CODING_LIMITS.inspectionMs)
     try {
-      await session.request(command, { threadId })
-      return await observe()
+      return await observe(resume(command, threadId))
     } catch (error) {
       await dispose()
       throw error
@@ -181,7 +200,7 @@ export async function launch(base: URL, build: BrowserBuild, breakpoint: Breakpo
   const timeout = setTimeout(() => live.abort(new Error("Debug launch timed out")), CODING_LIMITS.buildMs)
   try {
     await session.initialize()
-    const first = await observe()
+    const first = await observe(pending.promise)
     if (first.kind !== "stopped") throw new Error("The process exited before stopping")
     let resolved: ResolvedBreakpoint[]
     if ("name" in breakpoint) {

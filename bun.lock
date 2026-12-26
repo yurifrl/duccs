@@ -322,6 +322,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@wasm-idle/llvm-core@1.8.0": "patches/@wasm-idle%2Fllvm-core@1.8.0.patch",
+  },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.13.2", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@agentclientprotocol/sdk/-/sdk-2.13.2.tgz", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-In+QiV+B2u5O4vC1TVTxRojsy+aFI8wdFJOUC7x9n2MdUzpRv6G2mR1O8kxAYhoIChVyTrrfTbi/cCcumWgqSQ=="],
 

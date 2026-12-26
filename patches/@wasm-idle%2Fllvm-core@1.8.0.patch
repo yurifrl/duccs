@@ -1,0 +1,17 @@
+diff --git a/dist/debug/src/manifest.js b/dist/debug/src/manifest.js
+--- a/dist/debug/src/manifest.js
++++ b/dist/debug/src/manifest.js
+@@ -305,7 +305,12 @@
+         }
+         let bytes;
+         if (!response.body) {
+-            bytes = new ArrayBuffer(0);
++            // Match @wasm-idle/core's non-streaming asset providers.
++            bytes = await response.arrayBuffer();
++            signal?.throwIfAborted();
++            if (bytes.byteLength > MAX_DEBUG_RUNTIME_ASSET_BYTES - totalBytes)
++                throw new Error(`${label} exceeds the ${MAX_DEBUG_RUNTIME_ASSET_BYTES.toLocaleString('en-US')} byte budget`);
++            totalBytes += bytes.byteLength;
+         }
+         else {
+             const reader = response.body.getReader();

@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.4",
+  "patchedDependencies": {
+    "@wasm-idle/llvm-core@1.8.0": "patches/@wasm-idle%2Fllvm-core@1.8.0.patch"
+  },
   "workspaces": [
     "packages/*",
     "plugins/*",

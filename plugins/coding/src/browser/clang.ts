@@ -1,5 +1,5 @@
 import { guestLimits } from "./assets"
-import type { BuildJob } from "./compilers"
+import { type BuildJob, installedTool, tools } from "./compilers"
 import { createClangCompiler, type SupportedClangLanguage } from "@wasm-idle/llvm-core/clang"
 import { type BrowserInput, project } from "./project"
 
@@ -16,7 +16,8 @@ export function clangLanguage(language: BrowserInput["language"]) {
 export async function compileClang({ input, debug }: BuildJob) {
   const { entry, dependencies } = project(input)
   const language = clangLanguage(input.language)
-  const compiler = await createClangCompiler({ runtimeBaseUrl: new URL("tools/clang/", location.href) })
+  const { base, fetchImpl } = await installedTool(tools(), "clang")
+  const compiler = await createClangCompiler({ runtimeBaseUrl: base, fetchImpl })
   return compiler.compile({
     language, ...standards, target: clangTarget, code: entry.content,
     fileName: entry.path, activePath: entry.path, workspaceFiles: dependencies,

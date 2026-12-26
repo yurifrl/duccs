@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { launch, memoryData } from "./lldb"
+import { launch, memoryData, targetEvent } from "./lldb"
 import type { BrowserBuild } from "./provider"
 
 const base = new URL("http://127.0.0.1/coding/")
@@ -24,4 +24,42 @@ test("debug rejects missing compilation evidence and invalid requests before fet
   const points = [{ name: " " }, { path: "main.c", line: 0 }, { path: "main.c", line: 1.25 }]
   await Promise.all(points.map(point => expect(launch(base, failed, point, signal)).rejects.toThrow("Invalid breakpoint")))
   await expect(launch(base, failed, { name: "main" }, signal)).rejects.toThrow("DWARF")
+})
+
+const procExit = {
+  kind: "stopped", threadId: 7, id: "stop", reason: "exception", description: "Exception: wasi proc exit",
+} as const
+const exit = { kind: "exited", exitCode: 3, stdout: "done\n", stderr: "note" } as const
+
+test("WASI proc_exit resumes the stopped thread once and uses the target worker's status and streams", async () => {
+  const resumed: number[] = []
+  const signal = new AbortController().signal
+  const outcome = await targetEvent(Promise.resolve(procExit), signal, async thread => {
+    resumed.push(thread)
+    return exit
+  })
+  expect(outcome).toBe(exit)
+  expect(resumed).toEqual([procExit.threadId])
+})
+
+test("real traps, user breakpoints and ordinary exits remain observable without an extra continue", async () => {
+  const signal = new AbortController().signal
+  for (const event of [exit, { ...procExit, reason: "breakpoint" }, { ...procExit, description: "Exception: unreachable" },
+    { ...procExit, description: procExit.description + " fixture" }]) {
+    expect(await targetEvent(Promise.resolve(event), signal, async () => { throw new Error("Unexpected resume") })).toBe(event)
+  }
+})
+
+test("the exit transition honors cancellation and keeps a subsequent failure visible", async () => {
+  const control = new AbortController()
+  const observed = Promise.resolve(procExit)
+  const failed = new Error("Target closed")
+  await expect(targetEvent(observed, control.signal, async () => failed)).rejects.toBe(failed)
+  const timeout = new Error("Debug command timed out")
+  await expect(targetEvent(observed, control.signal, async () => {
+    control.abort(timeout)
+    return exit
+  })).rejects.toBe(timeout)
+  await expect(targetEvent(observed, control.signal, async () => { throw new Error("Unexpected resume") }))
+    .rejects.toBe(timeout)
 })
