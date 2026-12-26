@@ -18,7 +18,7 @@
     "dev:web": "bun run --cwd apps/web dev",
     "build:web": "bun scripts/build-web.ts",
     "rollback:web": "bun scripts/build-web.ts --rollback",
-    "dev:desktop": "nix develop -c bun run --cwd apps/desktop dev",
+    "dev:desktop": "bun run --cwd apps/desktop dev",
     "build:desktop": "bun scripts/build-core.ts --desktop",
     "rollback:core": "bun scripts/build-core.ts --rollback",
     "test": "bun test",
