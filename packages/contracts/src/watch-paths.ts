@@ -74,6 +74,8 @@ export function entryFolder(entry: string): string {
 
 /** One entry, compiled: where it lives on disk, and what it matches below there. */
 interface Rule {
+  /** The original entry, including the pattern when several share the same base. */
+  entry: string
   /** The folder the OS watcher watches and a scan walks: the entry's static prefix. */
   base: string
   /** The glob below `base`, so a match and a scan test exactly the same paths. */
@@ -102,6 +104,8 @@ export interface WatchRules {
    * what a read is contained in before it opens anything (§7).
    */
   enclosing(path: string): string | undefined
+  /** The first loose watch entry that authorizes this path. */
+  entry(path: string): string | undefined
   /** The globs a scan walks, each from the folder it is written under. */
   scans: readonly { base: string; glob: Bun.Glob; dots: readonly Bun.Glob[]; workspace?: ChannelWorkspace }[]
   /** Every folder an OS watcher is wanted on, and whether it must be recursive. */
@@ -118,7 +122,7 @@ function compile(entry: string): Rule | undefined {
   if (!isAbsolute(entry)) return undefined
   const stat = statSync(entry, { throwIfNoEntry: false })
   if (stat?.isDirectory() === true) {
-    return { base: entry, glob: new Bun.Glob("**"), folder: entry, recursive: true, dots: [] }
+    return { entry, base: entry, glob: new Bun.Glob("**"), folder: entry, recursive: true, dots: [] }
   }
   // A file entry is scanned as its own name and watched through its parent; a glob
   // is watched through the folder before its first magic segment, which is the
@@ -133,6 +137,7 @@ function compile(entry: string): Rule | undefined {
   const place = magic === -1 ? entry : base
   const absent = (magic === -1 ? stat !== undefined : isFolder(base)) ? undefined : place
   return {
+    entry,
     base,
     glob: new Bun.Glob(source),
     recursive: source === "**" || source.includes("/"),
@@ -216,6 +221,7 @@ export function watchRules(
 
   return {
     marked, workspace, enclosing, scans,
+    entry: (path) => ruleFor(path)?.entry,
     matches: (path) => enclosing(path) !== undefined,
     folders,
     needsRebuild: () => rules.some((rule) => rule.absent !== undefined && isFolder(rule.absent)),
@@ -312,17 +318,20 @@ function within(parent: string, child: string): boolean {
  * The real folder of the deepest part of `absolute` that exists, so a path that is not created yet
  * can still be checked: `/work/notes/day-1.md` may not exist, but `/work` does (§7).
  */
-async function realOfDeepest(absolute: string): Promise<{ path: string; real: string } | undefined> {
+export async function realOfDeepest(absolute: string): Promise<{ path: string; real: string } | undefined> {
   let at = absolute
+  let retrying = false
   for (;;) {
     try {
       return { path: at, real: await realpath(at) }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return undefined
-      // A dangling link is an existing entry, never a safe destination for a new file.
+      if (retrying || (error as NodeJS.ErrnoException).code !== "ENOENT") return undefined
       try {
-        await lstat(at)
-        return undefined
+        if ((await lstat(at)).isSymbolicLink()) return undefined
+        // A regular entry appeared, or another hard link disappeared during
+        // resolution. Retry this name once. Never walk above an existing entry.
+        retrying = true
+        continue
       } catch (missing) {
         if ((missing as NodeJS.ErrnoException).code !== "ENOENT") return undefined
       }
@@ -366,8 +375,26 @@ export interface FileAccess {
   workspaces?: readonly ChannelWorkspace[]
 }
 
-export function fileAccess(paths: readonly string[], workspaces: readonly ChannelWorkspace[]): FileAccess {
-  return { enclosing: watchRules(paths).enclosing, workspaces }
+export function fileAccess(paths: readonly string[], workspaces: readonly ChannelWorkspace[]) {
+  const { enclosing, entry } = watchRules(paths)
+  return { enclosing, entry, workspaces }
+}
+
+/** Case folding and hard links can change the spelling returned by realpath.
+ * Check each differing component for a symlink, up to the first canonical parent. */
+async function directEntry({ path, real }: { path: string; real: string }) {
+  try {
+    while (path !== real) {
+      if ((await lstat(path)).isSymbolicLink()) return false
+      const parent = dirname(path)
+      if (parent === path) return false
+      path = parent
+      real = await realpath(parent)
+    }
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** An individual attachment grants one filename, even if that path later becomes a directory. */
@@ -385,7 +412,7 @@ export async function workspacePath(
   if (isInternal(dataDir, absolute)) return { refusal: "The Duccs data folder is private." }
   if (!isFolder(root)) return { refusal: "Workspace folder missing or unavailable: " + root }
   const actual = await realOfDeepest(absolute)
-  if (!actual || actual.path !== actual.real || !within(root, actual.real) || isInternal(dataDir, actual.real)) {
+  if (!actual || !within(root, actual.real) || isInternal(dataDir, actual.real) || !(await directEntry(actual))) {
     return { refusal: "This path follows a link or is inaccessible: " + absolute }
   }
   return { absolute }

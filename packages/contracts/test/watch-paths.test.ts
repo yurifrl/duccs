@@ -1,16 +1,18 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 
 import {
   isInternal,
   normalizeWatchPath,
+  realOfDeepest,
   roomRules,
   roomsMatching,
   scanFiles,
   watchedPath,
   watchRules,
+  workspacePath,
 } from "../src/watch-paths"
 
 /** A throwaway folder, removed when the test ends. */
@@ -49,6 +51,13 @@ describe("watchRules", () => {
     expect(rules.matches("/work/a.md")).toBe(true)
     expect(rules.matches("/work/b.md")).toBe(false)
     expect(rules.matches("/work/deep/a.md")).toBe(false)
+  })
+
+  test("identifies the original rule even when another glob shares its base", () => {
+    const rules = watchRules(["/work/*.ts", "/work/*"])
+    expect(rules.entry("/work/a.ts")).toBe("/work/*.ts")
+    expect(rules.entry("/work/notes")).toBe("/work/*")
+    expect(rules.entry("/elsewhere/a.ts")).toBeUndefined()
   })
 
   test("a folder entry matches its whole subtree, so a file inside it is watched", () => {
@@ -205,6 +214,54 @@ describe("scanFiles and the data folder", () => {
 })
 
 describe("watchedPath", () => {
+  test("workspace hard links stay direct, while a symlink to either name is refused", async () => {
+    const root = realpathSync(folder({ "src/a": "before" }))
+    try {
+      const first = join(root, "src/a")
+      const second = join(root, "b")
+      const data = join(root, ".data")
+      linkSync(first, second)
+      symlinkSync(first, join(root, "link"))
+      symlinkSync(join(root, "src"), join(root, "alias"))
+      const check = (path: string) => workspacePath({ kind: "dir", root }, path, data)
+      expect(await Promise.all([check(first), check(second)])).toEqual([
+        { absolute: first }, { absolute: second },
+      ])
+      expect(await check(join(root, "link"))).toHaveProperty("refusal")
+      expect(await check(join(root, "alias/a"))).toHaveProperty("refusal")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a regular file appearing during lookup is allowed, a dangling link is refused", async () => {
+    const root = realpathSync(folder())
+    try {
+      const path = join(root, "new.ts")
+      const link = join(root, "link.ts")
+      symlinkSync(join(root, "absent.ts"), link)
+      const check = (name: string) => workspacePath({ kind: "dir", root }, name, join(root, ".data"))
+      const pending = check(path)
+      writeFileSync(path, "created")
+      expect(await pending).toEqual({ absolute: path })
+      expect(await check(link)).toHaveProperty("refusal")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("resolves the real ancestor of a missing path through a folder alias", async () => {
+    const root = realpathSync(folder({ "source/a": "" }))
+    try {
+      const alias = join(root, "alias")
+      const source = join(root, "source")
+      symlinkSync(source, alias)
+      expect(await realOfDeepest(join(alias, "new", "a.ts"))).toEqual({ path: alias, real: source })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("opens a file inside a folder entry that exists", async () => {
     const root = folder({ "notes/a.md": "a\n" })
     try {

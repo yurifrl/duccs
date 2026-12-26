@@ -21,6 +21,7 @@ import {
 } from "@duck/contracts"
 
 import type { DocumentStore } from "../storage/documents"
+import { createWriteOrder } from "../storage/write-order"
 
 /**
  * The room log (§6, §12): messages in the order they were posted, split into
@@ -143,24 +144,11 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     return writes
   }
 
-  /**
-   * One write at a time per room. A write reads the room's index and segment, changes them and
-   * writes them back, so two that overlap would each write over the other's message; ducks answer
-   * at the same time, so they do overlap. A failed write does not hold the next one.
-   */
-  const writing = new Map<string, Promise<unknown>>()
-  function inTurn<T>(roomId: string, write: () => Promise<T>): Promise<T> {
-    const done = (writing.get(roomId) ?? Promise.resolve()).then(write, write)
-    const settled = done.catch(() => {})
-    writing.set(roomId, settled)
-    void settled.then(() => {
-      if (writing.get(roomId) === settled) writing.delete(roomId)
-    })
-    return done
-  }
+  // Each append or edit reads and replaces the room's index and segment together.
+  const inTurn = createWriteOrder()
 
   return {
-    append: (input) => inTurn(input.roomId, async () => {
+    append: (input) => inTurn([input.roomId], async () => {
       const at = input.at ?? now()
       const message = MessageSchema.parse({
         id: `msg_${randomUUID()}`,
@@ -209,7 +197,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       return message
     }),
 
-    update: (input) => inTurn(input.roomId, async () => {
+    update: (input) => inTurn([input.roomId], async () => {
       const index = await readIndex(input.roomId)
       for (const header of [...index.segments].reverse()) {
         const segment = await readSegment(documents, header, input.roomId)
@@ -235,7 +223,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       return undefined
     }),
 
-    remove: (input) => inTurn(input.roomId, async () => {
+    remove: (input) => inTurn([input.roomId], async () => {
       const index = await readIndex(input.roomId)
       for (const header of [...index.segments].reverse()) {
         const segment = await readSegment(documents, header, input.roomId)
@@ -260,7 +248,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       return false
     }),
 
-    clear: (roomId) => inTurn(roomId, async () => {
+    clear: (roomId) => inTurn([roomId], async () => {
       // A document is never deleted, so each segment is written back empty and the index names
       // none: the log reads as empty, and the next message opens segment one again.
       const writes: DocumentWrite[] = (await segmentsOf(roomId)).map((segment) => ({

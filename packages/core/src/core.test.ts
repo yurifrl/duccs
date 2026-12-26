@@ -1638,6 +1638,81 @@ describe("core", () => {
       expect(Object.keys(core.plugins.registrations().providers)).toEqual(["test-source"])
     })
 
+    test("two rooms saving one file from the same base have exactly one winner", async () => {
+      const folder = project()
+      const core = await coreFor(folder)
+      const root = join(folder.root, "source")
+      mkdirSync(root)
+      const path = join(root, "score.ts")
+      writeFileSync(path, "before")
+      const rooms = await Promise.all(["left", "right"].map(async (name) => {
+        const room = await core.rooms.create({ name })
+        await core.commands.handle("workspace.open", { path: root, roomId: room.id }, STUB_CLIENT)
+        return room
+      }))
+      const results = await Promise.allSettled(rooms.map(({ id, name }) =>
+        core.commands.handle("file.write", { roomId: id, path, expected: "before", text: name }, STUB_CLIENT),
+      ))
+      const winner = results.findIndex((result) => result.status === "fulfilled")
+      expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+      expect(results[1 - winner]).toMatchObject({
+        status: "rejected",
+        reason: expect.objectContaining({ message: expect.stringContaining("Changed on disk") }),
+      })
+      expect(readFileSync(path, "utf8")).toBe(rooms[winner]!.name)
+    })
+
+    for (const source of ["workspace", "watch entry"]) {
+      test.each([1, 2])(`file.write cannot regain a removed ${source} during scope read %i`, async (lookup) => {
+        const folder = project()
+        const core = await coreFor(folder)
+        const { id: roomId } = await core.rooms.create({ name: "source" })
+        const root = join(folder.root, "work")
+        const path = join(root, "score.ts")
+        mkdirSync(root)
+        writeFileSync(path, "before")
+
+        const fallback = join(root, "*")
+        const entries = [join(root, "*.ts"), fallback]
+        const watch = (paths: string[]) => core.watch.setList({ roomId, paths })
+        await watch(source === "workspace" ? [root] : entries)
+        const link = source === "workspace"
+          ? await core.commands.handle("workspace.open", { roomId, path: root }, STUB_CLIENT)
+          : undefined
+
+        // Change the grant between capturing a scope snapshot and returning it.
+        // Both the old and the final scope grant access, as does the fallback in between.
+        const scope = core.watch.scope
+        let reads = 0
+        core.watch.scope = async (id) => {
+          const snapshot = await scope(id)
+          if (id === roomId && ++reads === lookup) {
+            if (link) {
+              const change = (attached: boolean) => core.commands.handle(
+                "workspace.change",
+                { kind: "link", id: (link.payload as Workspace).id, roomId, attached },
+                STUB_CLIENT,
+              )
+              await change(false)
+              await change(true)
+            } else {
+              await watch([fallback])
+              await watch(entries)
+            }
+          }
+          return snapshot
+        }
+
+        const write = () => core.commands.handle(
+          "file.write", { roomId, path, expected: "before", text: "after" }, STUB_CLIENT,
+        )
+        await expect(write()).rejects.toThrow("no longer shared")
+        expect(readFileSync(path, "utf8")).toBe("before")
+        await write()
+        expect(readFileSync(path, "utf8")).toBe("after")
+      })
+    }
+
     test("a workspace is reusable and channel access is independent of watching", async () => {
       const folder = project()
       const core = await coreFor(folder)
