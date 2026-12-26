@@ -1,6 +1,7 @@
 import type { CodingDiagnostic } from "@duck/contracts"
 import { Markdown } from "@duck/ui"
 
+import { codingCommands } from "../commands"
 import type { CapturedProject } from "../browser/project"
 import { type CodingPanel, JobStatus, Panel, useCoding } from "../components"
 import { profiles } from "../profiles"
@@ -29,6 +30,7 @@ function Issues({ session, input, issues }: {
 export function Problems({ controller }: CodingPanel) {
   const session = useCoding(controller)
   const { project, draft, preview, live, result, view } = session
+  const { check } = codingCommands(session)
   return (
     <Panel session={session}>
       {preview ? <SharePreview key={[preview.anchor.fileId, preview.anchor.inputId, preview.anchor.from, preview.anchor.to, preview.intent].join(":")} session={session} preview={preview} />
@@ -40,7 +42,7 @@ export function Problems({ controller }: CodingPanel) {
               : session.checking ? "Checking project…" : "Check unavailable"}</strong>
             <small>{profiles[project.selection.language].languageService ?? "Compiler"} · {project.selection.entry}</small>
             {live && <code title={live.input.id}>Input {live.input.id.slice(0, 8)}</code>}
-            <button onClick={() => void session.analyze()}>Check</button>
+            <button disabled={!!check.disabled} title={check.shortcut} onClick={check.run}>Check</button>
             <button onClick={() => session.selectProject(project.selection.workspaceId)}>Project files</button>
           </div>
           {result && <>

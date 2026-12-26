@@ -1,9 +1,8 @@
 import { useState } from "react"
 import { CODING_LIMITS, type ChannelWorkspace, type CodingConsent, type DuckSpec, codingGrant, workspaceGrant } from "@duck/contracts"
 
-import { clangTarget } from "../browser/clang"
 import { actionEnabled, selectionLimit, suggestionRead } from "../permissions"
-import { languageOf, profiles, type ProjectDraft } from "../profiles"
+import { languageOf, profiles, type ProjectDraft, targetOf } from "../profiles"
 import type { CodingSession } from "../session"
 import type { Extra, Preview } from "../preview"
 
@@ -26,7 +25,7 @@ export function ProjectPicker({ session, initial }: { session: CodingSession; in
         }}>
           {initial.candidates.filter(languageOf).map((path) => <option key={path}>{path}</option>)}
         </select></label>
-        <small>{profiles[language].triple ?? clangTarget}</small>
+        <small>{targetOf(language)}</small>
       </div>
       <p>Only checked files enter the browser tools. Include required headers and dependencies.
         {language === "rust" && " This Rust release accepts a single source file."}

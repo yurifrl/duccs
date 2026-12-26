@@ -1,5 +1,6 @@
 import { useState } from "react"
 
+import { codingCommands } from "../commands"
 import { type CodingPanel, JobStatus, Panel, useCoding } from "../components"
 import { framesOf, type Value } from "../debug"
 import { profiles } from "../profiles"
@@ -43,7 +44,7 @@ export function Debug({ controller }: CodingPanel) {
   const [name, setName] = useState("")
   const paused = runs?.paused
   const breakpoint = runs?.breakpoint
-  const steps = { continue: "Continue", next: "Step over", stepIn: "Step in", stepOut: "Step out" } as const
+  const actions = codingCommands(session)
   return (
     <Panel session={session}>
       <JobStatus session={session} />
@@ -57,15 +58,16 @@ export function Debug({ controller }: CodingPanel) {
             session.changed()
           }}>Set breakpoint</button>
           {breakpoint && <code>{"path" in breakpoint ? breakpoint.path + ":" + breakpoint.line : breakpoint.name}</code>}
-          <button className="accent" disabled={!breakpoint || !!runs.task} onClick={() => session.start("Debug")}>Start debug</button>
+          <button className="accent" title={actions.debug.detail} disabled={!!actions.debug.disabled}
+            onClick={actions.debug.run}>Start debug</button>
         </div>
         {session.project?.selection.language === "zig" && <p>Experimental · Zig startup can exceed 12 seconds.</p>}
       </> : <>
         <div className="coding-row">
-          {Object.entries(steps).map(([action, label]) => (
-            <button key={action} disabled={!!runs.task} onClick={() => void runs.step(action as keyof typeof steps)}>{label}</button>
+          {[actions.debug, actions.stepOver, actions.stepIn, actions.stepOut, actions.stop].map((action) => (
+            <button key={action.title} disabled={!!action.disabled} title={action.shortcut}
+              onClick={action.run}>{action === actions.stepIn ? "Step in" : action.title}</button>
           ))}
-          <button onClick={() => void runs.closeDebugger()}>Stop</button>
           <small>Thread {paused.state.threadId} · stop {paused.state.id.slice(0, 8)}</small>
         </div>
         <div className="coding-columns">
