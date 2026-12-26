@@ -90,6 +90,9 @@ export interface EditorAccess {
   readFile(path: string): Promise<FileReadReply>
   browse(path: string, offset: number): Promise<WorkspaceDirectory>
   selection(): EditorSelection | undefined
+  /** Commands that require the mounted editor are absent on headless hosts. */
+  cursorLine?(): number | undefined
+  complete?(): void
   reveal(selection: EditorSelection): void
   open(path: string, range?: { from: number; to: number }): Promise<void>
   subscribe(onChange: () => void): () => void
@@ -109,12 +112,26 @@ export interface WorkspaceView extends Omit<PluginView, "tab" | "surfaceId"> {
   openThread(rootId: string): void
   reviewStatus(rootId: string, outdated: boolean): void
   notify(message: string): void
+  openCommands?(): void
 }
 
 export type ReviewCommand = "resolve" | "reopen" | "reattach" | "reply"
 
+/** Re-evaluate when the workspace changes, and again before dispatching a shortcut. */
+export interface WorkspaceCommand {
+  title: string
+  detail: string
+  shortcut?: string
+  /** A reason is shown in place of the description when the command is unavailable. */
+  disabled?: string
+  run(): void
+}
+
 export interface WorkspaceController {
   toolbar?: (view: WorkspaceView) => unknown
+  status?: (view: WorkspaceView) => unknown
+  commands?(): readonly WorkspaceCommand[]
+  subscribe?(change: () => void): () => void
   selectProject?(workspaceId: string): void
   ask?(selection: EditorSelection): void
   review?(state: ReviewState, action: ReviewCommand, text?: string): Promise<void>
