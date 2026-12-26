@@ -6,8 +6,10 @@ Sharing a selection is a separate action.
 
 ## Try the C++ example
 
-Use a current Chrome build with WebAssembly JavaScript Promise Integration (JSPI) for
-the debugger. From the repository root with Bun 1.4.4, run
+The debugger needs WebAssembly JavaScript Promise Integration (JSPI). In DUCC,
+open the information button beside **Reference** and look for **Available with JSPI**.
+For a browser session, use a current Chrome build. From the repository root with
+Bun 1.4.4, run
 
 ```sh
 bun install --frozen-lockfile
@@ -30,12 +32,12 @@ needs a connection to its provider.
    reflects the draft. **F12** opens the definition and **Shift+F12** finds references.
 4. Choose **Run**. Under **Output**, look for `43` and exit code 0. The build uses a
    snapshot of the checked files, including drafts on inactive tabs. Saving is independent.
-5. Click the gutter at line 10 or press **F9** there. In **Debug**, choose **Start debug**.
+5. Click the gutter at line 10 or press **F9** there. Press **F5** to start debugging.
    At the stop, `local` is 42. **Step over** advances to line 11 with `after` equal to 43.
    Use **Memory** next to `bytes` to see `44 55 43 43` and the text `DUCC`.
-6. Choose **Stop** to release the debugger. Use **Coding actions** (•••) to build again,
-   inspect a symbol, open heap profiles or detach the project. Revert the header edit
-   with Undo to keep the example unchanged.
+6. Choose **Stop** to release the debugger. Open the command palette with the keyboard
+   button beside the project name. Search for **Build**, **Inspect symbol**, **Heap profiles**
+   or **Detach project**. Undo the header edit to keep the example unchanged.
 
 A project belongs to one linked item, chat and window. A loose file cannot import a
 sibling from another link. Only checked files enter the browser tools. Choose up to
@@ -47,13 +49,63 @@ If two windows save from the same base, the second writer sees a conflict. Compa
 your draft with the incoming disk version before keeping the draft or using the
 disk copy. An external editor can still write independently of Duccs.
 
+## Editor controls
+
+The top right of Files holds the project selector, Debug, Check and Run. While paused,
+the same row offers the step controls, Stop and Continue. Hover over a button for its
+shortcut. The command palette shares the room’s file and page search. It lists actions
+for the current window and explains why an unavailable command is disabled.
+
+| Action | Shortcut |
+| --- | --- |
+| Open command palette | ⌘K or Ctrl+K, ⌘⇧P or Ctrl+Shift+P, F1 |
+| Run | Ctrl+Enter |
+| Check | Ctrl+Shift+Enter |
+| Run tests | Ctrl+Alt+Enter |
+| Start debugging or continue | F5 |
+| Cancel a job or stop debugging | Shift+F5 |
+| Toggle a breakpoint on the current line | F9 |
+| Step over, into or out | F10, F11, Shift+F11 |
+| Complete at the cursor | Ctrl+Space |
+| Inspect symbol | Ctrl+I |
+| Go to definition or find references | F12, Shift+F12 |
+
+Without a breakpoint, Debug stops in `main`. The **Debug** panel also accepts a
+function name. A system shortcut can take precedence over the browser. You can
+always use the toolbar or the palette.
+
+The bottom bar keeps **Reference**, toolchain information, activity and the latest
+build mode visible while you switch panels. Running tests switches the mode to
+**Standard** and preserves the previous **Output**. Click the book to search local examples for your
+language, or select a symbol before opening it. Click the information button to
+check the target, worker support and paused thread. The right side tracks the open
+file, indentation and cursor. On a small screen the bar keeps the cursor and moves
+details into the information dialog.
+
+## Test a program
+
+In **Tests**, edit the starter case or choose **+ Case**. Enter arguments one per
+line. Spaces within a line belong to that argument. A blank field means no arguments
+unless you check **Pass one empty argument**. Enter standard input, expected standard
+output and error text literally. For the C++ example, type `43` followed by Enter in
+**Expected stdout**, leave stderr empty and use exit code 0.
+
+**Run tests** builds the current files once and runs the cases in separate workers.
+The table shows whitespace and line breaks explicitly, so `"43"` and `"43\n"` differ.
+Use **Run** on a case to retry just that case. Editing a source invalidates earlier
+results. Changing a case clears its result.
+
+Cases and their output stay in this window for the attached project. Detaching,
+reattaching or reloading clears them. Runs in **Tests** leave the regular **Output**
+and memory snapshot alone and do not send test inputs or results to ducks.
+
 ## Available tools
 
 | Entry | Browser support | Limits |
 | --- | --- | --- |
 | C17 or C++20 | clangd, compiler, run and debug | One translation unit plus selected headers. Completion with `<vector>` is disabled because it can crash this clangd build. |
 | Rust 2021 | rustc checks, run and debug against `wasm32-wasip1` | One dependency-free source file. Cargo, semantic navigation and expression watches are unavailable. |
-| Zig | ZLS navigation, compiler checks, run and experimental debugging | Include imported sources. The first stop can take over 12 seconds. An extra WASI exit stop may require Continue. |
+| Zig | ZLS navigation, compiler checks, run and experimental debugging | Include imported sources. The first stop can take over 12 seconds. |
 
 The browser runs WASI Preview 1 programs. Project build scripts and native toolchains
 are outside this workflow. A run has a 10-second limit, a 256 MiB guest memory limit

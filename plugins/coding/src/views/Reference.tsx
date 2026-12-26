@@ -2,25 +2,24 @@ import { useEffect, useRef, useState } from "react"
 import { CodingLanguageSchema, type CodingLanguage } from "@duck/contracts"
 import { FileDialog } from "@duck/ui"
 
-import { languageOf, profiles, relativePath } from "../profiles"
+import { languageOf, profiles } from "../profiles"
 import { reference } from "../reference"
 import type { CodingSession } from "../session"
 
-function selectedTopic({ view: { editor }, project }: CodingSession) {
+function selectedTopic(session: CodingSession) {
+  const { editor } = session.view
   const active = editor.selection()
-  const selection = project?.selection
-  const folder = active && editor.workspace(active.workspaceId)
-  const path = folder && relativePath(folder, active.path)
-  const member = selection && selection.workspaceId === folder?.id && path && selection.paths.includes(path)
-  const language = (member ? selection.language : active && languageOf(active.path))
-    ?? selection?.language ?? CodingLanguageSchema.options[0]
+  const project = session.project?.selection.language
+  const language = (session.currentFile() ? project : active && languageOf(active.path))
+    ?? project ?? CodingLanguageSchema.options[0]
 
   // Only use a recognized topic as a search term. Never copy a free-form selection into the dialog.
   const buffer = active && editor.buffer(active.path)
   if (active && buffer && buffer.revision === active.revision && buffer.fileId === active.fileId) {
     const left = buffer.text.slice(Math.max(0, active.from - 64), active.from).match(/\w+$/)?.[0] ?? ""
     const right = buffer.text.slice(active.from, active.from + 64).match(/^\w+/)?.[0] ?? ""
-    const topic = reference[language].find(([name]) => name.match(/\w+!?$/)?.[0].replace("!", "") === left + right)
+    const selected = active.to - active.from <= 64 && buffer.text.slice(active.from, active.to)
+    const topic = reference[language].find(([name]) => name === selected || name.match(/(\w+)!?$/)?.[1] === left + right)
     if (topic) return { language, query: topic[0] }
   }
   return { language, query: "" }
@@ -36,11 +35,13 @@ export function Reference({ session }: { session: CodingSession }) {
   }, [])
   useEffect(() => { if (results.current) results.current.scrollTop = 0 }, [language, query])
 
-  const terms = query.trim().toLowerCase().split(/\s+/)
+  const needle = query.trim().toLowerCase()
+  const terms = needle.split(/\s+/)
+  const rank = (name: string) => name === needle ? 0 : name.includes(needle) ? 1 : 2
   const entries = reference[language].filter(topic => {
     const text = topic.join(" ").toLowerCase()
     return terms.every(term => text.includes(term))
-  })
+  }).sort(([a], [b]) => rank(a.toLowerCase()) - rank(b.toLowerCase()))
   const close = () => { if (session.referenceOpen) session.toggleReference() }
   return (
     <FileDialog title="Reference" dismiss={close}>

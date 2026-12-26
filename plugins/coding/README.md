@@ -23,6 +23,23 @@ The first and offline sync commands should print the same release directory.
 `toolchains verify` prints that directory's digest. The browser receives only the
 runtime assets, worker entries, stripped integrity index and redistribution notices.
 
+### WebKit asset loading
+
+WebKit can stall while releasing JavaScript stream readers during garbage collection.
+Clang, clangd, LLDB and rustc use the installed files and native response readers.
+The loader checks stored bytes before decoding gzip, then checks the expanded bytes.
+The pinned Bun patch for `@wasm-idle/llvm-core` lets LLDB read the same buffered
+responses as Clang while retaining its aggregate size budget and manifest hashes.
+Revisit that patch on upgrades. The test in `src/browser/compilers.test.ts` feeds
+both real loaders a compressed module and checks the decoded bytes.
+
+On macOS, use a fresh DUCC window to attach the C++ fixture. Wait for **Checked**,
+run the program, stop in `main`, step into `measure`, then continue. Confirm that
+the thread appears in the bottom bar only while paused. Run the same program in
+**Tests** and compare `43` followed by a newline with an empty expectation.
+
+### Updating tools
+
 To evaluate an upstream revision, write an explicit lock proposal outside the checkout.
 
 ```sh
@@ -98,9 +115,11 @@ The C, C++ and Zig projects verify completion, hover, references and navigation
 to a changed dependency without saving it. Each language case checks the
 diagnostic location, stdout, completed memory pagination, source and named
 breakpoints, expanded fields, four raw bytes, stepping and a controlled fault.
-Zig requires another Continue after the WASI exit stop. At a source stop,
-the test duck receives an explicit selection and permission to read that
-stop. The test compares its reply with the visible frame and memory bytes.
+The driver checks F9, F5, each step shortcut and Shift+F5, then runs two cases
+with Ctrl+Alt+Enter, corrects an expected newline and reruns one case. A normal
+WASI exit must finish on one Continue and a guest fault must pause at its source.
+At a source stop, the test duck receives an explicit selection and permission to
+read that stop. The test compares its reply with the visible frame and memory bytes.
 A separate question checks the build diagnostic against the visible error.
 Each language case creates and saves a second file, verifies an unwatched
 disk update, compares a conflict and saves the preserved draft.
@@ -122,7 +141,7 @@ browser and compiler trials idle while measuring.
 | --- | --- | --- |
 | C17 and C++20 | Changed-header completion, hover, definition, references, versioned diagnostics, compiler error, plain output, named and source stops, fields, byte reads, stepping and trap | One translation unit with project headers. The standard library vector completion is blocked. |
 | Rust 2021 | Compiler check with E0609, WASI Preview 1 run, recursive stack, named and source stops, field expansion, bytes, stepping and panic | One dependency-free source file. Cargo projects, analyzer actions and expression evaluation are unavailable. |
-| Zig | ZLS 0.17.1 against the compiler's Zig 0.17.0 library, changed sibling, alternate unsaved entry with an unopened sibling, stale response rejection, compiler error, output, source and named stops, slice bytes, stepping, trap and exit | Unversioned ZLS diagnostics are excluded. The extra WASI exit stop needs an explicit Continue before the final code is known. |
+| Zig | ZLS 0.17.1 against the compiler's Zig 0.17.0 library, changed sibling, alternate unsaved entry with an unopened sibling, stale response rejection, compiler error, output, source and named stops, slice bytes, stepping, trap and exit | Unversioned ZLS diagnostics are excluded. Normal WASI exit stops are resumed once to obtain the worker’s final exit code. |
 
 In the C++ vector variant hover reported `unsigned int &` and definition
 reached the packaged `__vector/vector.h` at zero-based line 430. Requesting

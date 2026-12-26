@@ -1,14 +1,18 @@
 export const testsStyle = `
-.coding-panel:has(> .coding-tests) { padding:6px 10px 10px }
+.coding-panel:has(> .coding-tests) { padding:0 10px 10px; scroll-padding-top:44px }
 .coding-tests { color:var(--duck-ink) }
 .coding-tests-bar, .coding-tests header, .coding-test-actions {
   display:flex; align-items:center; gap:6px; flex-wrap:wrap
 }
-.coding-tests-bar { margin-bottom:6px }
+.coding-tests-bar {
+  position:sticky; top:0; z-index:1; padding:6px 0;
+  background:var(--duck-paper); box-shadow:0 1px var(--duck-line)
+}
+.coding-tests strong { font-size:13px }
 .coding-tests-bar strong { margin-right:auto; white-space:nowrap }
 .coding-tests-bar code { color:var(--duck-muted); max-width:48%; margin-right:4px }
 .coding-tests-bar code, .coding-tests header code:last-of-type {
-  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:pre
 }
 .coding-tests-bar button { background:none; min-height:26px; line-height:18px; font-weight:600 }
 .coding-tests button.coding-test-run {
@@ -33,7 +37,8 @@ export const testsStyle = `
 .coding-test-actions button { padding:1px 6px; line-height:20px; background:none; color:var(--duck-slate) }
 .coding-test-list p { padding-inline:10px }
 .coding-comparison {
-  width:100%; table-layout:fixed; text-align:left; margin:10px 0 16px; box-sizing:border-box;
+  width:100%; table-layout:fixed; text-align:left; margin:10px 0 20px; box-sizing:border-box;
+  font:inherit; line-height:1.6; color:inherit;
   padding:0 8px; border-collapse:separate; border-spacing:10px 0
 }
 .coding-comparison :is(th,td) { padding:3px 0; font-weight:500; vertical-align:top; text-align:left }
@@ -42,11 +47,12 @@ export const testsStyle = `
 .coding-comparison td code { display:block; max-height:9em; overflow:auto; font-weight:600; white-space:break-spaces }
 .coding-comparison td span { color:var(--duck-muted) }
 .coding-case-editor {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; align-items:center;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; align-items:start;
   padding:8px 12px; border-bottom:1px solid var(--duck-line)
 }
 .coding-tests .coding-case-editor label { display:grid; min-width:0; gap:2px; color:var(--duck-slate) }
-.coding-tests .coding-case-editor :is(input,textarea) { width:100%; min-width:0; margin:0; color:var(--duck-ink) }
+.coding-tests .coding-case-editor label.coding-empty-argument { display:flex; margin-top:4px; gap:6px }
+.coding-tests .coding-case-editor :is(input:not([type=checkbox]),textarea) { width:100%; min-width:0; margin:0; color:var(--duck-ink) }
 .coding-tests .coding-case-editor textarea { font-family:var(--duck-font-mono) }
 .coding-case-editor button { justify-self:end }
 .coding-tests :is(button,input,textarea):focus-visible { outline:2px solid var(--duck-accent); outline-offset:1px }
@@ -56,9 +62,10 @@ export const testsStyle = `
   }
 }
 @container (max-width:420px) {
+  .coding-tests strong { font-size:12px }
   .coding-tests-bar code { max-width:100% }
   .coding-comparison { padding:0 2px; border-spacing:6px 0; margin:6px 0 10px }
-  .coding-comparison thead th:first-child { width:50px }
+  .coding-comparison thead th:first-child { width:54px }
   .coding-tests header { gap:2px 8px; padding-inline:6px }
   .coding-tests header code:last-of-type:not(:empty) { flex-basis:100%; order:1 }
   .coding-case-editor { grid-template-columns:minmax(0,1fr) }

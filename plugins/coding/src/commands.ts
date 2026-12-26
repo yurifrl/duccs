@@ -1,5 +1,4 @@
 import type { WorkspaceCommand } from "@duck/contracts"
-import { profiles } from "./profiles"
 import type { CodingSession } from "./session"
 
 /** The toolbar, palette and Debug panel all evaluate these against the same live session. */
@@ -13,11 +12,12 @@ export function codingCommands(session: CodingSession) {
   const step = busy ?? (!stopped ? "Pause at a breakpoint first" : undefined)
   const file = session.currentFile()
   const needsFile = !file ? "Open a project file first" : undefined
-  const needsSymbols = needsFile ?? (project && !profiles[project.selection.language].languageService
+  const needsSymbols = needsFile ?? (!session.languageService
     ? "Symbol navigation is unavailable for this language" : undefined)
   const symbol = (action: "hover" | "definition" | "references") =>
     void session.symbol(action).catch((error) => session.report(error))
-  const folder = view.editor.selection()?.workspaceId ?? project?.selection.workspaceId
+  const selected = view.editor.selection()
+  const folder = project?.selection.workspaceId ?? selected?.workspaceId
 
   return {
     run: {
@@ -64,7 +64,7 @@ export function codingCommands(session: CodingSession) {
       run: () => { void runs?.step("stepOut") },
     },
     breakpoint: {
-      title: "Toggle breakpoint", detail: "Set or clear the breakpoint on this line", shortcut: "F9", disabled: needsFile,
+      title: "Toggle breakpoint", detail: "Set or clear this line for the next debug run", shortcut: "F9", disabled: needsFile,
       run() {
         const line = view.editor.cursorLine?.()
         if (line) session.breakpoint(line)
@@ -82,7 +82,8 @@ export function codingCommands(session: CodingSession) {
     memory: { title: "Show Memory", detail: "Inspect a snapshot or paused program", run: () => session.open("memory") },
     heap: { title: "Heap profiles", detail: "Record or import a heap report", run: () => session.open("heap") },
     complete: {
-      title: "Autocomplete", detail: "Complete at the cursor", shortcut: "Ctrl+Space", disabled: needsFile,
+      title: "Autocomplete", detail: "Complete at the cursor", shortcut: "Ctrl+Space",
+      disabled: selected && view.editor.complete ? undefined : "Open an editor first",
       run: () => view.editor.complete?.(),
     },
     inspect: {
@@ -115,5 +116,5 @@ export function codingCommands(session: CodingSession) {
 export function paletteCommands(session: CodingSession): WorkspaceCommand[] {
   const actions = codingCommands(session)
   if (session.project) return Object.values(actions)
-  return session.view.editor.selection() ? [actions.project, actions.reference] : []
+  return session.view.editor.selection() ? [actions.project, actions.complete, actions.reference] : []
 }

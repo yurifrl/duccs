@@ -3,13 +3,12 @@ import {
   type ChannelWorkspace, type EditorBuffer, type EventPayloads, type WorkspaceView,
   DuckDefinitionSchema, duckFromDefinition,
 } from "@duck/contracts"
-import { act } from "react"
+import { act, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { panelOwners } from "./panels"
-import { workspace } from "./view"
-import { Tests } from "./views/Tests"
-import { Suggestions } from "./views/Workspace"
+import { panels, workspace } from "./view"
+import { ProjectPicker, Suggestions } from "./views/Workspace"
 
 let unregister: () => Promise<void>
 beforeAll(async () => {
@@ -76,7 +75,8 @@ function setup() {
 
 /** Only the manifest fetch is simulated. The controller still checks the real capture and operation schemas. */
 async function trial(check: (state: ReturnType<typeof setup>) => Promise<void>) {
-  const fetchManifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ files: [] }))
+  const manifest = Object.assign(async () => Response.json({ files: [] }), { preconnect() {} })
+  const fetchManifest = spyOn(globalThis, "fetch").mockImplementation(manifest)
   const state = setup()
   try {
     await check(state)
@@ -176,14 +176,8 @@ test("a changed grant or removed member clears old consent even when the answer 
     expect(session.opted.get("diagnostic")?.has("ada")).toBe(false)
   }))
 
-async function testsPanel({ session, view }: ReturnType<typeof setup>) {
+async function renderView(content: ReactNode) {
   const { createRoot } = await import("react-dom/client")
-  await session.attach(selected)
-  await session.analyze()
-  session.error = undefined
-  const { jobs, runs } = session.project!
-  jobs.build = async (input) => ({ id: "build", success: true, input, debug: false })
-  const launch = spyOn(runs, "runTests")
   const element = document.createElement("div")
   document.body.append(element)
   const root = createRoot(element)
@@ -191,27 +185,199 @@ async function testsPanel({ session, view }: ReturnType<typeof setup>) {
     .find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!
   const prior = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT")
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
-  await act(async () => root.render(
-    <Tests {...view} controller={session} panelId="tests" capabilityId={panelOwners.output.owner} />,
-  ))
+  await act(async () => root.render(content))
   return {
-    jobs, runs, element, button,
+    element, button,
     click: (name: string) => act(async () => button(name).click()),
-    run: (name: string) => act(async () => {
-      button(name).click()
-      await launch.mock.results.at(-1)!.value
-    }),
     change: (label: string, value: string) => act(async () => {
-      const row = Array.from(element.querySelectorAll("label")).find(item => item.textContent?.startsWith(label))!
-      const field = row.querySelector("input, textarea")!
+      const row = Array.from(element.querySelectorAll("label")).find(item => item.textContent?.startsWith(label))
+      const field = row?.querySelector("input, textarea") ?? element.querySelector('[aria-label="' + label + '"]')!
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value)
-      field.dispatchEvent(new Event("input", { bubbles: true }))
+      field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }))
     }),
     async [Symbol.asyncDispose]() {
       await act(async () => root.unmount())
       Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", prior)
-      launch.mockRestore()
       element.remove()
+    },
+  }
+}
+
+test("Reference opens on a project header symbol, searches offline and returns focus from the results", () =>
+  trial(async ({ session, view, sources, calls }) => {
+    await session.attach(selected)
+    await session.analyze()
+    const before = [...calls]
+    sources.get("/project/record.h")!.text = "printf(private_argument);"
+    view.editor.selection = () => ({ workspaceId: "ws", path: "/project/record.h", fileId: "record.h", revision: 1, from: 2, to: 2 })
+    await using bar = await renderView(session.status())
+    const { element, click, change } = bar
+    await act(async () => session.commands().find(command => command.title === "Library reference")!.run())
+    const search = element.querySelector("input")!
+    const key = (key: string) => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+    })
+    expect(document.activeElement === search).toBe(true)
+    expect(search.value).toBe("printf")
+    expect(element.querySelector("select")?.value).toBe("c")
+    expect(element.textContent).not.toContain("private_argument")
+    await change("Search reference", "STRING.H overlap")
+    expect(element.querySelector("h3 code")?.textContent).toBe("memcpy")
+    await key("ArrowDown")
+    expect(document.activeElement?.getAttribute("role")).toBe("region")
+    await key("ArrowUp")
+    expect(document.activeElement === search).toBe(true)
+    await change("Search reference", "no matching symbol")
+    expect(element.querySelector("dialog")?.textContent).toContain("No matches")
+    for (const [language, symbol] of [["zig", "@intCast"], ["rust", "Option"], ["cpp", "std::vector"]] as const) {
+      await change("Reference language", language)
+      await change("Search reference", symbol)
+      expect(element.querySelector("pre")?.textContent).toContain(symbol)
+    }
+    await key("Escape")
+    expect(session.referenceOpen).toBe(false)
+    expect(element.querySelector("dialog")).toBeNull()
+    await click("Reference")
+    await act(async () => element.querySelector("dialog")!.click())
+    expect(session.referenceOpen).toBe(false)
+    expect(calls).toEqual(before)
+  }))
+
+test("the active editor, language and breakpoint decide which commands are available", () =>
+  trial(async ({ session, view, sources }) => {
+    let completions = 0
+    view.editor.complete = () => { completions++ }
+    view.editor.cursorLine = () => 2
+    const command = (shortcut: string) => session.commands().find(item => item.shortcut === shortcut)
+    expect(command("F5")).toBeUndefined()
+    expect(command("Ctrl+Space")?.disabled).toBeUndefined()
+    const path = "/project/main.rs"
+    sources.set(path, { ...sources.get("/project/main.c")!, fileId: "rust" })
+    view.editor.selection = () => ({ workspaceId: "ws", fileId: "rust", path, revision: 1, from: 0, to: 0 })
+    await session.attach({ workspaceId: "ws", entry: "main.rs", paths: ["main.rs"], candidates: ["main.rs"] })
+    expect(command("F5")?.detail).toContain("main")
+    expect(command("F11")?.disabled).toContain("breakpoint")
+    expect(command("F12")?.disabled).toContain("unavailable")
+    expect(command("Ctrl+I")?.disabled).toContain("unavailable")
+    command("Ctrl+Space")!.run()
+    expect(completions).toBe(1)
+    command("F9")!.run()
+    expect(session.project?.runs.breakpoint).toEqual({ path: "main.rs", line: 2 })
+    expect(command("F5")?.detail).toContain("breakpoint")
+    command("F9")!.run()
+    expect(session.project?.runs.breakpoint).toBeUndefined()
+  }))
+
+test("project actions and Reference survive closing the last file until detach", () =>
+  trial(async ({ session, view, edit }) => {
+    await session.attach(selected)
+    view.editor.selection = () => undefined
+    edit()
+    await using bar = await renderView(session.status())
+    expect(bar.element.textContent).toContain("Clang")
+    expect(session.commands().find(item => item.title === "Toggle breakpoint")?.disabled).toBeTruthy()
+    await act(async () => session.commands().find(item => item.title === "Library reference")!.run())
+    expect(bar.element.querySelector("dialog[open]")).toBeTruthy()
+    await act(async () => session.detach())
+    expect(bar.element.childElementCount).toBe(0)
+    expect(session.commands()).toEqual([])
+  }))
+
+test("the toolchain tracks the selected compiler, real checks and builds that predate an edit", () =>
+  trial(async ({ session, sources, edit, view }) => {
+    await using bar = await renderView(session.status())
+    const { element, click } = bar
+    const text = () => element.textContent!
+    expect(text()).toContain("Workers available")
+    expect(text()).toContain("wasm32-wasi · Clang · C17")
+    expect(text()).not.toMatch(/Threads|Sanitizer|Debug/)
+    await act(async () => {
+      await session.attach(selected)
+      await session.analyze()
+    })
+    expect(text()).toContain("Check unavailable")
+    const { jobs, runs } = session.project!
+    jobs.build = async input => ({ id: "test", success: true, input, debug: false })
+    await act(async () => runs.start("Build"))
+    expect(text()).toContain("Checked")
+    expect(text()).toContain("Standard")
+    jobs.execute = async () => { throw new Error("Worker refused the job") }
+    await act(async () => runs.start("Run"))
+    expect(text()).toContain("Run failed")
+    expect(text()).not.toContain("Worker refused")
+    await act(async () => runs.start("Build"))
+    await act(async () => {
+      sources.get("/project/main.c")!.revision++
+      edit()
+    })
+    expect(text()).toContain("Checking")
+    expect(text()).toContain("Earlier input")
+    await click("Toolchain information")
+    expect(element.querySelector("dialog")?.textContent).toContain("main.c")
+    await click("Close dialog")
+    await act(async () => {
+      session.detach()
+      view.editor.selection = () => ({ workspaceId: "ws", path: "/project/main.rs", fileId: "main.rs", revision: 1, from: 0, to: 0 })
+      edit()
+    })
+    expect(text()).toContain("wasm32-wasip1 · rustc · Rust 2021")
+    expect(text()).not.toContain("Earlier input")
+  }))
+
+test("the bottom bar follows a test build while Output keeps the earlier debug result", () =>
+  trial(async ({ session }) => {
+    await session.attach(selected)
+    await session.analyze()
+    const { jobs, runs } = session.project!
+    jobs.build = async (input, debug) => ({ id: "sample", input, debug, success: !debug })
+    jobs.execute = async () => ({ stdout: "", stderr: "", exitCode: 0, capturedAt: 1 })
+    runs.breakpoint = { name: "main" }
+    await using bar = await renderView(session.status())
+    await act(async () => runs.start("Debug"))
+    expect(bar.element.textContent).toContain("Debug")
+    const output = runs.output
+    await act(async () => runs.runTests())
+    expect(runs.output).toBe(output)
+    expect(bar.element.textContent).toContain("Standard")
+    expect(bar.element.textContent).not.toContain("Debug")
+  }))
+
+test("the project picker warns before replacing this window’s test cases", () =>
+  trial(async ({ session }) => {
+    const picker = () => renderToStaticMarkup(<ProjectPicker session={session} initial={selected} />)
+    expect(picker()).not.toContain("clears the test cases")
+    await session.attach(selected)
+    const { runs } = session.project!
+    runs.addTest()
+    expect(picker()).toContain("clears the test cases")
+    session.cancelPicker()
+    expect(runs.tests).toHaveLength(2)
+    await session.attach({ ...selected, entry: "invalid.txt" })
+    expect(session.project?.runs).toBe(runs)
+    expect(runs.tests).toHaveLength(2)
+    await session.attach(selected)
+    expect(runs.tests).toHaveLength(0)
+    expect(session.project!.runs.tests).toHaveLength(1)
+  }))
+
+async function testsPanel({ session, view }: ReturnType<typeof setup>) {
+  await session.attach(selected)
+  await session.analyze()
+  session.error = undefined
+  const { jobs, runs } = session.project!
+  jobs.build = async (input) => ({ id: "build", success: true, input, debug: false })
+  const launch = spyOn(runs, "runTests")
+  const Tests = panels.tests
+  const panel = await renderView(<Tests {...view} controller={session} panelId="tests" capabilityId={panelOwners.output.owner} />)
+  return {
+    ...panel, jobs, runs,
+    run: (name: string) => act(async () => {
+      panel.button(name).click()
+      await launch.mock.results.at(-1)!.value
+    }),
+    async [Symbol.asyncDispose]() {
+      await panel[Symbol.asyncDispose]()
+      launch.mockRestore()
     },
   }
 }
@@ -259,6 +425,31 @@ test("Tests edits literal inputs, compares each stream and reruns a single case"
     })
     expect(element.textContent).toContain("0 of 2 passed")
     expect(element.querySelectorAll("article[data-state=stale]")).toHaveLength(2)
+  }))
+
+test("Tests distinguishes no arguments from one empty argument and runs valid cases independently", () =>
+  trial(async (state) => {
+    await using panel = await testsPanel(state)
+    const { jobs, click, button, run, change, element } = panel
+    const observed: string[][] = []
+    jobs.execute = async (_build, _signal, input) => {
+      if (input) observed.push(input.args)
+      return { stdout: "", stderr: "", exitCode: 0, capturedAt: 1 }
+    }
+    await click("Edit Case 1")
+    expect(element.textContent).toContain("while the project is attached")
+    await run("Run Case 1")
+    const toggle = element.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    await act(async () => toggle.click())
+    await run("Run Case 1")
+    expect(observed).toEqual([[], [""]])
+    await change("Expected exit", "1.5")
+    await click("+ Case")
+    expect(button("Run Case 1").disabled).toBe(true)
+    expect(button("Run tests").disabled).toBe(false)
+    await run("Run tests")
+    expect(observed).toEqual([[], [""], []])
+    expect(element.textContent).toContain("1 of 2 passed")
   }))
 
 test("Tests validates edits and supports cancellation, retry and removal", () =>

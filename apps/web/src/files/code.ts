@@ -11,7 +11,6 @@ import { rust } from "@codemirror/lang-rust"
 import {
   bracketMatching,
   HighlightStyle,
-  defaultHighlightStyle,
   foldGutter,
   indentOnInput,
   indentUnit,
@@ -29,8 +28,9 @@ import {
 } from "@codemirror/view"
 import { zig } from "@exercism/codemirror-lang-zig"
 
+// Saved tabs retain their EditorState across theme changes. Resolve colors at paint time.
 const studioHighlight = HighlightStyle.define([
-  { tag: tags.keyword, color: "#caa5fa" },
+  { tag: tags.keyword, color: "var(--duck-can)" },
   {
     tag: [
       tags.function(tags.variableName),
@@ -38,12 +38,13 @@ const studioHighlight = HighlightStyle.define([
       tags.standard(tags.variableName),
       tags.macroName,
     ],
-    color: "#8fbaf8",
+    color: "var(--duck-dat)",
   },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: "#74d0c6" },
-  { tag: [tags.string, tags.character], color: "#72d4ac" },
-  { tag: tags.comment, color: "#9291a3" },
-  { tag: tags.invalid, color: "#ff818c" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--duck-duck)" },
+  { tag: [tags.string, tags.character], color: "var(--duck-addFg)" },
+  { tag: [tags.number, tags.bool], color: "var(--duck-syn)" },
+  { tag: tags.comment, color: "var(--duck-muted)" },
+  { tag: tags.invalid, color: "var(--duck-dangerFg)" },
 ])
 
 const languages = [
@@ -57,7 +58,7 @@ export const languageOf = (path: string) => languages.find((lang) => lang.match.
 /** Reconfiguring plugin behavior leaves the document, undo history and language intact. */
 export const editorContributions = new Compartment()
 
-export function codeState(path: string, text: string, readOnly: boolean, dark: boolean) {
+export function codeState(path: string, text: string, readOnly: boolean) {
   const extensions: Extension[] = [
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
@@ -75,7 +76,7 @@ export function codeState(path: string, text: string, readOnly: boolean, dark: b
     EditorState.languageData.of(() => [{ autocomplete: completeAnyWord }]),
     autocompletion(),
     languageOf(path)?.load() ?? [],
-    syntaxHighlighting(dark ? studioHighlight : defaultHighlightStyle),
+    syntaxHighlighting(studioHighlight),
     keymap.of([
       ...completionKeymap,
       ...closeBracketsKeymap,

@@ -1,15 +1,45 @@
+import { statusStyle } from "./status-style"
+import { testsStyle } from "./views/tests-style"
+
 /** Scope styling to this loaded view. All colors and fonts follow the shell theme. */
 export function installStyles(signal: AbortSignal) {
   const style = document.createElement("style")
   style.textContent = `
-.coding-controls, .coding-row { display:flex; align-items:center; gap:8px; min-width:0 }
-.coding-controls { position:relative; gap:3px; flex-shrink:0 }
-.coding-controls .coding-menu {
-  position:absolute; right:0; top:100%; min-width:178px; z-index:80; padding:5px;
-  display:flex; flex-direction:column; border:1px solid var(--duck-line); border-radius:8px;
-  background:var(--duck-paper); box-shadow:0 6px 25px #0003
+.coding-controls, .coding-panel, .coding-status {
+  --coding-action:#ffbe55; --coding-actionText:#281b0b
 }
-.coding-controls .coding-menu button { text-align:left; padding:6px 10px }
+.coding-row, .coding-controls { display:flex; align-items:center; gap:8px; min-width:0 }
+.coding-controls {
+  gap:4px; padding:0 7px; flex:none; min-height:40px;
+  background:var(--duck-paper2); box-shadow:-8px 0 10px -10px #0005
+}
+.coding-controls button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 6px;
+  height:31px; font-weight:600; font-size:12px; color:var(--duck-slate)
+}
+.coding-controls svg { flex:none }
+.coding-controls :is(.coding-check,.coding-issue,.coding-project-button) {
+  border-color:var(--duck-line2); padding-inline:10px; background:var(--duck-paper)
+}
+.coding-controls .coding-check { color:var(--duck-duck) }
+.coding-controls .coding-issue { color:var(--duck-dangerFg) }
+.coding-controls :is(.coding-check,.coding-issue) { min-width:96px }
+.coding-controls .coding-project-button { font-weight:650 }
+.coding-controls .coding-run, .coding-controls .coding-stop {
+  background:var(--coding-action); color:var(--coding-actionText); font-weight:700; padding-inline:14px; min-width:110px
+}
+.coding-controls .coding-stop {
+  color:var(--duck-dangerFg); background:color-mix(in srgb,currentColor 12%,transparent);
+  min-width:32px; padding-inline:7px
+}
+.coding-controls .coding-run:hover {
+  color:var(--coding-actionText); background:color-mix(in srgb,var(--coding-action),white 14%)
+}
+.coding-controls .coding-stop:hover { color:var(--duck-dangerFg) }
+.coding-controls button:focus-visible { outline:2px solid var(--duck-accentDark); outline-offset:1px }
+.coding-controls kbd {
+  background:#0001; font:600 10px/16px var(--duck-font-mono); border-radius:4px; padding-inline:5px
+}
 .coding-panel {
   box-sizing:border-box; width:100%; height:100%; min-height:0; overflow:auto; padding:10px 14px;
   background:var(--duck-paper); color:var(--duck-slate); font:12px/1.55 var(--duck-font-sans);
@@ -79,9 +109,31 @@ export function installStyles(signal: AbortSignal) {
 @container (max-width:570px) {
   .coding-bytes > div { grid-template-columns:9ch minmax(0,1fr) minmax(4ch,16ch); gap:6px }
 }
-@container (max-width:720px) {
-  .coding-controls .coding-run { display:none }
+@container (max-width:890px) {
+  .coding-controls { gap:2px; padding-inline:4px }
+  .coding-controls button { padding-inline:5px }
+  .coding-controls kbd { display:none }
+  .coding-controls .coding-run { min-width:72px }
 }
+@container (max-width:690px) {
+  .coding-controls :is(.coding-check,.coding-issue) { min-width:auto }
+  .coding-controls :is(.coding-check,.coding-issue) span { display:none }
+  .coding-controls .coding-comment { display:none }
+}
+@container (max-width:550px) {
+  .coding-controls :is(.coding-project-button:has(svg),.coding-showTests) { display:none }
+  .coding-controls .coding-run { min-width:auto; padding-inline:8px }
+}
+@container (max-width:425px) {
+  .coding-controls .coding-run span, .coding-controls .coding-stop span { display:none }
+  .coding-controls button, .coding-controls .coding-run { padding-inline:4px }
+}
+@container (max-width:390px) {
+  .coding-controls { padding:2px; min-height:34px; gap:1px }
+  .coding-controls svg { width:15px; height:15px }
+}
+${statusStyle}
+${testsStyle}
 `
   document.head.append(style)
   signal.addEventListener("abort", () => style.remove(), { once: true })

@@ -39,6 +39,9 @@ export function ProjectPicker({ session, initial }: { session: CodingSession; in
           </label>
         ))}
       </div>
+      {!!session.project?.runs.tests.length && <p className="hint">
+        Attaching a project clears the test cases for <code>{session.project.selection.entry}</code> in this window.
+      </p>}
       <div className="coding-row">
         <button className="accent" type="submit" disabled={!!session.pending || !workspace}>Attach project</button>
         <button type="button" onClick={() => session.cancelPicker()}>Cancel</button>

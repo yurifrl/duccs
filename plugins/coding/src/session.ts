@@ -9,7 +9,7 @@ import { browserJobs, call } from "./browser/jobs"
 import { captureProject, type CapturedProject, type ProjectSelection, selectProject } from "./browser/project"
 import { Runs, type Job } from "./builds"
 import { buildDiagnostics, completions, description, diagnosticId, diagnostics, locations, type Location, offsets, position } from "./diagnostics"
-import { absolutePath, languageOf, type ProjectDraft, projectSettings, relativePath } from "./profiles"
+import { absolutePath, languageOf, profiles, type ProjectDraft, projectSettings, relativePath } from "./profiles"
 import type { BuildResult } from "./queries"
 import { availableEvidence, type Extra, type Preview, selectedEvidence, selectionLabel } from "./preview"
 import { sharing } from "./sharing"
@@ -66,6 +66,10 @@ export class CodingSession implements WorkspaceController {
 
   get checking() {
     return this.debounce !== undefined || this.analysis !== undefined
+  }
+
+  get languageService() {
+    return this.project && profiles[this.project.selection.language].languageService
   }
 
   get outputCurrent() {
@@ -182,7 +186,7 @@ export class CodingSession implements WorkspaceController {
       const lifetime = new AbortController()
       this.lifetime = lifetime
       const signal = AbortSignal.any([this.view.signal, lifetime.signal])
-      const unsupported: CodingAction[] = selection.language === "rust" ? ["hover", "definition", "references"] : []
+      const unsupported: CodingAction[] = profiles[selection.language].languageService ? [] : ["hover", "definition", "references"]
       const { attachmentId } = await call(this.view, "coding.connect", {
         roomId: this.view.room.id, workspaceId: selection.workspaceId, version: CODING_VERSION, target,
         actions: codingActions.filter((action) => !unsupported.includes(action)),
@@ -427,7 +431,7 @@ export class CodingSession implements WorkspaceController {
     const path = relativePath(folder, selected.path)
     const buffer = editor.buffer(selected.path)
     if (!path || !buffer || !project.selection.paths.includes(path)) throw stale()
-    if (project.selection.language === "rust") throw new Error("Rust navigation needs a compatible analyzer.")
+    if (!this.languageService) throw new Error("Symbol navigation is unavailable for this language.")
     const version = this.bufferKey
     const capture = await this.capture(signal)
     const input = { ...capture, entry: path }

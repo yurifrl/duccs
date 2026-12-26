@@ -1794,13 +1794,14 @@ export function App() {
               />
               {inlineNavigation && navigation}
             </ChatDock>
-            {files.current && (
-              <Suspense fallback={null}>
-                <FileStatus file={files.current} host={workspace.editor} spaces={spaces}>
-                  {workspace.status}
-                </FileStatus>
-              </Suspense>
-            )}
+            <footer className="file-status" aria-label="Editor status">
+              {workspace.status}
+              {files.current && (
+                <Suspense fallback={null}>
+                  <FileStatus file={files.current} host={workspace.editor} spaces={spaces} />
+                </Suspense>
+              )}
+            </footer>
           </section>
         )}
       </View>

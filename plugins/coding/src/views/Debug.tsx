@@ -61,7 +61,6 @@ export function Debug({ controller }: CodingPanel) {
           <button className="accent" title={actions.debug.detail} disabled={!!actions.debug.disabled}
             onClick={actions.debug.run}>Start debug</button>
         </div>
-        {session.project?.selection.language === "zig" && <p>Experimental · Zig startup can exceed 12 seconds.</p>}
       </> : <>
         <div className="coding-row">
           {[actions.debug, actions.stepOver, actions.stepIn, actions.stepOut, actions.stop].map((action) => (
@@ -69,6 +68,7 @@ export function Debug({ controller }: CodingPanel) {
               onClick={action.run}>{action === actions.stepIn ? "Step in" : action.title}</button>
           ))}
           <small>Thread {paused.state.threadId} · stop {paused.state.id.slice(0, 8)}</small>
+          <small>Breakpoint changes apply to the next debug run.</small>
         </div>
         <div className="coding-columns">
           <div>

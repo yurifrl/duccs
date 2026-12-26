@@ -1,5 +1,5 @@
 import type { Workspace, WorkspaceDirectory, WorkspaceKind } from "@duck/contracts"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { FileGlyph } from "./FileGlyph"
 import { shortPath } from "./short-path"
 import type { RequestFn } from "./useSurface"
@@ -11,7 +11,8 @@ export function FileDialog({ title, children, dismiss, at }: {
   dismiss: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  // Close before React removes the node so the browser can restore focus to its opener.
+  useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
     if (at) {

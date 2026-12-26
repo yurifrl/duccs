@@ -28,18 +28,22 @@ type Trial = CodingLanguage | "heap"
 const plugin = join(repoRoot(), "plugins/coding")
 const screenshot = (dir: string, label: string) => ["screenshot", join(dir, label + ".png")]
 
+function inView(selector: string, container: string) {
+  return ["wait", "--fn", `(() => {
+    const item = document.querySelector(${JSON.stringify(selector)})
+    const panel = item?.closest(${JSON.stringify(container)})?.getBoundingClientRect()
+    const rect = item?.getBoundingClientRect()
+    return rect && panel && rect.height && rect.top >= panel.top && rect.bottom <= panel.bottom
+  })()`]
+}
+
 /** Exercise the same live stop or report at both sizes from the approved editor mocks. */
 function compareViews(dir: string, label: string, inspect?: string) {
   const resize = (width: string, height: string) => [
     ["set", "viewport", width, height],
     evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"),
   ]
-  const fit = inspect ? [["wait", "--fn", `(() => {
-    const item = document.querySelector(${JSON.stringify(inspect)})
-    const panel = item?.closest(".coding-panel")?.getBoundingClientRect()
-    const rect = item?.getBoundingClientRect()
-    return rect && panel && rect.height && rect.top >= panel.top && rect.bottom <= panel.bottom
-  })()`]] : []
+  const fit = inspect ? [inView(inspect, ".coding-panel")] : []
   return [
     ...resize("1440", "900"), ...fit, screenshot(dir, label),
     ...resize("720", "820"), ...fit, screenshot(dir, label + "-half"),
@@ -97,6 +101,18 @@ async function changeHeader(fixture: CodingFixture, input: Input, dir: string) {
   assert.equal(await Bun.file(path).text(), original, "The header changed on disk")
 }
 
+/** Compare a real build's output, correct the missing newline and rerun only the failed case. */
+async function checkCases({ browser }: CodingFixture, dir: string) {
+  const expected = (text: string) => ["find", "role", "textbox", "fill", text, "--name", "Expected stdout", "--exact"]
+  await browser(
+    button("Show Tests"), visible("Run tests"), button("Edit Case 1"), expected("43"), button("Done editing Case 1"),
+    button("+ Case"), expected("43\n"), button("Done editing Case 2"),
+    ["click", editor], ["press", "Control+Alt+Enter"], visible("1 of 2 passed"), screenshot(dir, "tests-failed"),
+    button("Edit Case 1"), expected("43\n"), button("Done editing Case 1"),
+    button("Run Case 1"), visible("2 of 2 passed"), ...compareViews(dir, "tests"),
+  )
+}
+
 async function debug(fixture: CodingFixture, input: Input, language: CodingLanguage, dir: string) {
   const { browser } = fixture
   const { entry, expected } = input
@@ -132,7 +148,7 @@ async function debug(fixture: CodingFixture, input: Input, language: CodingLangu
   assert.match(String(page.at(-1)?.result), /^(?:[0-9a-f]{2} ){3}[0-9a-f]{2}$/)
   const stop = await browser(
     ["click", editor + " .cm-line:nth-child(" + line + ")"], ["press", "F9"],
-    ...action("Debug…"), visible(entry + ":" + line), button("Start debug"), ["wait", 'button[aria-label="Expand row"]'],
+    ["wait", ".cm-breakpoint button"], ["press", "F5"], ["wait", 'button[aria-label="Expand row"]'],
     button("Expand row"), ["wait", ".coding-locals .coding-locals"], ...compareViews(dir, "stop"), readLocals,
     evaluate("[...document.querySelectorAll('.coding-columns .coding-list button code')].map(node => node.textContent)"),
   )
@@ -160,13 +176,19 @@ async function debug(fixture: CodingFixture, input: Input, language: CodingLangu
   const current = (n: number) => ["wait", "--fn",
     `document.querySelector(".coding-row:has(+ .coding-columns) button:first-child:enabled") && document.querySelector('.coding-columns .coding-list button:first-child code')?.textContent === ${JSON.stringify(entry + ":" + n)}`]
   await browser(
-    button("Step in"), current(3), button("Step over"), current(4), button("Step out"), current(line),
-    button("Continue"), ...(language === "zig" ? [visible("wasi proc exit"), button("Continue")] : []), visible("Exited 0"),
+    evaluate(`(() => {
+      const pane = document.querySelector(".cm-paused").closest(".cm-scroller")
+      pane.scrollTop = pane.scrollHeight
+    })()`),
+    ["press", "F11"], current(3), inView(".cm-paused", ".cm-scroller"),
+    ["press", "F10"], current(4), ["press", "Shift+F11"], current(line),
+    ["press", "F5"], visible("Exited 0"),
   )
   await browser(
     ["fill", 'input[placeholder="Function name"]', "increment"], button("Set breakpoint"),
-    button("Start debug"), current(expected.namedLine), screenshot(dir, "named"), button("Stop"), visible("Debugger stopped"),
+    button("Debug"), current(expected.namedLine), screenshot(dir, "named"), ["press", "Shift+F5"], visible("Debugger stopped"),
   )
+  await checkCases(fixture, dir)
   const trap = await checkFault(fixture, input, dir)
   const saved = await checkEditing(fixture, input, dir)
   return { issue, stdout, answer, saved, completed: page.at(-1)?.result, locals, stack, steps: [line, 3, 4, line], named: expected.namedLine, trap }
@@ -213,12 +235,21 @@ async function checkEditing({ browser, project }: CodingFixture, { entry, files 
 async function checkFault({ browser }: CodingFixture, { entry, expected }: Input, dir: string) {
   assert.ok(expected)
   const { line, fault } = expected
-  const atCall = ["click", editor + " .cm-line:nth-child(" + line + ")"]
+  // The debugger may have scrolled or virtualized earlier lines. Address the
+  // fixture by document line and verify the cursor before inserting the trap.
+  const atCall = ["wait", "--fn", `document.querySelector(".file-cursor")?.textContent.startsWith("Ln ${line},")`]
   const source = entry + ":" + (line + 1)
   const selected = ".coding-columns .coding-list button[aria-pressed=true] code"
   const pause = await browser(
-    atCall, ["press", "End"], ["keyboard", "inserttext", "\n" + fault], loaded(fault.trim()),
-    atCall, ["press", "F9"], visible(entry + ":" + line), button("Start debug"),
+    ["click", editor], ["press", meta + "+a"], ["press", "ArrowLeft"],
+    ...Array.from({ length: line - 1 }, () => ["press", "ArrowDown"]),
+    ["press", "End"], atCall, ["keyboard", "inserttext", "\n" + fault], loaded(fault.trim()),
+    ["press", "ArrowUp"], atCall, ["press", "F9"], ...action("Show Debug"),
+    // Dockview can mount a hidden panel one frame before its button becomes accessible.
+    ["wait", "--fn", `[...document.querySelectorAll(".coding-row button:enabled")].some(button =>
+      button.innerText === "Start debug" && button.checkVisibility() &&
+      button.parentElement.querySelector("code")?.textContent === ${JSON.stringify(entry + ":" + line)})`],
+    button("Start debug"),
     ["wait", 'button[aria-label="Expand row"]'], button("Continue"),
     ["wait", "--fn", `document.querySelector(${JSON.stringify(selected)})?.textContent === ${JSON.stringify(source)}`],
     screenshot(dir, "fault"), evaluate(`document.querySelector(${JSON.stringify(selected)})?.parentNode.textContent`),

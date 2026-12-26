@@ -12,6 +12,8 @@ function activity(session: CodingSession) {
   if (typeof WebAssembly === "undefined") return { tone: "warn", label: "Wasm unavailable" }
   const { project, live } = session
   if (project?.runs.task) return { tone: "busy", label: project.runs.status }
+  if (project?.runs.paused) return { tone: "busy", label: "Paused" }
+  if (project?.runs.error) return { tone: "warn", label: project.runs.status }
   if (session.checking) return { tone: "busy", label: "Checking…" }
   if (project && !live && session.error) return { tone: "warn", label: "Check unavailable" }
   if (live?.issues.length) return {
@@ -21,7 +23,7 @@ function activity(session: CodingSession) {
 }
 
 export function Status({ session }: { session: CodingSession }) {
-  const { project, view, referenceOpen, outputCurrent } = useCoding(session)
+  const { project, view, referenceOpen, live } = useCoding(session)
   const [info, showInfo] = useState(false)
   const bar = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -32,14 +34,19 @@ export function Status({ session }: { session: CodingSession }) {
   }, [referenceOpen, info])
 
   const selection = project?.selection
-  const language = selection?.language ?? languageOf(view.editor.selection()?.path ?? "")
+  const file = view.editor.selection()
+  if (!selection && !file) return null
+  const language = selection?.language ?? languageOf(file?.path ?? "")
   const profile = language && profiles[language]
   const target = language && targetOf(language, selection?.target)
   const runs = project?.runs
-  const build = runs?.output?.build
-  const mode = build && (build.debug ? "Debug" : "Standard") + (outputCurrent ? "" : " · Earlier input")
+  const build = runs?.lastBuild
+  const current = build?.inputId === live?.input.id
+  const mode = build && (build.debug ? "Debug" : "Standard")
   const { tone, label } = activity(session)
-  const details = [target, profile?.compiler !== profile?.name && profile?.compiler, profile?.name].filter(Boolean).join(" · ")
+  const thread = runs?.paused?.state.threadId
+  const compiler = profile && (profile.compiler === profile.name ? profile.name : profile.compiler + " · " + profile.name)
+  const details = target && target + " · " + compiler
 
   return (
     <div className="coding-status" ref={bar}>
@@ -61,8 +68,9 @@ export function Status({ session }: { session: CodingSession }) {
       <span className="coding-state" role="status" data-tone={tone} title={label} aria-label={label}>
         <span>{label}</span>
       </span>
-      {details && <span className="coding-toolchain" title={details}>{details}</span>}
-      {mode && <span className="coding-mode" title={mode}>{mode}</span>}
+      {details && <span className="coding-toolchain" title={details}><span>{target} · </span>{compiler}</span>}
+      {mode && <span className="coding-mode" title={"Last build · " + mode}>{current ? mode : "Earlier input"}</span>}
+      {thread !== undefined && <span className="coding-thread">Thread {thread}</span>}
       {referenceOpen ? <Reference session={session} /> : info && (
         <FileDialog title="Toolchain information" dismiss={() => showInfo(false)}>
           <dl className="coding-details">
@@ -76,8 +84,8 @@ export function Status({ session }: { session: CodingSession }) {
             <dt>WebAssembly</dt><dd>{typeof WebAssembly === "undefined" ? "Unavailable"
               : supportsJspi() ? "Available with JSPI" : "Available without JSPI"}</dd>
             {runs && <><dt>Activity</dt><dd>{runs.status}</dd></>}
-            {mode && <><dt>Last build</dt><dd>{mode} · {build?.success ? "Succeeded" : "Failed"}</dd></>}
-            {runs?.paused && <><dt>Paused thread</dt><dd>{runs.paused.state.threadId}</dd></>}
+            {build && <><dt>Last build</dt><dd>{mode} · {build.success ? "Succeeded" : "Failed"}{!current && " · Earlier input"}</dd></>}
+            {thread !== undefined && <><dt>Paused thread</dt><dd>{thread}</dd></>}
           </dl>
         </FileDialog>
       )}

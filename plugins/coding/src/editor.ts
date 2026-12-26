@@ -66,7 +66,8 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
           const runs = session.project?.runs
           const marks = JSON.stringify([file?.fileId, breakpoint(), session.outputCurrent, runs?.paused?.state.id, runs?.paused?.frameId])
           const roots = JSON.stringify([file?.fileId, host.reviews.map((root) => root.messageId)])
-          if (this.last !== live || marks !== this.markers) {
+          const moved = marks !== this.markers
+          if (this.last !== live || moved) {
             const problems: Diagnostic[] = []
             const source = live?.input.files.find((item) => item.path === file?.path)
             if (live && file && source && source.content === view.state.doc.toString()) {
@@ -79,12 +80,17 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
             view.dispatch(setDiagnostics(view.state, problems))
           }
           const effects = []
-          if (marks !== this.markers) effects.push(refresh.of(null))
+          if (moved) effects.push(refresh.of(null))
           if (this.roots !== roots) effects.push(refreshReviews.of(null))
           this.markers = marks
           this.roots = roots
           this.last = live
           if (effects.length) view.dispatch({ effects })
+          if (moved && runs?.paused) {
+            // Follow only a validated stop, preserving the user's selection and focus.
+            const stop = view.state.field(stoppedLine).iter()
+            if (stop.value) view.dispatch({ effects: EditorView.scrollIntoView(stop.from, { yMargin: 36 }) })
+          }
         })
       }
       this.unsubscribe = session.subscribe(update)
@@ -98,7 +104,8 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
 
   async function complete(ctx: CompletionContext) {
     const token = ctx.matchBefore(/[\w$]*$/)
-    if (!session.currentFile() || !token || (!ctx.explicit && !token.text && !ctx.matchBefore(/(?:\.|->|::)$/))) return null
+    if (!session.languageService || !session.currentFile()) return null
+    if (!token || (!ctx.explicit && !token.text && !ctx.matchBefore(/(?:\.|->|::)$/))) return null
     const control = new AbortController()
     ctx.addEventListener("abort", () => control.abort(), { onDocChange: true })
     try {
@@ -132,7 +139,7 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
     }),
     EditorState.languageData.of(() => [{ autocomplete: complete }]),
     hoverTooltip(async (view, pos) => {
-      if (!session.currentFile()) return null
+      if (!session.languageService || !session.currentFile()) return null
       const word = view.state.wordAt(pos)
       if (!word) return null
       const value = await session.symbol("hover", pos).catch(() => undefined)

@@ -31,12 +31,18 @@ export function browserJobs(view: Pick<WorkspaceView, "invoke">, attachmentId: s
   // grant before requesting the next slot, then let the workers run concurrently.
   let acquiring = Promise.resolve()
   async function lease(worker: CodingWorker, signal: AbortSignal) {
-    const grant = acquiring.then(() => {
-      signal.throwIfAborted()
-      return call(view, "coding.lease", { attachmentId, worker }, signal)
+    signal.throwIfAborted()
+    const grant = Promise.withResolvers<CodingResult<"coding.lease">>()
+    // While an earlier request waits on the host, this caller can still cancel
+    // immediately. Once submitted, the host and the release below own the race.
+    const cancel = () => grant.reject(signal.reason)
+    signal.addEventListener("abort", cancel, { once: true })
+    acquiring = acquiring.then(async () => {
+      signal.removeEventListener("abort", cancel)
+      if (signal.aborted) return
+      await call(view, "coding.lease", { attachmentId, worker }, signal).then(grant.resolve, grant.reject)
     })
-    acquiring = grant.then(() => {}, () => {})
-    const { leaseId } = await grant
+    const { leaseId } = await grant.promise
     let held = true
     const release = async () => {
       if (!held) return

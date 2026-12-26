@@ -37,6 +37,8 @@ export class Runs {
   status = "Ready"
   error?: string
   output?: Output
+  // A private test build can follow a debug run without replacing its shared output.
+  lastBuild?: Pick<BrowserBuild, "debug" | "success"> & { inputId: string }
   paused?: Paused
   memory?: MemoryPage
   completed?: CompletedMemory
@@ -197,6 +199,7 @@ export class Runs {
     const build = await this.jobs.build(input, debug, signal)
     signal.throwIfAborted()
     const diagnostics = buildDiagnostics(input, build)
+    this.lastBuild = { inputId: input.id, debug: build.debug, success: build.success }
     return { input, build, result: { inputId: input.id, buildId: build.id, diagnostics } }
   }
 

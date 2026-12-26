@@ -27,7 +27,7 @@ export const reference: Record<CodingLanguage, Topic[]> = {
   c: [
     ["printf", "<stdio.h>", "Write formatted output. Match the format to the argument type, for example %d for int and %zu for size_t.",
       'int count = 3;\nprintf("%d items, %zu bytes each\\n",\n       count, sizeof count);'],
-    ["sizeof", "Arrays", "Count elements by dividing an array’s byte size by one element’s size. In function parameters, pass the length separately because an array parameter becomes a pointer.",
+    ["sizeof", "<stddef.h>", "Count elements by dividing an array’s byte size by one element’s size. In function parameters, pass the length separately because an array parameter becomes a pointer.",
       "int values[] = {4, 8, 12};\nsize_t n = sizeof values / sizeof values[0];"],
     ["malloc", "<stdlib.h>", "Allocate uninitialized storage. Check the pointer before writing and call free once when you finish.",
       "int *ids = malloc(8 * sizeof *ids);\nif (ids != NULL) {\n    ids[0] = 7;\n    free(ids);\n}"],

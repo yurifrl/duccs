@@ -1,6 +1,7 @@
 import type { EditorExtensionView, SettingsView, WorkspaceView } from "@duck/contracts"
 import { SchemaForm } from "@duck/ui"
 
+import { paletteCommands } from "./commands"
 import { Toolbar } from "./controls"
 import { codingExtensions } from "./editor"
 import { CodingSession } from "./session"
@@ -9,6 +10,8 @@ import { Debug } from "./views/Debug"
 import { Heap } from "./views/Heap"
 import { Memory } from "./views/Memory"
 import { Output, Problems } from "./views/Problems"
+import { Status } from "./views/Status"
+import { Tests } from "./views/Tests"
 import { ContextConfigSchema, contextFields } from "./settings"
 
 function ContextEditor({ scope, value, errors, onChange }: SettingsView) {
@@ -28,10 +31,14 @@ export const settings = { context: ContextEditor }
 export function workspace(host: WorkspaceView) {
   const session = new CodingSession(host)
   installStyles(host.signal)
-  return Object.assign(session, { toolbar: () => <Toolbar session={session} /> })
+  return Object.assign(session, {
+    toolbar: () => <Toolbar session={session} />,
+    commands: () => paletteCommands(session),
+    status: () => <Status session={session} />,
+  })
 }
 
-export const panels = { problems: Problems, output: Output, debug: Debug, memory: Memory, heap: Heap }
+export const panels = { problems: Problems, output: Output, debug: Debug, memory: Memory, heap: Heap, tests: Tests }
 export const editorExtensions = {
   studio: ({ controller }: EditorExtensionView<CodingSession>) => codingExtensions(controller),
 }

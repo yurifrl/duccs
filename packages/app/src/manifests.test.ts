@@ -79,7 +79,10 @@ function packageRootOf(file: string): string {
   return dir
 }
 
-const SPECIFIERS = [/(?<![.\w])import\(\s*["']([^"']+)["']/g, /from\s+["']([^"']+)["']/g, /^\s*import\s+["']([^"']+)["']/gm]
+// Match the bare import keyword, including type queries. A property, identifier
+// or a directive such as @import in an embedded example names no JS dependency.
+const DYNAMIC_IMPORT = /(?<![.$@\w])import\s*\(\s*["']([^"']+)["']/g
+const SPECIFIERS = [DYNAMIC_IMPORT, /from\s+["']([^"']+)["']/g, /^\s*import\s+["']([^"']+)["']/gm]
 
 /** Every module a file names, as it is written there. */
 function specifiersIn(file: string): string[] {
@@ -96,6 +99,17 @@ function specifiersIn(file: string): string[] {
  * since neither ships.
  */
 describe("the dependencies a package declares (F25)", () => {
+  test("dynamic imports include type queries and exclude prefixed names in examples", () => {
+    const source = [
+      'const lazy = import ("node:fs")',
+      'type Path = typeof import("node:path")',
+      'object.import("member")',
+      '$import("identifier")',
+      'const example = `const std = @import("std");`',
+    ].join("\n")
+    expect([...source.matchAll(DYNAMIC_IMPORT)].map(match => match[1])).toEqual(["node:fs", "node:path"])
+  })
+
   test("client adapters cannot reach domain stores and the core cannot import adapters", () => {
     const forbidden: Record<string, RegExp> = {
       "packages/core": /^@(?:modelcontextprotocol\/|duck\/(?!contracts(?:\/|$)))/,

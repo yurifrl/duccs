@@ -4,6 +4,8 @@ import type { Runs } from "../builds"
 import { type TestCase, type TestResult, testCaseError, testFields } from "../cases"
 import { type CodingPanel, Panel, useCoding } from "../components"
 
+const caseScope = "Cases stay in this window while the project is attached."
+
 const labels = {
   ready: "Ready", running: "Running", queued: "Queued", passed: "✓ Pass", failed: "× Fail",
   error: "Error", cancelled: "Cancelled", stale: "Stale",
@@ -39,6 +41,7 @@ function inputs(test: TestCase) {
 
 function CaseEditor({ test, runs }: { test: TestCase; runs: Runs }) {
   const { id, name, args, exitCode } = test
+  const lines = args.join("\n")
   return (
     <div className="coding-case-editor" spellCheck={false}>
       <label>Case name
@@ -48,19 +51,26 @@ function CaseEditor({ test, runs }: { test: TestCase; runs: Runs }) {
         <input type="number" step={1} value={Number.isNaN(exitCode) ? "" : exitCode}
           onChange={(e) => runs.updateTest(id, { exitCode: e.currentTarget.valueAsNumber })} />
       </label>
-      <label>Arguments (one per line)
-        <textarea rows={2} value={args.join("\n")} onChange={(e) => {
-          const value = e.currentTarget.value
-          runs.updateTest(id, { args: value ? value.split("\n") : [] })
-        }} />
-      </label>
+      <div>
+        <label>Arguments (one per line)
+          <textarea rows={2} value={lines} onChange={(e) => {
+            const value = e.currentTarget.value
+            runs.updateTest(id, { args: value ? value.split("\n") : [] })
+          }} />
+        </label>
+        {!lines && <label className="coding-empty-argument">
+          <input type="checkbox" checked={args.length === 1}
+            onChange={(e) => runs.updateTest(id, { args: e.currentTarget.checked ? [""] : [] })} />
+          Pass one empty argument
+        </label>}
+      </div>
       {(["stdin", "stdout", "stderr"] as const).map((field) => (
         <label key={field}>{field === "stdin" ? "stdin" : "Expected " + field}
           <textarea rows={2} value={test[field]}
             onChange={(e) => runs.updateTest(id, { [field]: e.currentTarget.value })} />
         </label>
       ))}
-      <small>Enter text literally. Spaces and trailing newlines count.</small>
+      <small>Spaces and trailing newlines count. {caseScope}</small>
       <button className="issue" aria-label={`Remove ${name}`} onClick={() => runs.removeTest(id)}>Remove case</button>
     </div>
   )
@@ -92,6 +102,7 @@ function Cases({ runs, entry, inputId }: { runs: Runs; entry: string; inputId?: 
   })
   const busy = !!runs.task || !!runs.paused
   const passed = cases.filter(({ state }) => state === "passed").length
+  const canRun = !busy && cases.some(({ error }) => !error)
   return (
     <div className="coding-tests">
       <div className="coding-tests-bar">
@@ -99,11 +110,11 @@ function Cases({ runs, entry, inputId }: { runs: Runs; entry: string; inputId?: 
         <strong role="status">{passed} of {cases.length} passed</strong>
         <button title="Add case" onClick={() => setEditing(runs.addTest().id)}>+ Case</button>
         {runs.task?.name === "Tests" ? <button onClick={() => runs.cancel()}>Cancel tests</button> :
-          <button className="coding-test-run" disabled={busy || !cases.length || cases.some(({ error }) => error)}
+          <button className="coding-test-run" disabled={!canRun}
             onClick={() => void runs.runTests()}>Run tests</button>}
       </div>
       {runs.paused && <p>Stop the debugger to run tests.</p>}
-      {!cases.length && <p>Add a case to check the output and exit code for a set of inputs.</p>}
+      {!cases.length && <p>Add a case to check output and exit status. {caseScope}</p>}
       <div className="coding-test-list">
         {cases.map(({ test, result, state, error, summary, notice }) => {
           const { id, name } = test

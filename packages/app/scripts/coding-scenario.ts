@@ -75,7 +75,9 @@ export async function selectField(fixture: CodingFixture, editedHeader = header)
   assert.equal(text, original, "Editing the header changed the file on disk")
 }
 
-export const action = (name: string) => [button("Coding actions"), button(name)]
+export const action = (name: string) => [
+  button("Command palette"), ["find", "role", "option", "click", "--name", name, "--exact"],
+]
 export const evaluate = (expression: string) => ["eval", expression]
 
 export const readLocals = evaluate("[...document.querySelectorAll('.coding-locals .coding-row')].map(row => " +
@@ -96,13 +98,13 @@ async function inspectField(browser: CodingFixture["browser"], type: string, pat
 export async function inspectStop({ browser }: CodingFixture, evidence: string) {
   const input = await inspectField(browser, "unsigned short", join(evidence, "field.png"))
   const output = await browser(
-    ...action("Run"), visible("Exit code 0"),
+    ["click", editor], ["press", "Control+Enter"], visible("Exit code 0"),
     evaluate(`document.querySelector('[aria-label="Standard output"]')?.textContent`),
   )
   assert.equal(output.at(-1)?.result, "43\n")
   const stopped = await browser(
     ["click", editor + " .cm-line:nth-child(10)"], ["press", "F9"],
-    ...action("Debug…"), visible("main.cpp:10"), button("Start debug"), visible("Step in"),
+    ...action("Show Debug"), visible("main.cpp:10"), button("Start debug"), visible("Step in"),
     ["wait", '[aria-label="Expand row"]'], button("Expand row"), ["wait", ".coding-locals .coding-locals"],
     ["screenshot", join(evidence, "stop.png")],
     readLocals,

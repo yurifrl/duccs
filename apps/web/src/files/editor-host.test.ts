@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test"
+import { indentUnit } from "@codemirror/language"
 import { EditorState } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import type { ChannelWorkspace } from "@duck/contracts"
 
+import { codeState } from "./code"
 import { editorHost } from "./editor-host"
 import type { BufferState } from "./use-files"
 
@@ -55,6 +57,21 @@ test("a toolbar subscribed before mount sees the first selection and its replace
   second()
   expect(starts).toEqual([0, 4, undefined])
   stop()
+})
+
+test("the status bar and breakpoint command use the active editor’s indentation and cursor line", () => {
+  const { host } = windowFor([main])
+  for (const unit of ["    ", "\t", "  "]) {
+    const source = "int main() {\r\n" + unit + "return 0;\r\n}\r\n"
+    const base = codeState(main.path, source, false)
+    const state = base.update({ selection: { anchor: base.doc.line(2).to } }).state
+    const detach = host.attach(main.path, { state } as EditorView)
+    expect(host.access.cursorLine?.()).toBe(2)
+    expect(host.state()?.facet(indentUnit)).toBe(unit)
+    expect(host.state()?.sliceDoc()).toBe(source)
+    detach()
+    expect(host.access.cursorLine?.()).toBeUndefined()
+  }
 })
 
 test("a detached view cannot clear the new view or reveal a stale selection", () => {

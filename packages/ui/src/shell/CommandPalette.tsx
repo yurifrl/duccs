@@ -56,8 +56,11 @@ export function CommandPalette({ searchItems = [], commands = empty, openCommand
         return
       }
       const target = event.target
-      if (target instanceof Element && (target.closest("input, textarea, select, [role=textbox]") ||
-        target.closest("[contenteditable=true]")) && !target.closest("[data-editor-keys]")) return
+      if (target instanceof Element) {
+        if (target.closest("input, textarea, select")) return
+        if (target.closest("[role=textbox], [contenteditable]:not([contenteditable=false])") &&
+          !target.closest("[data-editor-keys]")) return
+      }
       const action = entries().find((item) => item.shortcut === keys)
       if (!action) return
       event.preventDefault()
@@ -91,14 +94,14 @@ export function CommandPalette({ searchItems = [], commands = empty, openCommand
   }
   return (
     <>
-      <button type="button" aria-label="Find files and pages" className="quick-search" onClick={show}
+      <button type="button" aria-label="Find files, pages and commands" className="quick-search" onClick={show}
         title="Command palette · Ctrl+K or ⌘K" aria-haspopup="dialog">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
           <circle cx="6.5" cy="6.5" r="4.8" />
           <path d="m10 10 4 4" />
         </svg>
         <span>Find files, pages and commands</span>
-        <kbd>{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
+        <kbd>{/Mac/.test(globalThis.navigator?.platform ?? "") ? "⌘ K" : "Ctrl K"}</kbd>
       </button>
       <dialog ref={dialog} aria-label="Command palette" className="command-palette"
         onClose={() => { setOpen(false); onSearch?.(false) }}

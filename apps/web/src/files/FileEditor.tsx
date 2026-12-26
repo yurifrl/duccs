@@ -29,10 +29,9 @@ function Code({ file, files, ask, spaces, host: port, extensions }:
   const [compare, setCompare] = useState(false)
   useLayoutEffect(() => {
     const parent = host.current!
-    const dark = getComputedStyle(parent).colorScheme !== "light"
     const editor = new EditorView({
       parent,
-      state: file.editor ?? codeState(file.path, file.base, file.truncated, dark),
+      state: file.editor ?? codeState(file.path, file.base, file.truncated),
       dispatchTransactions(transactions, instance) {
         instance.update(transactions)
         const state = instance.state
@@ -60,12 +59,7 @@ function Code({ file, files, ask, spaces, host: port, extensions }:
       (editor.state.readOnly !== file.truncated || editor.state.sliceDoc() !== file.base)
     ) {
       const anchor = Math.min(editor.state.selection.main.head, file.base.length)
-      const state = codeState(
-        file.path,
-        file.base,
-        file.truncated,
-        getComputedStyle(host.current!).colorScheme !== "light",
-      )
+      const state = codeState(file.path, file.base, file.truncated)
       editor.setState(state.update({ selection: { anchor: Math.min(anchor, state.doc.length) } }).state)
     }
   }, [file.base, file.editor, file.truncated])
