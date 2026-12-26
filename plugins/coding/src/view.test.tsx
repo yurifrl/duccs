@@ -3,9 +3,12 @@ import {
   type ChannelWorkspace, type EditorBuffer, type EventPayloads, type WorkspaceView,
   DuckDefinitionSchema, duckFromDefinition,
 } from "@duck/contracts"
+import { act } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
+import { panelOwners } from "./panels"
 import { workspace } from "./view"
+import { Tests } from "./views/Tests"
 import { Suggestions } from "./views/Workspace"
 
 let unregister: () => Promise<void>
@@ -171,4 +174,119 @@ test("a changed grant or removed member clears old consent even when the answer 
     okay.resolve()
     await pending
     expect(session.opted.get("diagnostic")?.has("ada")).toBe(false)
+  }))
+
+async function testsPanel({ session, view }: ReturnType<typeof setup>) {
+  const { createRoot } = await import("react-dom/client")
+  await session.attach(selected)
+  await session.analyze()
+  session.error = undefined
+  const { jobs, runs } = session.project!
+  jobs.build = async (input) => ({ id: "build", success: true, input, debug: false })
+  const launch = spyOn(runs, "runTests")
+  const element = document.createElement("div")
+  document.body.append(element)
+  const root = createRoot(element)
+  const button = (name: string) => Array.from(element.querySelectorAll("button"))
+    .find((item) => (item.getAttribute("aria-label") ?? item.textContent) === name)!
+  const prior = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT")
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
+  await act(async () => root.render(
+    <Tests {...view} controller={session} panelId="tests" capabilityId={panelOwners.output.owner} />,
+  ))
+  return {
+    jobs, runs, element, button,
+    click: (name: string) => act(async () => button(name).click()),
+    run: (name: string) => act(async () => {
+      button(name).click()
+      await launch.mock.results.at(-1)!.value
+    }),
+    change: (label: string, value: string) => act(async () => {
+      const row = Array.from(element.querySelectorAll("label")).find(item => item.textContent?.startsWith(label))!
+      const field = row.querySelector("input, textarea")!
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value)
+      field.dispatchEvent(new Event("input", { bubbles: true }))
+    }),
+    async [Symbol.asyncDispose]() {
+      await act(async () => root.unmount())
+      Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", prior)
+      launch.mockRestore()
+      element.remove()
+    },
+  }
+}
+
+test("Tests edits literal inputs, compares each stream and reruns a single case", () =>
+  trial(async (state) => {
+    await using panel = await testsPanel(state)
+    const { element, jobs, runs, click, change, run } = panel
+    expect(panelOwners.tests.owner).toBe(panelOwners.output.owner)
+    expect(element.textContent).toContain("main.c")
+    expect(element.textContent).toContain("0 of 1 passed")
+    expect(element.querySelector("tbody td:last-child")?.textContent).toBe("—")
+    await click("+ Case")
+    await change("Case name", "One word")
+    await change("Arguments", "hello\ntwo words")
+    await change("stdin", " input\n")
+    await change("Expected stdout", "hello\n")
+    await change("Expected stderr", "warn")
+    await change("Expected exit", "7")
+    await click("Done editing One word")
+    expect(runs.tests[1]).toMatchObject({
+      name: "One word", args: ["hello", "two words"], stdin: " input\n", stdout: "hello\n", stderr: "warn", exitCode: 7,
+    })
+
+    const observed: unknown[] = []
+    jobs.execute = async (_build, _signal, input) => {
+      observed.push(input)
+      return { stdout: "", stderr: "", exitCode: 0, capturedAt: 1 }
+    }
+    await run("Run tests")
+    expect(observed).toHaveLength(2)
+    expect(element.textContent).toContain("1 of 2 passed")
+    const failed = element.querySelector("article[data-state=failed]")!
+    expect(failed.textContent).toContain("× Fail")
+    expect(Array.from(failed.querySelectorAll("td"), (cell) => cell.textContent))
+      .toEqual(['"hello\\n"', '""', '"warn"', '""', "7", "0"])
+    expect(failed.querySelectorAll("td[aria-description]").length).toBe(3)
+
+    observed.length = 0
+    await run("Run One word")
+    expect(observed).toEqual([{ args: ["hello", "two words"], stdin: " input\n" }])
+    await act(async () => {
+      state.sources.get("/project/main.c")!.revision++
+      state.edit()
+    })
+    expect(element.textContent).toContain("0 of 2 passed")
+    expect(element.querySelectorAll("article[data-state=stale]")).toHaveLength(2)
+  }))
+
+test("Tests validates edits and supports cancellation, retry and removal", () =>
+  trial(async (state) => {
+    await using panel = await testsPanel(state)
+    const { element, jobs, click, button, change, run } = panel
+    await click("Edit Case 1")
+    await change("Expected exit", "")
+    expect(element.textContent).toContain("32-bit integer")
+    expect(button("Run tests").disabled).toBe(true)
+    expect(button("Run Case 1").disabled).toBe(true)
+    await change("Expected exit", "-1")
+    await click("Done editing Case 1")
+    jobs.execute = async () => ({ stdout: "", stderr: "broken", exitCode: null, trap: [], capturedAt: 1 })
+    await run("Run tests")
+    expect(element.textContent).toContain("Runtime trap")
+    expect(element.textContent).toContain("No exit status")
+    expect(button("Run tests").disabled).toBe(false)
+    jobs.execute = (_build, signal) => new Promise((_resolve, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true }))
+    await click("Run Case 1")
+    await run("Cancel tests")
+    expect(element.textContent).toContain("Cancelled")
+    await click("Edit Case 1")
+    await click("Remove Case 1")
+    expect(element.querySelector("article")).toBeNull()
+    expect(element.textContent).toContain("Add a case")
+    expect(button("Run tests").disabled).toBe(true)
+    await click("+ Case")
+    expect(button("Run tests").disabled).toBe(false)
   }))

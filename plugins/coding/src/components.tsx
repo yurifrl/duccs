@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react"
 import { type PanelView } from "@duck/contracts"
-import { profiles } from "./profiles"
+import { targetOf } from "./profiles"
 import type { CodingSession } from "./session"
 
 export type CodingPanel = PanelView<CodingSession>
@@ -43,7 +43,7 @@ export function JobStatus({ session }: { session: CodingSession }) {
     <div className="coding-row">
       <strong className={runs.error ? "issue" : "status"}>{runs.status}</strong>
       <code>{selection.entry}</code>
-      <small>{profiles[selection.language].triple ?? selection.target}</small>
+      <small>{targetOf(selection.language, selection.target)}</small>
       {runs.output && <small title={runs.output.build.id}>Build {runs.output.build.id.slice(0, 8)}</small>}
       {runs.output && !session.outputCurrent && <small className="issue">Earlier input</small>}
       {runs.task && <button onClick={() => runs.cancel()}>Cancel</button>}

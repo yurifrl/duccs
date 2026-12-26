@@ -49,6 +49,7 @@ export class CodingSession implements WorkspaceController {
   private preparing?: symbol
   private nextPreview?: { intent: Preview["intent"]; selection: EditorSelection; root?: ReviewState }
   project?: Project
+  referenceOpen = false
   draft?: ProjectDraft
   preview?: Preview
   pending?: string
@@ -101,6 +102,11 @@ export class CodingSession implements WorkspaceController {
   changed = () => {
     this.version++
     for (const listener of this.listeners) listener()
+  }
+
+  toggleReference() {
+    this.referenceOpen = !this.referenceOpen
+    this.changed()
   }
 
   open(panel: PanelName) {
@@ -237,6 +243,7 @@ export class CodingSession implements WorkspaceController {
     this.analysis = undefined
     this.lifetime?.abort()
     this.project = undefined
+    this.referenceOpen = false
     this.opted.clear()
     this.preferences.clear()
     this.preparing = undefined

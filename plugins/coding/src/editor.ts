@@ -1,7 +1,7 @@
 import type { CompletionContext } from "@codemirror/autocomplete"
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint"
 import { EditorState, type Extension, StateEffect, StateField } from "@codemirror/state"
-import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, keymap, ViewPlugin } from "@codemirror/view"
+import { Decoration, EditorView, GutterMarker, gutter, hoverTooltip, ViewPlugin } from "@codemirror/view"
 
 import { refreshReviews, reviewDecorations } from "./anchors"
 import { framesOf } from "./debug"
@@ -144,13 +144,5 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
         return { dom }
       } }
     }),
-    keymap.of([
-      { key: "F12", run: () => { void session.symbol("definition").catch((e) => session.report(e)); return true } },
-      { key: "Shift-F12", run: () => { void session.symbol("references").catch((e) => session.report(e)); return true } },
-      { key: "F9", run: (view) => {
-        session.breakpoint(view.state.doc.lineAt(view.state.selection.main.head).number)
-        return true
-      } },
-    ]),
   ]
 }

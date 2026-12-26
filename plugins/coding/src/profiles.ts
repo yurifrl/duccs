@@ -8,6 +8,7 @@ import type { ProjectSelection } from "./browser/project"
 
 interface Profile {
   name: string
+  compiler: string
   entry: RegExp
   triple?: string
   languageService?: string
@@ -15,13 +16,17 @@ interface Profile {
 }
 
 export const profiles: Record<CodingLanguage, Profile> = {
-  cpp: { name: standards.cppVersion, entry: /\.(cpp|cc|cxx)$/i, languageService: "clangd" },
-  c: { name: standards.cVersion, entry: /\.c$/, languageService: "clangd" },
-  rust: { name: "Rust 2021", triple: rustTarget, entry: /\.rs$/ },
+  cpp: { name: standards.cppVersion, compiler: "Clang", entry: /\.(cpp|cc|cxx)$/i, languageService: "clangd" },
+  c: { name: standards.cVersion, compiler: "Clang", entry: /\.c$/, languageService: "clangd" },
+  rust: { name: "Rust 2021", compiler: "rustc", triple: rustTarget, entry: /\.rs$/ },
   zig: {
-    name: "Zig", entry: /\.zig$/, languageService: "ZLS",
+    name: "Zig", compiler: "Zig", entry: /\.zig$/, languageService: "ZLS",
     debugNotice: "Zig debugging is experimental. The first stop can take over 12 seconds.",
   },
+}
+
+export function targetOf(language: CodingLanguage, platform = clangTarget) {
+  return profiles[language].triple ?? platform
 }
 
 export function languageOf(path: string) {

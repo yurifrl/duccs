@@ -4,6 +4,7 @@ import type { BrowserJobs } from "./browser/jobs"
 import type { BrowserBuild, Breakpoint, Step } from "./browser/provider"
 import type { CapturedProject } from "./browser/project"
 import { reportLimits } from "./browser/reports"
+import { compareTest, newTest, testCaseError, type TestCase, type TestResult } from "./cases"
 import { type DebugStop, framesOf, type Launched, stopped, type Value } from "./debug"
 import { buildDiagnostics } from "./diagnostics"
 import { type HeapEvidence, heapStatus } from "./heap"
@@ -58,6 +59,8 @@ export class Runs {
 
   async close() {
     this.cancel()
+    this.cases = []
+    this.outcomes.clear()
     this.completed = undefined
     await this.closeDebugger()
   }
@@ -92,20 +95,121 @@ export class Runs {
     }
   }
 
+  private nextCase = 1
+  private cases = [newTest(this.nextCase++)]
+  private readonly outcomes = new Map<string, TestResult>()
+  get tests(): readonly TestCase[] { return this.cases }
+  get testResults(): ReadonlyMap<string, TestResult> { return this.outcomes }
+
+  addTest() {
+    const test = newTest(this.nextCase++)
+    this.cases = [...this.cases, test]
+    this.changed()
+    return test
+  }
+
+  updateTest(id: string, patch: Partial<Omit<TestCase, "id">>) {
+    this.cases = this.cases.map(test => test.id === id
+      ? { ...test, ...patch, id, args: patch.args ? [...patch.args] : test.args }
+      : test)
+    this.outcomes.delete(id)
+    this.changed()
+  }
+
+  removeTest(id: string) {
+    this.cases = this.cases.filter(test => test.id !== id)
+    this.outcomes.delete(id)
+    this.changed()
+  }
+
+  /** Test streams are private to this project. Do not set output, expose guest
+   * memory, or enqueue a run event for automatic suggestions. */
+  async runTests(id?: string) {
+    const selected = this.cases.filter(test => id === undefined || test.id === id)
+    if (!selected.length) return
+    return this.perform("Tests", async signal => {
+      if (this.active) throw new Error("Stop the current debug session before launching a new job.")
+      const ready = selected.filter(test => {
+        const error = testCaseError(test)
+        this.outcomes.set(test.id, error ? { status: "error", error } : { status: "queued" })
+        return !error
+      })
+      this.changed()
+      if (!ready.length) { this.status = "Invalid test cases"; return }
+
+      // Editing or removing a case while its worker is running invalidates its result.
+      const identity: Pick<TestResult, "inputId" | "buildId"> = {}
+      const publish = (test: TestCase, result: TestResult) => {
+        if (!this.cases.includes(test)) return false
+        this.outcomes.set(test.id, { ...identity, ...result })
+        this.changed()
+        return true
+      }
+
+      try {
+        const { input, build, result } = await this.compile(false, signal)
+        identity.inputId = input.id
+        identity.buildId = build.id
+        this.onCheck(input, result.diagnostics)
+        if (!build.success) {
+          this.status = "Compilation failed"
+          const problem = result.diagnostics.find(item => item.severity === "error")
+          for (const test of ready) publish(test, { status: "error", error: problem?.message || build.stderr || this.status })
+          return
+        }
+
+        const queue = ready.values()
+        // A resident language server also uses a window slot. Each case obtains
+        // its own host lease and fresh guest, with the ordinary run deadline.
+        const slots = Math.max(1, CODING_LIMITS.workers - 1)
+        await Promise.all(Array.from({ length: Math.min(ready.length, slots) }, async () => {
+          for (const test of queue) {
+            if (signal.aborted) return
+            if (!publish(test, { status: "running" })) continue
+            const start = performance.now()
+            let outcome: TestResult
+            try {
+              const run = await this.jobs.execute(build, signal, { args: [...test.args], stdin: test.stdin })
+              outcome = compareTest(test, run)
+            } catch (error) {
+              const timeout = error instanceof Error && error.name === "TimeoutError"
+              outcome = { status: "error", error: timeout ? "Program timed out." : failure(error) }
+            }
+            if (!signal.aborted) publish(test, { ...outcome, durationMs: performance.now() - start })
+          }
+        }))
+        signal.throwIfAborted()
+        this.status = "Tests complete"
+      } catch (error) {
+        for (const test of ready) {
+          const status = this.outcomes.get(test.id)?.status
+          if (status === "queued" || status === "running")
+            publish(test, signal.aborted ? { status: "cancelled" } : { status: "error", error: failure(error) })
+        }
+        throw error
+      }
+    })
+  }
+
+  private async compile(debug: boolean, signal: AbortSignal): Promise<Output> {
+    const input = await this.capture(signal)
+    signal.throwIfAborted()
+    const build = await this.jobs.build(input, debug, signal)
+    signal.throwIfAborted()
+    const diagnostics = buildDiagnostics(input, build)
+    return { input, build, result: { inputId: input.id, buildId: build.id, diagnostics } }
+  }
+
   start(job: Job, sampleRate = 1) {
     return this.perform(job, async (signal) => {
       if (this.active) throw new Error("Stop the current debug session before launching a new job.")
-      const input = await this.capture(signal)
       const debug = job === "Debug"
       const breakpoint = this.breakpoint
       if (debug && !breakpoint) throw new Error("Choose a source line or function first.")
-      const build = await this.jobs.build(input, debug, signal)
-      signal.throwIfAborted()
-      const diagnostics = buildDiagnostics(input, build)
-      const result: BuildResult = { inputId: input.id, buildId: build.id, diagnostics }
+      const { input, build, result } = await this.compile(debug, signal)
       this.completed = undefined
       this.output = { build, result, input }
-      this.onCheck(input, diagnostics)
+      this.onCheck(input, result.diagnostics)
       this.status = build.success ? "Built" : "Compilation failed"
       this.changed()
       if (!build.success || job === "Build") return
