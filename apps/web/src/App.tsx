@@ -374,7 +374,8 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
   }
 }
 
-const FileEditor = lazy(()=>import("./files/FileEditor"))
+const FileEditor = lazy(() => import("./files/FileEditor"))
+const FileStatus = lazy(() => import("./files/FileStatus"))
 
 /** The web client: one room, its log, its tabs, and the ducks that write them. */
 export function App() {
@@ -392,6 +393,7 @@ export function App() {
   const { narrow } = useMedia()
   const [channelListOpen, setChannelListOpen] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
+  const openCommands = useRef<() => void>(null)
   /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
   const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -1190,6 +1192,7 @@ export function App() {
       focusComposer()
     },
     notify: (message) => setNotice({ code: "workspace", message }),
+    openCommands: () => openCommands.current?.(),
   })
   function reviewLocation(id: string) {
     const state = reviews.get(id)
@@ -1631,6 +1634,8 @@ export function App() {
         <RoomHeader
           name={room.name}
           searchItems={searchItems}
+          commands={workspace.controllers}
+          openCommands={openCommands}
           onSearch={setSearchOpen}
           navigation={
             <PanelToggle
@@ -1789,6 +1794,13 @@ export function App() {
               />
               {inlineNavigation && navigation}
             </ChatDock>
+            {files.current && (
+              <Suspense fallback={null}>
+                <FileStatus file={files.current} host={workspace.editor} spaces={spaces}>
+                  {workspace.status}
+                </FileStatus>
+              </Suspense>
+            )}
           </section>
         )}
       </View>

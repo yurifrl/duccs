@@ -25,6 +25,7 @@ interface Options extends Pick<Core, "invoke" | "send" | "subscribe" | "onPrivat
   openThread(id: string): void
   compose(context: ComposerContext): void
   notify(message: string): void
+  openCommands(): void
 }
 
 interface Binding {
@@ -72,6 +73,7 @@ function Owner({ pluginId, current, editor, register, reviewStatus }: OwnerProps
       openThread: (rootId) => current.current.openThread(rootId),
       reviewStatus,
       notify: (message) => current.current.notify(message),
+      openCommands: () => current.current.openCommands(),
     }
     try {
       const controller = module.workspace?.(view)
@@ -139,12 +141,18 @@ export function usePluginWorkspace(options: Options) {
     }
   })).sort((a, b) => a.order - b.order)
 
-  const toolbar = bindings.map(({ controller, view, url }) => controller?.toolbar && (
-    <ViewBoundary key={url}><Drawn entry={controller.toolbar} input={view} /></ViewBoundary>
-  ))
+  function contributions(slot: "toolbar" | "status") {
+    return bindings.map(({ controller, view, url }) => {
+      const entry = controller?.[slot]
+      return entry && <ViewBoundary key={url}><Drawn entry={entry} input={view} /></ViewBoundary>
+    })
+  }
   const controllers = bindings.flatMap(({ controller }) => controller ? [controller] : [])
   const ask = controllers.find((item) => item.ask)?.ask
   const selectProject = controllers.find((item) => item.selectProject)?.selectProject
   const review = controllers.find((item) => item.review)?.review
-  return { ownersUI, editor, panels, toolbar, extensions, selectProject, ask, review, outdated }
+  return {
+    ownersUI, editor, panels, extensions, selectProject, ask, review, outdated,
+    toolbar: contributions("toolbar"), status: contributions("status"), controllers,
+  }
 }
