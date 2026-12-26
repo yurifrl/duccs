@@ -5,6 +5,7 @@ import {
 
 import { createBrowserProvider, type BrowserBuild, type BrowserInput, type Breakpoint } from "./provider"
 import { readReport } from "./reports"
+import type { ProgramInput } from "./run"
 import type { Method, Position } from "../language"
 
 /** Validate even a successful reply. Older hosts can return a different result shape. */
@@ -26,8 +27,16 @@ export function browserJobs(view: Pick<WorkspaceView, "invoke">, attachmentId: s
   const tools = createBrowserProvider(base)
   let server: Promise<() => Promise<void>> | undefined
 
+  // The host keeps only the newest pending request for an attachment. Await the
+  // grant before requesting the next slot, then let the workers run concurrently.
+  let acquiring = Promise.resolve()
   async function lease(worker: CodingWorker, signal: AbortSignal) {
-    const { leaseId } = await call(view, "coding.lease", { attachmentId, worker }, signal)
+    const grant = acquiring.then(() => {
+      signal.throwIfAborted()
+      return call(view, "coding.lease", { attachmentId, worker }, signal)
+    })
+    acquiring = grant.then(() => {}, () => {})
+    const { leaseId } = await grant
     let held = true
     const release = async () => {
       if (!held) return
@@ -92,7 +101,8 @@ export function browserJobs(view: Pick<WorkspaceView, "invoke">, attachmentId: s
     check: (input: BrowserInput, signal: AbortSignal) => run("build", signal, (stop) => tools.check(input, stop)),
     build: (input: BrowserInput, debug: boolean, signal: AbortSignal) =>
       run("build", signal, (stop) => tools.build(input, debug, stop)),
-    execute: (build: BrowserBuild, signal: AbortSignal) => run("run", signal, (stop) => tools.run(build, stop)),
+    execute: (build: BrowserBuild, signal: AbortSignal, input?: ProgramInput) =>
+      run("run", signal, (stop) => tools.run(build, stop, input)),
     profile: (build: BrowserBuild, rate: number, signal: AbortSignal) =>
       run("run", signal, (stop) => tools.profile(build, rate, stop)),
     report: (bytes: Uint8Array, signal: AbortSignal) => run("report", signal, (stop) => readReport(bytes, "auto", stop, base)),

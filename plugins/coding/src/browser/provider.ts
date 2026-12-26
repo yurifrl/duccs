@@ -1,6 +1,6 @@
 import type { ProfileResult } from "./allocations"
 import type { Compilation } from "./compilers"
-import type { ProgramResult } from "./run"
+import type { ProgramInput, ProgramResult } from "./run"
 import { sha256Hex } from "@wasm-idle/llvm-core/debug"
 import { languageSession, type Method, type Position } from "../language"
 import { executeJob, localBase } from "./assets"
@@ -49,9 +49,10 @@ export function createBrowserProvider(base: URL) {
     if (!digest || await sha256Hex(bytes) !== digest) throw new Error("Module changed after build")
     return artifact
   }
-  async function run(build: BrowserBuild, caller?: AbortSignal) {
+  async function run(build: BrowserBuild, caller?: AbortSignal, input?: ProgramInput) {
     if (build.debug) throw new Error("A verified plain build is required")
-    return executeJob<ProgramResult>(base, "run", await checkedArtifact(build), signal(caller))
+    const invocation = input && { args: [...input.args], stdin: input.stdin, programName: build.input.entry }
+    return executeJob<ProgramResult>(base, "run", { artifact: await checkedArtifact(build), invocation }, signal(caller))
   }
   async function debug(build: BrowserBuild, breakpoint: Breakpoint, caller?: AbortSignal) {
     if (starting) throw new Error("A debug session is starting")
