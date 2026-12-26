@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 
 import {
+  CommandError,
   DRIVE_POLL_MS,
+  type ProtectedTurn,
+  TextPartSchema,
+  type TransientDriver,
+  type TransientEngine,
+  type WakeEvent,
   PROVIDER_RETRIES,
   PROVIDER_RETRY_PAUSE_MS,
+  type DuckDriver,
   type DuckInput,
   type DuckMemory,
   type DuckSpec,
@@ -25,16 +33,17 @@ import {
 import type { WaitTable } from "../engine/waits"
 import type { HookBus } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
-import type { RoomLog } from "../rooms/log"
+import type { DeliveryTarget, RoomLog } from "../rooms/log"
 import type { DocumentStore } from "../storage/documents"
 import type { TurnClock, TurnTimings } from "./clock"
 import type { DebugTrace } from "../debug/trace"
-import type { TurnRef } from "./parts"
-import type { TurnQueue } from "./queue"
+import { type TurnRef, turnEngine } from "./parts"
+import { turnInput } from "./input"
+import type { DropReason, QueuedTurn, TurnQueue } from "./queue"
 import type { DuckRegistry } from "./registry"
-import { type DuckCatalog, parseConversation, type ResolvedDuck, resolveDuck } from "./resolve"
+import { conversationFor, type DuckCatalog, parseConversation, type ResolvedDuck, resolveDuck } from "./resolve"
 import { spokenParts } from "./prompt"
-import type { ToolPipeline } from "./tool-pipeline"
+import { toolAvailable, type ToolPipeline } from "./tool-pipeline"
 
 /**
  * One duck's turn (§3, §4, §5). The session resolves the spec, assembles the
@@ -43,17 +52,22 @@ import type { ToolPipeline } from "./tool-pipeline"
  * nothing left to run. A code duck never reaches the engine — its driver returns
  * the parts, and the core commits them as the duck's message.
  *
- * A turn is offered to the conversation's queue, so a second wake while it runs
- * takes the one coalescing slot instead of starting a second turn.
+ * Admission comes before resolution so pending work cannot hold an obsolete prompt.
  */
 
 export interface TurnRequest {
   roomId: string
   duckId: string
   /** The wake's or the routine's instruction, the turn's input (§4). */
-  instruction: string
-  /** The room digest, which a blind duck is not shown (§3). */
-  digest: string
+  instruction: string | ((spec: DuckSpec, omitPath?: string) => Promise<{ instruction: string; digest: string }>)
+  digest?: string
+  origin?: WakeEvent
+  lane?: QueuedTurn["lane"]
+  before?: (spec: DuckSpec) => Promise<boolean>
+  authorize?: (spec: DuckSpec) => Promise<void>
+  protectedTurn?: ProtectedTurn
+  answerTo?: DeliveryTarget
+  logEpoch?: number
   /** The engine's request id for this turn, derived from the event and the duck (§4). */
   ref: string
   /** Set when the turn answers a message (§6). */
@@ -69,7 +83,10 @@ export interface TurnRequest {
   }
 }
 
+type StopReason = DropReason | "revoked" | "blocked" | "failed"
+
 export interface TurnReport {
+  stop?: StopReason
   outcome: TurnOutcome
   /** What the duck said, in the order it said it. */
   parts: MessagePart[]
@@ -134,65 +151,147 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     })
   }
 
-  async function open(input: DuckInput): Promise<HarnessTurn> {
-    const resolved = await resolveFor(input.spec, input.roomId)
-    // A driver opened outside a running turn (a test, a probe) still gets a turn of its own.
-    const held = driverTurns.get(input.conversationId) ?? { turn: { id: randomUUID() }, slot: 0 }
-    const { roomId, duckId } = parseConversation(input.conversationId)
+  function harness(resolved: ResolvedDuck, held: { turn: TurnRef; slot: number }) {
     return {
       system: resolved.system,
-      tools: resolved.tools.map((tool) => ({
+      tools: resolved.tools.filter((tool) => toolAvailable(tool, held.turn, resolved.spec)).map((tool) => ({
         name: tool.name,
         description: tool.description,
         parameters: tool.parameters,
       })),
       model: resolved.model,
-      mounts: resolved.mounts,
-      call: (request) =>
+      call: (request: Parameters<HarnessTurn["call"]>[0]) =>
         pipeline.direct(
-          { conversationId: input.conversationId, ...request },
+          { ...request, conversationId: resolved.conversationId },
           held.turn,
           () => held.slot++,
         ),
+    }
+  }
+
+  async function open(input: DuckInput): Promise<HarnessTurn> {
+    const resolved = await resolveFor(input.spec, input.roomId)
+    resolved.conversationId = input.conversationId
+    // A driver opened outside a running turn (a test, a probe) still gets a turn of its own.
+    const held = driverTurns.get(input.conversationId) ?? { turn: { id: randomUUID() }, slot: 0 }
+    if (held.turn.transient) throw new CommandError("forbidden", "Use the supplied private harness.")
+    const { roomId, duckId } = parseConversation(input.conversationId)
+    return {
+      ...harness(resolved, held),
+      mounts: resolved.mounts,
       say: (part) =>
         pipeline.say({ roomId, duckId, turnId: held.turn.id, slot: held.slot++, part }),
     }
   }
 
+  /** Admission is synchronous. The spec, grants, prompt and input all resolve after dequeue. */
   async function run(request: TurnRequest): Promise<TurnReport> {
-    const spec = request.scratch?.spec ?? (await options.registry.get(request.duckId))
-    if (spec === undefined) throw new Error(`no duck "${request.duckId}"`)
-    const saved = await resolveFor(spec, request.roomId)
-    // A scratch turn keeps the saved duck's conversation untouched: it runs in
-    // the id the workshop minted, so its transcript is its own (§8).
-    const resolved =
-      request.scratch === undefined
-        ? saved
-        : { ...saved, conversationId: request.scratch.conversationId }
-
-    let settle: (report: TurnReport) => void = () => {}
-    const report = new Promise<TurnReport>((resolve) => {
-      settle = resolve
+    const { roomId, duckId, protectedTurn, answerTo } = request
+    const conversationId = request.scratch?.conversationId ?? conversationFor(roomId, duckId)
+    const report = Promise.withResolvers<TurnReport>()
+    const stopped = (reason: StopReason): TurnReport => ({
+      stop: reason,
+      outcome: { status: reason === "failed" ? "error" : "interrupted", tokens: 0, costUsd: 0 },
+      parts: [], wakes: [], timings: {}, promptChars: 0, inputChars: 0,
     })
+
     queue.offer(
-      { conversationId: resolved.conversationId, roomId: request.roomId },
-      async () => {
-        settle(await execute(request, spec, resolved))
+      { roomId, conversationId, lane: request.lane, signal: protectedTurn?.signal },
+      async (signal) => {
+        const lifetime = new AbortController()
+        let transient: TransientEngine | undefined
+        let privateDriver: DuckDriver | undefined
+        try {
+          const spec = request.scratch?.spec ?? await options.registry.get(duckId)
+          if (!spec) throw new CommandError("revoked", "The duck is no longer available.")
+          const active = AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(spec.limits.turnTimeoutMs)])
+          const authorize = async () => {
+            active.throwIfAborted()
+            const live = request.scratch?.spec ?? await options.registry.get(duckId)
+            if (!live || !isDeepStrictEqual(live, spec)) {
+              throw new CommandError("revoked", "This duck changed during its turn.")
+            }
+            await request.authorize?.(live)
+            if (protectedTurn) {
+              if (live.blind || request.scratch) throw new CommandError("revoked", "Private context denied.")
+              if (privateDriver && options.catalog.drivers[privateDriver.id] !== privateDriver) {
+                throw new CommandError("revoked", "The active driver changed.")
+              }
+              await protectedTurn.authorize(live)
+            }
+            active.throwIfAborted()
+          }
+          await authorize()
+          if (request.before && !await request.before(spec)) {
+            report.resolve(stopped("blocked"))
+            return
+          }
+          const resolved = await resolveFor(spec, roomId)
+          resolved.conversationId = conversationId
+          if (protectedTurn) {
+            if (resolved.driver === MODEL_DRIVER_ID) transient = await engine.transient?.()
+            else privateDriver = resolved.driver
+            if (!transient && !privateDriver?.transient) {
+              throw new CommandError("unavailable", "This driver cannot isolate a private turn.")
+            }
+          }
+          const turn: TurnRef = {
+            id: randomUUID(), signal: active, authorize,
+            transient: protectedTurn ? transient ?? "driver" : undefined,
+            origin: request.scratch ? undefined : request.origin,
+            replay: request.scratch ? true : undefined,
+            actions: answerTo?.actions,
+          }
+          report.resolve(await execute(request, spec, resolved, turn))
+        } catch (error) {
+          report.resolve(stopped(reasonFor(error, signal, protectedTurn?.signal)))
+        } finally {
+          lifetime.abort()
+          spans.delete(conversationId)
+          if (transient) {
+            for (const parked of waits.held(conversationId)) waits.take(conversationId, parked.callId)
+            await transient.close()
+          }
+        }
       },
-      () => {
-        // A newer wake took this turn's slot before it started: the room is told
-        // the turn was interrupted, and its caller is not left waiting (§4).
-        settle({
-          outcome: { status: "interrupted", tokens: 0, costUsd: 0 },
-          parts: [],
-          wakes: [],
-          timings: options.clock?.take(resolved.conversationId) ?? {},
-          promptChars: resolved.system.length,
-          inputChars: 0,
-        })
-      },
+      (reason) => report.resolve(stopped(protectedTurn?.signal.aborted ? "revoked" : reason)),
     )
-    return report
+    try {
+      const result = await report.promise
+      if (answerTo && result.parts.length === 0) {
+        await options.roomLog.settle(roomId, answerTo, result.stop ?? "silent")
+      }
+      return result
+    } finally {
+      protectedTurn?.release()
+    }
+  }
+
+  function reasonFor(error: unknown, signal?: AbortSignal, protectedSignal?: AbortSignal): StopReason {
+    if (protectedSignal?.aborted) return "revoked"
+    if (signal?.aborted) return "interrupted"
+    if (error instanceof CommandError && ["revoked", "stale", "forbidden", "expired"].includes(error.code)) {
+      return "revoked"
+    }
+    return "failed"
+  }
+
+  /** Only the final submission sees the excerpt. A retry always rechecks its own live inputs. */
+  async function contentOf(request: TurnRequest, spec: DuckSpec, turn: TurnRef) {
+    await turn.authorize?.()
+    const capture = await request.protectedTurn?.instruction(turn.id, turn.signal)
+    const content = typeof request.instruction === "string"
+      ? { instruction: request.instruction, digest: request.digest ?? "" }
+      : await request.instruction(spec, capture?.path)
+    await turn.authorize?.()
+    if (spec.blind) {
+      const event = request.origin ?? {
+        kind: "call" as const, id: request.ref, roomId: request.roomId, duckId: spec.id, input: "",
+      }
+      return { instruction: turnInput(spec, event), digest: "" }
+    }
+    if (!capture) return content
+    return { ...content, instruction: [content.digest, content.instruction, capture.text].filter(Boolean).join("\n\n") }
   }
 
   /** One turn's body: never throws, so a failed turn still reports and settles. */
@@ -200,38 +299,33 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     request: TurnRequest,
     spec: DuckSpec,
     resolved: ResolvedDuck,
+    turn: TurnRef,
   ): Promise<TurnReport> {
     /** A replay runs in a scratch conversation: nothing it says reaches the room (§8). */
     const scratch = request.scratch !== undefined
     /** The model turn this run opened: its edges bracket the whole turn (§11). */
-    let open: string | undefined
     const edge = (state: "started" | "settled", outcome?: TurnOutcome): void => {
-      if (open === undefined || scratch) return
+      if (scratch) return
       options.onTurn?.({
         roomId: request.roomId,
         duckId: spec.id,
-        turnId: open,
+        turnId: turn.id,
         state,
         ...(outcome === undefined ? {} : { outcome }),
       })
     }
     try {
       if (!scratch) options.trace?.note(resolved.conversationId, "core", "turn started")
-      const written =
-        resolved.driver === MODEL_DRIVER_ID
-          ? await runModelTurn(request, resolved, (id) => {
-              open = id
-              edge("started")
-            })
-          : await runDriver(request, spec, resolved, (id) => {
-              open = id
-              edge("started")
-            })
+      edge("started")
+      const written = resolved.driver === MODEL_DRIVER_ID
+        ? await runModelTurn(request, resolved, turn)
+        : await runDriver(request, spec, resolved, turn)
+      await turn.authorize?.()
       // A duck that read the message and chose to stay silent posts nothing, and that is not
       // a turn that failed to answer: the room is told nothing either way.
       const parts = spokenParts(written)
       const silent = written.length > 0 && parts.length === 0
-      if (!scratch && !silent) await postParts(request, resolved, parts, resolved.conversationId)
+      if (!scratch && !silent) await postParts(request, resolved, parts, resolved.conversationId, turn.authorize)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
@@ -246,17 +340,17 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       return {
         outcome,
         parts,
-        wakes: scratch ? [] : await settleHook(spec, outcome),
+        wakes: scratch ? [] : await settleHook(spec, outcome, turn.origin),
         timings: options.clock?.take(resolved.conversationId) ?? {},
         promptChars: resolved.system.length,
-        inputChars: request.instruction.length,
+        inputChars: typeof request.instruction === "string" ? request.instruction.length : 0,
       }
     } catch (error) {
       const outcome: TurnOutcome = {
         status: "error",
         tokens: 0,
         costUsd: 0,
-        error: describeError(error),
+        error: turn.transient ? "Private turn ended without an answer." : describeError(error),
       }
       if (!scratch) options.trace?.note(resolved.conversationId, "error", `turn failed · ${outcome.error ?? "unknown error"}`)
       edge("settled", outcome)
@@ -267,11 +361,12 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       })
       return {
         outcome,
+        stop: reasonFor(error, turn.signal, request.protectedTurn?.signal),
         parts: [],
-        wakes: scratch ? [] : await settleHook(spec, outcome),
+        wakes: scratch ? [] : await settleHook(spec, outcome, turn.origin),
         timings: options.clock?.take(resolved.conversationId) ?? {},
         promptChars: resolved.system.length,
-        inputChars: request.instruction.length,
+        inputChars: typeof request.instruction === "string" ? request.instruction.length : 0,
       }
     }
   }
@@ -280,8 +375,9 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   async function runModelTurn(
     request: TurnRequest,
     resolved: ResolvedDuck,
-    started: (turnId: string) => void,
+    turn: TurnRef,
   ): Promise<MessagePart[]> {
+    const engine = turnEngine(turn, options.engine)
     const model = resolved.model ?? options.defaultModel
     if (model === undefined) {
       throw new Error(`duck "${resolved.spec.id}" has no model and the app default is unset`)
@@ -289,18 +385,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     const conversationId = resolved.conversationId
     await engine.configure(conversationId, {
       system: resolved.system,
-      tools: resolved.tools,
+      tools: resolved.tools.filter((tool) => toolAvailable(tool, turn, resolved.spec)),
       model,
     })
 
     const before = await engine.reader.entries(conversationId)
     const cursor = before.at(-1)?.id
-    const turn: TurnRef = {
-      id: randomUUID(),
-      ...(cursor === undefined ? {} : { cursor }),
-      ...(request.scratch === undefined ? {} : { replay: true }),
-    }
-    started(turn.id)
+    turn.cursor = cursor
     if (request.scratch === undefined) {
       options.trace?.note(
         conversationId,
@@ -308,7 +399,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         `submitted to engine · ${model.provider}/${model.model}${model.thinking === undefined ? "" : ` · thinking ${model.thinking}`}`,
       )
     }
-    await engine.submit(conversationId, request.instruction, request.ref)
+    const submit = async (ref: string) => {
+      const { instruction } = await contentOf(request, resolved.spec, turn)
+      await engine.submit(conversationId, instruction, ref)
+    }
+    await submit(request.ref)
     options.clock?.mark(conversationId, "submitted")
     await drive(conversationId, resolved.spec, turn)
     // A provider that refuses one request and takes the next (a gateway's passing 401, a rate limit,
@@ -320,9 +415,9 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       log.warn("ducks", "the provider refused the turn; offering it again", {
         duckId: resolved.spec.id,
         attempt,
-        detail: failure.detail,
+        ...(turn.transient ? {} : { detail: failure.detail }),
       })
-      if (request.scratch === undefined) {
+      if (request.scratch === undefined && !turn.transient) {
         options.trace?.note(
           conversationId,
           "provider",
@@ -330,13 +425,20 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         )
       }
       await pause(PROVIDER_RETRY_PAUSE_MS * attempt)
-      await engine.submit(conversationId, request.instruction, `${request.ref}#retry${attempt}`)
+      await submit(`${request.ref}#retry${attempt}`)
       await drive(conversationId, resolved.spec, turn)
     }
     const after = await engine.reader.entries(
       conversationId,
       cursor === undefined ? {} : { after: cursor },
     )
+    if (turn.transient) {
+      const final = after.at(-1)
+      if ((await engine.reader.live(conversationId)).failure) throw new Error("Private turn failed.")
+      // Only the final assistant text is a publication. Intermediate tool data stays private.
+      return final?.kind === "assistant" && !final.calls?.length && final.content.trim()
+        ? [{ type: "text", text: final.content }] : []
+    }
     const until = after.at(-1)?.id
     if (until !== undefined && until !== cursor) {
       spans.set(conversationId, { ...(cursor === undefined ? {} : { after: cursor }), until })
@@ -353,6 +455,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
    * to settle. `maxTurns` bounds the answers, not the model's own streaming.
    */
   async function drive(conversationId: string, spec: DuckSpec, turn: TurnRef): Promise<void> {
+    const engine = turnEngine(turn, options.engine)
     const maxRounds = spec.limits.maxTurns
     let answered = 0
     let idle = false
@@ -368,7 +471,8 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       },
     )
     for (;;) {
-      await markFirstSteps(conversationId)
+      turn.signal?.throwIfAborted()
+      if (!turn.transient) await markFirstSteps(conversationId)
       const parked = await engine.reader.pending(conversationId)
       if (parked.length > 0) {
         // Calls already waiting on a person or another duck are not a new round: the loop waits
@@ -414,24 +518,51 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     request: TurnRequest,
     spec: DuckSpec,
     resolved: ResolvedDuck,
-    started: (turnId: string) => void,
+    turn: TurnRef,
   ): Promise<MessagePart[]> {
     if (resolved.driver === MODEL_DRIVER_ID) throw new Error("a model duck has no code driver")
-    const turn: TurnRef = {
-      id: randomUUID(),
-      ...(request.scratch === undefined ? {} : { replay: true }),
-    }
-    driverTurns.set(resolved.conversationId, { turn, slot: 0 })
-    started(turn.id)
+    const held = { turn, slot: 0 }
+    driverTurns.set(resolved.conversationId, held)
     try {
-      return await resolved.driver.run({
+      const input = async (): Promise<DuckInput> => ({
         spec,
         roomId: request.roomId,
         conversationId: resolved.conversationId,
-        instruction: request.instruction,
-        digest: request.digest,
+        ...await contentOf(request, spec, turn),
         blind: spec.blind,
       })
+      if (!turn.transient) return await resolved.driver.run(await input())
+      if (!resolved.driver.transient || !turn.signal) throw new Error("Private driver unavailable.")
+      await turn.authorize?.()
+      // The harness expires before close, even for a driver that retains a reference or
+      // only stops its loop when close is called. A late factory must also release its session.
+      const lifetime = new AbortController()
+      const signal = AbortSignal.any([turn.signal, lifetime.signal])
+      const scoped = { ...held, turn: { ...turn, signal } }
+      const interrupted = Promise.withResolvers<never>()
+      const cancel = () => interrupted.reject(signal.reason)
+      let session: TransientDriver | undefined
+      signal.throwIfAborted()
+      signal.addEventListener("abort", cancel, { once: true })
+      try {
+        const opened = resolved.driver.transient({ ...harness(resolved, scoped), signal })
+        const run = opened.then(async (driver) => {
+          if (signal.aborted) {
+            await driver.close()
+            throw signal.reason
+          }
+          session = driver
+          const content = await input()
+          signal.throwIfAborted()
+          return driver.run(content)
+        })
+        const parts = await Promise.race([run, interrupted.promise])
+        return parts.flatMap((part) => TextPartSchema.safeParse(part).data ?? [])
+      } finally {
+        signal.removeEventListener("abort", cancel)
+        lifetime.abort()
+        await session?.close()
+      }
     } finally {
       driverTurns.delete(resolved.conversationId)
     }
@@ -442,6 +573,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     resolved: ResolvedDuck,
     parts: readonly MessagePart[],
     conversationId: string,
+    authorize?: () => Promise<void>,
   ): Promise<void> {
     // The span of the conversation this turn wrote, so the message can show how it was written (§8).
     const span = spans.get(conversationId)
@@ -450,6 +582,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       // A turn that produced nothing must not look like one that was never offered (§5).
       // The engine keeps why a run ended without an answer; the room is told, so a duck that went
       // quiet because its provider refused is not mistaken for one that had nothing to say.
+      if (request.protectedTurn) return
       const live =
         resolved.driver === MODEL_DRIVER_ID ? await engine.reader.live(conversationId) : undefined
       log.warn("ducks", "a turn ended without a single part", {
@@ -459,9 +592,12 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         ...(live?.failure === undefined ? {} : { failure: live.failure }),
       })
       if (live?.failure === undefined) return
+      if (request.answerTo) throw new Error(failureLine(live.failure))
       await options.roomLog.append({
         roomId: request.roomId,
         author: SYSTEM_AUTHOR,
+        logEpoch: request.logEpoch,
+        threadRoot: request.threadRoot,
         parts: [
           {
             type: "data-warning",
@@ -479,16 +615,20 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     await options.roomLog.append({
       roomId: request.roomId,
       author: resolved.spec.id,
+      logEpoch: request.logEpoch,
+      answerTo: request.answerTo,
       parts: [...parts],
       unreadTabs: await options.tabIds(request.roomId),
+      authorize,
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),
       ...(span === undefined ? {} : { turn: span }),
     })
   }
 
-  async function settleHook(spec: DuckSpec, outcome: TurnOutcome): Promise<WakeRequest[]> {
+  async function settleHook(spec: DuckSpec, outcome: TurnOutcome, event?: WakeEvent): Promise<WakeRequest[]> {
     const draft = await hooks.emit("duck.turn.settled", {
       duck: spec,
+      event,
       outcome,
       tokens: outcome.tokens,
       costUsd: outcome.costUsd,

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test"
 import { act, createElement, type ReactNode } from "react"
 
 import { UiProvider } from "../provider"
-import { VIEW_CAUGHT_LOG, ViewBoundary } from "./PluginTab"
+import { checkViewExports, viewModuleUrl, VIEW_CAUGHT_LOG, ViewBoundary } from "./PluginTab"
 
 /** A view module that throws the way a broken plugin's does. */
 function brokenView(): ReactNode {
@@ -12,6 +12,20 @@ function brokenView(): ReactNode {
 let unregister: () => Promise<void>
 
 describe("the boundary around a plugin's view", () => {
+  test("only a bundled plugin belongs to the window's selected release", () => {
+    const base = document.createElement("base")
+    base.href = "http://localhost/releases/first/"
+    document.head.appendChild(base)
+    const view = { pluginId: "demo", path: "dist/view.js", generation: 3, tabTypes: [] }
+    try {
+      expect(viewModuleUrl({ ...view, origin: "bundled" }))
+        .toBe("/releases/first/plugin/demo/dist/view.js?generation=3")
+      expect(viewModuleUrl({ ...view, origin: "installed" })).toBe("/plugin/demo/dist/view.js?generation=3")
+    } finally {
+      base.remove()
+    }
+  })
+
   beforeAll(async () => {
     // Loaded here, and registered before `react-dom/client`, which reads the document once.
     const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
@@ -55,4 +69,19 @@ describe("the boundary around a plugin's view", () => {
       container.remove()
     }
   })
+})
+
+test("modules without tabs validate every contributed export before showing any", () => {
+  const view = { pluginId: "sample", tabTypes: [], path: "viewer.js", release: "v 1", generation: 2 }
+  const capabilities = [{
+    pluginId: "sample", id: "language", description: "", configSchema: {}, tabTypes: [],
+    settingsEditor: "settings", panels: [{ id: "problems", title: "Problems", view: "list" }],
+    editorExtensions: ["hover"],
+  }]
+  expect(() => checkViewExports(view, capabilities, {})).toThrow("settings.settings, panels.list, editorExtensions.hover")
+  const module = { settings: { settings: () => null }, panels: { list: () => null }, editorExtensions: { hover: () => [] } }
+  expect(() => checkViewExports(view, capabilities, module)).not.toThrow()
+  expect(() => checkViewExports({ ...view, tabTypes: ["a"] }, capabilities, module)).toThrow("default")
+  expect(viewModuleUrl(view)).toContain("release=v+1&generation=2")
+  expect(viewModuleUrl({ ...view, generation: 3 })).not.toBe(viewModuleUrl(view))
 })

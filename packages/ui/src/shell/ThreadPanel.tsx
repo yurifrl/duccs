@@ -1,14 +1,16 @@
-import { type ReactNode, useState } from "react"
+import type { Message } from "@duck/contracts"
+import type { ReactNode } from "react"
 import { Input, Text, View } from "tamagui"
 
 import { palette } from "../theme"
 import { Avatar } from "./Avatar"
-import { authorTitle, type MessageAuthorView } from "./Message"
+import { authorTitle, DeliveryNotice, type MessageAuthorView, ReviewLabel, type ReviewLocation } from "./Message"
 import { pressable } from "./pressable"
 
 export type ThreadReply = {
   author: MessageAuthorView
   text: string
+  deliveries?: Message["deliveries"]
   when: string
 }
 
@@ -18,7 +20,10 @@ export type ThreadPanelProps = {
   /** How far the panel sits below the window's top edge, for a page that has a strip there (§6). */
   topInset?: number
   replies: ThreadReply[]
-  onReply: (text: string) => void
+  review?: ReviewLocation & { onResolve?: () => void; onReopen?: () => void; onReattach?: () => void }
+  value: string
+  onChange: (text: string) => void
+  onReply: () => void
   onClose: () => void
 }
 
@@ -28,18 +33,16 @@ export function ThreadPanel({
   roomName,
   topInset,
   replies,
+  review,
+  value,
+  onChange,
   onReply,
   onClose,
 }: ThreadPanelProps) {
-  const [text, setText] = useState("")
-
   if (!parent) return null
 
   const send = () => {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    onReply(trimmed)
-    setText("")
+    if (value.trim()) onReply()
   }
 
   return (
@@ -63,8 +66,8 @@ export function ThreadPanel({
             flex={1}
             minWidth={0}
             aria-label="thread reply"
-            value={text}
-            onChangeText={setText}
+            value={value}
+            onChangeText={onChange}
             placeholder="reply in thread"
             backgroundColor={palette.card}
             borderWidth={1}
@@ -146,6 +149,22 @@ export function ThreadPanel({
           </Text>
         </View>
 
+        {review && (
+          <View gap={8}>
+            <ReviewLabel {...review} />
+            <View flexDirection="row" gap={12} flexWrap="wrap">
+              {[
+                review.state.resolved ? ["Reopen review", review.onReopen] as const : ["Resolve review", review.onResolve] as const,
+                ["Reattach to selection", review.onReattach] as const,
+              ].map(([label, action]) => action && (
+                <View key={label} {...pressable(action, label)} paddingVertical={4}>
+                  <Text fontSize={12} color={palette.accentDark}>{label}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
         {replies.length === 0 ? (
           <View
             alignSelf="center"
@@ -192,6 +211,7 @@ export function ThreadPanel({
                 <Text marginTop={3} fontSize={12} lineHeight="18.6px" color={palette.slate}>
                   {reply.text}
                 </Text>
+                <DeliveryNotice deliveries={reply.deliveries} />
               </View>
             </View>
           ))

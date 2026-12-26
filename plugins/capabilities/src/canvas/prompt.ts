@@ -1,8 +1,8 @@
 import {
-  CanvasCapabilityConfigSchema,
   type Registry,
   type Renderer,
 } from "@duck/contracts"
+import { CanvasConfigSchema } from "./config"
 
 /**
  * The rules a duck holding `canvas` reads (§3, §5, §6), written once. What a source
@@ -24,7 +24,7 @@ You can create named canvas pages in this chat.
  * never its rules — the duck still knows what the tab is.
  */
 export function canvasPrompt(config: unknown, renderers: Registry<Renderer>): string {
-  const parsed = CanvasCapabilityConfigSchema.safeParse(config)
+  const parsed = CanvasConfigSchema.safeParse(config)
   const renderer =
     parsed.success ? renderers.get(parsed.data.renderer) : undefined
   if (renderer === undefined) {

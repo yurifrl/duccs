@@ -1,0 +1,45 @@
+{
+  "name": "@duck/plugin-coding",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/lsp-client": "6.3.2",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
+    "@duck/contracts": "0.0.0",
+    "@duck/ui": "0.0.0",
+    "@streamparser/json": "0.0.22",
+    "@wasm-idle/core": "1.8.0",
+    "@wasm-idle/llvm-core": "1.8.0",
+    "@wasm-idle/lsp": "1.8.0",
+    "fflate": "0.8.3",
+    "pprof-format": "3.0.0",
+    "saxes": "6.0.0",
+    "vscode-jsonrpc": "10.0.2",
+    "wasm-memprof": "0.1.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
+    "@types/cacache": "20.0.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "cacache": "21.0.2",
+    "tar": "8.2.1",
+    "xz-decompress": "0.2.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "19.3.1"
+  },
+  "scripts": {
+    "test": "bun test src",
+    "typecheck": "tsc --noEmit"
+  }
+}

@@ -34,7 +34,7 @@ export interface Definition {
    * duck's spec (§9). The marketplace shows it before anything is added.
    */
   spec?: DuckSpec
-  install(host: InstallHost): Promise<void>
+  install(host: InstallHost, expectedVersion?: number): Promise<void>
 }
 
 /** What a reader is handed: the file's own fields, and what the folder source knows about it. */

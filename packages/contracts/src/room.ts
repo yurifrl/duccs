@@ -1,14 +1,55 @@
 import { z } from "zod"
 
+import { checkVersion } from "./command-error"
 import type { ChannelWorkspace } from "./workspace"
 import { MAX_FANOUT_PER_SAVE } from "./limits"
 import type { Message, MessagePart } from "./message"
-import { type SurfaceAction, type SurfaceComment, SurfaceRendererSchema } from "./surface"
+import { PageNamingSchema, type SurfaceAction, type SurfaceComment, SurfaceRendererSchema } from "./surface"
+
+const PanelKey = z.string().min(1)
+
+const PanelGroupSchema = z.strictObject({
+  id: PanelKey,
+  panels: z.array(PanelKey).min(1),
+  active: PanelKey,
+  edge: z.enum(["left", "right", "bottom", "center"]),
+  size: z.number().finite().positive(),
+  order: z.number().int().nonnegative(),
+}).refine((group) => group.panels.includes(group.active), "Active panel must belong to its group")
+
+/** Only the wide arrangement is stored. A plugin can be absent when its layout is read. */
+export const RoomLayoutSchema = z.strictObject({
+  schema: z.literal(1),
+  groups: z.array(PanelGroupSchema).min(1),
+  activeGroup: PanelKey,
+  collapsed: z.array(PanelKey),
+}).refine(({ groups, activeGroup, collapsed }) => {
+  const ids = new Set(groups.map(({ id }) => id))
+  const panels = groups.flatMap((group) => group.panels)
+  return ids.has(activeGroup) && ids.size === groups.length &&
+    new Set(panels).size === panels.length && new Set(collapsed).size === collapsed.length
+}, "Group IDs and panel keys must be unique and the active group must exist")
+export type RoomLayout = z.infer<typeof RoomLayoutSchema>
+
+const StoredRoomLayoutSchema = RoomLayoutSchema.safeExtend({
+  revision: z.number().int().positive(),
+})
+export type StoredRoomLayout = z.infer<typeof StoredRoomLayoutSchema>
+
+export const RoomLayoutUpdateSchema = z.strictObject({
+  roomId: z.string().min(1),
+  /** Zero creates a layout. Null explicitly resets an unreadable one. */
+  expectedRevision: z.number().int().nonnegative().nullable(),
+  layout: RoomLayoutSchema,
+})
+export type RoomLayoutUpdate = z.infer<typeof RoomLayoutUpdateSchema>
 
 /** One room's identity and settings (§1, §4). */
 export const RoomSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  /** Retain even unreadable layout data until the user explicitly resets it. */
+  layout: z.unknown().optional(),
   /** The room's members, in roster order. */
   duckIds: z.array(z.string().min(1)),
   /** Ducks that may start per save without a model call (§4). */
@@ -16,8 +57,24 @@ export const RoomSchema = z.object({
 })
 export type Room = z.infer<typeof RoomSchema>
 
+/** No layout yet is distinct from a damaged or newer layout. */
+export function readRoomLayout(room: Room): StoredRoomLayout | undefined | null {
+  if (room.layout === undefined) return undefined
+  const parsed = StoredRoomLayoutSchema.safeParse(room.layout)
+  return parsed.success ? parsed.data : null
+}
+
+/** Membership changes leave the independent layout revision alone. */
+export function updatedRoomLayout(room: Room, update: RoomLayoutUpdate): StoredRoomLayout {
+  const saved = readRoomLayout(room)
+  const revision = saved === null ? null : saved?.revision ?? 0
+  checkVersion(update.expectedRevision, revision)
+  return StoredRoomLayoutSchema.parse({ ...update.layout, revision: (revision ?? 0) + 1 })
+}
+
 /** A tab beside the chat; the type says what it can show (§6). */
 export const TabSchema = z.object({
+  ...PageNamingSchema.shape,
   /** Older tabs remain visible until unpinned. */
   pinned: z.boolean().optional(),
   text: z.string().optional(),
@@ -118,6 +175,8 @@ export const WatchEntrySchema = z.object({
   /** Present for an explicit watch in a connected workspace. */
   workspaceId: z.string().optional(),
   missing: z.boolean().optional(),
+  /** An explicit exception under a recursive watch. */
+  excluded: z.boolean().optional(),
   /** Older entries that overlap a connected folder are retained but inactive. */
   paused: z.boolean().optional(),
   path: z.string().min(1),
@@ -195,6 +254,7 @@ export interface RoomWatch {
 
 /** Page metadata belongs to the chat, independently of content versions. */
 export const PageUpdateSchema = z.object({
+  expectedVersion: z.number().int().positive(),
   roomId: z.string().min(1),
   tabId: z.string().min(1),
   change: z.union([
@@ -208,5 +268,10 @@ export function updatedPage(body: unknown, update: z.infer<typeof PageUpdateSche
   if (page.roomId !== update.roomId || page.id !== update.tabId || isChannelTab(page)) {
     throw new Error("No such page in this chat")
   }
-  return { ...page, pinned: page.pinned ?? true, ...update.change }
+  return {
+    ...page,
+    pinned: page.pinned ?? true,
+    ...update.change,
+    ...("title" in update.change ? { titleOrigin: "explicit" as const } : {}),
+  }
 }

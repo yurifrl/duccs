@@ -1,0 +1,75 @@
+desc: --time-unit=B --stacks=no --detailed-freq=1 --massif-out-file=massif.out
+cmd: ./allocations
+time_unit: B
+#-----------
+snapshot=0
+#-----------
+time=0
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=detailed
+n0: 0 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+#-----------
+snapshot=1
+#-----------
+time=72
+mem_heap_B=64
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=detailed
+n1: 64 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 64 0x1087F7: siteA (allocations.c:4)
+  n0: 64 0x10883B: main (allocations.c:13)
+#-----------
+snapshot=2
+#-----------
+time=208
+mem_heap_B=192
+mem_heap_extra_B=16
+mem_stacks_B=0
+heap_tree=detailed
+n2: 192 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 128 0x10880F: siteB (allocations.c:7)
+  n0: 128 0x10884F: main (allocations.c:15)
+ n1: 64 0x1087F7: siteA (allocations.c:4)
+  n0: 64 0x10883B: main (allocations.c:13)
+#-----------
+snapshot=3
+#-----------
+time=208
+mem_heap_B=192
+mem_heap_extra_B=16
+mem_stacks_B=0
+heap_tree=peak
+n2: 192 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 128 0x10880F: siteB (allocations.c:7)
+  n0: 128 0x10884F: main (allocations.c:15)
+ n1: 64 0x1087F7: siteA (allocations.c:4)
+  n0: 64 0x10883B: main (allocations.c:13)
+#-----------
+snapshot=4
+#-----------
+time=280
+mem_heap_B=128
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=detailed
+n2: 128 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 128 0x10880F: siteB (allocations.c:7)
+  n0: 128 0x10884F: main (allocations.c:15)
+ n0: 0 in 1 place, below massif's threshold (1.00%)
+#-----------
+snapshot=5
+#-----------
+time=320
+mem_heap_B=160
+mem_heap_extra_B=16
+mem_stacks_B=0
+heap_tree=detailed
+n3: 160 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 128 0x10880F: siteB (allocations.c:7)
+  n0: 128 0x10884F: main (allocations.c:15)
+ n1: 32 0x108827: siteC (allocations.c:10)
+  n0: 32 0x10887F: main (allocations.c:18)
+ n0: 0 in 1 place, below massif's threshold (1.00%)

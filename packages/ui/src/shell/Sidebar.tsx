@@ -347,7 +347,26 @@ export function Sidebar({
   onMarketKind: (kind: MarketListKind) => void
 }) {
   return (
+    <>
+      {collapsed && section === "channels" && (
+        <nav className="collapsed-channels" aria-label="Channels">
+          {rooms.map((room) => (
+            <button
+              type="button"
+              key={room.id}
+              title={room.name}
+              aria-label={`Go to ${room.name}${room.unread ? ", unread" : ""}`}
+              aria-current={room.id === activeRoomId ? "page" : undefined}
+              onClick={() => onOpenRoom(room.id)}
+            >
+              {Array.from(room.name)[0]?.toUpperCase() ?? "#"}
+            </button>
+          ))}
+          <button type="button" title="New chat" aria-label="New chat" onClick={onCreateRoom}>+</button>
+        </nav>
+      )}
     <View
+      id="channel-library"
       className="section-sidebar"
       role="complementary"
       aria-label="library"
@@ -416,5 +435,6 @@ export function Sidebar({
         </View>
       </View>
     </View>
+    </>
   )
 }

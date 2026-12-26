@@ -83,8 +83,14 @@ describe("installing a duck (§9)", () => {
       entry({ id: "quack", kind: "duck", source: { git: dir, ref: commit } }),
     ])
 
-    const report = await createCatalogSource(project.options).install({ entryId: "quack" })
-
+    const bases: Array<number | undefined> = []
+    project.options.host.ducks.save = async (_spec, expectedVersion) => {
+      bases.push(expectedVersion)
+    }
+    const source = createCatalogSource(project.options)
+    const report = await source.install({ entryId: "quack", expectedVersion: 2 })
+    await source.update("quack", 3)
+    expect(bases).toEqual([2, 3])
     expect(report.ok).toBe(true)
     expect(report.entryId).toBe("quack")
     expect(report.commit).toBe(commit)

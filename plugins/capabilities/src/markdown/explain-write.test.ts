@@ -60,3 +60,14 @@ test("markdown pages can share a title and only their owner can edit them in thi
   expect((await core.services.engine.reader.document("tab", first.id))?.body)
     .toMatchObject({ title: "Notes", text: "edited", pinned: false })
 })
+
+test("the producing Markdown grant names a new page only", async () => {
+  const core = fakeCore()
+  const ctx = callContext(core, { capabilityId: "markdown", config: { pageTitle: " notes " } })
+  const result = await explainWrite.execute({ text: "# one" }, ctx)
+  expect(result.output).toContain('"notes"')
+  const first = core.commits[0].documents?.[0]
+  expect(first?.body).toMatchObject({ producerId: "markdown", title: "notes", titleOrigin: "grant", pinned: false })
+  const next = await explainWrite.execute({ text: "# second", tabId: first?.id, title: "replacement" }, ctx)
+  expect(next.output).toContain('"notes"')
+})

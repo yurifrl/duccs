@@ -42,6 +42,34 @@ export const SurfaceSiteSchema = z
   .strict()
 export type SurfaceSite = z.infer<typeof SurfaceSiteSchema>
 
+/** Absent on old pages whose names may have been edited by hand. */
+export const PageNamingSchema = z.object({
+  producerId: z.string().min(1).optional(),
+  titleOrigin: z.enum(["explicit", "grant", "fallback"]).optional(),
+  titleFallback: z.string().min(1).optional(),
+})
+export type PageNaming = z.infer<typeof PageNamingSchema>
+export type PageTitle = PageNaming & { title: string }
+
+export function pageTitleFor(
+  producerId: string,
+  explicit: string | undefined,
+  configured: unknown,
+  fallback?: string,
+): PageTitle | undefined {
+  const title = explicit?.trim()
+  if (title) return { producerId, title, titleOrigin: "explicit" }
+  const name = typeof configured === "string" ? configured.trim() : ""
+  const titleFallback = fallback?.trim()
+  if (!name && !titleFallback) return undefined
+  return {
+    producerId,
+    title: name || titleFallback!,
+    titleOrigin: name ? "grant" : "fallback",
+    ...(titleFallback ? { titleFallback } : {}),
+  }
+}
+
 /**
  * One surface version. What it stores is one thing, its `source`: the bytes a
  * renderer validates, patches and draws, whether that is a json-render spec, an
@@ -50,6 +78,7 @@ export type SurfaceSite = z.infer<typeof SurfaceSiteSchema>
  * address, and its source is empty.
  */
 export const SurfaceSchema = z.object({
+  ...PageNamingSchema.shape,
   id: z.string().min(1),
   roomId: z.string().min(1),
   ownerDuckId: z.string().min(1),
@@ -205,7 +234,7 @@ export type PageManifest = z.infer<typeof PageManifestSchema>
  * library it draws with.
  */
 export const CanvasCreateArgsSchema = z.object({
-  title: z.string().trim().min(1),
+  title: z.string().trim().min(1).optional(),
   /** What the renderer stores, patches and draws: its spec, its program or its page. */
   source: z.unknown(),
 })
@@ -292,7 +321,7 @@ export function tabTypeOf(renderer: SurfaceRenderer): string {
 export const CANVAS_TAB_PREFIX = "canvas."
 
 /** The inputs a new surface is created with (§6). */
-export interface SurfaceInput {
+export interface SurfaceInput extends PageNaming {
   roomId: string
   duckId: string
   renderer: SurfaceRenderer

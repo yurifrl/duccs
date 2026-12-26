@@ -2,6 +2,8 @@ import type { DefineOperation } from "./operation"
 import type { z } from "zod"
 
 import type { MessagePart } from "./catalog"
+import type { DeliveryStatus } from "./message"
+import type { ProtectedTurn } from "./message-context"
 import type { DocumentWrite } from "./documents"
 import type { DuckInput, DuckSpec, ModelRef } from "./duck"
 import type { ConversationEntry } from "./engine"
@@ -86,7 +88,30 @@ export interface DuckPort {
    * Commits one duck's spec, creating it when the id is new — what an installed
    * `duck` entry lands as, so the market never writes a second table (§3, §9).
    */
-  save(spec: DuckSpec): Promise<void>
+  save(spec: DuckSpec, expectedVersion?: number): Promise<void>
+}
+
+/** One live room link. A detach invalidates this binding even on rapid relink. */
+export interface WorkspaceBinding {
+  readonly signal: AbortSignal
+  identify(relativePath: string): Promise<{ absolute: string; fileId: string }>
+  verify(): Promise<void>
+  release(): void
+}
+
+/** Only the winning grants of a current roster member may authorize private reads. */
+export interface GrantAccess {
+  version: number
+  spec: DuckSpec
+  model?: ModelRef
+  toolSources: Readonly<Record<string, string>>
+}
+
+export interface AccessPort {
+  bind(roomId: string, workspaceId: string, signal: AbortSignal): Promise<WorkspaceBinding>
+  grants(roomId: string, duckId: string): Promise<GrantAccess | undefined>
+  /** Roster removals, grant changes and clearing a log revoke existing authorizations. */
+  subscribe(listener: (change: { duckId?: string; roomId?: string; members?: readonly string[]; logEpoch?: number }) => void): () => void
 }
 
 /** The core's turn machinery: the one way a driver admits a turn (§3 step 5). */
@@ -98,6 +123,15 @@ export interface TurnPort {
    * come back, so a driver keeps no cursor and no ref of its own (§5).
    */
   run(input: DuckInput): Promise<ConversationEntry[]>
+  /** One opt-in failure episode. The issuing plugin owns the consent and evidence lifetime. */
+  suggest?(input: {
+    roomId: string
+    duckId: string
+    eventId: string
+    cause: string
+    logEpoch: number
+    protectedTurn: ProtectedTurn
+  }): Promise<Exclude<DeliveryStatus, "pending">>
 }
 
 /**

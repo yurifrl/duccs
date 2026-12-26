@@ -52,6 +52,17 @@ function spec(overrides: Partial<DuckSpec> = {}): DuckSpec {
 }
 
 describe("the input a turn carries", () => {
+  test("a pinned source replaces the saved copy without hiding other allowed files", () => {
+    const input = turnInput(spec(), MESSAGE_EVENT, {
+      files: [{ path: PATH, content: "obsolete" }, { path: "other.c", content: "allowed" }],
+      publicInput: "updated question",
+      omitPath: PATH,
+    })
+    expect(input).toContain("updated question")
+    expect(input).toContain("allowed")
+    expect(input).not.toContain("obsolete")
+  })
+
   test("a blind duck hears that something matched, and nothing else", () => {
     const blind = spec({ blind: true })
     const message = turnInput(blind, MESSAGE_EVENT)

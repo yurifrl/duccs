@@ -17,7 +17,6 @@
     "active": true,
     "targets": ["app"],
     "icon": ["icons/icon.png", "icons/icon.icns"],
-    "resources": ["core"],
     "category": "DeveloperTool",
     "shortDescription": "Ducks Under Central Command",
     "longDescription": "A group of ducks that helps you think through your own code."

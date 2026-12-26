@@ -47,7 +47,7 @@ export function siteCore(config: unknown): FakePageCore {
   return {
     ...core,
     context(overrides = {}) {
-      return core.context({ config: parsed, ...overrides })
+      return core.context({ capabilityId: "website", config: parsed, ...overrides })
     },
   }
 }

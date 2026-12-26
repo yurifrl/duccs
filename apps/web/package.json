@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && bun scripts/build-shared.ts",
+    "build": "bun ../../scripts/build-web.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
@@ -15,6 +15,8 @@
     "@codemirror/lang-cpp": "6.0.3",
     "@codemirror/lang-rust": "6.0.2",
     "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/lsp-client": "6.3.2",
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.4",
@@ -23,6 +25,7 @@
     "@duck/ui": "0.0.0",
     "@exercism/codemirror-lang-zig": "1.0.3",
     "@lezer/highlight": "1.2.5",
+    "dockview-core": "8.11.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"

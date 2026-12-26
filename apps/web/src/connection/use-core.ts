@@ -6,6 +6,8 @@ import type {
   EventName,
   EventPayloads,
   PluginViewRef,
+  PrivateEvent,
+  OperationClient,
   WireEvent,
 } from "@duck/contracts"
 
@@ -34,7 +36,8 @@ import { OFFLINE, openLink, type Link, type LinkState, type Reply } from "@duck/
  * modules this build can import and the tab types each draws, the capabilities a
  * duck's sheet offers and the renderers the host registered (§2, §6).
  */
-export interface Core {
+export interface Core extends Pick<OperationClient, "invoke"> {
+  onPrivate(pluginId: string, handler: (event: PrivateEvent) => void): () => void
   store: Store
   live: Live
   views: readonly PluginViewRef[]
@@ -65,7 +68,8 @@ export function useCore(launch: Launch): Core {
   // `room.open` answers with that room's own documents, which merge rather than
   // replace the store; every other snapshot is the whole project.
   const scope = useRef<SnapshotScope>("all")
-  const link = useRef<Link | MockLink | undefined>(undefined)
+  const link = useRef<(Link & Pick<OperationClient, "invoke">) | undefined>(undefined)
+  const privateSubs = useRef(new Map<string, Set<(event: PrivateEvent) => void>>())
   const mock = useRef<MockLink | undefined>(undefined)
   const subs = useRef<Map<string, Set<(payload: unknown) => void>>>(new Map())
   // What a late subscriber missed: the last snapshot with every later document folded in, so a
@@ -80,7 +84,7 @@ export function useCore(launch: Launch): Core {
         setStore((held) => applySnapshot(event.payload, held, next))
         setLive(EMPTY_LIVE)
       } else if (event.type === "patch") {
-        setStore((held) => applyPatch(held, event.payload.changes))
+        setStore((held) => applyPatch(held, event.payload.changes, event.payload.registrations))
         setLive((held) => settle(held, event.payload.changes))
       } else if (event.type === "turn") {
         setLive((held) => turnEdge(held, event.payload, Date.now()))
@@ -93,8 +97,10 @@ export function useCore(launch: Launch): Core {
             ? event.payload
             : { ...event.payload, documents: foldDocuments(heard.current.documents, event.payload.documents) }
       } else if (event.type === "patch" && heard.current !== undefined) {
+        const next = event.payload.registrations
         heard.current = {
           ...heard.current,
+          ...((next?.generation ?? 0) > (heard.current.generation ?? 0) ? next : undefined),
           documents: foldDocuments(heard.current.documents, event.payload.changes),
         }
       }
@@ -109,9 +115,12 @@ export function useCore(launch: Launch): Core {
       setStateDetail(detail)
     }
 
+    const onPrivate = (event: PrivateEvent) => {
+      for (const handler of privateSubs.current.get(event.pluginId) ?? []) handler(event)
+    }
     const opened = launch.mock
       ? openMock(onEvent, onState)
-      : openLink({ url: launch.socketUrl, token: launch.token, onEvent, onState })
+      : openLink({ url: launch.socketUrl, token: launch.token, onEvent, onState, onPrivate })
     link.current = opened
     mock.current = launch.mock ? (opened as MockLink) : undefined
     return () => {
@@ -130,6 +139,20 @@ export function useCore(launch: Launch): Core {
     },
     [],
   )
+
+  const invoke = useCallback<Core["invoke"]>((id, input, signal) =>
+    link.current?.invoke(id, input, signal) ?? Promise.resolve({ ok: false, error: OFFLINE }), [])
+
+  const onPrivate = useCallback<Core["onPrivate"]>((pluginId, handler) => {
+    const current = privateSubs.current
+    const handlers = current.get(pluginId) ?? new Set()
+    current.set(pluginId, handlers)
+    handlers.add(handler)
+    return () => {
+      handlers.delete(handler)
+      if (!handlers.size) current.delete(pluginId)
+    }
+  }, [])
 
   const subscribe = useCallback(
     <K extends EventName>(event: K, handler: (payload: EventPayloads[K]) => void): (() => void) => {
@@ -181,6 +204,8 @@ export function useCore(launch: Launch): Core {
     state,
     stateDetail,
     request,
+    invoke,
+    onPrivate,
     subscribe,
     send,
     simulateSave: launch.mock ? simulateSave : undefined,

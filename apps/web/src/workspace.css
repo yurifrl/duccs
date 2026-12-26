@@ -1,3 +1,31 @@
+.message-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 16px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--duck-line);
+  border-radius: 8px;
+  color: var(--duck-accentDark);
+  background: var(--duck-accentSoft);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.message-context button {
+  color: inherit;
+  background: var(--duck-bg);
+  border: 1px solid var(--duck-line);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font: inherit;
+  cursor: pointer;
+}
+.message-context button:last-child {
+  margin-left: auto;
+}
 .navigation {
   display: flex;
   min-height: 0;
@@ -33,7 +61,9 @@
 .room-header input,
 .panel-toggle,
 .app-notice button,
-.dock-bar select,
+.layout-tools select,
+.layout-tools button,
+.layout-status button,
 .files-pane button {
   font: 500 12px/18px var(--duck-font-sans);
   color: inherit;
@@ -45,14 +75,17 @@
 .room-header button,
 .panel-toggle,
 .app-notice button,
-.dock-bar select,
+.layout-tools select,
+.layout-tools button,
+.layout-status button,
 .files-pane button {
   cursor: pointer;
 }
 .room-header button:hover,
 .app-notice button:hover,
 .panel-toggle:hover,
-.dock-bar select:hover,
+.layout-tools button:hover,
+.layout-status button:hover,
 .files-pane button:hover {
   background: var(--duck-hoverRow);
   color: var(--duck-ink);
@@ -198,6 +231,11 @@
   }
   .channel-navigation {
     position: relative;
+    width: min(48%, 360px);
+  }
+  .workspace-tabs {
+    flex-wrap: wrap;
+    row-gap: 0;
   }
   .channel-navigation > .section-sidebar {
     position: absolute;
@@ -281,43 +319,138 @@
   gap: 6px;
   min-width: 0;
 }
-.workspace-body,
 .files-body {
   display: flex;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
-.workspace-body.left {
-  flex-direction: row-reverse;
-}
-.workspace-body.bottom {
+.dock-stage {
+  display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  /* Keep focus and scrollIntoView inside the active panel. The stage is a fixed viewport. */
+  overflow: clip;
+  isolation: isolate;
 }
-.workspace-content {
+.dock-mount {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.dock-surface,
+.workspace-chat,
+.workspace-content {
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  box-sizing: border-box;
 }
-.workspace-content:not(:has(.files-pane)) {
+.workspace-content {
+  overflow: auto;
   padding: 18px clamp(14px, 3vw, 46px);
 }
-.workspace-grip {
-  background: var(--border);
+.dock-title {
+  display: block;
+  padding: 0 11px;
+  font: 550 12px/1.45 var(--duck-font-sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layout-tools {
+  position: relative;
+  font-size: 12px;
+  color: var(--soft);
+}
+.layout-tools summary {
+  padding: 6px;
+  cursor: pointer;
+}
+.layout-tools > div {
+  position: absolute;
+  right: 0;
+  z-index: 4;
+  display: grid;
+  gap: 10px;
+  min-width: 220px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 10px 32px #0002;
+}
+.layout-tools label,
+.layout-actions,
+.layout-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.layout-tools button,
+.layout-tools select,
+.layout-status button {
+  background: var(--duck-paper2);
+  border-color: var(--border);
+  max-width: 170px;
+}
+.layout-status {
+  flex-wrap: wrap;
+  color: var(--duck-ink);
+  background: var(--duck-paper2);
+  border-bottom: 1px solid var(--border);
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.channel-navigation:has(> .collapsed-channels) {
+  display: grid;
+  grid-template-rows: max-content minmax(0, 1fr);
+  background: var(--duck-railBg);
+  border-right: 1px solid var(--duck-line);
+}
+.collapsed-channels {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  overflow: auto;
+  padding: 8px 4px;
+  border-top: 1px solid var(--duck-line);
+}
+.collapsed-channels button {
+  display: grid;
+  place-items: center;
   flex: none;
-  width: 4px;
-  cursor: col-resize;
-  touch-action: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--duck-line);
+  background: var(--duck-paper);
+  color: var(--duck-muted);
+  font: 600 12px var(--duck-font-sans);
+  cursor: pointer;
 }
-.workspace-grip:hover,
-.workspace-grip:focus {
-  background: var(--active);
+.collapsed-channels button:hover,
+.collapsed-channels button[aria-current] {
+  background: var(--duck-accentSoft);
+  color: var(--duck-accentDark);
+  border-color: var(--duck-accentLine);
 }
-.bottom .workspace-grip {
-  height: 4px;
-  width: auto;
-  cursor: row-resize;
+@media (max-width: 900px) {
+  .channel-navigation:has(> .collapsed-channels) {
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-rows: auto;
+    border-right: none;
+  }
+  .collapsed-channels {
+    flex-direction: row;
+    padding: 4px 8px;
+    border-top: none;
+    border-left: 1px solid var(--duck-line);
+  }
 }
 .workspace-chat {
   display: flex;
@@ -340,12 +473,8 @@
   max-width: 100%;
 }
 
-.bottom .workspace-chat {
-  height: var(--share);
-  width: auto;
-}
 .files-pane {
-  --tree-width: clamp(266px, 19vw, 310px);
+  --tree-width: clamp(222px, 16vw, 264px);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -558,6 +687,9 @@
   .file-tabs > div.active {
     box-shadow: none;
   }
+  .files-body > aside {
+    --tree-drawer: 1;
+  }
   .files-body > aside:not(:only-child) {
     display: none;
   }
@@ -581,52 +713,16 @@
   }
 }
 
-.workspace-chat[hidden] {
-  display: none;
-}
-.solo .workspace-chat {
-  flex: 1;
-  width: 100%;
-  height: 100%;
+@container (max-width:420px) {
+  .file-actions {
+    justify-content: space-between;
+    overflow-x: auto;
+  }
+  .file-actions > span {
+    display: none;
+  }
 }
 
-.dock-bar,
-.scope {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  flex: none;
-}
-.dock-bar {
-  height: 40px;
-  border-bottom: 1px solid var(--border);
-  font-size: 14px;
-}
-.dock-bar span,
-.scope {
-  font-size: 12px;
-  color: var(--soft);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.dock-bar select {
-  margin-left: auto;
-  background: var(--panel);
-  padding-inline: 4px;
-}
-.scope {
-  display: block;
-  white-space: nowrap;
-  padding-block: 7px;
-  background: var(--duck-paper2);
-}
-.scope:before {
-  content: "●";
-  color: var(--duck-duck);
-  margin-right: 7px;
-}
 .conversation {
   overflow-anchor: none;
   overflow: auto;
@@ -647,12 +743,11 @@
     --message-gap: 7px;
     padding: 0 10px;
   }
-  .dock-bar {
-    gap: 5px;
-    padding-inline: 10px;
-  }
-  .scope {
-    padding-inline: 10px;
+}
+@container (max-width:635px) {
+  .workspace-tabs > .channel-navigation {
+    order: -1;
+    width: 100%;
   }
 }
 @container (max-width:850px) {
@@ -660,13 +755,6 @@
     padding-inline: 4px;
   }
 }
-.workspace-body {
-  --share-min: clamp(250px, 35vw, 310px);
-}
-.workspace-body:not(.bottom, .solo) .workspace-chat {
-  width: clamp(var(--share-min), var(--share), 60%);
-}
-
 .file-tabs > div button:first-child {
   max-width: 180px;
   text-overflow: ellipsis;

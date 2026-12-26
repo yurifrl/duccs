@@ -236,8 +236,15 @@ export interface CommitUnit {
   admitted?: AdmittedSubmission
 }
 
+/** A turn-local handle owns its storage and cannot outlive the protected turn. */
+export interface TransientEngine extends Engine {
+  close(): Promise<void>
+}
+
 /** The engine port: the one writer, the only thing that runs a transaction (§5). */
 export interface Engine {
+  /** Absent when this host cannot guarantee a private in-memory lifetime. */
+  transient?(): Promise<TransientEngine>
   configure(conversationId: ConversationId, config: EngineConfig): Promise<void>
   submit(conversationId: ConversationId, input: string, ref: SubmissionRef): Promise<void>
   commit(unit: CommitUnit): Promise<void>

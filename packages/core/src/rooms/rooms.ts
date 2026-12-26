@@ -4,6 +4,9 @@ import {
   MAX_FANOUT_PER_SAVE,
   type Room,
   RoomSchema,
+  type RoomLayoutUpdate,
+  type StoredRoomLayout,
+  updatedRoomLayout,
   type Tab,
   TabSchema,
   isChannelTab,
@@ -50,6 +53,7 @@ export interface RoomStore {
   create(input: CreateRoomInput): Promise<Room>
   get(roomId: string): Promise<Room | undefined>
   list(): Promise<Room[]>
+  setLayout(update: RoomLayoutUpdate): Promise<StoredRoomLayout>
   addDuck(roomId: string, duckId: string): Promise<Room>
   removeDuck(roomId: string, duckId: string): Promise<Room>
   createTab(input: CreateTabInput): Promise<Tab>
@@ -65,16 +69,15 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
   const { documents } = options
   const now = options.now ?? Date.now
 
-  async function require(roomId: string): Promise<Room> {
-    const document = await documents.read("room", roomId)
-    if (document === undefined) throw new Error(`no room "${roomId}"`)
-    return RoomSchema.parse(document.body)
-  }
-
-  async function save(room: Room): Promise<Room> {
-    const parsed = RoomSchema.parse(room)
-    await documents.write([{ kind: "room", id: parsed.id, body: parsed }])
-    return parsed
+  function update<T extends Room>(roomId: string, change: (room: Room) => T): Promise<T> {
+    const key = { kind: "room" as const, id: roomId }
+    return documents.mutate([key], ([document]) => {
+      if (!document) throw new Error(`no room "${roomId}"`)
+      const current = RoomSchema.parse(document.body)
+      const result = change(current)
+      if (result === current) return { result }
+      return { unit: { documents: [{ ...key, body: result }] }, result }
+    })
   }
 
   async function writeCursor(roomId: string, tabId: string, at: number): Promise<Unread> {
@@ -99,7 +102,11 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
         duckIds: input.duckIds ?? [],
         fanOutPerSave: input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE,
       })
-      return save(room)
+      const key = { kind: "room" as const, id: room.id }
+      return documents.mutate([{ ...key, expectedVersion: 0 }], () => ({
+        unit: { documents: [{ ...key, body: room }] },
+        result: room,
+      }))
     },
 
     async get(roomId) {
@@ -112,15 +119,23 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
       return stored.map((document) => RoomSchema.parse(document.body))
     },
 
-    async addDuck(roomId, duckId) {
-      const room = await require(roomId)
-      if (room.duckIds.includes(duckId)) return room
-      return save({ ...room, duckIds: [...room.duckIds, duckId] })
+    async setLayout(input) {
+      const next = await update(input.roomId, (room) => ({
+        ...room, layout: updatedRoomLayout(room, input),
+      }))
+      return next.layout
     },
 
-    async removeDuck(roomId, duckId) {
-      const room = await require(roomId)
-      return save({ ...room, duckIds: room.duckIds.filter((id) => id !== duckId) })
+    addDuck(roomId, duckId) {
+      return update(roomId, (room) => room.duckIds.includes(duckId)
+        ? room
+        : { ...room, duckIds: [...room.duckIds, duckId] })
+    },
+
+    removeDuck(roomId, duckId) {
+      return update(roomId, (room) => room.duckIds.includes(duckId)
+        ? { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
+        : room)
     },
 
     async createTab(input) {

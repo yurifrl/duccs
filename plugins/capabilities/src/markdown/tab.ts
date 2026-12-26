@@ -1,5 +1,6 @@
 import { MARKDOWN_TAB_TYPE, TabSchema, type ToolContext } from "@duck/contracts"
 import { z } from "zod"
+import { newPageTitle } from "../page-title"
 
 export const explainWriteParameters = z.object({
   text: z.string().min(1),
@@ -20,9 +21,10 @@ export async function writeMarkdownTab(
     page.data.duckId !== ctx.duckId || page.data.type !== MARKDOWN_TAB_TYPE || page.data.surfaceId)) {
     return { output: "No matching markdown page owned by this duck in this chat." }
   }
-  if (!tabId && !title) return { output: "Give the new markdown page a title." }
+  const name = newPageTitle(ctx, "markdown", title)
+  if (!tabId && !name) return { output: "Give the new markdown page a title." }
   const body = TabSchema.parse({
-    ...(page.data ?? { id, roomId: ctx.roomId, duckId: ctx.duckId, type: MARKDOWN_TAB_TYPE, title, pinned: false }),
+    ...(page.data ?? { id, roomId: ctx.roomId, duckId: ctx.duckId, type: MARKDOWN_TAB_TYPE, ...name, pinned: false }),
     text,
   })
   await engine.commit({ conversation: ctx.conversationId, documents: [{ kind: "tab", id, body }] })

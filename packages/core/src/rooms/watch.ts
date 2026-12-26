@@ -294,14 +294,14 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     }
     const entries = await Promise.all([
       ...watch.paths.map(async (path) => entry(path, await entryFiles(path, dataDir))),
-      ...workspaces.flatMap((folder) => folder.watches.filter((mark) => mark.enabled).map(async ({ path, kind }) => {
+      ...workspaces.flatMap((folder) => folder.watches.map(async ({ path, kind, enabled }) => {
         const checked = await workspacePath(folder, path, dataDir)
         const item = "absolute" in checked ? await lstat(path).catch(() => undefined) : undefined
         const present = kind === "file" ? item?.isFile() : item?.isDirectory()
-        const files = present && kind === "file" ? [{ path, at: lastAt.get(path) }] : []
+        const files = enabled && present && kind === "file" ? [{ path, at: lastAt.get(path) }] : []
         return {
           workspaceId: folder.id, path, folder: dirname(path), kind: kind === "dir" ? "folder" : "file",
-          total: files.length, files, missing: !present,
+          total: files.length, files, missing: !present, ...(!enabled && { excluded: true }),
         } satisfies WatchEntry
       })),
       ...paused.map((path) => ({ ...entry(path, []), paused: true })),

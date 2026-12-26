@@ -46,6 +46,7 @@ export interface EngineReport {
 export interface EngineInit {
   /** The handle `openEngineStorage` returned: one connection, the core's way in, and the engine's tables in it (§12). */
   readonly storage: EngineStorage
+  readonly transient?: Engine["transient"]
   /** The model catalog the core built; an empty one is fine for a process that only replays transcripts. */
   readonly models?: EngineModels
   readonly now?: () => number
@@ -83,7 +84,19 @@ export async function createEngine(init: EngineInit): Promise<EngineHandle> {
     },
     context,
   )
-  return new PiEngine(harness, tablesOf(init.storage), context, registry, init.storage)
+  const engine = new PiEngine(harness, tablesOf(init.storage), context, registry, init.storage)
+  return init.transient ? Object.assign(engine, { transient: init.transient }) : engine
+}
+
+/** The regular engine on a fresh SQLite connection, without durable storage or report forwarding. */
+export async function openTransientEngine(models: EngineModels): Promise<EngineHandle> {
+  const storage = await openEngineStorage(":memory:")
+  try {
+    return await createEngine({ storage, models })
+  } catch (error) {
+    await storage.host.close()
+    throw error
+  }
 }
 
 /** One `Engine` over one harness (§5): the only place in the product that knows pi-durable exists. */

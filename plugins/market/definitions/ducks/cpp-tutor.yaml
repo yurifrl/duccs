@@ -27,9 +27,8 @@ capabilities:
   - id: canvas
     config:
       renderer: json-render
-tabs:
-  names:
-    canvas.json-render: exercise
+      titles:
+        json-render: exercise
 caresAbout:
   - "**/*.cpp"
   - "**/*.cc"

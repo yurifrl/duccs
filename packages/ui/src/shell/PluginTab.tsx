@@ -1,6 +1,6 @@
 import { PLUGIN_FILE_PATH } from "@duck/contracts"
-import type { CommandName, CommandPayloads, CommandReplies, DuckSpec, EventName, EventPayloads, PluginView, PluginViewRef, Room, Tab } from "@duck/contracts"
-import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react"
+import type { CommandName, CommandPayloads, CommandReplies, DuckSpec, EventName, EventPayloads, PluginView, PluginViewModule, PluginViewRef, RegisteredCapability, Room, Tab } from "@duck/contracts"
+import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -32,10 +32,83 @@ export interface PluginTabProps {
 
 /** The URL a plugin's prebuilt module is served at (§6): `PageServer.file`. */
 export function viewModuleUrl(view: PluginViewRef): string {
-  return `${PLUGIN_FILE_PATH}/${view.pluginId}/${view.path}`
+  const params = new URLSearchParams()
+  if (view.release) params.set("release", view.release)
+  if (view.generation !== undefined) params.set("generation", String(view.generation))
+  // Built-in views belong to the document's immutable release. Installed
+  // overrides follow the host's live plugin route and registration generation.
+  const route = `${PLUGIN_FILE_PATH}/${encodeURIComponent(view.pluginId)}/${view.path}`
+  const base = view.origin === "bundled" && typeof document !== "undefined"
+    ? document.querySelector<HTMLBaseElement>("base[href]")?.href
+    : undefined
+  const path = base ? new URL(route.slice(1), base).pathname : route
+  return params.size ? path + "?" + params : path
 }
 
-type ViewEntry = (input: PluginView) => unknown
+/** Scope imports to the window's registration header, even when two windows share a page. */
+export const PluginViews = createContext<{
+  views: readonly PluginViewRef[]
+  capabilities: readonly RegisteredCapability[]
+}>({ views: [], capabilities: [] })
+
+export function checkViewExports(
+  view: PluginViewRef,
+  capabilities: readonly RegisteredCapability[],
+  module: PluginViewModule,
+): void {
+  const missing = new Set<string>()
+  if (view.tabTypes.length && typeof module.default !== "function") missing.add("default")
+  for (const capability of capabilities) {
+    if (capability.pluginId !== view.pluginId) continue
+    const declared = {
+      settings: capability.settingsEditor ? [capability.settingsEditor] : [],
+      panels: capability.panels?.map((panel) => panel.view) ?? [],
+      editorExtensions: capability.editorExtensions ?? [],
+    }
+    for (const kind of Object.keys(declared) as Array<keyof typeof declared>) {
+      const entries = module[kind]
+      for (const key of declared[kind]) {
+        if (!entries || !Object.hasOwn(entries, key) || typeof entries[key] !== "function") {
+          missing.add(kind + "." + key)
+        }
+      }
+    }
+  }
+  if (missing.size) throw new Error("Missing plugin exports " + [...missing].join(", "))
+}
+
+interface LoadedView {
+  url: string
+  module?: PluginViewModule
+  signal?: AbortSignal
+  error?: string
+}
+
+export function usePluginModule(owner: string | PluginViewRef | undefined): LoadedView {
+  const { views, capabilities } = useContext(PluginViews)
+  const view = typeof owner === "string" ? views.find((item) => item.pluginId === owner) : owner
+  const url = view ? viewModuleUrl(view) : ""
+  const [loaded, setLoaded] = useState<LoadedView>({ url: "" })
+  // A generation identifies the entire declaration. New snapshots with the same
+  // identity must leave mounted views, drafts and pending requests undisturbed.
+  useEffect(() => {
+    if (!view) return
+    const controller = new AbortController()
+    const { signal } = controller
+    void import(/* @vite-ignore */ url)
+      .then((module: PluginViewModule) => {
+        if (signal.aborted) return
+        checkViewExports(view, capabilities, module)
+        setLoaded({ url, module, signal })
+      })
+      .catch((cause: unknown) => {
+        if (!signal.aborted) setLoaded({ url, error: cause instanceof Error ? cause.message : String(cause) })
+      })
+    return () => controller.abort()
+  }, [url])
+  if (!view) return { url, error: "This plugin is unavailable." }
+  return loaded.url === url && !loaded.signal?.aborted ? loaded : { url }
+}
 
 export function PluginTab({
   view,
@@ -47,35 +120,8 @@ export function PluginTab({
   send,
   subscribe,
 }: PluginTabProps) {
-  const [entry, setEntry] = useState<ViewEntry | undefined>(undefined)
-  const [error, setError] = useState<string | undefined>(undefined)
-  const url = viewModuleUrl(view)
-
-  // The module is imported once per URL, not once per store change: its component keeps its state
-  // while the room, the roster and the tab it is handed move on.
-  useEffect(() => {
-    let live = true
-    setEntry(undefined)
-    setError(undefined)
-    // The module is built by its plugin and served from the core, so its URL is
-    // not a dependency Vite may rewrite; `@vite-ignore` keeps it untouched.
-    void import(/* @vite-ignore */ url)
-      .then((module: { default?: unknown }) => {
-        if (!live) return
-        if (typeof module.default !== "function") {
-          setError("this plugin's view has no default export")
-          return
-        }
-        const found = module.default as ViewEntry
-        setEntry(() => found)
-      })
-      .catch((cause: unknown) => {
-        if (live) setError(cause instanceof Error ? cause.message : String(cause))
-      })
-    return () => {
-      live = false
-    }
-  }, [url])
+  const { url, module, error } = usePluginModule(view)
+  const entry = module?.default
 
   const input = useMemo<PluginView>(
     () => ({
@@ -107,7 +153,7 @@ export function PluginTab({
  * function works the same as one that returns an element. An entry may answer with something
  * React draws, a DOM element it built itself, or a function that undoes what it mounted.
  */
-function Drawn({ entry, input }: { entry: ViewEntry; input: PluginView }) {
+export function Drawn<T>({ entry, input }: { entry: (input: T) => unknown; input: T }) {
   const result = entry(input)
   const host = useRef<HTMLDivElement | null>(null)
   const element = typeof Element !== "undefined" && result instanceof Element ? result : undefined

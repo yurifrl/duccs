@@ -59,3 +59,10 @@ test("duplicate page titles create independent pages and edits use the returned 
   expect(core.versions[2]?.surface.id).toBe(a?.surface.id)
   expect(core.versions[2]?.surface.version).toBe(2)
 })
+
+test("an HTML grant supplies the omitted title of a new tab", async () => {
+  const core = fakePageCore()
+  const ctx = core.context({ config: { pageTitle: "sketch" } })
+  await writePage.execute({ placement: "tab", html: "<title>Body title</title>" }, ctx)
+  expect(core.versions[0].surface).toMatchObject({ title: "sketch", producerId: "html", titleOrigin: "grant" })
+})

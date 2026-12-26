@@ -1,21 +1,59 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
+/** A dock can finish attaching a panel one frame after its controls update. */
+export function restorePanelFocus(target: HTMLElement) {
+  const previous = document.activeElement
+  target.focus({ preventScroll: true })
+  if (document.activeElement === target) return
+  requestAnimationFrame(() => {
+    const current = document.activeElement
+    if (target.isConnected && (current === previous || current === document.body)) {
+      target.focus({ preventScroll: true })
+    }
+  })
+}
+
 /** The same panel affordance is used for navigation, the file tree, and the conversation. */
 export function PanelToggle({
   label,
   side = "left",
+  controls,
   expanded,
   onClick,
 }: {
   label: string
-  side?: "left" | "right"
+  side?: "left" | "right" | "bottom" | "center"
+  controls?: string
   expanded?: boolean
   onClick: () => void
 }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const previous = useRef<HTMLElement | null>(null)
+  const wasOpen = useRef(expanded)
+  useEffect(() => {
+    if (!controls) return
+    const remember = (event: FocusEvent) => {
+      const field = event.target
+      if (!(field instanceof HTMLElement)) return
+      if (document.getElementById(controls)?.contains(field)) previous.current = field
+      else if (expanded && field !== button.current) previous.current = null
+    }
+    const target = previous.current
+    if (wasOpen.current !== expanded && target) {
+      const current = document.activeElement
+      if (expanded && current === button.current) restorePanelFocus(target)
+      if (!expanded && (current === target || current === document.body)) button.current?.focus({ preventScroll: true })
+    }
+    wasOpen.current = expanded
+    document.addEventListener("focusin", remember)
+    return () => document.removeEventListener("focusin", remember)
+  }, [controls, expanded])
   return (
     <button
+      ref={button}
       type="button"
       className="panel-toggle"
+      aria-controls={controls}
       aria-label={label}
       title={label}
       aria-expanded={expanded}
@@ -29,6 +67,7 @@ export function PanelToggle({
         stroke="currentColor"
         strokeWidth="1.5"
         aria-hidden="true"
+        style={side === "bottom" ? { transform: "rotate(90deg)" } : undefined}
       >
         <rect x="1.75" y="2.75" width="16.5" height="14.5" rx="3" />
         <path d={side === "left" ? "M7.5 3v14" : "M12.5 3v14"} />

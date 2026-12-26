@@ -43,6 +43,7 @@ export interface HookPayloads {
   "duck.wake": { spec: DuckSpec; event: WakeEvent; input: string }
   "duck.turn.settled": {
     duck: DuckSpec
+    event?: WakeEvent
     outcome: TurnOutcome
     tokens: number
     costUsd: number

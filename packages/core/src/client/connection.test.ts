@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { type DocumentEnvelope, WIRE_CLOSE_PROTOCOL_ERROR } from "@duck/contracts"
+import { z } from "zod"
+import { operations, type DocumentEnvelope, WIRE_CLOSE_PROTOCOL_ERROR } from "@duck/contracts"
 
 import { quietLogger, testSocket, waitFor } from "../testing"
 import { CommandRefusedError, createCommandTable } from "./commands"
@@ -17,7 +18,12 @@ afterEach(() => {
   hubs = []
 })
 
-function hubWith(snapshot: DocumentEnvelope[] = [], mcpToken?: string): ClientHub {
+function hubWith(
+  snapshot: DocumentEnvelope[] = [],
+  mcpToken?: string,
+  commands = createCommandTable(),
+  limits?: { perConnection: number; process: number },
+): ClientHub {
   const hub = createClientHub({
     token: TOKEN,
     mcpToken,
@@ -31,7 +37,8 @@ function hubWith(snapshot: DocumentEnvelope[] = [], mcpToken?: string): ClientHu
       renderers: [],
       home: HOME,
     }),
-    commands: createCommandTable(),
+    commands,
+    limits,
   })
   hubs.push(hub)
   return hub
@@ -42,6 +49,101 @@ function authFrame(token = TOKEN): string {
 }
 
 describe("client connection", () => {
+  test("a private sender needs the app socket, app origin and web authentication", async () => {
+    const commands = createCommandTable()
+    const ids: string[] = []
+    commands.define("test.authorize", {
+      ...operations["room.list"], browserOnly: true, expose: ["web"], output: z.null(),
+    }, (_, { sender }) => {
+      ids.push(sender!.id)
+      sender!.send({ type: "plugin.request", pluginId: "test", payload: { key: "private" } })
+      return null
+    })
+    const hub = hubWith([], undefined, commands)
+    const clients = [undefined, { transport: "pipe", token: TOKEN }, { transport: "web", appOrigin: false },
+      { transport: "web", appOrigin: true }, { transport: "web", appOrigin: true }] as const
+    const sockets = clients.map((source) => {
+      const socket = testSocket()
+      const peer = hub.attach(socket, source)
+      peer.receive(authFrame())
+      peer.receive(JSON.stringify({ v: 1, type: "test.authorize", id: "open", payload: { sender: "forged" } }))
+      return socket
+    })
+    await waitFor(() => sockets.every((socket) => socket.frames.some((f) => f.type === "reply")), "all replies")
+    expect(new Set(ids).size).toBe(2)
+    for (const socket of sockets.slice(0, 3)) {
+      expect(socket.frames[1]).toMatchObject({ ok: false, error: { code: "forbidden" } })
+      expect(JSON.stringify(socket.frames)).not.toContain("private")
+    }
+    for (const socket of sockets.slice(3)) {
+      expect(socket.frames).toHaveLength(3)
+      expect(socket.frames[1]).toMatchObject({ type: "plugin.private", payload: { pluginId: "test" } })
+    }
+  })
+
+  test("a control frame can finish an in-flight post at both capacity limits", async () => {
+    const commands = createCommandTable()
+    const gate = Promise.withResolvers<void>()
+    commands.on("message.post", async () => { await gate.promise; return null })
+    commands.define("test.answer", {
+      ...operations["room.list"], execution: "control", browserOnly: true, output: z.null(),
+    }, () => { gate.resolve(); return null })
+    const hub = hubWith([], undefined, commands, { perConnection: 1, process: 1 })
+    const socket = testSocket()
+    const peer = hub.attach(socket, { transport: "web", appOrigin: true })
+    peer.receive(authFrame())
+    peer.receive(JSON.stringify({ v: 1, type: "message.post", id: "post", payload: { roomId: "r", text: "q" } }))
+    peer.receive(JSON.stringify({ v: 1, type: "room.list", id: "full", payload: {} }))
+    peer.receive(JSON.stringify({ v: 1, type: "operation.invoke", id: "answer", payload: { id: "test.answer", input: {} } }))
+    await waitFor(() => socket.frames.length === 4, "control and post")
+    expect(socket.frames).toContainEqual(expect.objectContaining({ id: "post", ok: true }))
+    expect(socket.frames).toContainEqual(expect.objectContaining({ id: "answer", ok: true }))
+    expect(socket.frames).toContainEqual(expect.objectContaining({ id: "full", ok: false }))
+  })
+
+  test("independent jobs run together and cancellation targets only one socket request", async () => {
+    const commands = createCommandTable()
+    const signals: AbortSignal[] = []
+    commands.define("test.read", {
+      ...operations["room.list"], execution: "parallel", browserOnly: true, output: z.null(),
+    }, async (_, { signal }) => {
+      signals.push(signal!)
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }))
+      return null
+    })
+    const hub = hubWith([], undefined, commands)
+    const peer = hub.attach(testSocket(), { transport: "web", appOrigin: true })
+    peer.receive(authFrame())
+    for (const id of ["a", "b"]) peer.receive(JSON.stringify({ v: 1, type: "test.read", id, payload: {} }))
+    await waitFor(() => signals.length === 2, "independent reads")
+    peer.receive(JSON.stringify({ v: 1, type: "operation.cancel", payload: { id: "a" } }))
+    await waitFor(() => signals[0]!.aborted, "cancel one")
+    expect(signals[1]!.aborted).toBe(false)
+    peer.closed()
+    expect(signals[1]!.aborted).toBe(true)
+    await commands.idle()
+  })
+
+  test("each document has a single writer while unrelated frames still run", async () => {
+    const commands = createCommandTable()
+    const gate = Promise.withResolvers<void>()
+    const ran: string[] = []
+    commands.define("test.edit", {
+      ...operations["room.list"], input: z.object({ file: z.string() }), execution: { key: "file" }, output: z.null(),
+    }, async ({ file }) => { ran.push(file); if (file === "a") await gate.promise; return null })
+    const hub = hubWith([], undefined, commands)
+    const peer = hub.attach(testSocket())
+    peer.receive(authFrame())
+    for (const [id, file] of ["a", "a", "b"].entries()) {
+      peer.receive(JSON.stringify({ v: 1, type: "test.edit", id: String(id), payload: { file } }))
+    }
+    await waitFor(() => ran.length === 2, "other document")
+    expect(ran).toEqual(["a", "b"])
+    gate.resolve()
+    await waitFor(() => ran.length === 3, "same document")
+    expect(ran).toEqual(["a", "b", "a"])
+  })
+
   test("an MCP credential cannot open a UI session or receive the document stream", async () => {
     const hub = hubWith([], "limited")
     const denied = testSocket()

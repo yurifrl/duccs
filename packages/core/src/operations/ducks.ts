@@ -1,24 +1,9 @@
 import { randomUUID } from "node:crypto"
-import { type DocumentWrite, type DuckSpec, tabNameOf } from "@duck/contracts"
 import type { Core } from "../core"
 
 type Ports = Pick<Core, "commands" | "registry" | "rooms" | "documents" | "session">
 
 export function registerDucks({ commands, registry, rooms, documents, session }: Ports): void {
-  /** Carries a renamed tab into the tabs the duck already opened (§3, §6). */
-  async function renameTabs(spec: DuckSpec): Promise<void> {
-    const writes: DocumentWrite[] = []
-    const groups = await Promise.all((await rooms.list()).map((room) => rooms.tabs(room.id)))
-    for (const tabs of groups) {
-      for (const tab of tabs) {
-        if (tab.pinned !== undefined || tab.duckId !== spec.id) continue
-        const name = tabNameOf(spec, tab.type)
-        if (name === undefined || name === tab.title) continue
-        writes.push({ kind: "tab", id: tab.id, body: { ...tab, title: name } })
-      }
-    }
-    if (writes.length > 0) await documents.write(writes)
-  }
   commands.on("duck.list", async () => ({
     ducks: (await registry.list()).map(({ id, name }) => ({ id, name })),
   }))
@@ -27,8 +12,7 @@ export function registerDucks({ commands, registry, rooms, documents, session }:
     if (payload.spec.id !== payload.duckId) {
       throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
     }
-    await registry.save(payload.spec)
-    await renameTabs(payload.spec)
+    await registry.save(payload.spec, payload.expectedVersion)
     return null
   })
 
@@ -37,8 +21,8 @@ export function registerDucks({ commands, registry, rooms, documents, session }:
   })
 
   commands.on("duck.rollback", async (payload) => {
-    const rolled = await registry.rollback(payload.duckId, payload.version)
-    return rolled.spec
+    const rolled = await registry.rollback(payload.duckId, payload.version, payload.expectedVersion)
+    return rolled
   })
 
   commands.on("duck.memory.set", async (payload) => {

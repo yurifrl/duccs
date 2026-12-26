@@ -1,7 +1,7 @@
 import { registerDucks } from "./operations/ducks"
 import { registerMarket } from "./operations/market"
 import { registerProviders } from "./operations/providers"
-import { registerRooms } from "./operations/rooms"
+import { type PostedMessage, registerRooms } from "./operations/rooms"
 import { registerSurfaces } from "./operations/surfaces"
 import { registerWorkshop } from "./operations/workshop"
 import { openWorkspaces } from "./workspaces"
@@ -10,11 +10,20 @@ import { openSave } from "./rooms/save"
 import { installedSkills } from "./ducks/skills"
 import { homedir } from "node:os"
 import {
+  CapabilityContributionsSchema,
   type ChangeCursor,
+  CommandError,
+  type HookDraft,
+  type MessageContextProvider,
+  type ProtectedTurn,
   type OperationPolicy,
   type CoreServices,
   DOCUMENT_KINDS,
+  type DocumentEnvelope,
   type DuckSpec,
+  DuckSpecSchema,
+  RoomSchema,
+  RoomLogIndexBodySchema,
   type Engine,
   type EngineStorage,
   MAX_PARALLEL_TURNS_PER_ROOM,
@@ -29,12 +38,10 @@ import {
   type SecretStore,
   type Settings,
   type SurfacePort,
-  tabNameOf,
   type WakeEvent,
   type WakeRequest,
   YOU_AUTHOR,
 } from "@duck/contracts"
-import { z } from "zod"
 
 import {
   type CommandTable,
@@ -49,6 +56,7 @@ import { type ChangeContext, turnInput } from "./ducks/input"
 import { messageText, partText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
 import { createTurnQueue } from "./ducks/queue"
+import { grantDocument } from "./ducks/grants"
 import { type DuckRegistry, openDuckRegistry } from "./ducks/registry"
 import {
   conversationFor,
@@ -57,6 +65,7 @@ import {
   grantsFor,
   mountsFor,
   parseConversation,
+  sourcesOf,
   toolsOf,
 } from "./ducks/resolve"
 import { type RoutedWake, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
@@ -70,6 +79,7 @@ import { createLogger, describeError, type Logger } from "./log"
 import { createPluginHost, type LoadReport, type PluginHost } from "./plugins/host"
 import {
   checkRegistrations,
+  configSchemaOf,
   commitTables,
   createTableSet,
   emptyIds,
@@ -91,11 +101,6 @@ import { acquireLock, type StorageLock, StorageLockError } from "./storage/lock"
 import { migrate } from "./storage/migrations"
 import { ensurePaths } from "./storage/paths"
 
-/** A capability's own config as the wire carries it: JSON Schema, so the sheet builds a form (§3, §11). */
-function configSchemaOf(schema: z.ZodTypeAny): Record<string, unknown> {
-  return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>
-}
-
 /**
  * The core (§1, §2): the seven parts the app is made of, assembled from what the
  * composition root hands it. It opens no file, builds no engine and reads no
@@ -116,6 +121,7 @@ export interface CoreOptions {
   runTasks?: boolean
   /** The token the client sends back in its `auth` frame (§11). */
   policy?: OperationPolicy
+  requestLimits?: { perConnection: number; process: number }
   mcpToken?: string
   token: string
   pages: PageServer
@@ -237,12 +243,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       now,
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
     })
-    const surfaces = openSurfaceStore({
-      documents,
-      host,
-      tabName: (duckId, type) => tabTitle(duckId, type),
-    })
-    const registry = openDuckRegistry({ documents })
+    const tables: RegistrationTables = createTableSet()
+    await roomLog.recover()
+    const surfaces = openSurfaceStore({ documents, host })
+    const registry = openDuckRegistry({ documents, capabilities: tables.capabilities })
 
     const hooks = createHookBus({
       log,
@@ -253,7 +257,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     const clock: TurnClock = createTurnClock()
     const trace = createDebugTrace({ now })
     const reactions = openReactionStore({ host, now })
-    const tables: RegistrationTables = createTableSet()
     seedProviders(tables, options.providers ?? [])
 
     // The sources the composition root builds go in before any plugin loads, so a turn resolves
@@ -296,6 +299,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           mounts: mountsFor(spec, { roomId, paths }),
           holds: new Set(toolsOf(grants).map((tool) => tool.name)),
           config: (toolName) => grantOf(grants, toolName)?.config,
+          grant: (toolName) => grantOf(grants, toolName),
         }
       },
       // A call that drafted a surface publishes it with the call's own result, so a
@@ -332,7 +336,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         : { defaultModel: options.settings.defaultModel }),
     })
 
-    const ports = createDuckPorts({ engine, session, waits, log, registry, roster })
+    async function authorizeConversation(roomId: string, duckId: string, logEpoch?: number) {
+      const [current, epoch] = await Promise.all([
+        rooms.get(roomId), logEpoch === undefined ? undefined : roomLog.epoch(roomId),
+      ])
+      if (!current?.duckIds.includes(duckId) || epoch !== logEpoch) {
+        throw new CommandError("revoked", "This conversation is no longer active.")
+      }
+    }
+    const ports = createDuckPorts({ engine, session, waits, log, registry, roster, authorizeConversation })
 
     const workspaces = openWorkspaces(documents, rooms, paths.dataDir)
     const watch = openWatchStore({
@@ -349,12 +361,44 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     })
 
     const commands = createCommandTable(options.policy)
+    const deliveries = new Set<Promise<void>>()
+    let provider: MessageContextProvider | undefined
 
     const services: Omit<CoreServices, "ids" | "unload" | "log"> = {
       engine,
       pages: options.pages,
       watch,
       workspaces: { forDuck: workspaces.forDuck },
+      access: {
+        bind: workspaces.bind,
+        async grants(roomId, duckId) {
+          const [room, doc] = await Promise.all([rooms.get(roomId), documents.read("duck-spec", duckId)])
+          if (!doc || !room?.duckIds.includes(duckId)) return
+          const spec = DuckSpecSchema.safeParse(grantDocument(doc, tables.capabilities).body).data
+          if (!spec || spec.id !== duckId || spec.blind || spec.enabled === false) return
+          const model = spec.model ?? options.settings?.defaultModel
+          return {
+            version: doc.version, spec,
+            ...(model && { model }),
+            toolSources: sourcesOf(grantsFor(spec, catalog)),
+          }
+        },
+        subscribe(listener) {
+          return documents.subscribe((changes) => {
+            for (const doc of changes) {
+              if (doc.kind === "duck-spec" && !doc.id.includes("@")) listener({ duckId: doc.id })
+              if (doc.kind === "room") {
+                const room = RoomSchema.safeParse(doc.body).data
+                listener({ roomId: doc.id, members: room?.duckIds ?? [] })
+              }
+              if (doc.kind === "room-log-index") {
+                const log = RoomLogIndexBodySchema.safeParse(doc.body).data
+                if (log) listener({ roomId: log.roomId, logEpoch: log.logEpoch ?? 0 })
+              }
+            }
+          })
+        },
+      },
       ducks: ports.ducks,
       turns: ports.turns,
       harness: ports.harness,
@@ -382,6 +426,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         list: async <T>(_prefix: string) => [] as { key: string; value: T }[],
       },
       commands: { define: commands.define, register: commands.on },
+      reviews: { append: roomLog.review },
+      messageContext: {
+        logEpoch: roomLog.epoch,
+        register(candidate) {
+          if (provider) throw new Error("A message context provider is already registered.")
+          provider = candidate
+          return () => { if (provider === candidate) provider = undefined }
+        },
+      },
       plugins: {
         load: async (dir: string) => ({
           ok: false as const,
@@ -393,6 +446,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     }
 
     const plugins = createPluginHost({
+      onRegistrationsChanged: () => {
+        if (clients.connections() > 0) clients.registrations(registrationsOf())
+      },
       log,
       bus: hooks,
       appVersion: options.appVersion,
@@ -433,13 +489,18 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       log,
       commands,
       snapshot: snapshotOf,
+      limits: options.requestLimits,
     })
-    documents.subscribe((changes) => clients.publish(changes))
+    const clientDocument = (doc: DocumentEnvelope) => grantDocument(doc, tables.capabilities)
+    documents.subscribe((changes) => clients.publish(changes.map(clientDocument)))
 
     registerDucks({ commands, registry, rooms, documents, session })
     registerMarket({ commands, market })
-    registerProviders({ commands, providers, paths, documents })
-    registerRooms({ commands, rooms, revoke: workspaces.revoke, registry, roomLog, engine, hooks, openChannelTabs, wake })
+    registerProviders({ commands, providers, paths, documents, capabilities: tables.capabilities })
+    registerRooms({
+      commands, rooms, revoke: workspaces.revoke, registry, roomLog, engine, openChannelTabs,
+      roster, deliver, provider: () => provider, cancel: queue.cancel,
+    })
     registerSurfaces({ commands, surfaces, hooks, roomLog, wake })
     registerWorkshop({ commands, registry, catalog, paths, settings: options.settings, watch, rooms, session, reactions })
     registerWorkspace({ commands, paths, watch, documents, hooks, workspaces })
@@ -473,12 +534,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     async function roster(roomId: string): Promise<DuckSpec[]> {
       const room = await rooms.get(roomId)
       if (room === undefined) return []
-      const specs: DuckSpec[] = []
-      for (const duckId of room.duckIds) {
-        const spec = await registry.get(duckId)
-        if (spec !== undefined) specs.push(spec)
-      }
-      return specs
+      const specs = await Promise.all(room.duckIds.map((id) => registry.get(id)))
+      return specs.filter((spec): spec is DuckSpec => spec !== undefined)
     }
 
     /**
@@ -514,8 +571,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       // The ducks one event wakes answer at the same time, each in its own conversation; the
       // queue lets the room run only so many at once. None of them reads what the others answer
       // to this event, so each gives its own view (§4).
-      await together(routed.map((target) => fire(event, room, specs, [], target, startedAt)))
-      await together(requested.map((request) => fire(event, room, specs, [], request, startedAt)))
+      const extra = routeWakes(requested, { room, specs })
+      await together([...routed, ...extra].map((target) => fire(event, room, specs, [], target, startedAt)))
     }
 
     /**
@@ -533,6 +590,41 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       if (failures.length > 0) throw failures[0]
     }
 
+    // Start the selected turns in commit order. The log and socket never wait on a model or hook.
+    function deliver(post: PostedMessage): void {
+      const { event, room, specs, routed, reservation } = post
+      const startedAt = now()
+      const start = async () => {
+        try {
+          reservation?.bind(event.id)
+          const selected = new Set(routed.map((item) => item.duckId))
+          const posted = hooks.emit("room.message.posted", { message: event.message, room })
+          const direct = routed.map(async (target) => {
+            const turn = specs.find((spec) => spec.id === target.duckId)?.blind
+              ? undefined : reservation?.turn(target.duckId)
+            await fire(event, room, specs, [], target, startedAt, turn)
+          })
+          const extra = posted.then(({ wake }) => together(
+            routeWakes(wake ?? [], { room, specs })
+              .filter((item) => !selected.has(item.duckId))
+              .map((item) => fire(event, room, specs, [], item, startedAt)),
+          ))
+          await together([...direct, extra])
+        } catch {
+          // Even a failed reservation binding is post-commit. Preserve the receipt and settle once.
+          await Promise.all((event.message.deliveries ?? []).map(({ duckId }) =>
+            roomLog.settle(room.id, { messageId: event.id, duckId }, "failed")))
+        } finally {
+          reservation?.release()
+        }
+      }
+      const task = start().catch(() => log.error("ducks", "A posted question could not be settled.", {
+        roomId: room.id, messageId: event.id,
+      }))
+      deliveries.add(task)
+      void task.finally(() => deliveries.delete(task))
+    }
+
     async function fire(
       event: WakeEvent,
       room: Room,
@@ -540,86 +632,92 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       chain: readonly string[],
       target: RoutedWake | WakeRequest,
       startedAt: number,
+      protectedTurn?: ProtectedTurn,
     ): Promise<void> {
-      const targets = "why" in target ? [target] : routeWakes([target], { room, specs, chain })
-      for (const wakeTarget of targets) {
-        const spec = specs.find((candidate) => candidate.id === wakeTarget.duckId)
-        if (spec === undefined) continue
-        const why = "why" in wakeTarget ? wakeTarget.why : "a hook asked for it"
-        const scope = event.kind === "message" || event.kind === "file" || event.kind === "app"
-          ? await watch.scope(room.id) : undefined
-        const permission = scope && watchPermissions(scope, spec.id)
-        // A hook-requested turn is subject to the same checks as an ordinary save.
-        if (event.kind === "file" && !permission?.(event.change.path)?.wake) continue
-        const inputEvent = event.kind === "app"
+      const wake = "why" in target ? target : routeWakes([target], { room, specs, chain })[0]
+      if (!wake) return
+      const { duckId, why } = wake
+      const conversationId = conversationFor(room.id, duckId)
+      const message = event.kind === "message" ? event.message : undefined
+      const logEpoch = message?.receipt?.logEpoch
+      const selected = !chain.length && message?.deliveries?.some((item) => item.duckId === duckId)
+      const next = [...chain, duckId]
+      let speaker: DuckSpec | undefined
+      let opted: Partial<HookDraft["duck.wake"]> = {}
+
+      /** Resolve grants where the input is used. Only public text is ever sent to wake hooks. */
+      async function inputFor(spec: DuckSpec, publicOnly: boolean, omitPath?: string): Promise<string> {
+        const readFiles = !publicOnly && !spec.blind && event.kind === "message"
+        const [scope, state] = await Promise.all([
+          event.kind === "message" || event.kind === "file" || event.kind === "app" ? watch.scope(room.id) : undefined,
+          readFiles ? watch.state(room.id) : undefined,
+        ])
+        const permission = scope && watchPermissions(scope, duckId)
+        if (event.kind === "file" && !permission?.(event.change.path)?.wake) {
+          throw new CommandError("revoked", "The file no longer wakes this duck.")
+        }
+        const permitted = event.kind === "app"
           ? { ...event, changes: event.changes.filter(({ path }) => permission?.(path)?.wake) }
           : event
-        if (inputEvent.kind === "app" && event.kind === "app" && event.changes.length && !inputEvent.changes.length) continue
-        const files = event.kind === "message" && !spec.blind
-          ? (await watch.state(room.id)).files.filter(({ path }) => permission?.(path)?.context)
-          : []
-        const instruction = askedText(wakeTarget) ?? turnInput(spec, inputEvent, {
+        if (event.kind === "app" && event.changes.length && permitted.kind === "app" && !permitted.changes.length) {
+          throw new CommandError("revoked", "These changes no longer wake this duck.")
+        }
+        return turnInput(spec, permitted, {
+          publicInput: opted.input ?? wake?.input,
           watch: scope?.watch,
-          files,
-          change: event.kind === "file" && permission?.(event.change.path)?.context
+          files: state?.files.filter(({ path }) => permission?.(path)?.context),
+          omitPath,
+          change: !publicOnly && !spec.blind && event.kind === "file" && permission?.(event.change.path)?.context
             ? await changeContext(room.id, event) : undefined,
         })
-        const conversationId = conversationFor(room.id, spec.id)
-        trace.note(conversationId, "routed", `event routed · ${why}`)
-        clock.start(conversationId, startedAt)
-        const opted = await hooks.emit("duck.wake", { spec, event: inputEvent, input: instruction })
-        if (opted.drop === true) {
-          await reactions.record({
-            roomId: room.id,
-            ...(event.kind === "file" ? { changeId: event.change.id } : {}),
-            duckId: spec.id,
-            why,
-            queue: queue.state(conversationId),
-            hook: hookAnswer(opted),
-            status: "dropped",
-            tokens: 0,
-            costUsd: 0,
-            timings: clock.take(conversationId),
-          })
-          continue
-        }
-        const next = [...chain, spec.id]
-        for (const extra of opted.wake ?? []) await fire(event, room, specs, next, extra, startedAt)
-
-        const report = await session.run({
-          roomId: room.id,
-          duckId: spec.id,
-          instruction,
-          digest: await digestFor(room.id, specs),
-          ref: `${event.id}:${spec.id}`,
-        })
-        await reactions.record({
-          roomId: room.id,
-          ...(event.kind === "file" ? { changeId: event.change.id } : {}),
-          duckId: spec.id,
-          why,
-          queue: queue.state(conversationId),
-          hook: hookAnswer(opted),
-          status: report.outcome.status,
-          tokens: report.outcome.tokens,
-          costUsd: report.outcome.costUsd,
-          timings: { ...report.timings, started: startedAt },
-        })
-        // The step breakdown, for the reaction record and a real run's numbers (§8).
-        log.info("ducks", "turn settled", {
-          duck: spec.id,
-          promptChars: report.promptChars,
-          inputChars: report.inputChars,
-          ...report.timings,
-        })
-        for (const extra of report.wakes) await fire(event, room, specs, next, extra, startedAt)
-        // What the duck said reaches the ducks that listen for others, when it allows that (§4).
-        const said = report.parts.map(partText).filter((text) => text !== "").join("\n")
-        if (said !== "") {
-          const heard = routeSpoken({ speaker: spec, text: said, specs, chain: next })
-          await together(heard.map((listener) => fire(event, room, specs, next, listener, startedAt)))
-        }
       }
+
+      const report = await session.run({
+        roomId: room.id,
+        duckId,
+        origin: event,
+        lane: event.kind === "message" && !chain.length ? "manual" : "routine",
+        protectedTurn,
+        answerTo: selected ? { messageId: event.id, duckId, actions: [] } : undefined,
+        logEpoch,
+        threadRoot: message?.threadRoot,
+        ref: `${event.id}:${duckId}`,
+        authorize: () => authorizeConversation(room.id, duckId, logEpoch),
+        async before(spec) {
+          speaker = spec
+          trace.note(conversationId, "routed", `event routed · ${why}`)
+          clock.start(conversationId, startedAt)
+          const input = await inputFor(spec, true)
+          opted = await hooks.emit("duck.wake", { spec, event, input })
+          return !opted.drop
+        },
+        async instruction(spec, omitPath) {
+          const [instruction, digest] = await Promise.all([
+            inputFor(spec, false, omitPath), spec.blind ? "" : digestFor(room.id, specs),
+          ])
+          return { instruction, digest }
+        },
+      })
+      await reactions.record({
+        roomId: room.id,
+        ...(event.kind === "file" ? { changeId: event.change.id } : {}),
+        duckId, why,
+        queue: queue.state(conversationId),
+        hook: hookAnswer(opted),
+        status: opted.drop ? "dropped" : report.outcome.status,
+        tokens: report.outcome.tokens,
+        costUsd: report.outcome.costUsd,
+        timings: { ...report.timings, started: startedAt },
+      })
+      if (!speaker || opted.drop) return
+      log.info("ducks", "turn settled", {
+        duck: duckId, promptChars: report.promptChars, inputChars: report.inputChars, ...report.timings,
+      })
+      const said = report.parts.map(partText).filter(Boolean).join("\n")
+      const heard = said ? routeSpoken({ speaker, text: said, specs, chain: next }) : []
+      const extras = routeWakes([...(opted.wake ?? []), ...report.wakes], { room, specs, chain: next })
+      await together([...extras, ...heard].map((recipient) =>
+        fire(event, room, specs, next, recipient, startedAt)))
     }
 
     /** The change a file event carries, with the current text when the watch kept it (§4). */
@@ -659,18 +757,25 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const groups = await Promise.all(DOCUMENT_KINDS.map((kind) => documents.list(kind)))
       return {
         operations: true,
+        cancellation: true,
         roomId,
-        documents: groups.flat().filter((document) => inRoom(document, roomId)),
-        views: viewsOf(),
+        documents: groups.flat().filter((document) => inRoom(document, roomId)).map(clientDocument),
         ...registrationsOf(),
+        home: homedir(),
+        definitionFolder: ownDefinitionFolder(paths),
       }
     }
 
     /** What the host registered, as the client reads it: no capability is hardcoded (§3, §6, §11). */
-    function registrationsOf(): Omit<SnapshotPayload, "documents" | "views"> {
+    function registrationsOf() {
       const tables = plugins.registrations()
+      const owners = new Map(plugins.plugins().flatMap((plugin) =>
+        plugin.registers.capabilities.map((id) => [id, plugin.id] as const),
+      ))
       const capabilities: RegisteredCapability[] = Object.values(tables.capabilities)
         .map((capability) => ({
+          ...CapabilityContributionsSchema.parse(capability),
+          pluginId: owners.get(capability.id),
           id: capability.id,
           description: capability.description,
           configSchema: configSchemaOf(capability.configSchema),
@@ -689,9 +794,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         capabilities,
         tabTypes,
         renderers: Object.keys(tables.renderers).sort(),
-        // Where the app shows `~/…`: only the core knows the folder it runs in (§7, §11).
-        home: homedir(),
-        definitionFolder: ownDefinitionFolder(paths),
+        generation: plugins.generation,
+        views: viewsOf(),
       }
     }
 
@@ -700,22 +804,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const views: PluginViewRef[] = []
       for (const plugin of plugins.plugins()) {
         const path = plugin.manifest.view
-        // A view is loaded for the tabs it draws; one that draws none would never be
-        // imported, so it is not offered (§6).
-        if (path === undefined || plugin.registers === undefined) continue
-        if (plugin.registers.tabTypes.length === 0) continue
-        views.push({ pluginId: plugin.id, path, tabTypes: [...plugin.registers.tabTypes] })
+        if (path === undefined) continue
+        const { tabTypes, capabilities } = plugin.registers
+        if (!tabTypes.length && !capabilities.some((id) => {
+          const entry = tables.capabilities[id]
+          return entry?.settingsEditor || entry?.panels?.length || entry?.editorExtensions?.length
+        })) continue
+        views.push({ pluginId: plugin.id, path, origin: plugin.origin, generation: plugin.generation, tabTypes: [...tabTypes] })
       }
       return views
-    }
-
-    /**
-     * The name a duck's config gives its tab of one type (§3, §6); undefined when it sets none,
-     * and the tab then takes the title of what the duck wrote.
-     */
-    async function tabTitle(duckId: string, type: string): Promise<string | undefined> {
-      const spec = await registry.get(duckId)
-      return spec === undefined ? undefined : tabNameOf(spec, type)
     }
 
     /**
@@ -790,6 +887,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       async idle() {
         await commands.idle()
+        while (deliveries.size) await Promise.all(deliveries)
         await queue.idle()
       },
 
@@ -797,16 +895,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         if (closed) return
         closed = true
         clients.closeAll()
+        queue.close()
         plugins.unloadAll()
         held?.release()
       },
     }
   }
-}
-
-/** The text a hook asked its target to carry, when the target came from a hook (§2). */
-function askedText(target: RoutedWake | WakeRequest): string | undefined {
-  return target.input
 }
 
 /** What a `duck.wake` handler answered, as the reaction record keeps it (§2, §8). */

@@ -1,5 +1,14 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
+  CANCEL,
+  CancellationSchema,
+  type BrowserSender,
+  type SocketSource,
+  PRIVATE_EVENT,
+  PrivateEventSchema,
+  MAX_PRIVATE_REQUEST_BYTES,
+  MAX_PARALLEL_REQUESTS,
+  MAX_PROCESS_REQUESTS,
   DESCRIBE,
   INVOKE,
   InvocationSchema,
@@ -8,7 +17,6 @@ import {
   type EventPayloads,
   type ReplyError,
   type ReplyFrame,
-  WAITS_FOR_PERSON,
   WIRE_CLOSE_GOING_AWAY,
   WIRE_CLOSE_POLICY_VIOLATION,
   WIRE_CLOSE_PROTOCOL_ERROR,
@@ -20,6 +28,7 @@ import type { LivePart } from "../ducks/parts"
 import { describeError, type Logger } from "../log"
 import { type CommandTable } from "./commands"
 import { inRoom } from "./scope"
+import { createWriteOrder } from "../storage/write-order"
 
 /**
  * One connection's protocol (§11), transport-agnostic: commands in, a snapshot
@@ -44,6 +53,7 @@ export type SnapshotPayload = Extract<WireEvent, { type: "snapshot" }>["payload"
 export interface ClientHubOptions {
   token: string
   mcpToken?: string
+  limits?: { perConnection: number; process: number }
   log: Logger
   /**
    * What a client reads on auth, and the room-scoped set it reads on
@@ -63,14 +73,17 @@ export interface ClientConnection {
 }
 
 export interface ClientHub {
-  attach(socket: ClientSocket, localToken?: string): ClientConnection
+  attach(socket: ClientSocket, source?: SocketSource): ClientConnection
   /** One patch carrying every document one commit changed (§11). */
   publish(changes: DocumentEnvelope[]): void
+  registrations(header: NonNullable<EventPayloads["patch"]["registrations"]>): void
   progress(live: LivePart): void
   /** A turn's edge: it started, or it settled with an outcome (§11). */
   turn(edge: EventPayloads["turn"]): void
   /** How many sockets are past the token check. */
   connections(): number
+  /** In-flight work slots across the process. Control replies and cancellation are never queued here. */
+  pending(): number
   closeAll(code?: number, reason?: string): void
 }
 
@@ -78,8 +91,10 @@ type Phase = "auth" | "open" | "closed"
 
 export function createClientHub(options: ClientHubOptions): ClientHub {
   const { log } = options
+  const limits = options.limits ?? { perConnection: MAX_PARALLEL_REQUESTS, process: MAX_PROCESS_REQUESTS }
+  let total = 0
   /** Every socket past the token check, and the room it last opened (§11). */
-  const live = new Map<ClientSocket, { roomId?: string; events: boolean }>()
+  const live = new Map<ClientSocket, { roomId?: string; events: boolean; lifetime: AbortController }>()
 
   function broadcast(event: WireEvent): void {
     const frame = JSON.stringify(event)
@@ -87,12 +102,16 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
   }
 
   return {
-    attach(socket, localToken) {
+    attach(socket, source) {
+      const localToken = source?.transport === "pipe" ? source.token : undefined
+      let sender: BrowserSender | undefined
       let surface: SurfaceClient = "web"
       const lifetime = new AbortController()
       let phase: Phase = "auth"
-      // Frames run one after another, in arrival order, so a client never sees
-      // the answer to its second command before the first one's.
+      // Keep parsing and authentication ordered. Each admitted operation has its own lifetime.
+      const inOrder = createWriteOrder()
+      const requests = new Map<string, AbortController>()
+      let active = 0
       let queue: Promise<void> = Promise.resolve()
 
       function emit(event: WireEvent): void {
@@ -167,12 +186,13 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
         type: string
         id?: string
         payload: unknown
-      }): Promise<void> {
+      }, signal: AbortSignal): Promise<void> {
         if (frame.type === DESCRIBE) return reply(frame.id, options.commands.describe(surface))
         const answer = await options.commands.invoke(frame.type, frame.payload, {
           id: frame.id,
           surface,
-          signal: lifetime.signal,
+          signal,
+          sender,
           send: emit,
           snapshot: sendSnapshot,
         })
@@ -201,7 +221,23 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
             return refuse("auth refused")
           phase = "open"
           const events = surface === "web"
-          live.set(socket, { events })
+          live.set(socket, { events, lifetime })
+          if (events && !restricted && source?.transport === "web" && source.appOrigin) {
+            sender = {
+              id: crypto.randomUUID(),
+              transport: "web",
+              signal: lifetime.signal,
+              send(event) {
+                if (lifetime.signal.aborted) return
+                const payload = PrivateEventSchema.parse(event)
+                const data = JSON.stringify({ v: WIRE_VERSION, type: PRIVATE_EVENT, payload })
+                if (Buffer.byteLength(data) > MAX_PRIVATE_REQUEST_BYTES) {
+                  throw new Error("Private request exceeds the size limit.")
+                }
+                socket.send(data)
+              },
+            }
+          }
           if (events) await sendSnapshot()
           else reply(frame.data.id, null)
           return
@@ -218,14 +254,29 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
           command = { ...command, type: call.data.id, payload: call.data.input }
         }
 
-        // A command a person answers — the machine's file dialog — holds its reply open for as
-        // long as they browse. It leaves the ordered queue here, so the frames behind it still run
-        // while it waits (§2, §11).
-        if (WAITS_FOR_PERSON[command.type] === true) {
-          void dispatch(command).catch(() => drop("the core could not serve that frame"))
-          return
+        if (command.type === CANCEL) {
+          const cancel = CancellationSchema.safeParse(command.payload)
+          if (!cancel.success) return reject(command.id, { code: "invalid", message: "Invalid cancellation." })
+          requests.get(cancel.data.id)?.abort()
+          return reply(command.id, null)
         }
-        await dispatch(command)
+        const { id } = command
+        if (id && requests.has(id)) return reject(id, { code: "conflict", message: "Duplicate request ID." })
+        const policy = options.commands.execution(command.type, command.payload)
+        const admitted = policy !== "control"
+        if (admitted && (active >= limits.perConnection || total >= limits.process)) {
+          return reject(id, { code: "busy", message: "Too many pending operations." })
+        }
+        if (admitted) { active++; total++ }
+        const controller = new AbortController()
+        if (id) requests.set(id, controller)
+        const signal = AbortSignal.any([controller.signal, lifetime.signal])
+        const run = () => dispatch(command, signal)
+        const work = typeof policy === "object" ? inOrder([policy.key], run) : run()
+        void work.catch(() => drop("the core could not serve that frame")).finally(() => {
+          if (id) requests.delete(id)
+          if (admitted) { active--; total-- }
+        })
       }
 
       return {
@@ -252,6 +303,10 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
       }
     },
 
+    registrations(registrations) {
+      broadcast({ v: WIRE_VERSION, type: "patch", payload: { changes: [], registrations } })
+    },
+
     publish(changes) {
       if (changes.length === 0) return
       for (const [socket, opened] of live) {
@@ -271,9 +326,13 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
     },
 
     connections: () => live.size,
+    pending: () => total,
 
     closeAll(code = WIRE_CLOSE_GOING_AWAY, reason = "the core is closing") {
-      for (const socket of live.keys()) socket.close(code, reason)
+      for (const [socket, session] of live) {
+        session.lifetime.abort()
+        socket.close(code, reason)
+      }
       live.clear()
     },
   }

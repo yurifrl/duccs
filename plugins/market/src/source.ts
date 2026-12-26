@@ -88,14 +88,14 @@ export function createCatalogSource(options: CatalogSourceOptions): MarketSource
 
     async install(target): Promise<InstallReport> {
       const { entry, dir, commit, link } = await resolve(target)
-      return (await installEntry(entry, dir, commit, options.host, link)).report
+      return (await installEntry(entry, dir, commit, options.host, link, target.expectedVersion)).report
     },
 
     async uninstall(entryId) {
       await uninstallEntry(entryId, options.host)
     },
 
-    async update(entryId): Promise<InstallReport> {
+    async update(entryId, expectedVersion): Promise<InstallReport> {
       const record = await createRecords(options.host.state).get(entryId)
       if (record === undefined) throw new Error(`nothing is installed as ${entryId}`)
 
@@ -110,7 +110,7 @@ export function createCatalogSource(options: CatalogSourceOptions): MarketSource
             entryFor(record.kind, dir, record.source))
           : entryFor(record.kind, dir, record.source)
 
-      return (await installUpdate(entryId, entry, dir, tree.commit, options.host, record.link)).report
+      return (await installUpdate(entryId, entry, dir, tree.commit, options.host, record.link, expectedVersion)).report
     },
   }
 }

@@ -127,6 +127,8 @@ export type ToolBashResult = z.infer<typeof ToolBashResultSchema>
  * cut at `MAX_EDIT_FILE_BYTES`, and whether it was.
  */
 export const FileReadReplySchema = z.object({
+  /** Identity of the opened file, independent of its name. Older cores omit it. */
+  fileId: z.string().min(1).optional(),
   path: z.string().min(1),
   text: z.string(),
   truncated: z.boolean(),
@@ -234,7 +236,9 @@ export const WorkspaceChangeSchema = z.discriminatedUnion("kind", [
   channel.extend({ kind: z.literal("grant"), grant: WorkspaceGrantSchema }),
   channel.extend({
     kind: z.literal("watch"),
-    ...WorkspaceWatchSchema.pick({ path: true, enabled: true, quiet: true }).shape,
+    ...WorkspaceWatchSchema.pick({ path: true, quiet: true }).shape,
+    /** Clear this explicit choice to restore inheritance, even after deletion. */
+    enabled: WorkspaceWatchSchema.shape.enabled.nullable(),
   }),
 ])
 export type WorkspaceChange = z.infer<typeof WorkspaceChangeSchema>

@@ -13,6 +13,5 @@ capabilities:
   - id: canvas
     config:
       renderer: json-render
-tabs:
-  names:
-    canvas.json-render: walkthrough
+      titles:
+        json-render: walkthrough

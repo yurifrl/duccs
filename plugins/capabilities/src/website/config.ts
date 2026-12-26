@@ -1,5 +1,6 @@
 import type { ToolContext } from "@duck/contracts"
 import { z } from "zod"
+import { PageConfigSchema } from "../page-title"
 
 /**
  * The `website` capability's config (§3): the site the duck knows, the pages it
@@ -7,7 +8,7 @@ import { z } from "zod"
  * The config is data on the duck's spec, so a duck that knows a site is an
  * ordinary duck with this capability switched on and filled in.
  */
-export const WebsiteCapabilityConfigSchema = z.object({
+export const WebsiteCapabilityConfigSchema = PageConfigSchema.extend({
   /** The site's own address, `https://…`; every page path resolves against it. */
   site: z.string().min(1),
   /** Pages the duck may name, path to title. */

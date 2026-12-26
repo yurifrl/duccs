@@ -23,7 +23,7 @@ export interface Market {
   inspect(target: MarketTarget): Promise<MarketInspection>
   install(target: MarketTarget): Promise<InstallReport>
   uninstall(entryId: string): Promise<void>
-  update(entryId: string): Promise<InstallReport>
+  update(entryId: string, expectedVersion?: number): Promise<InstallReport>
 }
 
 export interface MarketOptions {
@@ -89,6 +89,6 @@ export function openMarket(options: MarketOptions): Market {
     inspect: (target) => onTarget(target, (source) => source.inspect(target)),
     install: (target) => onTarget(target, (source) => source.install(target)),
     uninstall: async (entryId) => (await owner(entryId)).uninstall(entryId),
-    update: async (entryId) => (await owner(entryId)).update(entryId),
+    update: async (entryId, expectedVersion) => (await owner(entryId)).update(entryId, expectedVersion),
   }
 }

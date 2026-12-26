@@ -41,6 +41,7 @@ function filesLabel(total: number): string {
 /** The row's right-hand note: the files an entry covers, or when a file last changed (§6). */
 function metaOf(row: TreeRow): string {
   if (row.remove?.paused) return "Paused"
+  if (row.excluded) return row.missing ? "Excluded · missing" : "Excluded"
   if (row.missing) return "Missing"
   if (row.count !== undefined) return filesLabel(row.count)
   return row.at === undefined ? "" : clock(row.at)
@@ -186,7 +187,7 @@ export function FileRows({
               else nodes.current.delete(row.key)
             }}
             role="treeitem"
-            aria-label={row.label}
+            aria-label={row.excluded ? `${row.label}, ${metaOf(row)}` : row.label}
             aria-selected={row.kind !== "more" && row.path === selected}
             onContextMenu={onMenu && row.kind !== "more" ? (event) => {
               event.preventDefault()

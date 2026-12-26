@@ -4,6 +4,8 @@ import { dirname, join, resolve } from "node:path"
 
 import {
   type ChangeCursor,
+  MAX_PARALLEL_REQUESTS,
+  MAX_PROCESS_REQUESTS,
   ChangeCursorSchema,
   type SecretStore,
   type Settings,
@@ -26,6 +28,7 @@ import {
   type EngineModels,
   engineProviders,
   openEngineStorage,
+  openTransientEngine,
   reactionModel,
 } from "@duck/engine-pi"
 import { createPageStore, createWebHost, type WebHost } from "@duck/plugin-web-host"
@@ -195,6 +198,7 @@ export async function openApplication(
       engine = await createEngine({
         storage,
         models,
+        transient: () => openTransientEngine(models),
         report: ({ kind, error }) =>
           log.warn("engine", "engine report", {
             kind,
@@ -212,6 +216,7 @@ export async function openApplication(
       lock,
       token,
       runTasks: session,
+      requestLimits: { perConnection: MAX_PARALLEL_REQUESTS, process: MAX_PROCESS_REQUESTS },
       mcpToken: options.mcpToken,
       pages: createPageStore(paths.pub, () => host),
       secrets,
@@ -229,8 +234,10 @@ export async function openApplication(
     async function openWeb() {
       host = createWebHost({
         appDist: join(repoRoot(), "apps", "web", "dist"),
+        developmentOrigin: process.env.NODE_ENV === "development" && !import.meta.path.includes("$bunfs")
+          ? process.env.DUCC_DEV_ORIGIN : undefined,
         pubDir: paths.pub,
-        pluginFolders: () => running.plugins.plugins().map(({ id, dir }) => ({ id, dir })),
+        pluginFolders: () => running.plugins.plugins().map(({ id, dir, origin }) => ({ id, dir, origin })),
         log,
       })
       host.listen(running.clients)

@@ -45,11 +45,12 @@ export function registerWorkspace({ commands, paths, watch, documents, hooks, wo
     return watch.tree(payload.roomId)
   })
 
-  commands.on("page.update", async (update) => {
-    const document = await documents.read("tab", update.tabId)
-    const body = updatedPage(document?.body, update)
-    await documents.write([{ kind: "tab", id: body.id, body }])
-    return null
+  commands.on("page.update", (update) => {
+    const key = { kind: "tab" as const, id: update.tabId }
+    return documents.mutate([{ ...key, expectedVersion: update.expectedVersion }], ([document]) => {
+      const body = updatedPage(document?.body, update)
+      return { unit: { documents: [{ ...key, body }] }, result: null }
+    })
   })
 
   commands.on("watch.set", async (payload) => {

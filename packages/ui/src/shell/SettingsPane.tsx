@@ -20,14 +20,13 @@ import {
   META,
   MONO,
   NAME,
-  NOTE,
   PrimaryButton,
   ProviderMark,
   Section,
   Verb,
 } from "./page-parts"
 import { pressable } from "./pressable"
-import { SchemaForm } from "./SchemaForm"
+import { CapabilitySettings } from "./CapabilitySettings"
 import { shortPath } from "./short-path"
 
 export type SettingsPaneProps = {
@@ -88,7 +87,6 @@ export function SettingsPane({
   onOpenProviders,
 }: SettingsPaneProps) {
   const [draft, setDraft] = useState<Settings | undefined>(settings)
-  const [expanded, setExpanded] = useState<readonly string[]>([])
   const [addingServer, setAddingServer] = useState(false)
   const [newServer, setNewServer] = useState("")
   const [newFolder, setNewFolder] = useState("")
@@ -140,14 +138,6 @@ export function SettingsPane({
 
   const setFolder = (id: string, folder: string) => {
     setDraft({ ...draft, saveFolders: { ...draft.saveFolders, [id]: folder } })
-  }
-
-  const setCapability = (id: string, next: unknown) => {
-    setDraft({ ...draft, capabilityDefaults: { ...draft.capabilityDefaults, [id]: next } })
-  }
-
-  const toggleCapability = (id: string) => {
-    setExpanded((open) => (open.includes(id) ? open.filter((value) => value !== id) : [...open, id]))
   }
 
   const modelRef = (providerId: string, modelId: string) => {
@@ -257,44 +247,10 @@ export function SettingsPane({
 
       <Section
         kicker="capability defaults"
-        note="The config a new grant of a capability starts from. The form is built from the capability's own schema."
+        note="New grants start with these settings. Existing ducks keep their own choices."
       >
-        {capabilities.length === 0 ? <Text {...EMPTY}>no capabilities registered</Text> : null}
-        {capabilities.map((capability, index) => {
-          const open = expanded.includes(capability.id)
-          return (
-            <View key={capability.id} borderTopWidth={index === 0 ? 0 : 1} borderTopColor={palette.line}>
-              <View
-                {...pressable(() => toggleCapability(capability.id), `${open ? "collapse" : "expand"} ${capability.id}`, open)}
-                flexDirection="row"
-                alignItems="flex-start"
-                gap={8}
-                paddingVertical={9}
-                paddingHorizontal={2}
-                backgroundColor={{ hover: palette.hoverRow }}
-              >
-                <View flex={1} minWidth={0} flexDirection="column" gap={2}>
-                  <Text {...MONO}>{capability.id}</Text>
-                  <Text {...NOTE}>{capability.description}</Text>
-                </View>
-                <Text fontFamily="mono" fontSize={11} lineHeight="15px" fontWeight="600" color={palette.faint}>
-                  {open ? "−" : "+"}
-                </Text>
-              </View>
-
-              {open ? (
-                <View paddingBottom={13} paddingHorizontal={2}>
-                  <SchemaForm
-                    schema={capability.configSchema}
-                    value={draft.capabilityDefaults[capability.id]}
-                    onChange={(next) => setCapability(capability.id, next)}
-                    disabled={busy}
-                  />
-                </View>
-              ) : null}
-            </View>
-          )
-        })}
+        <CapabilitySettings scope="defaults" capabilities={capabilities} defaults={draft.capabilityDefaults}
+          disabled={busy} onChange={(capabilityDefaults) => setDraft({ ...draft, capabilityDefaults })} />
       </Section>
 
       <Section

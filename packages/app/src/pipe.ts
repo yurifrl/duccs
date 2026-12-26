@@ -40,7 +40,7 @@ export async function serveLocal(
         },
         close: () => socket.destroy(),
       },
-      channel,
+      { transport: "pipe", token: channel },
     )
     // A web launcher keeps this pipe open for its window's lifetime. It is the
     // only peer that requests the browser URL. Other peers speak normal wire frames.

@@ -5,9 +5,10 @@ import {
   WIRE_CLOSE_PROTOCOL_ERROR,
   WIRE_VERSION,
   type WireEvent,
+  type PrivateEvent,
 } from "@duck/contracts"
 
-import { openLink, type LinkState, type SocketLike, type Timer } from "@duck/client"
+import { applySnapshot, applyPatch, openLink, type LinkState, type SocketLike, type Timer } from "@duck/client"
 
 /** The smallest socket the module talks to, driven by hand. */
 class FakeSocket implements SocketLike {
@@ -55,11 +56,13 @@ function harness() {
     },
   }
   const events: WireEvent[] = []
+  const privateEvents: PrivateEvent[] = []
   const states: LinkState[] = []
   const link = openLink({
     url: "ws://127.0.0.1:1/ws",
     token: "tok",
     onEvent: (event) => events.push(event),
+    onPrivate: (event) => privateEvents.push(event),
     onState: (state) => states.push(state),
     timer,
     socket: () => {
@@ -68,7 +71,7 @@ function harness() {
       return socket
     },
   })
-  return { link, sockets, pending, events, states }
+  return { link, sockets, pending, events, states, privateEvents }
 }
 /** The one snapshot payload the contract accepts: a project, no documents, no registries. */
 const SNAPSHOT = {
@@ -86,6 +89,41 @@ const SNAPSHOT = {
 } as const
 
 describe("openLink", () => {
+  test("negotiated cancellation reaches the matching request and late replies stay retired", async () => {
+    const { link, sockets, pending, events, privateEvents } = harness()
+    const socket = sockets[0]!
+    socket.open()
+    socket.deliver({ ...SNAPSHOT, payload: { ...SNAPSHOT.payload, operations: true, cancellation: true } })
+    const controller = new AbortController()
+    const reading = link.invoke("coding.read", {}, controller.signal)
+    const { id } = JSON.parse(socket.sent[1]!)
+    controller.abort()
+    expect(await reading).toMatchObject({ ok: false, error: { code: "cancelled" } })
+    expect(JSON.parse(socket.sent[2]!)).toMatchObject({ type: "operation.cancel", payload: { id } })
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id, ok: true, payload: "late" })
+    const payload: PrivateEvent = { type: "plugin.request", pluginId: "coding", payload: { marker: "private" } }
+    socket.deliver({ v: WIRE_VERSION, type: "plugin.private", payload })
+    expect(privateEvents).toEqual([payload])
+    expect(events).toHaveLength(1)
+    expect(pending).toHaveLength(0)
+    link.close()
+    socket.deliver({ v: WIRE_VERSION, type: "plugin.private", payload })
+    expect(privateEvents).toHaveLength(1)
+  })
+
+  test("an older peer never receives an unsupported cancellation frame", async () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+    socket.deliver(SNAPSHOT)
+    const controller = new AbortController()
+    const reading = link.invoke("example.read", {}, controller.signal)
+    controller.abort()
+    expect(await reading).toMatchObject({ ok: false, error: { code: "cancelled" } })
+    expect(socket.sent).toHaveLength(2)
+    link.close()
+  })
+
   test("a core advertising operations receives the typed request in an invocation", async () => {
     const { link, sockets } = harness()
     const socket = sockets[0]!
@@ -354,4 +392,20 @@ describe("openLink", () => {
       link.close()
     }
   })
+})
+
+test("registration updates reach both windows and survive a stale snapshot", () => {
+  const first = { generation: 1, views: [], capabilities: [], tabTypes: [], renderers: [] }
+  const ready = { ...first, generation: 2, views: [{ pluginId: "tools", path: "main.js", tabTypes: [] }] }
+  const held = applySnapshot({ ...first, documents: [], home: "/test" })
+  const other = applySnapshot({ ...first, documents: [] })
+  const changed = applyPatch(held, [], ready)
+  expect(changed.documents).toBe(held.documents)
+  expect(changed.header.views).toEqual(ready.views)
+  expect(changed.header.home).toBe("/test")
+  expect(other.header.views).toEqual([])
+  expect(applyPatch(other, [], ready).header.views).toEqual(ready.views)
+  expect(applyPatch(changed, [], first)).toBe(changed)
+  expect(applySnapshot({ ...first, documents: [], roomId: "x" }, changed).header).toBe(changed.header)
+  expect(applySnapshot({ ...first, documents: [] }, changed).header).toBe(changed.header)
 })

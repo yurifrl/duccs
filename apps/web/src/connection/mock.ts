@@ -1,5 +1,10 @@
 import {
+  CommandError,
+  checkVersion,
   type CommandName,
+  type OperationClient,
+  CommandNameSchema,
+  COMMAND_PAYLOAD_SCHEMAS,
   type CommandPayloads,
   type DebugAgent,
   type DebugSnapshot,
@@ -15,6 +20,8 @@ import {
   memorySecrets,
   type Message,
   MessageSchema,
+  messageDigest,
+  RoomLogIndexBodySchema,
   MODEL_DRIVER_ID,
   type PathChoice,
   type ProviderKey,
@@ -24,6 +31,7 @@ import {
   type Tab,
   TabSchema,
   updatedPage,
+  updatedRoomLayout,
   tabNameOf,
   type WatchList,
   WatchListSchema,
@@ -112,7 +120,7 @@ type SegmentBody = z.infer<typeof SegmentBodySchema>
 
 const WatchBodySchema = z.object({ roomId: z.string(), watch: WatchListSchema })
 
-export type MockLink = Link & {
+export type MockLink = Link & Pick<OperationClient, "invoke"> & {
   /** The watcher's one event: an edit card, an unread mark, then a duck answer. */
   simulateSave(roomId: string): void
 }
@@ -206,7 +214,7 @@ export function openMock(
   }
 
   const roomBody = (roomId: string) => {
-    const body = held("room", `room/${roomId}`)?.body
+    const body = held("room", roomId)?.body
     const room = RoomSchema.safeParse(body)
     return room.success ? room.data : undefined
   }
@@ -385,14 +393,19 @@ export function openMock(
 
   const messagesOf = (roomId: string): Message[] => segmentOf(roomId)?.body.messages ?? []
 
+  const epochOf = (roomId: string) => {
+    const index = RoomLogIndexBodySchema.safeParse(held("room-log-index", `room-log-index/${roomId}`)?.body)
+    return index.success ? index.data.logEpoch ?? 0 : 0
+  }
+
   /** The segment and the index that lists it, written together so a reader never lags (§12). */
-  const logWrites = (roomId: string, messages: Message[]): Held[] => {
+  const logWrites = (roomId: string, messages: Message[], logEpoch = epochOf(roomId)): Held[] => {
     const segment = segmentOf(roomId)
     const index = segment?.body.index ?? 1
     const id = segment?.document.id ?? `${roomId}:${index}`
     return [
       wrote("room-log-segment", id, { roomId, index, messages }),
-      wrote("room-log-index", `room-log-index/${roomId}`, roomLogIndexBody(roomId, index, messages)),
+      wrote("room-log-index", `room-log-index/${roomId}`, { ...roomLogIndexBody(roomId, index, messages), logEpoch }),
     ]
   }
 
@@ -606,11 +619,11 @@ export function openMock(
       const room = created.data
       const opened = message(room.id, "duck", [{ type: "text", text: `#${room.name} is open.` }])
       commitAll([
-        wrote("room", `room/${room.id}`, room),
+        wrote("room", room.id, room),
         // The tabs every channel has by itself, as the core opens them (§6).
         ...MOCK_TAB_TYPES.filter((type) => type.channel === true).map((type) => {
           const id = `${room.id}-${type.id}`
-          return wrote("tab", `tab/${id}`, { id, roomId: room.id, type: type.id, title: type.title })
+          return wrote("tab", id, { id, roomId: room.id, type: type.id, title: type.title })
         }),
         ...logWrites(room.id, [opened]),
       ])
@@ -628,8 +641,15 @@ export function openMock(
       return { ok: true, payload: null }
     },
     "room.clear": ({ roomId }) => {
-      commitAll(logWrites(roomId, []))
+      commitAll(logWrites(roomId, [], epochOf(roomId) + 1))
       return { ok: true, payload: null }
+    },
+    "room.layout.set": (update) => {
+      const room = roomBody(update.roomId)
+      if (!room) throw new CommandError("unknown-room", "No room with that id")
+      const layout = updatedRoomLayout(room, update)
+      commit("room", room.id, { ...room, layout })
+      return { ok: true, payload: { revision: layout.revision } }
     },
     "room.roster.add": ({ roomId, duckId }) => {
       const room = roomBody(roomId)
@@ -640,7 +660,7 @@ export function openMock(
         ...room,
         duckIds: room.duckIds.includes(duckId) ? room.duckIds : [...room.duckIds, duckId],
       }
-      commitAll([wrote("room", `room/${roomId}`, next)])
+      commitAll([wrote("room", roomId, next)])
       return { ok: true, payload: next }
     },
     "room.roster.remove": ({ roomId, duckId }) => {
@@ -649,21 +669,46 @@ export function openMock(
         return { ok: false, error: { code: "unknown-room", message: "no room with that id" } }
       }
       const next: Room = { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
-      commit("room", `room/${roomId}`, next)
+      commit("room", roomId, next)
       return { ok: true, payload: next }
     },
-    "message.post": (post) => {
+    "message.post": async (post) => {
       const room = roomBody(post.roomId)
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: `no room "${post.roomId}"` } }
       }
+      // The preview has no authenticated window, capture authority or private plugin operations.
+      if (post.contextId || post.ticket) {
+        throw new CommandError("unavailable", "Sharing editor context requires the local app.")
+      }
+      const { sendId, logEpoch } = post
+      const receipt = sendId && logEpoch !== undefined
+        ? { sendId, logEpoch, digest: await messageDigest(post) }
+        : undefined
+      if (receipt && receipt.logEpoch !== epochOf(room.id)) {
+        throw new CommandError("stale", "This chat was cleared. Review the draft before sending again.")
+      }
+      const messages = messagesOf(room.id)
+      if (receipt) {
+        const prior = messages.find((item) => item.receipt?.sendId === receipt.sendId)
+        if (prior && prior.receipt?.digest !== receipt.digest) {
+          throw new CommandError("conflict", "This send ID already belongs to a different message.")
+        }
+        if (prior) return { ok: true, payload: { messageId: prior.id, logEpoch: receipt.logEpoch } }
+      }
       const posted = message(room.id, YOU_AUTHOR, [{ type: "text", text: post.text }])
-      if (post.threadRoot !== undefined) posted.threadRoot = post.threadRoot
+      if (receipt) posted.receipt = receipt
+      if (post.threadRoot !== undefined) {
+        const parent = messages.find(({ id }) => id === post.threadRoot)
+        const root = parent?.threadRoot ? messages.find(({ id }) => id === parent.threadRoot) : parent
+        if (!root || root.threadRoot) throw new CommandError("stale", "This thread no longer exists.")
+        posted.threadRoot = root.id
+      }
       if (post.refs !== undefined) posted.refs = post.refs
       // The post lands with the marks it raises, in the same patch (§4).
       commitMessage(posted, true)
       if (post.threadRoot === undefined) simulateRead(room.id)
-      return { ok: true, payload: null }
+      return { ok: true, payload: receipt ? { messageId: posted.id, logEpoch: receipt.logEpoch } : null }
     },
     "duck.save": (save) => {
       const spec = DuckSpecSchema.safeParse(save.spec)
@@ -682,6 +727,7 @@ export function openMock(
           },
         }
       }
+      checkVersion(save.expectedVersion, held("duck-spec", save.duckId)?.version ?? 0)
       const versions = history.get(save.duckId) ?? []
       history.set(save.duckId, [...versions, spec.data])
       // A renamed tab reaches the tabs the duck already opened, as the core does (§6).
@@ -694,14 +740,14 @@ export function openMock(
         if (name === undefined || name === tab.data.title) continue
         renamed.push(wrote("tab", document.id, { ...tab.data, title: name }))
       }
-      commitAll([wrote("duck-spec", `duck-spec/${save.duckId}`, spec.data), ...renamed])
+      commitAll([wrote("duck-spec", save.duckId, spec.data), ...renamed])
       return { ok: true, payload: null }
     },
     "duck.versions": ({ duckId }) => ({
       ok: true,
       payload: { versions: (history.get(duckId) ?? []).map((_, index) => index + 1) },
     }),
-    "duck.rollback": ({ duckId, version }) => {
+    "duck.rollback": async ({ duckId, version, expectedVersion }) => {
       const spec = (history.get(duckId) ?? [])[version - 1]
       if (spec === undefined) {
         return {
@@ -710,12 +756,11 @@ export function openMock(
         }
       }
       // A rollback is a save of an older spec, so it becomes a version too (§3).
-      history.set(duckId, [...(history.get(duckId) ?? []), spec])
-      commit("duck-spec", `duck-spec/${duckId}`, spec)
-      return { ok: true, payload: spec }
+      const saved = await answer("duck.save", { duckId, spec, expectedVersion })
+      return saved.ok ? { ok: true, payload: { spec, version: expectedVersion + 1 } } : saved
     },
     "duck.export": ({ duckId }) => {
-      const spec = DuckSpecSchema.safeParse(held("duck-spec", `duck-spec/${duckId}`)?.body)
+      const spec = DuckSpecSchema.safeParse(held("duck-spec", duckId)?.body)
       if (!spec.success) {
         return {
           ok: false,
@@ -752,7 +797,8 @@ export function openMock(
     },
     "watch.get": ({ roomId }) => ({ ok: true, payload: mockTree(roomId) }),
     "page.update": (update) => {
-      const document = all().find((item) => item.kind === "tab" && TabSchema.safeParse(item.body).data?.id === update.tabId)
+      const document = held("tab", update.tabId)
+      checkVersion(update.expectedVersion, document?.version ?? 0)
       if (!document) return { ok: false, error: { code: "unsupported", message: "Missing page" } }
       commit("tab", document.id, updatedPage(document.body, update))
       return { ok: true, payload: null }
@@ -956,18 +1002,31 @@ export function openMock(
     "save.targets": () => ({ ok: true, payload: { targets: [] } }),
   }
 
-  const answer = <K extends CommandName>(
+  const answer = async <K extends CommandName>(
     command: K,
     payload: CommandPayloads[K],
-  ): Reply<K> | Promise<Reply<K>> =>
-    closed
-      ? { ok: false, error: { code: "closed", message: "the mock is closed" } }
-      : handlers[command]?.(payload) ?? unanswerable(command)
+  ): Promise<Reply<K>> => {
+    if (closed) return { ok: false, error: { code: "closed", message: "the mock is closed" } }
+    try {
+      return await (handlers[command]?.(payload) ?? unanswerable(command))
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error
+      return { ok: false, error: { code: error.code, message: error.message } }
+    }
+  }
 
   const tick = setTimeout(deliver, 0)
 
   return {
-    request: (command, payload) => Promise.resolve(answer(command, payload)),
+    async invoke(id, input, signal) {
+      if (signal?.aborted) return { ok: false, error: { code: "cancelled", message: "Request cancelled" } }
+      const name = CommandNameSchema.safeParse(id)
+      if (!name.success) return { ok: false, error: { code: "unavailable", message: "Operation unavailable in mock." } }
+      const parsed = COMMAND_PAYLOAD_SCHEMAS[name.data].safeParse(input)
+      if (!parsed.success) return { ok: false, error: { code: "invalid", message: "Invalid operation input." } }
+      return answer(name.data, parsed.data)
+    },
+    request: answer,
     simulateSave,
     close() {
       closed = true

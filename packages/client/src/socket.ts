@@ -1,6 +1,10 @@
 import {
   COMMAND_PAYLOAD_SCHEMAS,
   COMMAND_TIMEOUT_MS,
+  CANCEL,
+  PRIVATE_EVENT,
+  type PrivateEvent,
+  PrivateEventSchema,
   DESCRIBE,
   INVOKE,
   OperationInfoSchema,
@@ -76,6 +80,7 @@ export interface LinkOptions {
   onReady?: () => void
   reconnect?: boolean
   onEvent: (event: WireEvent) => void
+  onPrivate?: (event: PrivateEvent) => void
   onState: (state: LinkState, detail?: string) => void
   socket?: SocketFactory
   timer?: Timer
@@ -91,6 +96,7 @@ export interface Link {
 /** A decoded inbound frame: a pushed event, or the answer to one command. */
 type Inbound =
   | { kind: "event"; event: WireEvent }
+  | { kind: "private"; event: PrivateEvent }
   | { kind: "reply"; id: string; payload: unknown; error?: ReplyError }
 
 /**
@@ -158,6 +164,10 @@ function decode(raw: unknown, refuse: Refuse): Inbound | undefined {
   const frame = WireFrameSchema.safeParse(value)
   if (!frame.success) return refuse(claimedType(value))
   const name = frame.data.type
+  if (name === PRIVATE_EVENT) {
+    const parsed = PrivateEventSchema.safeParse(frame.data.payload)
+    return parsed.success ? { kind: "private", event: parsed.data } : refuse("invalid private event")
+  }
   if (!(name in EVENT_PAYLOAD_SCHEMAS))
     return refuse(`an event type the contract has no payload for: "${name}"`)
   const schema = EVENT_PAYLOAD_SCHEMAS[name as EventName]
@@ -182,6 +192,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
   let cancelRetry: (() => void) | undefined
   let authed = false
   let supportsInvoke = false
+  let supportsCancel = false
   // One link's own log once per kind: a producer that streams refusals is named by the
   // connection it broke, and a fresh link starts its own account of what it has said (§11).
   const refuse = refusals()
@@ -211,6 +222,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
     socket = next
     next.onopen = () => {
       supportsInvoke = false
+      supportsCancel = false
       authed = true
       next.send(
         JSON.stringify({
@@ -223,12 +235,15 @@ export function openLink(options: LinkOptions): Link & OperationClient {
       options.onState("live")
     }
     next.onmessage = (message) => {
+      if (socket !== next || closed) return
       const inbound = decode(message.data, refuse)
       if (inbound === undefined) return
+      if (inbound.kind === "private") return options.onPrivate?.(inbound.event)
       if (inbound.kind === "event") {
         if (inbound.event.type === "snapshot") {
           attempt = 0
           supportsInvoke = !!inbound.event.payload.operations
+          supportsCancel = !!inbound.event.payload.cancellation
           options.onReady?.()
         }
         options.onEvent(inbound.event)
@@ -270,9 +285,21 @@ export function openLink(options: LinkOptions): Link & OperationClient {
     if (!socket || !authed) return Promise.resolve({ ok: false, error: OFFLINE })
     const id = String(++nextId)
     const waiting = Promise.withResolvers<OperationResult>()
-    const abort = () =>
-      pending.get(id)?.({ error: { code: "cancelled", message: "Request cancelled" } })
-    const deadline = timer.after(COMMAND_TIMEOUT_MS, () => pending.get(id)?.({ error: TIMED_OUT }))
+    const session = socket
+    let sent = false
+    const cancel = (error: ReplyError) => {
+      if (!pending.has(id)) return
+      pending.get(id)?.({ error })
+      if (sent && supportsCancel && socket === session) {
+        try {
+          session.send(JSON.stringify({ v: WIRE_VERSION, type: CANCEL, payload: { id } }))
+        } catch {
+          // The server aborts all of this socket's requests on disconnect.
+        }
+      }
+    }
+    const abort = () => cancel({ code: "cancelled", message: "Request cancelled" })
+    const deadline = timer.after(COMMAND_TIMEOUT_MS, () => cancel(TIMED_OUT))
     pending.set(id, (settled) => {
       deadline()
       pending.delete(id)
@@ -287,7 +314,8 @@ export function openLink(options: LinkOptions): Link & OperationClient {
     else {
       signal?.addEventListener("abort", abort, { once: true })
       try {
-        socket.send(JSON.stringify({ v: WIRE_VERSION, type, id, payload }))
+        session.send(JSON.stringify({ v: WIRE_VERSION, type, id, payload }))
+        sent = true
       } catch {
         pending.get(id)?.({ error: OFFLINE })
       }

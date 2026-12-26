@@ -1,5 +1,6 @@
 import type { ConnectionState } from "@duck/contracts"
 
+import type { ReactNode } from "react"
 import { View } from "tamagui"
 
 import { palette } from "../theme"
@@ -58,7 +59,7 @@ const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
 ]
 
 /** How tall the rail is when it lies along the top; what sticks under it stops this far down. */
-export const RAIL_BAR_HEIGHT = 56
+export const RAIL_BAR_HEIGHT = 42
 
 /**
  * The icon rail: the app's sections and the one connection light. A column down the left edge,
@@ -70,12 +71,14 @@ export function Rail({
   connection,
   detail,
   onSection,
+  children,
 }: {
   section: RailSection
   connection: ConnectionState
   /** The core's own words for the state it reported, when it reported any (§11). */
   detail?: string
   onSection: (next: RailSection) => void
+  children?: ReactNode
 }) {
   const label =
     connection === "refused" && detail !== undefined && detail !== ""
@@ -90,8 +93,8 @@ export function Rail({
       backgroundColor={palette.railBg}
       color={palette.railInk}
       gap={8}
-      paddingTop={6}
-      paddingBottom={{ default: 12, narrow: 8 }}
+      paddingTop={{ default: 6, narrow: 4 }}
+      paddingBottom={{ default: 12, narrow: 4 }}
       width={{ default: 48, narrow: "100%" }}
       paddingHorizontal={{ default: 0, narrow: 12 }}
       position="sticky"
@@ -155,6 +158,7 @@ export function Rail({
           <View width={6} height={6} borderRadius={3} backgroundColor={DOT_COLOR[connection]} opacity={1} />
         </View>
       </View>
+      {children}
     </View>
   )
 }

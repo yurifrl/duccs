@@ -18,7 +18,7 @@ const spec = { id, name: "Canvas Duck", title: "canvas keeper", description: "Bu
   instructions: "You keep a canvas. When asked to build or change it, use the canvas tools. Do not paste the canvas into the chat; say one short line when done.",
   blind: false, skills: [], capabilities: [{ id: "canvas", config: { renderer } }, { id: "blocks", config: {} }], caresAbout: [], routines: [], tabs: { names: {} },
   limits: { maxTurns: 10, duckCallDepth: 1, turnTimeoutMs: 90000, budgetUsd: 1, compaction: { reserveTokens: 0, keepRecentTokens: 0 } } }
-console.log("duck.save", JSON.stringify(await req("duck.save", { duckId: id, spec })).slice(0, 200))
+console.log("duck.save", JSON.stringify(await req("duck.save", { duckId: id, spec, expectedVersion: docs("duck-spec").find((doc) => doc.id === id)?.version ?? 0 })).slice(0, 200))
 const room = await req("room.create", { name: "canvas-" + renderer, duckIds: [id] }); const roomId = room.payload?.id
 console.log("room.create", room.ok, roomId)
 const surfaces = () => docs("surface").filter((d) => (d.body?.roomId ?? roomId) === roomId)

@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "files": ["catalog.json", "catalog", "definitions"],
   "dependencies": {
     "@duck/contracts": "0.0.0",
     "zod": "4.6.7"

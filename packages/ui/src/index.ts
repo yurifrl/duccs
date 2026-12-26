@@ -92,7 +92,7 @@ export {
   type SidebarRoom,
   type SidebarDuck,
 } from "./shell/Sidebar"
-export { RoomHeader, PanelToggle } from "./shell/RoomHeader"
+export { RoomHeader, PanelToggle, restorePanelFocus } from "./shell/RoomHeader"
 export { TabStrip, TabButton, type RoomTab, type TabStatus } from "./shell/TabStrip"
 export { Composer, type ComposerRef, type MentionDuck } from "./shell/Composer"
 export { authorOf, authorTitle, Message, SystemLine, type MessageAuthorView } from "./shell/Message"
@@ -111,7 +111,7 @@ export { FileRows, FilesTree, type FilesTreeProps } from "./shell/FilesTree"
 export { THREAD_PANEL_WIDTH, ThreadPanel, type ThreadReply } from "./shell/ThreadPanel"
 export { clock } from "./shell/clock"
 export { PageHero } from "./shell/PageHero"
-export { PluginTab, ViewBoundary, viewModuleUrl, type PluginTabProps } from "./shell/PluginTab"
+export { PluginTab, PluginViews, Drawn, usePluginModule, ViewBoundary, viewModuleUrl, type PluginTabProps } from "./shell/PluginTab"
 export { SaveMenu, type SaveMenuProps } from "./shell/SaveMenu"
 export { LibraryPane, type LibraryPaneProps } from "./shell/LibraryPane"
 export { MarketPane, type MarketPaneProps } from "./shell/MarketPane"
@@ -125,6 +125,7 @@ export {
   splitArguments,
 } from "./shell/CustomAgentDialog"
 export { SurfaceFrame, type SurfaceFrameProps } from "./shell/SurfaceFrame"
+export { CapabilitySettings, type CapabilitySettingsProps } from "./shell/CapabilitySettings"
 export { SchemaForm } from "./shell/SchemaForm"
 export { Workshop, type WorkshopProps } from "./shell/Workshop"
 export { useSurface, type FindSurfaceFn, type RequestFn } from "./shell/useSurface"

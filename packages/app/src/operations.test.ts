@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { connect } from "@duck/client"
-import { localPolicy, memorySecrets, operations, SurfaceClientSchema } from "@duck/contracts"
+import { codingOperations, localPolicy, memorySecrets, operations, SurfaceClientSchema } from "@duck/contracts"
 import { emptySettings, writeSettingsFile } from "@duck/contracts/settings-file"
 import { createLogger } from "@duck/core"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
@@ -43,7 +43,7 @@ test("a single registration reaches real CLI help and MCP discovery and dispatch
   try {
     // Assert the entire built-in exposure matrix against a real app with its bundled plugins.
     for (const surface of SurfaceClientSchema.options) {
-      const expected = Object.entries(operations)
+      const expected = Object.entries({ ...operations, ...codingOperations })
         .filter(([id, op]) => localPolicy(id, op, surface))
         .map(([id]) => id)
         .sort()

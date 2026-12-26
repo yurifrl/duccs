@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url"
 import {
   CORE_COMMAND_NAMES,
   type Commands,
+  type BrowserSender,
   type CoreServices,
   type HookSubscription,
   type PluginLoadReport,
@@ -54,6 +55,7 @@ export type PluginOrigin = "bundled" | "installed"
 export type LoadStage = "manifest" | "module" | "registrations"
 
 export interface LoadedPlugin {
+  readonly generation: number
   id: string
   manifest: PluginManifest
   /** The folder the module was read from. */
@@ -82,6 +84,7 @@ export interface LoadReport {
 }
 
 export interface PluginHostOptions {
+  onRegistrationsChanged?: () => void
   /** One-shot commands load registrations without arming long-lived plugin tasks. */
   runTasks?: boolean
   log: Logger
@@ -112,6 +115,7 @@ export interface PluginHostOptions {
 }
 
 export interface PluginHost {
+  readonly generation: number
   /** Reads both folders and replaces the report; call again after an install. */
   load(): Promise<LoadReport>
   /** Loads one folder that is not in either scan root, as an install does (§2, §9). */
@@ -147,6 +151,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   /** Which plugin claimed which command, so a release names its owner (§11). */
   const claimed = new Map<string, string>()
   const loadedPlugins: LoadedPlugin[] = []
+  let generation = 0
   let report: LoadReport = { plugins: [], failures: [] }
 
   function ids(): RegistrationIds {
@@ -171,6 +176,24 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
   /** The commands port one plugin sees: every claim carries its owner (§11). */
   function commandsOf(owner: string, releases: (() => void)[]): Commands {
+    const lifetime = new AbortController()
+    releases.push(() => lifetime.abort())
+    const senders = new WeakMap<BrowserSender, BrowserSender>()
+    function scoped(source: BrowserSender): BrowserSender {
+      const existing = senders.get(source)
+      if (existing) return existing
+      const signal = AbortSignal.any([source.signal, lifetime.signal])
+      const sender: BrowserSender = {
+        ...source,
+        signal,
+        send(event) {
+          if (event.pluginId !== owner || signal.aborted) throw new Error("Inactive plugin sender")
+          source.send(event)
+        },
+      }
+      senders.set(source, sender)
+      return sender
+    }
     function claim(id: string, register: () => () => void) {
       if (CORE_COMMANDS.includes(id)) throw new Error(`"${id}" is the core's command`)
       const held = claimed.get(id)
@@ -183,7 +206,12 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       })
     }
     return {
-      define: (id, definition, handler) => claim(id, () => options.registrar.define(id, definition, handler)),
+      define: (id, definition, handler) => claim(id, () =>
+        options.registrar.define(id, definition, (input, context) => handler(input, {
+          ...context,
+          sender: context.sender && scoped(context.sender),
+          signal: context.signal ? AbortSignal.any([context.signal, lifetime.signal]) : lifetime.signal,
+        }))),
       register: (id, handler) => claim(id, () => options.registrar.register(id, handler)),
     }
   }
@@ -215,7 +243,11 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       for (const name of registers.tools) toolServices.delete(name)
       bus.unregister(pluginId)
       const index = loadedPlugins.findIndex((plugin) => plugin.id === pluginId)
-      if (index !== -1) loadedPlugins.splice(index, 1)
+      if (index !== -1) {
+        loadedPlugins.splice(index, 1)
+        generation++
+        options.onRegistrationsChanged?.()
+      }
     }
   }
 
@@ -296,8 +328,22 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
           },
         }
       }
+      const { messageContext, access } = options.services
+      function own(release: () => void) {
+        releases.push(release)
+        return release
+      }
       services = {
         ...options.services,
+        ...(access && {
+          access: { ...access, subscribe: (listener) => own(access.subscribe(listener)) },
+        }),
+        ...(messageContext && {
+          messageContext: {
+            ...messageContext,
+            register: (provider) => own(messageContext.register(provider)),
+          },
+        }),
         ids: ids(),
         commands: commandsOf(pluginId, releases),
         log: scopedLog(log, pluginId),
@@ -312,7 +358,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       return { failure: { dir, origin, pluginId, stage: "module", reason: describeError(error) } }
     }
 
-    const refusal = checkRegistrations(registrations, tables)
+    const refusal = checkRegistrations(registrations, tables, manifest.view)
     if (refusal) {
       for (const release of releases.splice(0)) release()
       return { failure: { dir, origin, pluginId, stage: "registrations", reason: refusal } }
@@ -340,6 +386,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
 
     const plugin: LoadedPlugin = {
+      generation: ++generation,
       id: pluginId,
       manifest,
       dir,
@@ -352,6 +399,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
     log.info("plugins", "plugin loaded", { id: pluginId, origin, dir })
     loadedPlugins.push(plugin)
+    options.onRegistrationsChanged?.()
     return { plugin }
   }
 
@@ -433,6 +481,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   }
 
   return {
+    get generation() { return generation },
     async load() {
       for (const plugin of [...loadedPlugins]) plugin.unload()
       const failures: PluginFailure[] = []

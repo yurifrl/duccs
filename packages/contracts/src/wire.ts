@@ -1,11 +1,12 @@
 import { z } from "zod"
+import { CapabilityContributionsSchema } from "./duck"
 import { DocumentEnvelopeSchema } from "./documents"
 import { WIRE_VERSION } from "./limits"
 import { MessagePartSchema } from "./message"
 import type { CommandName, CommandPayloads, CommandReplies } from "./operation"
 import { type TurnOutcome, TurnOutcomeSchema } from "./room"
 import { SurfaceRendererSchema } from "./surface"
-import { type PluginViewRef, PluginViewRefSchema } from "./view"
+import { PluginViewRefSchema } from "./view"
 
 export * from "./operation"
 
@@ -80,7 +81,8 @@ export type EventName = z.infer<typeof EventNameSchema>
  * the line it shows and the schema its config form is built from, so the app
  * hardcodes no capability of its own.
  */
-export const RegisteredCapabilitySchema = z.object({
+export const RegisteredCapabilitySchema = CapabilityContributionsSchema.extend({
+  pluginId: z.string().min(1).optional(),
   id: z.string().min(1),
   description: z.string(),
   /** The config form's JSON Schema, converted from the capability's own (§3). */
@@ -101,20 +103,23 @@ export const RegisteredTabTypeSchema = z.object({
 })
 export type RegisteredTabType = z.infer<typeof RegisteredTabTypeSchema>
 
+/** The host replaces this header in one patch when a plugin loads or retires. */
+export const RegistrationHeaderSchema = z.object({
+  generation: z.number().int().nonnegative().optional(),
+  views: z.array(PluginViewRefSchema),
+  capabilities: z.array(RegisteredCapabilitySchema),
+  tabTypes: z.array(RegisteredTabTypeSchema),
+  renderers: z.array(z.string().min(1)),
+})
+export type RegistrationHeader = z.infer<typeof RegistrationHeaderSchema>
+
 /** What each event carries: a full snapshot, a document patch, a live part, or a turn's edges (§11). */
 export interface EventPayloads {
-  snapshot: {
+  snapshot: RegistrationHeader & {
     roomId?: string
     operations?: boolean
+    cancellation?: boolean
     documents: z.infer<typeof DocumentEnvelopeSchema>[]
-    /** The plugins whose views the client may import, and the tab types each draws (§2, §6). */
-    views: PluginViewRef[]
-    /** The capabilities a duck's sheet lists, so the app hardcodes none of them (§3). */
-    capabilities: RegisteredCapability[]
-    /** The tab types the host registered, by id (§6). */
-    tabTypes: RegisteredTabType[]
-    /** The renderers the host registered, by id (§6). */
-    renderers: string[]
     /**
      * The home folder, so the client shows a path as `~/…` without asking the
      * page where it runs (§7, §11).
@@ -126,7 +131,7 @@ export interface EventPayloads {
      */
     definitionFolder?: string
   }
-  patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[] }
+  patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[]; registrations?: RegistrationHeader }
   /**
    * One part of a turn still running (§5, §6). `turnId` groups the parts of one
    * turn, and `slot` is the placeholder's key: the index the part takes in the
@@ -157,18 +162,15 @@ export interface EventPayloads {
 }
 
 export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[K]> } = {
-  snapshot: z.object({
+  snapshot: RegistrationHeaderSchema.extend({
     roomId: z.string().optional(),
     operations: z.boolean().optional(),
+    cancellation: z.boolean().optional(),
     documents: z.array(DocumentEnvelopeSchema),
-    views: z.array(PluginViewRefSchema),
-    capabilities: z.array(RegisteredCapabilitySchema),
-    tabTypes: z.array(RegisteredTabTypeSchema),
-    renderers: z.array(z.string().min(1)),
     home: z.string().min(1),
     definitionFolder: z.string().min(1).optional(),
   }),
-  patch: z.object({ changes: z.array(DocumentEnvelopeSchema) }),
+  patch: z.object({ changes: z.array(DocumentEnvelopeSchema), registrations: RegistrationHeaderSchema.optional() }),
   progress: z.object({
     roomId: z.string().min(1),
     duckId: z.string().min(1),

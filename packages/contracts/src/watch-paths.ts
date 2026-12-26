@@ -170,6 +170,38 @@ function dotSpelled(dots: readonly Bun.Glob[], rest: string): boolean {
   return true
 }
 
+function matchesFile(rule: Rule, path: string): boolean {
+  const rest = below(rule.base, path)
+  return rest !== undefined && dotSpelled(rule.dots, rest) && rule.glob.match(rest)
+}
+
+/** Pattern prefixes that can name a directory with a matching file below it.
+ * Keep each unfinished brace alternative separate. Completed alternatives,
+ * character classes, wildcards and globstars are matched by Bun as in the scan. */
+function* directoryPatterns(source: string): Generator<string> {
+  let prefix = ""
+  const braces: { start: number; parent: string }[] = []
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i]
+    const brace = braces.at(-1)
+    if (char === "\\") {
+      prefix += source.slice(i, i + 2)
+      i++
+    } else if (char === "{") {
+      braces.push({ start: i, parent: prefix })
+    } else if (brace && char === ",") {
+      prefix = brace.parent
+    } else if (brace && char === "}") {
+      prefix = brace.parent + source.slice(brace.start, i + 1)
+      braces.pop()
+    } else {
+      if (char === "/") yield prefix
+      prefix += char
+    }
+  }
+  if (prefix === "**" || prefix.endsWith("/**")) yield prefix
+}
+
 /** Compiles one watch list, or answers no to every path when it is empty (§7). */
 export function watchRules(
   entries: readonly string[],
@@ -202,14 +234,7 @@ export function watchRules(
 
   /** The first entry that covers one path, which is the one a match and a read both test. */
   function ruleFor(path: string): Rule | undefined {
-    for (const rule of rules) {
-      const rest = below(rule.base, path)
-      if (rest === undefined || !dotSpelled(rule.dots, rest)) continue
-      if (rule.folder !== undefined ? path.startsWith(`${rule.folder}/`) : rule.glob.match(rest)) {
-        return rule
-      }
-    }
-    return undefined
+    return rules.find((rule) => matchesFile(rule, path))
   }
 
   const workspace = (path: string) => workspaceForPath(workspaces, path)
@@ -252,9 +277,23 @@ export const isInternal = containsPath
 /** An older rule cannot grant access or start a recursive watcher over a linked root. */
 export function overlapsWorkspace(entry: string, linked: readonly ChannelWorkspace[]): boolean {
   if (!linked.length) return false
-  if (workspaceForPath(linked, entry)) return true
   const rule = compile(entry)
-  return !!rule?.recursive && linked.some(({ root }) => containsPath(rule.base, root))
+  if (!rule) return false
+  const directories = linked.flatMap(({ root, kind }) => {
+    if (kind !== "dir") return []
+    const rest = below(rule.base, root)
+    return rest !== undefined && dotSpelled(rule.dots, rest) ? [rest] : []
+  })
+  for (const { root, kind } of linked) {
+    if (kind === "file" ? matchesFile(rule, root) : containsPath(root, rule.base)) return true
+  }
+  if (!rule.recursive || !directories.length) return false
+  if (rule.folder) return true
+  for (const pattern of directoryPatterns(below(rule.base, entry) ?? "")) {
+    const glob = new Bun.Glob(pattern)
+    if (directories.some((dir) => glob.match(dir))) return true
+  }
+  return false
 }
 
 /**

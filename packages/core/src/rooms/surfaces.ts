@@ -4,6 +4,7 @@ import {
   type CanvasTab,
   type DocumentWrite,
   type HostDatabase,
+  PageNamingSchema,
   type StoredSurface,
   type Surface,
   SurfaceSchema,
@@ -61,7 +62,7 @@ export function surfaceDraftId(surfaceId: string): string {
 }
 
 /** The tab a surface is drawn in, as the client lists it (§6). */
-function tabOf(surface: Surface, name: string | undefined): Tab {
+function tabOf(surface: Surface): Tab {
   return TabSchema.parse({
     id: surfaceTabId(surface.id),
     roomId: surface.roomId,
@@ -69,7 +70,8 @@ function tabOf(surface: Surface, name: string | undefined): Tab {
     type: tabTypeOf(surface.renderer),
     renderer: surface.renderer,
     surfaceId: surface.id,
-    title: name ?? "",
+    ...PageNamingSchema.parse(surface),
+    title: surface.title,
     pinned: false,
   })
 }
@@ -78,11 +80,6 @@ export interface SurfaceStoreOptions {
   documents: DocumentStore
   host: HostDatabase
   now?: () => number
-  /**
-   * The name the owning duck's config gives a tab of this type (§3, §6). Left out, or answering
-   * undefined, the tab takes the title of the surface it shows.
-   */
-  tabName?: (duckId: string, type: string) => Promise<string | undefined>
 }
 
 /**
@@ -112,7 +109,16 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
         newest.set(surface.id, surface)
       }
     }
-    return [...newest.values()].sort((a, b) => a.id.localeCompare(b.id))
+    return Promise.all([...newest.values()].sort((a, b) => a.id.localeCompare(b.id)).map(liveTitle))
+  }
+
+  /** A page rename changes the tab. A read by version must still return the original title. */
+  async function liveTitle(surface: Surface): Promise<Surface> {
+    if (surface.placement !== "tab") return surface
+    const document = await documents.read("tab", surfaceTabId(surface.id))
+    const tab = TabSchema.safeParse(document?.body).data
+    if (tab?.surfaceId !== surface.id || tab.roomId !== surface.roomId) return surface
+    return { ...surface, ...PageNamingSchema.parse(tab), title: tab.title }
   }
 
   async function putSource(source: unknown): Promise<string> {
@@ -155,7 +161,8 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
   }
 
   async function latest(surfaceId: string): Promise<Surface | undefined> {
-    return (await versionsOf(surfaceId)).at(-1)
+    const latest = (await versionsOf(surfaceId)).at(-1)
+    return latest && liveTitle(latest)
   }
 
   /** The draft document, when it holds a draft; the version's own body when not (§6). */
@@ -163,7 +170,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
     const document = await documents.read("surface", surfaceDraftId(surfaceId))
     if (document === undefined) return undefined
     const held = SurfaceSchema.parse(document.body)
-    return held.draft === undefined ? undefined : held
+    return held.draft === undefined ? undefined : liveTitle(held)
   }
 
   /** The unread mark a version raises on the tab that shows it (§4, §6). */
@@ -179,8 +186,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
     if (surface.placement === "tab") {
       const tabId = surfaceTabId(surface.id)
       if (surface.version === 1) {
-        const name = surface.title || await options.tabName?.(surface.ownerDuckId, tabTypeOf(surface.renderer))
-        writes.push({ kind: "tab", id: tabId, body: tabOf(surface, name) })
+        writes.push({ kind: "tab", id: tabId, body: tabOf(surface) })
       }
       writes.push({
         kind: "unread",
@@ -210,7 +216,8 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
           ownerDuckId: input.duckId,
           renderer: input.renderer,
           placement: input.placement,
-          title: input.title ?? "",
+          ...PageNamingSchema.parse(input),
+          title: input.title?.trim() ?? "",
           version: 1,
           ...(input.frame === undefined ? {} : { frame: input.frame }),
         },
@@ -223,14 +230,9 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
       if (current === undefined) throw new Error(`no surface "${surfaceId}" to write`)
       return commitVersion(
         {
-          id: current.id,
-          roomId: current.roomId,
-          ownerDuckId: current.ownerDuckId,
-          renderer: current.renderer,
-          placement: current.placement,
-          title: input.title ?? current.title,
+          ...current,
+          title: current.placement === "tab" ? current.title : input.title ?? current.title,
           version: current.version + 1,
-          ...(current.frame === undefined ? {} : { frame: current.frame }),
         },
         input,
       )
@@ -252,7 +254,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
       if (current === undefined) throw new Error(`no surface "${surfaceId}" to draft`)
       const surface = SurfaceSchema.parse({
         ...current,
-        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(current.placement === "inline" && input.title !== undefined ? { title: input.title } : {}),
         draft: { sourceHash: await putSource(input.source), at: now() },
       })
       await documents.write([{ kind: "surface", id: surfaceDraftId(surfaceId), body: surface }])

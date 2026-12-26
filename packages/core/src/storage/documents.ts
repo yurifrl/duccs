@@ -1,9 +1,11 @@
 import {
+  checkVersion,
   type CommitUnit,
   type DocumentEnvelope,
   DocumentEnvelopeSchema,
   type DocumentKind,
   DocumentKindSchema,
+  type DocumentRetire,
   DocumentRetireSchema,
   type DocumentWrite,
   DocumentWriteSchema,
@@ -14,6 +16,7 @@ import {
 } from "@duck/contracts"
 
 import type { Logger } from "../log"
+import { createWriteOrder } from "./write-order"
 
 /**
  * The versioned documents the core writes (§12), as the engine port sees them:
@@ -47,11 +50,27 @@ export interface DocumentStoreOptions {
   log?: Logger
 }
 
+type MutationTarget = DocumentRetire & {
+  /** Zero means create only. Omit to merge a change into the latest body. */
+  expectedVersion?: number
+}
+
+interface Mutation<T> {
+  /** Omit for a read or an idempotent change. */
+  unit?: DocumentCommit
+  result: T
+}
+
 export interface DocumentStore {
   /** One document, or `undefined` when the core never wrote it. */
   read(kind: DocumentKind, id: string): Promise<DocumentEnvelope | undefined>
   /** Every live document of one kind, oldest revision first. */
   list(kind: DocumentKind): Promise<DocumentEnvelope[]>
+  /** Reserve all affected documents, read them in target order and apply one commit. */
+  mutate<T>(
+    targets: readonly MutationTarget[],
+    prepare: (current: readonly (DocumentEnvelope | undefined)[]) => Mutation<T> | Promise<Mutation<T>>,
+  ): Promise<T>
   /** One commit: the documents it writes come back with their new versions. */
   commit(unit: DocumentCommit): Promise<DocumentEnvelope[]>
   /** Writes documents alone, under the core's own conversation. */
@@ -80,6 +99,7 @@ export class DocumentStoreError extends Error {
 
 export function openDocumentStore(options: DocumentStoreOptions): DocumentStore {
   const { engine } = options
+  const inTurn = createWriteOrder()
   const listeners = new Set<(changes: DocumentEnvelope[]) => void>()
   /** Documents whose last commit failed, by kind and id, with the reason (§12). */
   const tainted = new Map<string, string>()
@@ -106,7 +126,15 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
     }
   }
 
-  async function commit(unit: DocumentCommit): Promise<DocumentEnvelope[]> {
+  function keys(unit: DocumentCommit): string[] {
+    return [...(unit.documents ?? []), ...(unit.retires ?? [])].map(({ kind, id }) => keyOf(kind, id))
+  }
+
+  function commit(unit: DocumentCommit): Promise<DocumentEnvelope[]> {
+    return inTurn(keys(unit), () => persist(unit))
+  }
+
+  async function persist(unit: DocumentCommit): Promise<DocumentEnvelope[]> {
     // A body is exactly what its kind's schema says, checked before the commit so a
     // bad write fails here instead of reaching a reader that trusts the shape (§12).
     const writes = (unit.documents ?? []).map((write) => {
@@ -135,11 +163,8 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
       throw error
     }
     for (const write of writes) tainted.delete(keyOf(write.kind, write.id))
-    const changes: DocumentEnvelope[] = []
-    for (const write of writes) {
-      const stored = await engine.reader.document(write.kind, write.id)
-      if (stored !== undefined) changes.push(envelope(stored))
-    }
+    const stored = await Promise.all(writes.map(({ kind, id }) => engine.reader.document(kind, id)))
+    const changes = stored.flatMap((doc) => (doc === undefined ? [] : [envelope(doc)]))
     notify(changes)
     return changes
   }
@@ -150,12 +175,33 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
     if (reason !== undefined) throw new DocumentStoreError(kind, id, reason)
   }
 
+  async function read(kind: DocumentKind, id: string): Promise<DocumentEnvelope | undefined> {
+    const wanted = DocumentKindSchema.parse(kind)
+    check(wanted, id)
+    const stored = await engine.reader.document(wanted, id)
+    return stored === undefined ? undefined : envelope(stored)
+  }
+
   return {
-    async read(kind, id) {
-      const wanted = DocumentKindSchema.parse(kind)
-      check(wanted, id)
-      const stored = await engine.reader.document(wanted, id)
-      return stored === undefined ? undefined : envelope(stored)
+    read,
+
+    mutate(targets, prepare) {
+      const reserved = targets.map(({ kind, id }) => keyOf(kind, id))
+      return inTurn(reserved, async () => {
+        const current = await Promise.all(targets.map(({ kind, id }) => read(kind, id)))
+        for (const [i, { expectedVersion }] of targets.entries()) {
+          if (expectedVersion !== undefined) checkVersion(expectedVersion, current[i]?.version ?? 0)
+        }
+        const { unit, result } = await prepare(current)
+        if (unit) {
+          const held = new Set(reserved)
+          if (keys(unit).some((key) => !held.has(key))) {
+            throw new Error("A document mutation must reserve every document it changes")
+          }
+          await persist(unit)
+        }
+        return result
+      })
     },
 
     async list(kind) {

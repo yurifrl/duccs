@@ -5,6 +5,7 @@
  */
 export {
   createEngine,
+  openTransientEngine,
   type EngineHandle,
   type EngineInit,
   type EngineReport,

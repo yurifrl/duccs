@@ -1,4 +1,4 @@
-import type { StoredSurface, SurfaceRenderer, ToolContext } from "@duck/contracts"
+import type { PageTitle, StoredSurface, SurfaceRenderer, ToolContext } from "@duck/contracts"
 
 import { type SurfaceRef, surfacePart } from "../html/surface"
 
@@ -16,7 +16,7 @@ export interface CanvasWritten extends SurfaceRef {
 export async function createCanvas(
   ctx: ToolContext,
   renderer: SurfaceRenderer,
-  title: string,
+  name: PageTitle,
   source: unknown,
 ): Promise<CanvasWritten> {
   const created = await ctx.services.surfaces.create({
@@ -24,7 +24,7 @@ export async function createCanvas(
     duckId: ctx.duckId,
     renderer,
     placement: "tab",
-    title,
+    ...name,
     source,
   })
   const ref = { surfaceId: created.surface.id, version: created.surface.version }

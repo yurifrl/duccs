@@ -4,7 +4,7 @@ import { MessagePartSchema } from "./catalog"
 import type { RoomLogLast } from "./documents"
 import type { DuckId } from "./duck"
 import { MAX_ROOM_LINE_CHARS } from "./limits"
-import { MessageRefSchema } from "./part"
+import { type MessageRef, MessageRefSchema } from "./part"
 
 export { type MessagePart, MessagePartSchema } from "./catalog"
 export {
@@ -19,6 +19,82 @@ export {
 /** The person at the keyboard, whose own messages the room names "you" (§6). */
 export const YOU_AUTHOR = "you"
 
+export const LogEpochSchema = z.number().int().nonnegative()
+
+export const DeliveryStatusSchema = z.enum([
+  "pending", "replied", "silent", "blocked", "busy", "revoked", "interrupted", "failed",
+])
+export type DeliveryStatus = z.infer<typeof DeliveryStatusSchema>
+
+/** The complete public record of a protected query. Arguments and answers remain transient. */
+export const QuerySummarySchema = z.strictObject({
+  name: z.string().min(1),
+  outcome: z.enum(["ok", "failed", "revoked"]),
+})
+export type QuerySummary = z.infer<typeof QuerySummarySchema>
+
+/** A retry compares only stable content. Credentials must never enter the log. */
+export async function messageDigest(post: {
+  text: string
+  refs?: MessageRef[]
+  threadRoot?: string
+  contextId?: string
+}): Promise<string> {
+  const content = [post.text, post.refs ?? [], post.threadRoot ?? null, post.contextId ?? null]
+  return sha256Text(JSON.stringify(content))
+}
+
+export async function sha256Text(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text)
+  const digest = await crypto.subtle.digest("SHA-256", bytes)
+  return Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("")
+}
+
+/** A receipt belongs to this message's author, room and id. Its digest excludes the ticket. */
+const ReceiptSchema = z.strictObject({
+  sendId: z.uuid(),
+  logEpoch: LogEpochSchema,
+  digest: z.string().min(1),
+})
+
+export const REVIEW_NEIGHBOR_UNITS = 32
+const Fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
+const Identity = z.string().min(1).max(1024)
+const NeighborLength = z.number().int().min(0).max(REVIEW_NEIGHBOR_UNITS)
+
+/** The public file identity and fingerprint. No selected source or surrounding text is stored. */
+export const ReviewAnchorSchema = z.strictObject({
+  roomId: Identity,
+  workspaceId: Identity,
+  fileId: Identity,
+  inputId: Identity,
+  path: Identity.refine((path) => !/^[A-Za-z]:|[\\\0]/.test(path)
+    && path.split("/").every((name) => name !== "" && name !== ".." && name !== ".")),
+  revision: Fingerprint,
+  from: z.number().int().nonnegative(),
+  to: z.number().int().positive(),
+  selectionLength: z.number().int().positive(),
+  selectionDigest: Fingerprint,
+  leftLength: NeighborLength,
+  leftDigest: Fingerprint,
+  rightLength: NeighborLength,
+  rightDigest: Fingerprint,
+}).refine((anchor) => anchor.to - anchor.from === anchor.selectionLength && anchor.leftLength <= anchor.from)
+export type ReviewAnchor = z.infer<typeof ReviewAnchorSchema>
+
+const action = {
+  actionKey: Identity,
+  logEpoch: LogEpochSchema,
+  revision: z.number().int().nonnegative(),
+}
+export const ReviewActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ ...action, kind: z.literal("start"), revision: z.literal(0), anchor: ReviewAnchorSchema }),
+  z.strictObject({ ...action, kind: z.literal("reply") }),
+  z.strictObject({ ...action, kind: z.enum(["resolve", "reopen"]) }),
+  z.strictObject({ ...action, kind: z.literal("reattach"), anchor: ReviewAnchorSchema }),
+])
+export type ReviewAction = z.infer<typeof ReviewActionSchema>
+
 /** One message in a room log (§6). A reply carries `threadRoot`. */
 export const MessageSchema = z.object({
   id: z.string().min(1),
@@ -28,11 +104,23 @@ export const MessageSchema = z.object({
   parts: z.array(MessagePartSchema),
   threadRoot: z.string().min(1).optional(),
   refs: z.array(MessageRefSchema).optional(),
+  receipt: ReceiptSchema.optional(),
+  review: ReviewActionSchema.optional(),
+  deliveries: z.array(z.strictObject({
+    duckId: z.string().min(1),
+    status: DeliveryStatusSchema,
+    replyId: z.string().min(1).optional(),
+    actions: z.array(QuerySummarySchema).optional(),
+  })).optional(),
   /**
    * The turn that wrote the message, as the span of its author's conversation in the engine: the
    * entries after `after` up to `until` (§5). A message no engine turn wrote carries none.
    */
   turn: z.object({ after: z.string().min(1).optional(), until: z.string().min(1) }).optional(),
+}).refine(({ review, roomId, threadRoot }) => {
+  if (!review) return true
+  if ("anchor" in review && review.anchor.roomId !== roomId) return false
+  return (review.kind === "start") === (threadRoot === undefined)
 })
 export type Message = z.infer<typeof MessageSchema>
 

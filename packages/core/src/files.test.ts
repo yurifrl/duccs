@@ -442,6 +442,7 @@ describe("the editor's file commands (§10)", () => {
       expect(readFileSync(path, "utf8")).toBe("hello\n")
       expect(await readWatchedFile(path, rules, place.dataDir)).toEqual({
         path,
+        fileId: expect.stringMatching(/^file:\d+:\d+$/),
         text: "hello\n",
         truncated: false,
       })

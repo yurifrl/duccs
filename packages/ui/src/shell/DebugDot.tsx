@@ -41,11 +41,7 @@ function BugIcon() {
   )
 }
 
-/**
- * The debug control sits in the room toolbar or floats over standalone pages. Pressing it opens the debug views when `onOpen` is given; hovering shows the
- * debug actions menu. Nothing for debugging lives in the layout itself; with no actions it
- * draws nothing.
- */
+/** The room toolbar and standalone navigation rail each reserve a place for this control. */
 export function DebugDot({
   actions,
   state,
@@ -62,13 +58,8 @@ export function DebugDot({
 
   return (
     <View
-      position={top ? "relative" : "fixed"}
-      right={top ? undefined : 14}
-      bottom={top ? undefined : 14}
-      flexDirection={top ? "column-reverse" : "column"}
-      zIndex={top ? 12 : 1000}
-      alignItems="flex-end"
-      gap={6}
+      position="relative"
+      zIndex={12}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
     >
@@ -76,9 +67,10 @@ export function DebugDot({
         <View
           role="menu"
           position="absolute"
-          right={0}
-          top={top ? 32 : undefined}
-          bottom={top ? undefined : 36}
+          right={top ? 0 : undefined}
+          left={top ? undefined : 0}
+          top={top ? 30 : undefined}
+          bottom={top ? undefined : 30}
           width="min(330px, 95vw)"
           aria-label="debug actions"
           minWidth={210}
@@ -132,11 +124,11 @@ export function DebugDot({
         </View>
       ) : null}
       <View
-        width={top ? 30 : 34}
-        height={top ? 30 : 34}
-        borderRadius={top ? 6 : 17}
-        color={top ? palette.muted : palette.railOnFg}
-        backgroundColor={top ? { default: "transparent", hover: palette.hoverRow } : palette.accent}
+        width={30}
+        height={30}
+        borderRadius={6}
+        color={palette.muted}
+        backgroundColor={{ default: "transparent", hover: palette.hoverRow }}
         alignItems="center"
         justifyContent="center"
         {...pressable(

@@ -5,10 +5,12 @@ import type { EditorState } from "@codemirror/state"
 
 export type BufferState = {
   path: string
+  fileId?: string
+  revision?: number
   base: string
   editor?: EditorState
   truncated: boolean
-  incoming?: string
+  incoming?: FileReadReply
   error?: string
   saving?: boolean
 }
@@ -17,17 +19,33 @@ export const changed = (file: BufferState) => contents(file) !== file.base
 
 export function fromDisk(file: BufferState, read: FileReadReply): BufferState {
   if (file.saving) return file
-  if (file.base === read.text && file.truncated === read.truncated) {
-    return file.incoming === undefined && !file.error
-      ? file
-      : { ...file, incoming: undefined, error: undefined }
-  }
+  const replaced = !!read.fileId && !!file.fileId && file.fileId !== read.fileId
   if (changed(file)) {
-    if (read.truncated)
-      return { ...file, error: "File grew beyond the edit limit. Keep a copy of your draft." }
-    if (contents(file) !== read.text) return { ...file, incoming: read.text, error: undefined }
+    if (read.truncated) {
+      return { ...file, incoming: undefined, error: "File grew beyond the edit limit. Keep a copy of your draft." }
+    }
+    if (replaced || (read.text !== file.base && read.text !== contents(file))) {
+      return { ...file, incoming: read, error: replaced ? "The file was replaced on disk." : undefined }
+    }
   }
-  return { path: file.path, base: read.text, truncated: read.truncated }
+  if (!replaced && file.base === read.text && file.truncated === read.truncated) {
+    const fileId = read.fileId ?? file.fileId
+    return file.fileId === fileId && !file.incoming && !file.error
+      ? file
+      : { ...file, fileId, incoming: undefined, error: undefined }
+  }
+  return { path: file.path, fileId: read.fileId, revision: (file.revision ?? 0) + 1,
+    base: read.text, truncated: read.truncated }
+}
+
+/** Accept both the bytes and identity that the user reviewed, even when only the inode changed. */
+export function resolveConflict(file: BufferState, action: "keep" | "reload"): BufferState {
+  const { incoming } = file
+  if (!incoming) return file
+  return {
+    path: file.path, fileId: incoming.fileId ?? file.fileId, base: incoming.text, truncated: incoming.truncated,
+    revision: (file.revision ?? 0) + 1, editor: action === "keep" ? file.editor : undefined,
+  }
 }
 
 type Session = { tabs: BufferState[]; selected?: string; error?: string }
@@ -105,6 +123,8 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
     const payload = read.payload
     const file = {
       path: payload.path,
+      fileId: "fileId" in payload ? payload.fileId : undefined,
+      revision: 0,
       base: "text" in payload ? payload.text : "",
       truncated: "truncated" in payload && payload.truncated,
     }

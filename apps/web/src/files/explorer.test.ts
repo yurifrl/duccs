@@ -36,10 +36,19 @@ test("Watching shows a nested exception once and follows files created under a w
   ] }
   const disk = new Map([["/app/tests", listing("/app/tests", ["output"], ["sample.cpp"])]])
   const rows = () => explorerRows([folder, loose], disk, new Set(["/app/tests"]), true, [])
-  expect(rows().map((item) => item.label)).toEqual(["app", "tests", "sample.cpp", "output/keep.rs", ".hidden"])
+  expect(rows().map((item) => item.label)).toEqual(["app", "tests", "output", "keep.rs", "sample.cpp", ".hidden"])
   disk.set("/app/tests", listing("/app/tests", ["output"], ["new.cpp", "sample.cpp", ".hidden"]))
-  expect(rows().map((item) => item.label)).toEqual(["app", "tests", "new.cpp", "sample.cpp", ".hidden", "output/keep.rs"])
+  expect(rows().map((item) => item.label)).toEqual(["app", "tests", "output", "keep.rs", "new.cpp", "sample.cpp", ".hidden"])
   expect(new Set(rows().map((item) => item.key)).size).toBe(rows().length)
+  expect(rows().find((row) => row.label === "output")).toMatchObject({ excluded: true, open: true })
+  disk.set("/app/tests", listing("/app/tests", [], ["sample.cpp"]))
+  const missing: WatchEntry = {
+    workspaceId: project.id, path: "/app/tests/output", folder: "/app/tests", kind: "folder",
+    excluded: true, total: 0, files: [], missing: true,
+  }
+  const restored = explorerRows([folder], disk, new Set(["/app/tests"]), true, [missing])
+  expect(restored.find((row) => row.label === "output")).toMatchObject({ excluded: true, missing: true })
+  expect(restored.find((row) => row.label === "keep.rs")?.excluded).toBe(false)
 })
 
 test("a missing marked file can still be found to stop its watch", () => {

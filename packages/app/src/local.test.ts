@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { connect } from "@duck/client"
-import { WIRE_LAUNCH_PREFIX } from "@duck/contracts"
-import { readLockOwner } from "@duck/core"
+import { readLockOwner, resolvePaths } from "@duck/core"
+import { awaitShutdown, readLaunch } from "../scripts/launch"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
@@ -13,7 +13,7 @@ const root = resolve(import.meta.dir, "../../..")
 /** Exercise the actual workspace commands without inheriting a URL, keys or a user's data. */
 function install(overrides: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ducc-local-"))
-  const lock = join(dir, "duck.lock")
+  const { lock } = resolvePaths(dir)
   const env: Record<string, string> = {
     ...overrides,
     DUCK_DATA_DIR: dir,
@@ -49,26 +49,9 @@ function install(overrides: Record<string, string> = {}) {
     run,
     cli,
     async dispose() {
-      // The last connection closes the shared process after its in-flight calls have settled.
-      const deadline = Date.now() + 5000
-      while (existsSync(lock) && Date.now() < deadline) await Bun.sleep(25)
-      expect(existsSync(lock)).toBe(false)
+      await awaitShutdown(lock)
       rmSync(dir, { recursive: true, force: true })
     },
-  }
-}
-
-function screen(stream: ReadableStream<Uint8Array>) {
-  const reader = stream.getReader()
-  const decoder = new TextDecoder()
-  let text = ""
-  return async (match: string) => {
-    while (!text.includes(match)) {
-      const chunk = await reader.read()
-      if (chunk.done) throw new Error("Process exited before " + match)
-      text += decoder.decode(chunk.value, { stream: true })
-    }
-    return text
   }
 }
 
@@ -149,8 +132,7 @@ test("MCP starts a headless core shared with the CLI and a later web window", as
     ).toBe(true)
     expect(existsSync(join(app.dir, "last-open"))).toBe(false)
     window = app.launch("packages/app/src/index.ts")
-    const output = await screen(window.stdout)("plugins:")
-    const url = output.split(WIRE_LAUNCH_PREFIX)[1].split("\n")[0].trim()
+    const { url } = await readLaunch(window.stdout)
     const web = await connect(url, "web")
     try {
       expect(await web.request("room.list", {})).toEqual({ ok: true, payload: { rooms: [room] } })
@@ -173,7 +155,7 @@ test("the CLI attaches to an already running web app", async () => {
   const app = install()
   const window = app.launch("packages/app/src/index.ts")
   try {
-    await screen(window.stdout)("plugins:")
+    await readLaunch(window.stdout)
     const owner = readLockOwner(app.lock)
     const created = await app.cli("room", "create", "Window")
     expect(await app.cli("--connect", "room", "list")).toEqual({ rooms: [created] })

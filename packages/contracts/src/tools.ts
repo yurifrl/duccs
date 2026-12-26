@@ -2,6 +2,7 @@ import type { z } from "zod"
 
 import type { MessagePart } from "./message"
 import type { CoreServices } from "./plugin"
+import type { WakeEvent } from "./room"
 
 /** The key a parked call waits on; minted per park and consumed on first use (§5). */
 export type WaitKey = string
@@ -24,6 +25,8 @@ export interface ToolSpec {
   parameters: z.ZodTypeAny
   /** The one crash rule the engine and the core both read (§5). */
   afterCrash: CrashPolicy
+  /** A private read or an explicit publication with no other persistent side effects. */
+  protected?: boolean
 }
 
 /** What a tool returns: model text, the room's part, and optionally a park (§5). */
@@ -62,6 +65,12 @@ export interface ToolContext {
   duckId: string
   conversationId: string
   callId: string
+  /** Trusted turn metadata, never parsed from model arguments. */
+  origin?: WakeEvent
+  turnId?: string
+  signal?: AbortSignal
+  capabilityId?: string
+  protected?: boolean
   /**
    * The config of the capability that granted this tool, for this duck (§3, §7):
    * the `config` on the duck's grant, parsed by the capability's own schema. It is

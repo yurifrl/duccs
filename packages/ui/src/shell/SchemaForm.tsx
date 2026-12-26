@@ -1,4 +1,4 @@
-import { SCHEMA_FORM_MAX_DEPTH } from "@duck/contracts"
+import { SCHEMA_FORM_MAX_DEPTH, type CapabilityContributions, withSetting } from "@duck/contracts"
 
 import { Text, TextArea, View } from "tamagui"
 
@@ -23,6 +23,8 @@ export function SchemaForm({
   disabled = false,
   emptyNote = "this capability takes no settings",
   separated = false,
+  groups = [],
+  errors = {},
 }: {
   schema: unknown
   value: unknown
@@ -32,6 +34,8 @@ export function SchemaForm({
   emptyNote?: string
   /** Rows of a card, under the schema's own heading, instead of a column inside one. */
   separated?: boolean
+  groups?: CapabilityContributions["groups"]
+  errors?: Readonly<Record<string, string>>
 }) {
   const root = asNode(schema)
   const config = asRecord(value)
@@ -50,10 +54,30 @@ export function SchemaForm({
       value={config[key]}
       required={required.has(key)}
       disabled={disabled}
+      path={key}
+      errors={errors}
       depth={0}
-      onChange={(next) => onChange(withKey(asRecord(value), key, next))}
+      onChange={(next) => onChange(withSetting(asRecord(value), [key], next))}
     />
   )
+  if (groups.length) {
+    const byKey = new Map(fields)
+    const grouped = new Set(groups.flatMap((group) => group.fields))
+    return (
+      <View gap={12}>
+        {groups.map((group) => (
+          <View key={group.id} gap={9}>
+            <Text {...KICKER}>{group.title}</Text>
+            {group.fields.map((key) => {
+              const node = byKey.get(key)
+              return node && field(key, node)
+            })}
+          </View>
+        ))}
+        {fields.filter(([key]) => !grouped.has(key)).map(([key, node]) => field(key, node))}
+      </View>
+    )
+  }
   if (!separated) return <View gap={11}>{fields.map(([key, schema]) => field(key, schema))}</View>
 
   const heading = headingOf(root)
@@ -95,16 +119,6 @@ function textOf(value: unknown): string | undefined {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-}
-
-/** Set one key of a config, dropping it when the value is cleared. */
-function withKey(record: Record<string, unknown>, key: string, next: unknown): Record<string, unknown> {
-  if (next === undefined) {
-    const copy = { ...record }
-    delete copy[key]
-    return copy
-  }
-  return { ...record, [key]: next }
 }
 
 /** The declared type, ignoring `null` in a union such as `["string", "null"]`. */
@@ -202,6 +216,8 @@ function SchemaField({
   required,
   disabled,
   depth,
+  path,
+  errors,
   onChange,
 }: {
   name: string
@@ -210,10 +226,13 @@ function SchemaField({
   required: boolean
   disabled: boolean
   depth: number
+  path: string
+  errors: Readonly<Record<string, string>>
   onChange: (next: unknown) => void
 }) {
   const label = `${textOf(schema.title) ?? name.replace(/[_-]+/g, " ")}${required ? " *" : ""}`
-  const hint = textOf(schema.description)
+  const hint = errors[path] ?? textOf(schema.description)
+  const feedback = errors[path] ? { ...HINT, color: palette.dangerFg, role: "alert" as const } : HINT
   const type = typeOf(schema)
   const choices = choicesOf(schema)
   const items = asNode(schema.items)
@@ -235,7 +254,7 @@ function SchemaField({
     return (
       <View>
         <Text {...LABEL}>{label}</Text>
-        {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+        {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
         <View marginTop={7} padding={10} gap={11} borderWidth={1} borderColor={palette.line} borderRadius={8} backgroundColor={palette.paper2}>
           {fields.map(([key, field]) => (
             <SchemaField
@@ -246,7 +265,9 @@ function SchemaField({
               required={innerRequired.has(key)}
               disabled={disabled}
               depth={depth + 1}
-              onChange={(next) => onChange(withKey(asRecord(value), key, next))}
+              errors={errors}
+              path={path + "." + key}
+              onChange={(next) => onChange(withSetting(asRecord(value), [key], next))}
             />
           ))}
         </View>
@@ -260,7 +281,7 @@ function SchemaField({
       <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={10}>
         <View flex={1} minWidth={0}>
           <Text {...LABEL}>{label}</Text>
-          {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+          {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
         </View>
         <Toggle label={label} checked={checked} onToggle={() => onChange(!checked)} disabled={disabled} />
       </View>
@@ -275,7 +296,7 @@ function SchemaField({
       return (
         <View>
           <Text {...LABEL}>{label}</Text>
-          {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+          {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
           <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={6}>
             {options.map((option) => (
               <Chip
@@ -300,7 +321,7 @@ function SchemaField({
     return (
       <View>
         <Text {...LABEL}>{label}</Text>
-        {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+        {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
         <TextArea
           aria-label={label}
           value={lines}
@@ -325,7 +346,7 @@ function SchemaField({
     return (
       <View>
         <Text {...LABEL}>{label}</Text>
-        {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+        {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
         <View marginTop={6} flexDirection="row" flexWrap="wrap" gap={6}>
           {choices.map((option) => (
             <Chip
@@ -347,7 +368,7 @@ function SchemaField({
     return (
       <View>
         <Text {...LABEL}>{label}</Text>
-        {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+        {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
         <TextArea
           aria-label={label}
           value={shown}
@@ -373,7 +394,7 @@ function SchemaField({
   return (
     <View>
       <Text {...LABEL}>{label}</Text>
-      {hint === undefined ? null : <Text {...HINT}>{hint}</Text>}
+      {hint === undefined ? null : <Text {...feedback}>{hint}</Text>}
       <TextArea
         aria-label={label}
         value={shown}

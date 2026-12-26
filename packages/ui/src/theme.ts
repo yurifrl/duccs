@@ -224,6 +224,32 @@ export const FAMILY = {
   mono: '"Liberation Mono", monospace',
 } as const
 
+/** Dockview is embedded below the room's menus, so keep its overlay stack local. */
+export const dockCss = `
+  .room-dock {
+    --dv-group-view-background-color: var(--duck-paper);
+    --dv-tabs-and-actions-container-height: 31px;
+    --dv-tabs-and-actions-container-background-color: var(--duck-paper2);
+    --dv-tab-font-size: 12px;
+    --dv-tab-divider-color: var(--duck-line);
+    --dv-separator-border: var(--duck-line);
+    --dv-sash-color: var(--duck-line);
+    --dv-active-sash-color: var(--duck-accent);
+    --dv-activegroup-visiblepanel-tab-background-color: var(--duck-paper);
+    --dv-activegroup-visiblepanel-tab-color: var(--duck-accentDark);
+    --dv-inactivegroup-visiblepanel-tab-background-color: var(--duck-paper);
+    --dv-inactivegroup-visiblepanel-tab-color: var(--duck-ink);
+    --dv-activegroup-hiddenpanel-tab-background-color: var(--duck-paper2);
+    --dv-activegroup-hiddenpanel-tab-color: var(--duck-muted);
+    --dv-inactivegroup-hiddenpanel-tab-background-color: var(--duck-paper2);
+    --dv-inactivegroup-hiddenpanel-tab-color: var(--duck-muted);
+    --dv-drag-over-background-color: var(--duck-accentSoft);
+    --dv-drag-over-border-color: var(--duck-accent);
+    font: 12px/1.4 var(--duck-font-sans);
+  }
+  .room-dock .dv-render-overlay, .room-dock .dv-resize-container { --dv-overlay-z-index: 4; }
+`
+
 function scale(entries: [number, number][]) {
   const out: Record<string, number> = {}
   for (const [key, value] of entries) out[key] = value

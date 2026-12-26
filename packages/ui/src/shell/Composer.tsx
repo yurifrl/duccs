@@ -33,6 +33,19 @@ const FILES_COMMANDS: MenuItem[] = [
 /** How tall the field grows with its text before the rest scrolls inside it. */
 const MAX_FIELD_HEIGHT = 150
 
+/** Preserve the scroll position when a long draft is already at the height limit. */
+function fitDraft(field: HTMLTextAreaElement) {
+  if (!field.value) {
+    field.style.height = ""
+    field.scrollTop = 0
+    return
+  }
+  const scrolled = field.scrollTop
+  field.style.height = "auto"
+  field.style.height = `${Math.min(field.scrollHeight, MAX_FIELD_HEIGHT)}px`
+  field.scrollTop = scrolled
+}
+
 /**
  * The input bar (§6). The text and the refs are the caller's; sending is the
  * caller's command. Typing `@` offers the room's ducks, `/files` offers the
@@ -78,21 +91,25 @@ export function Composer({
   const [dismissed, setDismissed] = useState(false)
   const canSend = !disabled && (value.trim().length > 0 || refs.length > 0)
 
-  // The field grows with the draft up to the limit and scrolls inside it after that. Measure with
-  // the height cleared, then put back the scroll position: typing past the limit must not jump.
   useLayoutEffect(() => {
-    const node = box()
-    if (node === null) return
-    if (value === "") {
-      node.style.height = ""
-      node.scrollTop = 0
-      return
-    }
-    const scrolled = node.scrollTop
-    node.style.height = "auto"
-    node.style.height = `${Math.min(node.scrollHeight, MAX_FIELD_HEIGHT)}px`
-    node.scrollTop = scrolled
+    const field = box()
+    if (field) fitDraft(field)
   }, [value])
+
+  // Moving a pane can wrap the same text over several more lines.
+  useLayoutEffect(() => {
+    const field = box()
+    if (!field || typeof ResizeObserver === "undefined") return
+    let width = 0
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry?.contentRect.width ?? 0
+      if (width === next) return
+      width = next
+      if (width) fitDraft(field)
+    })
+    observer.observe(field)
+    return () => observer.disconnect()
+  }, [])
 
   const menu = useMemo<Menu | undefined>(() => {
     if (disabled || dismissed) return undefined

@@ -272,7 +272,7 @@ describe("the app end to end", () => {
   }, 40_000)
 
   test("a save becomes a card, an unread mark and a duck's answer", async () => {
-    const saved = await client.request("save", "duck.save", { duckId: SPEC.id, spec: SPEC })
+    const saved = await client.request("save", "duck.save", { duckId: SPEC.id, spec: SPEC, expectedVersion: 0 })
     expect(saved).toMatchObject({ ok: true })
 
     const created = await client.request("room", "room.create", {
@@ -334,6 +334,50 @@ describe("the app end to end", () => {
     expect(cardMs).toBeLessThan(10_000)
   }, 60_000)
 
+  test("two windows merge membership and layout, but cannot claim the same grant version", async () => {
+    const other = await Client.open(app.ready.port)
+    try {
+      other.send("auth", { token: app.ready.token })
+      await waitFor(() => other.snapshot() !== undefined, "the second window")
+      const layout = {
+        schema: 1, activeGroup: "work", collapsed: ["sidebar"],
+        groups: [{ id: "work", panels: ["files", "chat"], active: "files", edge: "center", size: 1, order: 0 }],
+      }
+      const saveLayout = { roomId, expectedRevision: 0, layout }
+      const [red, green, arranged] = await Promise.all([
+        client.request("red", "room.roster.add", { roomId, duckId: "red" }),
+        other.request("green", "room.roster.add", { roomId, duckId: "green" }),
+        client.request("layout", "room.layout.set", saveLayout),
+      ])
+      expect([red.ok, green.ok, arranged.ok]).toEqual([true, true, true])
+      expect(arranged.payload).toEqual({ revision: 1 })
+      expect(await other.request("stale-layout", "room.layout.set", saveLayout))
+        .toMatchObject({ ok: false, error: { code: "stale" } })
+
+      const edit = (name: string) => ({
+        duckId: SPEC.id,
+        expectedVersion: 1,
+        spec: {
+          ...SPEC, name,
+          capabilities: [{ id: "canvas", config: { renderer: "openui", titles: { openui: name } } }],
+        },
+      })
+      const edits = await Promise.all([
+        client.request("first-edit", "duck.save", edit("red")),
+        other.request("other-edit", "duck.save", edit("green")),
+      ])
+      expect(edits.map(reply => reply.ok ? "saved" : reply.error?.code).sort()).toEqual(["saved", "stale"])
+      const winner = edit(edits[0].ok ? "red" : "green")
+      expect(await other.request("read-winner", "duck.export", { duckId: SPEC.id }))
+        .toMatchObject({ ok: true, payload: { spec: winner.spec } })
+      expect(await other.request("stale-rollback", "duck.rollback", {
+        duckId: SPEC.id, version: 1, expectedVersion: 1,
+      })).toMatchObject({ ok: false, error: { code: "stale" } })
+    } finally {
+      other.close()
+    }
+  }, 20_000)
+
   test("a second process on the same data folder is refused", async () => {
     const second = Bun.spawn(["bun", CHILD, dataDir], {
       cwd: REPO,
@@ -360,7 +404,16 @@ describe("the app end to end", () => {
 
     const documents = again.snapshot()?.documents ?? []
     const room = documents.find((document) => document.kind === "room" && document.id === roomId)
-    expect(room).toBeDefined()
+    expect(room?.body).toMatchObject({
+      duckIds: expect.arrayContaining([SPEC.id, "red", "green"]),
+      layout: { revision: 1, activeGroup: "work", collapsed: ["sidebar"] },
+    })
+    const specs = documents.filter((document) => document.kind === "duck-spec")
+    const live = specs.find((document) => document.id === SPEC.id)
+    expect(live).toMatchObject({ version: 2 })
+    expect(specs.find((doc) => doc.id === SPEC.id + "@2")?.body).toEqual(live?.body)
+    expect(specs.find((doc) => doc.id === SPEC.id + "@1")?.body).toMatchObject({ name: SPEC.name })
+    expect(specs.some((doc) => doc.id === SPEC.id + "@3")).toBe(false)
 
     const cards = documents
       .filter((document) => document.kind === "room-log-segment")

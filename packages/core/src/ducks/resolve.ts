@@ -15,6 +15,7 @@ import {
   type Tool,
 } from "@duck/contracts"
 
+import { type DuckGrant, grantsFor } from "./grants"
 import { listProviders } from "../providers/dispatch"
 import { type BuiltSection, buildSections, joinSections } from "./prompt"
 import { readSkillIndex } from "./skills"
@@ -113,23 +114,7 @@ function resolvedSection(section: PromptSection): ResolvedSection {
   }
 }
 
-/** One capability a duck's spec grants, resolved against what this build registered (§3). */
-export interface DuckGrant {
-  capability: Capability
-  config: unknown
-}
-
-/**
- * The capabilities a duck's spec grants, in the order the spec names them, skipping any this
- * build does not have. The one place a grant becomes a capability, so the tools a duck holds
- * and the config each was granted to it are read from the same resolution (§3, §5).
- */
-export function grantsFor(spec: DuckSpec, catalog: DuckCatalog): DuckGrant[] {
-  return spec.capabilities.flatMap((grant) => {
-    const capability = catalog.capabilities[grant.id]
-    return capability === undefined ? [] : [{ capability, config: grant.config }]
-  })
-}
+export { type DuckGrant, grantsFor } from "./grants"
 
 /** The tools a duck holds through its grants, each name once, first grant winning (§3, §5). */
 export function toolsOf(grants: readonly DuckGrant[]): Tool[] {
@@ -146,7 +131,7 @@ export function grantOf(grants: readonly DuckGrant[], toolName: string): DuckGra
 }
 
 /** The capability that granted each tool, first grant winning, as `toolsOf` does (§8). */
-function sourcesOf(grants: readonly DuckGrant[]): Record<string, string> {
+export function sourcesOf(grants: readonly DuckGrant[]): Record<string, string> {
   const sources: Record<string, string> = {}
   for (const { capability } of grants) {
     for (const tool of capability.tools) {

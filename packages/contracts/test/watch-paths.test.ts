@@ -6,6 +6,7 @@ import { join } from "node:path"
 import {
   isInternal,
   normalizeWatchPath,
+  overlapsWorkspace,
   realOfDeepest,
   roomRules,
   roomsMatching,
@@ -42,6 +43,36 @@ describe("normalizeWatchPath", () => {
     expect(normalizeWatchPath("/")).toBeUndefined()
     expect(normalizeWatchPath("src/a.ts")).toBeUndefined()
     expect(normalizeWatchPath("./src/")).toBeUndefined()
+  })
+})
+
+describe("overlapsWorkspace", () => {
+  function overlaps(rule: string, root: string, kind: "dir" | "file") {
+    return overlapsWorkspace("/demo/" + rule, [{
+      id: "w", root: "/demo/" + root, kind, roomId: "r", name: "demo", watches: [], grants: [],
+    }])
+  }
+
+  test("a loose file uses the same exact glob and dot rules as the watcher", () => {
+    expect(overlaps("*.zig", "main.zig", "file")).toBe(true)
+    expect(overlaps("*.zig", "sub/main.zig", "file")).toBe(false)
+    expect(overlaps("*.zig", ".secret.zig", "file")).toBe(false)
+    expect(overlaps(".*.zig", ".secret.zig", "file")).toBe(true)
+    expect(overlaps("**/*.{zig,h}", "src/[ab].c", "file")).toBe(false)
+    expect(overlaps("**/*.{zig,h}", "src/[ab].zig", "file")).toBe(true)
+  })
+
+  test("a directory must admit a matching descendant, including files created later", () => {
+    expect(overlaps("lib-*/**/*.zig", "app", "dir")).toBe(false)
+    expect(overlaps("lib-*/**/*.zig", "lib-core", "dir")).toBe(true)
+    expect(overlaps("lib-*/**/*.zig", "lib-core/deep/src", "dir")).toBe(true)
+    expect(overlaps("lib-*/*.zig", "lib-core/deep", "dir")).toBe(false)
+    expect(overlaps("src/*.zig", "src", "dir")).toBe(true)
+    expect(overlaps("src/deep/file.c", "src", "dir")).toBe(true)
+    expect(overlaps("**/lib-*/**", "app", "dir")).toBe(true)
+    expect(overlaps("**/*", ".private", "dir")).toBe(false)
+    expect(overlaps("{app,lib-*/src}/**/*.zig", "lib-c", "dir")).toBe(true)
+    expect(overlaps("{app,lib-*/src}/**/*.zig", "test", "dir")).toBe(false)
   })
 })
 

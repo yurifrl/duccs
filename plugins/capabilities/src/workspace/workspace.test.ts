@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { MAX_TOOL_READ_BYTES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from "@duck/contracts"
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -16,11 +16,10 @@ let work: string
 let skills: string
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "duck-workspace-"))
+  root = await realpath(await mkdtemp(join(tmpdir(), "duck-workspace-")))
   work = join(root, "work")
   skills = join(root, "skills")
-  await mkdir(work, { recursive: true })
-  await mkdir(skills, { recursive: true })
+  await Promise.all([mkdir(work), mkdir(skills)])
 })
 
 afterEach(async () => {

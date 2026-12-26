@@ -1,15 +1,15 @@
 import { lazy, Suspense } from "react"
-import { ChatDock } from "./ChatDock"
+import { ChatDock, type DockPanel } from "./ChatDock"
+import { collapsePanel, useRoomLayout } from "./dock-layout"
 import "./workspace.css"
+import { usePluginWorkspace } from "./PluginWorkspace"
 import { useFiles } from "./files/use-files"
 import { useWorkspaces } from "./files/use-workspaces"
 import "./files/workspaces.css"
-import { Pages, PagesMenu } from "./Pages"
+import { type DirectoryPage, Pages, PagesMenu } from "./Pages"
 import type {
   ChangeRecord,
-  CommandName,
   CommandPayloads,
-  CommandReplies,
   DebugSnapshot,
   DuckSpec,
   MarketEntry, MarketInspection,
@@ -39,6 +39,7 @@ import {
   MODEL_DRIVER_ID,
   type ModelRef,
   pickableProviders,
+  reviewStates,
   type ProviderCatalog,
   type ProviderEntry,
   type RegistryEntry,
@@ -52,7 +53,6 @@ import {
   ChannelDucks,
   clock,
   Composer,
-  type ComposerRef,
   CreateChannel,
   CustomAgentDialog,
   DebugDot,
@@ -72,6 +72,7 @@ import {
   Markdown,
   PageHero,
   PluginTab,
+  PluginViews,
   pageGutter,
   palette,
   ProvidersPane,
@@ -105,8 +106,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { readLaunch } from "@duck/client"
 import { useCore } from "./connection/use-core"
+import { ContextChip } from "./state/ContextChip"
+import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
 import {
+  documentVersion,
   ducks,
   findDuck,
   findSurface,
@@ -139,7 +143,7 @@ const BLANK: DuckDraft = {
   skills: [],
   // A new duck keeps memories; the sheet can switch that off.
   capabilities: [{ id: "memory", config: {} }],
-  tabNames: {},
+  legacyTabs: { names: {} },
   caresAbout: [],
   // A new duck answers you and no other duck; the sheet can switch either on.
   wakesOnDucks: false,
@@ -155,7 +159,12 @@ const BLANK: DuckDraft = {
 }
 
 /** The draft as it was opened is the one source of truth for whether leaving would lose work. */
-type DuckEditor = { duckId: string; draft: DuckDraft; openedDraft: DuckDraft }
+type DuckEditor = {
+  duckId: string
+  expectedVersion: number
+  draft: DuckDraft
+  openedDraft: DuckDraft
+}
 
 function cloneDraft(draft: DuckDraft): DuckDraft {
   return structuredClone(draft)
@@ -307,7 +316,7 @@ function draftOf(spec: DuckSpec | undefined): DuckDraft {
       id: capability.id,
       config: capability.config,
     })),
-    tabNames: { ...spec.tabs.names },
+    legacyTabs: spec.tabs,
     caresAbout: [...spec.caresAbout],
     wakesOnDucks: spec.wakesOnDucks === true,
     wakesDucks: spec.wakesDucks === true,
@@ -350,13 +359,7 @@ function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): D
     ...(draft.wakesOnDucks ? { wakesOnDucks: true } : {}),
     ...(draft.wakesDucks ? { wakesDucks: true } : {}),
     routines: draft.routines.map((routine) => ({ ...routine })),
-    tabs: {
-      names: Object.fromEntries(
-        Object.entries(draft.tabNames)
-          .map(([type, name]) => [type, name.trim()] as const)
-          .filter(([, name]) => name.length > 0),
-      ),
-    },
+    tabs: draft.legacyTabs,
     limits: {
       maxTurns: draft.limits.maxTurns > 0 ? Math.round(draft.limits.maxTurns) : 8,
       duckCallDepth: Math.max(0, Math.round(draft.limits.duckCallDepth)),
@@ -378,22 +381,17 @@ export function App() {
   const launch = useMemo(() => readLaunch(window.location.href), [])
   // Destructured so a dependency list can name one stable callback: the hook's
   // return object is rebuilt every render.
-  const { store, live, state, stateDetail, views, request, subscribe, simulateSave } = useCore(launch)
+  const { store, live, state, stateDetail, views, request, invoke, send: pluginSend, subscribe, onPrivate, simulateSave } = useCore(launch)
 
   const [section, setSection] = useState<RailSection>("channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
-  const [tab, setTab] = useState<string>("chat")
-  type Draft = { text: string; refs: ComposerRef[] }
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  const { text: draft, refs } = drafts[roomId ?? ""] ?? { text: "", refs: [] }
-  const updateDraft = (change: Partial<Draft>) => {
-    if (!roomId) return
-    setDrafts((all) => ({ ...all, [roomId]: { ...(all[roomId] ?? { text: "", refs: [] }), ...change } }))
-  }
+  const [tab, selectTab] = useState<string>("chat")
+  const [pickedPage, setPickedPage] = useState<string>()
+  const { draftFor, updateDraft, post } = useMessageDrafts(roomId, request)
+  const { text: draft, refs, context } = draftFor()
   const { narrow } = useMedia()
   const [channelListOpen, setChannelListOpen] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
-  const [chatHidden, setChatHidden] = useState(false)
   /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
   const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -493,17 +491,6 @@ export function App() {
     }
   }, [debugView, state, request])
 
-  // Plugin views send commands through the same wire, unwrapping the reply (§6).
-  const pluginSend = useCallback(
-    <K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]> => {
-      return request(type, payload).then((result) => {
-        if (!result.ok) throw new Error(result.error.message)
-        return result.payload
-      })
-    },
-    [request],
-  )
-
   const allRooms = rooms(store)
   const allDucks = ducks(store)
   const room = allRooms.find((item) => item.id === roomId)
@@ -541,17 +528,46 @@ export function App() {
   const roomTabs = tabsOfRoom(store, roomId)
   /** The channel's own files tab, and whether it is the one on screen (§6). */
   const filesTab = roomTabs.find((item) => item.type === FILES_TAB_TYPE)
-  const onFiles = filesTab !== undefined && tab === filesTab.id
+  const dock = useRoomLayout(room, request, narrow)
+  const restoredRoom = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!room || restoredRoom.current === room.id) return
+    restoredRoom.current = room.id
+    if (room.layout === undefined) return
+    const group = dock.layout.groups.find(({ id }) => id === dock.layout.activeGroup)
+    if (group) selectTab(group.active === "files" ? filesTab?.id ?? "chat" : group.active)
+  }, [room, filesTab?.id, dock.layout])
+  const onFiles = filesTab !== undefined && !dock.layout.collapsed.includes("files")
   const files = useFiles(request, roomId, section === "channels" && onFiles)
   const spaces = useWorkspaces(workspaces(store), roomId, request, setNotice, files.open)
   const inRoom = section === "channels" && room !== undefined
-  const sidebarOpen = !inRoom || (channelListOpen ?? !narrow)
+  const folded = (key: string) => dock.layout.collapsed.includes(key)
+  const setFolded = (key: string, hidden: boolean) => {
+    if (folded(key) !== hidden) dock.save(collapsePanel(dock.layout, key, hidden))
+  }
+  // Give the first open editor room for its tree until the person has chosen a layout.
+  const autoFold = !!files.current && !dock.customized
+  const sidebarOpen = !inRoom || (narrow ? channelListOpen === true : !autoFold && !folded("sidebar"))
+  const showSidebar = (shown: boolean) => {
+    if (narrow) setChannelListOpen(shown)
+    else if (autoFold || shown === folded("sidebar")) dock.save(collapsePanel(dock.layout, "sidebar", !shown))
+  }
+  const chatHidden = folded("chat")
+  const panelOf = (id: string) => id === filesTab?.id ? "files"
+    : roomTabs.some((item) => item.id === id) ? "pages" : id
+  const setTab = (id: string) => {
+    const panel = panelOf(id)
+    if (panel === "pages") setPickedPage(id === "pages" ? undefined : id)
+    setFolded(panel, false)
+    selectTab(id)
+  }
   const surfaces = surfacesOfRoom(store, roomId)
+  const duckPage = section === "library" && sheet !== undefined
   // The conversation has one scroll position per channel, regardless of the adjacent tab.
   const view =
     section === "channels"
       ? "channels/" + (roomId ?? "")
-      : section === "library" && sheet !== undefined
+      : duckPage
         ? `library/duck/${sheet.duckId}`
         : section
 
@@ -705,30 +721,19 @@ export function App() {
   const openRoom = (next: string) => {
     setRoomId(next)
     setSection("channels")
-    setTab("chat")
+    selectTab("chat")
+    setPickedPage(undefined)
     setTree(undefined)
     setChannelListOpen(undefined)
-    setChatHidden(false)
     setThread(undefined)
   }
 
-  const send = async () => {
+  const send = async (threadRoot?: string, withoutContext = false) => {
     if (roomId === undefined) return
-    const target = roomId
-    const text = draft.trim()
-    if (text.length === 0 && refs.length === 0) return
-    updateDraft({text:"",refs:[]})
-    const posted = await request("message.post", {
-      roomId: target,
-      text,
-      ...(refs.length === 0
-        ? {}
-        : {
-            refs: refs.map((ref) => ({ kind: ref.kind === "duck" ? "duck" : "file", id: ref.id })),
-          }),
-    })
+    const posted = await post(listings.get(roomId)?.logEpoch ?? 0, threadRoot, withoutContext)
+    if (!posted) return
     if (!posted.ok) setNotice(posted.error)
-    else setFollow({ roomId: target, mine })
+    else if (threadRoot === undefined) setFollow({ roomId, mine })
   }
 
   /** Replaces the room's watch list; the tree redraws from the document that comes back (§6, §7). */
@@ -767,6 +772,7 @@ export function App() {
     if (spec === undefined) return
     const saved = await request("duck.save", {
       duckId,
+      expectedVersion: documentVersion(store, "duck-spec", duckId),
       spec: { ...spec, enabled: !isEnabled(spec) },
     })
     if (!saved.ok) setNotice(saved.error)
@@ -867,7 +873,9 @@ export function App() {
 
   const openDuck = (duckId: string) => {
     const draft = draftOf(findDuck(store, duckId))
-    setSheet({ duckId, draft, openedDraft: cloneDraft(draft) })
+    // Bind the draft to the spec the user opened, even after another window patches it.
+    const expectedVersion = documentVersion(store, "duck-spec", duckId)
+    setSheet({ duckId, expectedVersion, draft, openedDraft: cloneDraft(draft) })
     void (async () => {
       const listed = await request("duck.versions", { duckId })
       if (listed.ok) setVersions(listed.payload.versions)
@@ -876,7 +884,7 @@ export function App() {
 
   const createDuck = () => {
     const draft = cloneDraft(BLANK)
-    setSheet({ duckId: "", draft, openedDraft: cloneDraft(draft) })
+    setSheet({ duckId: "", expectedVersion: 0, draft, openedDraft: cloneDraft(draft) })
   }
 
   /** Leaves immediately when nothing changed; otherwise lets the person decide what happens to it. */
@@ -895,6 +903,7 @@ export function App() {
     setBusy(true)
     const saved = await request("duck.save", {
       duckId: id,
+      expectedVersion: sheet.expectedVersion,
       spec: specOf(sheet.draft, id, findDuck(store, id)),
     })
     setBusy(false)
@@ -928,13 +937,17 @@ export function App() {
   /** Rolling back makes that version current; the sheet then edits what the core saved (§8). */
   const rollbackDuck = async (version: number) => {
     if (sheet === undefined) return
-    const rolled = await request("duck.rollback", { duckId: sheet.duckId, version })
+    const rolled = await request("duck.rollback", {
+      duckId: sheet.duckId,
+      version,
+      expectedVersion: sheet.expectedVersion,
+    })
     if (!rolled.ok) {
       setNotice(rolled.error)
       return
     }
-    const draft = draftOf(rolled.payload)
-    setSheet({ ...sheet, draft, openedDraft: cloneDraft(draft) })
+    const draft = draftOf(rolled.payload.spec)
+    setSheet({ ...sheet, expectedVersion: rolled.payload.version, draft, openedDraft: cloneDraft(draft) })
     const listed = await request("duck.versions", { duckId: sheet.duckId })
     if (listed.ok) setVersions(listed.payload.versions)
   }
@@ -1017,12 +1030,13 @@ export function App() {
     (entryId: string) => {
       setMarketError(undefined)
       setMarketBusy(true)
-      void request("market.update", { entryId }).then((replied) => {
+      const expectedVersion = documentVersion(store, "duck-spec", entryId)
+      void request("market.update", { entryId, expectedVersion }).then((replied) => {
         setMarketBusy(false)
         if (!replied.ok) setMarketError(replied.error.message)
       })
     },
-    [request],
+    [request, store],
   )
 
   // Workshop handlers (§8).
@@ -1097,7 +1111,6 @@ export function App() {
 
   // The sheet offers what the host registered and what the project installed (§3, §7).
   const capabilities = store.header.capabilities
-  const registeredTabs = store.header.tabTypes
   const skills = skillsOf(store).map((skill) => skill.name)
 
   // Every tab the room's own documents name, chat first (§6). A type the plugins
@@ -1110,7 +1123,7 @@ export function App() {
       ...(isChannelTab(item) ? {} : { ducks: true }),
     })),
   ]
-  const activeTab = roomTabs.find((item) => item.id === tab)
+  const activeTab = roomTabs.find((item) => item.id === pickedPage)
 
   const tabStatus = useMemo(() => {
     const status: Record<string, TabStatus> = { chat: { count: messages.length } }
@@ -1140,18 +1153,54 @@ export function App() {
     return status
   }, [store, messages, roomTabs, surfaces, unread, readAt, attachedCount])
   const directory = {
-    pages: roomTabs.filter((item) => !isChannelTab(item)),
+    pages: roomTabs
+      .filter((item) => !isChannelTab(item))
+      .map((item) => ({ ...item, expectedVersion: documentVersion(store, "tab", item.id) })),
     status: tabStatus,
     open(id: string) {
       setTab(id)
       setReadAt((current) => ({ ...current, [id]: Date.now() }))
     },
-    async update(page: Tab, change: CommandPayloads["page.update"]["change"]) {
-      const result = await request("page.update", { roomId: page.roomId, tabId: page.id, change })
+    async update(page: DirectoryPage, change: CommandPayloads["page.update"]["change"]) {
+      const result = await request("page.update", {
+        roomId: page.roomId,
+        tabId: page.id,
+        expectedVersion: page.expectedVersion,
+        change,
+      })
       if (!result.ok) setNotice(result.error)
+      return result.ok
     },
   }
 
+  const reviews = reviewStates(messages)
+  function focusComposer() {
+    if (narrow) setTab("chat")
+    else setFolded("chat", false)
+    requestAnimationFrame(() => log.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="message"]')?.focus())
+  }
+  const workspace = usePluginWorkspace({
+    room, capabilities, ducks: allDucks.filter((item) => room?.duckIds.includes(item.id)),
+    files, linked: spaces.linked, live: state === "live", send: pluginSend, invoke, subscribe, onPrivate,
+    defaultModel: settings?.defaultModel, logEpoch: listings.get(roomId ?? "")?.logEpoch ?? 0,
+    reviews: [...reviews.values()], activate: (key) => setTab(key === "files" ? filesTab?.id ?? key : key),
+    openThread: setThread,
+    compose(context) {
+      updateDraft({ context })
+      focusComposer()
+    },
+    notify: (message) => setNotice({ code: "workspace", message }),
+  })
+  function reviewLocation(id: string) {
+    const state = reviews.get(id)
+    if (state) return { state, outdated: workspace.outdated[id] }
+  }
+  const discussion = thread ? reviewLocation(thread) : undefined
+  const reviewControls = discussion && workspace.review ? {
+    onResolve: () => void workspace.review?.(discussion.state, "resolve"),
+    onReopen: () => void workspace.review?.(discussion.state, "reopen"),
+    onReattach: () => void workspace.review?.(discussion.state, "reattach"),
+  } : undefined
   const threadRoot = thread === undefined ? undefined : messages.find((item) => item.id === thread)
   const threadReplies: ThreadReply[] = messages
     .filter((item) => item.threadRoot === thread)
@@ -1161,6 +1210,7 @@ export function App() {
         author,
         text: textOf(item.parts),
         when: clock(item.at),
+        deliveries: item.deliveries,
       }
     })
 
@@ -1176,7 +1226,6 @@ export function App() {
         draft={sheet.draft}
         capabilities={capabilities}
         skills={skills}
-        tabTypes={registeredTabs}
         providers={pickable}
         capabilityDefaults={settings?.capabilityDefaults ?? {}}
         versions={versions}
@@ -1253,7 +1302,8 @@ export function App() {
                 author={authorOf(message.author, findDuck(store, message.author))}
                 names={names}
                 replies={messages.filter((item) => item.threadRoot === message.id).length}
-                onReply={() => setThread(message.id)}
+                review={reviewLocation(message.id)}
+                onReply={() => setThread(message.threadRoot ?? message.id)}
                 loadSteps={
                   message.turn === undefined
                     ? undefined
@@ -1328,6 +1378,19 @@ export function App() {
         )}
       </View>
 
+      {context && (
+        <ContextChip
+          key={context.contextId}
+          context={context}
+          remove={() => updateDraft({ context: undefined })}
+          retry={workspace.ask && state === "live" ? () => {
+            const selection = workspace.editor.access.selection()
+            if (selection && selection.from !== selection.to) workspace.ask?.(selection)
+            else setNotice({ code: "unavailable", message: "Select the text to share in Files first." })
+          } : undefined}
+          sendWithout={state === "live" && (draft.trim() || refs.length) ? () => void send(undefined, true) : undefined}
+        />
+      )}
       <Composer
         status={<ThinkingLine ducks={thinking} />}
         value={draft}
@@ -1351,10 +1414,137 @@ export function App() {
       />
     </View>
   )
+  // The shell owns each panel once. Dockview moves its host without replacing the React subtree.
+  const panels: DockPanel[] = []
+  if (room) {
+    panels.push({
+      key: "chat",
+      title: "Chat",
+      content: (
+        <section className="workspace-chat" aria-label="Channel chat">
+          <div className="conversation" ref={log}>{conversation}</div>
+        </section>
+      ),
+    })
+    if (filesTab) {
+      panels.push({
+        key: "files",
+        title: "Files",
+        content: (
+          <Suspense fallback={<p>Opening files…</p>}>
+            <FileEditor
+              treeCollapsed={folded("file-tree")}
+              onTreeCollapsed={(hidden) => setFolded("file-tree", hidden)}
+              files={files}
+              spaces={spaces}
+              entries={entries}
+              home={home}
+              refresh={refreshTree}
+              revision={revision}
+              onRemove={(path) => void setWatch(legacy.filter((one) => one !== path))}
+              ducks={allDucks.filter((duck) => room.duckIds.includes(duck.id))}
+              host={workspace.editor}
+              extensions={workspace.extensions}
+              toolbar={workspace.toolbar}
+              selectProject={workspace.selectProject}
+              ask={() => {
+                const path = files.current?.path
+                if (!path) return
+                const selection = workspace.editor.access.selection()
+                if (selection && selection.to > selection.from) {
+                  if (workspace.ask) workspace.ask(selection)
+                  else setNotice({ code: "unavailable", message: "Private selection sharing is unavailable." })
+                  return
+                }
+                if (!refs.some((ref) => ref.kind === "file" && ref.id === path)) {
+                  updateDraft({ refs: [...refs, { kind: "file", id: path }] })
+                }
+                focusComposer()
+              }}
+            />
+          </Suspense>
+        ),
+      })
+    }
+    panels.push(...workspace.panels)
+    panels.push({
+      key: "pages",
+      title: activeTab?.title ?? "Pages",
+      content: (
+        <div className="workspace-content">
+          {activeTab?.duckId && (
+            <Text color={palette.muted} paddingTop={14}>
+              {activeTab.title} · {tabStatus[activeTab.id]?.owner?.name ?? activeTab.duckId}
+            </Text>
+          )}
+          {pickedPage === undefined ? (
+            <Pages {...directory} />
+          ) : activeTab === undefined ? (
+            <View maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
+              <EmptyState
+                kicker="tab"
+                line="this tab is gone"
+                note="the room's tab documents no longer name it; pick another tab"
+              />
+            </View>
+          ) : (
+            (() => {
+              const pluginView = views.find((v) => v.tabTypes.includes(activeTab.type))
+              if (pluginView !== undefined) {
+                return (
+                  <ViewBoundary>
+                    <PluginTab
+                      view={pluginView}
+                      room={room}
+                      tab={activeTab}
+                      {...(activeTab.surfaceId ? { surfaceId: activeTab.surfaceId } : {})}
+                      ducks={allDucks}
+                      pagesOrigin={launch.pagesOrigin}
+                      send={pluginSend}
+                      subscribe={subscribe}
+                    />
+                  </ViewBoundary>
+                )
+              }
+
+              if (activeTab.text !== undefined) return <Markdown text={activeTab.text} />
+
+              // Duck-owned surface tab: show the surface in a frame.
+              const surface = surfaceOfTab(surfaces, activeTab)
+              if (surface !== undefined) {
+                return (
+                  <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
+                    <SurfaceFrame surface={surface} versions={[]} onPickVersion={() => {}} />
+                  </View>
+                )
+              }
+
+              return (
+                <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
+                  <PageHero
+                    tab={activeTab.type}
+                    roomName={room.name}
+                    title="nothing here yet"
+                    deck="The duck that owns this tab has not written into it."
+                    owner={{
+                      name: findDuck(store, activeTab.duckId)?.name ?? "duck",
+                      tint: "duck",
+                    }}
+                    meta={[{ k: "room", v: `#${room.name}` }]}
+                  />
+                </View>
+              )
+            })()
+          )}
+        </div>
+      ),
+    })
+  }
+
   const debugControl =
     debugView === undefined ? (
       <DebugDot
-        top={inRoom}
+        top={inRoom || narrow}
         state={launch.mock ? "mock core" : state}
         onOpen={() => setDebugView("inspector")}
         actions={[
@@ -1389,7 +1579,45 @@ export function App() {
       />
     ) : null
 
+  // Full-width views own their inner padding, leaving the shell's alert in the normal flow.
+  const insetPage = !inRoom && !duckPage
+  const inlineNavigation = inRoom && narrow
+  const navigation = (
+    <div className={inRoom ? "navigation channel-navigation" : "navigation"}>
+      <Rail
+        section={section}
+        connection={state}
+        detail={stateDetail}
+        onSection={(next) => {
+          setSection(next)
+          setChannelListOpen(next === "channels" ? true : undefined)
+          if (next === "channels" && !narrow) showSidebar(true)
+        }}
+      >
+        {!inRoom && debugControl}
+      </Rail>
+
+      <Sidebar
+        collapsed={!sidebarOpen}
+        section={section}
+        rooms={sidebarRooms}
+        ducks={sidebarDucks}
+        activeRoomId={roomId}
+        onOpenRoom={openRoom}
+        onCreateRoom={() => setCreating(true)}
+        onOpenDuck={openDuck}
+        onCreateDuck={createDuck}
+        onToggleDuck={toggleEnabled}
+        marketKind={marketKind}
+        marketCounts={marketCountsOf(marketEntries)}
+        onMarketKind={setMarketKind}
+      />
+    </div>
+  )
+
   return (
+    <PluginViews.Provider value={{ views, capabilities }}>
+    {workspace.ownersUI}
     <View
       display={{ default: "grid", narrow: "flex" }}
       flexDirection="column"
@@ -1407,8 +1635,9 @@ export function App() {
           navigation={
             <PanelToggle
               label="Toggle navigation"
+              controls="channel-library"
               expanded={sidebarOpen}
-              onClick={() => setChannelListOpen(!sidebarOpen)}
+              onClick={() => showSidebar(!sidebarOpen)}
             />
           }
         >
@@ -1425,33 +1654,7 @@ export function App() {
           {debugControl}
         </RoomHeader>
       )}
-      <div className={inRoom ? "navigation channel-navigation" : "navigation"}>
-        <Rail
-          section={section}
-          connection={state}
-          detail={stateDetail}
-          onSection={(next) => {
-            setSection(next)
-            setChannelListOpen(next === "channels" ? true : undefined)
-          }}
-        />
-
-        <Sidebar
-          collapsed={!sidebarOpen}
-          section={section}
-          rooms={sidebarRooms}
-          ducks={sidebarDucks}
-          activeRoomId={roomId}
-          onOpenRoom={openRoom}
-          onCreateRoom={() => setCreating(true)}
-          onOpenDuck={openDuck}
-          onCreateDuck={createDuck}
-          onToggleDuck={toggleEnabled}
-          marketKind={marketKind}
-          marketCounts={marketCountsOf(marketEntries)}
-          onMarketKind={setMarketKind}
-        />
-      </div>
+      {!inlineNavigation && navigation}
 
       <View
         flexDirection="column"
@@ -1465,9 +1668,9 @@ export function App() {
         ref={(node) => {
           pageColumn.current = node as HTMLElement | null
         }}
-        paddingTop={inRoom ? 0 : PAGE_TOP}
+        paddingTop={insetPage ? PAGE_TOP : 0}
         paddingBottom={0}
-        paddingHorizontal={inRoom ? 0 : pageGutter}
+        paddingHorizontal={insetPage ? pageGutter : 0}
       >
         {/* One notice for every screen: settings and the library set it too, so it cannot live in
               the room branch alone (§F18). */}
@@ -1481,7 +1684,7 @@ export function App() {
         )}
 
         {spaces.picker && <BrowseFiles {...spaces.picker} home={home} />}
-        {section === "library" && sheet !== undefined ? (
+        {duckPage ? (
           duckEditor("page")
         ) : section === "library" ? (
           <LibraryPane
@@ -1565,7 +1768,17 @@ export function App() {
           />
         ) : (
           <section className="room-workspace" aria-label="Channel workspace">
-            <div className="workspace-tabs">
+            <ChatDock
+              key={room.id}
+              panels={panels}
+              control={dock}
+              active={panelOf(tab)}
+              narrow={narrow}
+              onActive={(key) => {
+                const id = key === "files" ? filesTab?.id : key === "pages" ? pickedPage ?? key : key
+                if (id) setTab(id)
+              }}
+            >
               <TabStrip
                 afterChannelTabs={<PagesMenu key={room.id} {...directory} current={tab} />}
                 tabs={stripTabs}
@@ -1574,127 +1787,7 @@ export function App() {
                 status={tabStatus}
                 onClearDot={(tabId) => setReadAt((current) => ({ ...current, [tabId]: Date.now() }))}
               />
-              {tab !== "chat" && (
-                <PanelToggle
-                  side="right"
-                  label={chatHidden ? "Show chat" : "Hide chat"}
-                  expanded={!chatHidden}
-                  onClick={() => setChatHidden(!chatHidden)}
-                />
-              )}
-            </div>
-            <ChatDock
-              name={room.name}
-              log={log}
-              chat={conversation}
-              hidden={chatHidden}
-              context={onFiles ? files.current?.path : activeTab?.title}
-            >
-              {tab !== "chat" && (
-                <>
-                  {activeTab?.duckId && (
-                    <Text color={palette.muted} paddingTop={14}>
-                      {activeTab.title} · {tabStatus[activeTab.id]?.owner?.name ?? activeTab.duckId}
-                    </Text>
-                  )}
-                  {tab === "pages" ? (
-                    <Pages {...directory} />
-                  ) : activeTab === undefined ? (
-                    <View maxWidth={880} width="100%" paddingTop={24} paddingBottom={64}>
-                      <EmptyState
-                        kicker="tab"
-                        line="this tab is gone"
-                        note="the room's tab documents no longer name it; pick another tab"
-                      />
-                    </View>
-                  ) : activeTab.type === FILES_TAB_TYPE ? (
-                    <Suspense fallback={<p>Opening files…</p>}>
-                      <FileEditor
-                        key={JSON.stringify([roomId, ...spaces.linked.map(({ id }) => id)])}
-                        files={files}
-                        spaces={spaces}
-                        entries={entries}
-                        home={home}
-                        refresh={refreshTree}
-                        revision={revision}
-                        onRemove={(path) => void setWatch(legacy.filter((one) => one !== path))}
-                        ducks={allDucks.filter((duck) => room.duckIds.includes(duck.id))}
-                        ask={(selection) => {
-                          const path = files.current?.path
-                          if (!path) return
-                          updateDraft({
-                            refs: refs.some((ref) => ref.kind === "file" && ref.id === path)
-                              ? refs
-                              : [...refs, { kind: "file", id: path }],
-                            text: selection
-                              ? (draft ? draft + "\n" : "") +
-                                selection
-                                  .split("\n")
-                                  .map((line) => "> " + line)
-                                  .join("\n") +
-                                "\n"
-                              : draft,
-                          })
-                          setChatHidden(false)
-                          requestAnimationFrame(() =>
-                            log.current
-                              ?.querySelector<HTMLTextAreaElement>('textarea[aria-label="message"]')
-                              ?.focus(),
-                          )
-                        }}
-                      />
-                    </Suspense>
-                  ) : (
-                    (() => {
-                      const pluginView = views.find((v) => v.tabTypes.includes(activeTab.type))
-                      if (pluginView !== undefined) {
-                        return (
-                          <ViewBoundary>
-                            <PluginTab
-                              view={pluginView}
-                              room={room}
-                              tab={activeTab}
-                              {...(activeTab.surfaceId ? { surfaceId: activeTab.surfaceId } : {})}
-                              ducks={allDucks}
-                              pagesOrigin={launch.pagesOrigin}
-                              send={pluginSend}
-                              subscribe={subscribe}
-                            />
-                          </ViewBoundary>
-                        )
-                      }
-
-                      if (activeTab.text !== undefined) return <Markdown text={activeTab.text} />
-
-                      // Duck-owned surface tab: show the surface in a frame.
-                      const surface = surfaceOfTab(surfaces, activeTab)
-                      if (surface !== undefined) {
-                        return (
-                          <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64}>
-                            <SurfaceFrame surface={surface} versions={[]} onPickVersion={() => {}} />
-                          </View>
-                        )
-                      }
-
-                      return (
-                        <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
-                          <PageHero
-                            tab={activeTab.type}
-                            roomName={room.name}
-                            title="nothing here yet"
-                            deck="The duck that owns this tab has not written into it."
-                            owner={{
-                              name: findDuck(store, activeTab.duckId)?.name ?? "duck",
-                              tint: "duck",
-                            }}
-                            meta={[{ k: "room", v: `#${room.name}` }]}
-                          />
-                        </View>
-                      )
-                    })()
-                  )}
-                </>
-              )}
+              {inlineNavigation && navigation}
             </ChatDock>
           </section>
         )}
@@ -1713,11 +1806,11 @@ export function App() {
           }
           roomName={panelRoom.name}
           topInset={0}
+          review={discussion && { ...discussion, ...reviewControls }}
           replies={threadReplies}
-          onReply={(text) => {
-            if (thread === undefined) return
-            void request("message.post", { roomId: panelRoom.id, text, threadRoot: thread })
-          }}
+          value={draftFor(thread).text}
+          onChange={(text) => updateDraft({ text }, thread)}
+          onReply={() => { if (thread !== undefined) void send(thread) }}
           onClose={() => setThread(undefined)}
         />
       )}
@@ -1747,8 +1840,7 @@ export function App() {
           draft={draftOf(look.spec)}
           capabilities={capabilities}
           skills={skills}
-          tabTypes={registeredTabs}
-          providers={pickable}
+            providers={pickable}
           capabilityDefaults={settings?.capabilityDefaults ?? {}}
           busy={marketBusy}
           onCancel={() => setLook(undefined)}
@@ -1834,8 +1926,7 @@ export function App() {
           live={state === "live"}
         />
       )}
-
-      {!inRoom && debugControl}
     </View>
+    </PluginViews.Provider>
   )
 }

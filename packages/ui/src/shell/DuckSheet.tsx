@@ -5,7 +5,7 @@ import type {
   ModelRef,
   Provider,
   RegisteredCapability,
-  RegisteredTabType,
+  DuckTabs,
   Routine,
   Trigger,
 } from "@duck/contracts"
@@ -13,18 +13,17 @@ import { MODEL_DRIVER_ID } from "@duck/contracts"
 import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
-import { pageBleed, pageGutter, palette } from "../theme"
+import { pageGutter, palette } from "../theme"
 import { Avatar, TINT_COLORS, type Tint } from "./Avatar"
 import { Markdown } from "../marks"
 import { Card, CloseButton, META, NAME, ProviderMark, CHIP, NOTE, KICKER, LABEL, Field, FIELD } from "./page-parts"
 import { PromptEditor } from "./PromptEditor"
 import { pressable, switchable } from "./pressable"
-import { SchemaForm } from "./SchemaForm"
+import { CapabilitySettings } from "./CapabilitySettings"
 
 /**
  * A duck's whole definition, as the sheet edits it (§3): one versioned document,
- * data rather than code. It is the frozen wire shape of a spec with its tabs
- * flattened, so the parent's save is a straight write.
+ * data rather than code. The draft retains unknown capabilities and old page names.
  */
 export type DuckDraft = {
   id: string
@@ -44,8 +43,8 @@ export type DuckDraft = {
   model: ModelRef | undefined
   skills: string[]
   capabilities: GrantedCapability[]
-  /** What the duck calls the tabs it opens, by tab type; an empty name is left to the duck (§6). */
-  tabNames: Record<string, string>
+  /** Unresolved names from older definitions. New values belong to grants. */
+  legacyTabs: DuckTabs
   caresAbout: string[]
   /** Whether it wakes on other ducks' messages, and whether its own may wake them (§4); both off unless set. */
   wakesOnDucks: boolean
@@ -86,8 +85,6 @@ export type DuckSheetProps = {
   capabilities: readonly RegisteredCapability[]
   /** Every skill the project installed, offered beside the duck's own (§7). */
   skills: readonly string[]
-  /** The tab types the host registered, by id (§6). */
-  tabTypes: readonly RegisteredTabType[]
   /** The providers a model picker may offer, already filtered by the settings (§3). */
   providers: readonly Provider[]
   /** The config each newly granted capability starts from, by capability id (§3, §11). */
@@ -767,8 +764,7 @@ function SheetNav({
  * and every edit leaves through `onChange`.
  */
 export function DuckSheet(props: DuckSheetProps) {
-  const { draft, capabilities, skills, tabTypes, providers, capabilityDefaults, busy: saving, onCancel, layout = "sheet" } = props
-  const [openConfig, setOpenConfig] = useState<string | undefined>(undefined)
+  const { draft, capabilities, skills, providers, capabilityDefaults, busy: saving, onCancel, layout = "sheet" } = props
   /** The memories take the sheet's place while they are open, and hand it back. */
   const [view, setView] = useState<"definition" | "memories">("definition")
   /** The file types as typed, so a half-written list is not rewritten under the cursor. */
@@ -806,14 +802,6 @@ export function DuckSheet(props: DuckSheetProps) {
   /** What the duck remembers; a look shows none of it, because nothing was added to remember (§9). */
   const memories = editing?.memories ?? []
 
-  const registered = new Map(capabilities.map((capability) => [capability.id, capability]))
-  const knownCapabilityIds = new Set(registered.keys())
-  const extraGrants = draft.capabilities.filter((grant) => !knownCapabilityIds.has(grant.id))
-
-  /** The tab types this duck can open: the ones its granted capabilities bring, in grant order. */
-  const openable = [
-    ...new Set(draft.capabilities.flatMap((grant) => registered.get(grant.id)?.tabTypes ?? [])),
-  ]
   const knownSkills = new Set<string>(skills)
   const extraSkills = draft.skills.filter((skill) => !knownSkills.has(skill))
 
@@ -828,22 +816,6 @@ export function DuckSheet(props: DuckSheetProps) {
   const pickedLine = [pickedName ?? draft.model?.model ?? "app default", thinkingLabel]
     .filter((part) => part !== undefined)
     .join(" · ")
-
-  const grant = (id: string, config: unknown): void => {
-    onChange({
-      capabilities: draft.capabilities.some((entry) => entry.id === id)
-        ? draft.capabilities.map((entry) => (entry.id === id ? { id, config } : entry))
-        : [...draft.capabilities, { id, config }],
-    })
-  }
-
-  const toggleGrant = (id: string, on: boolean): void => {
-    onChange({
-      capabilities: on
-        ? [...draft.capabilities, { id, config: capabilityDefaults[id] ?? {} }]
-        : draft.capabilities.filter((entry) => entry.id !== id),
-    })
-  }
 
   const page = layout === "page"
   const dialog = layout === "dialog"
@@ -1184,158 +1156,18 @@ export function DuckSheet(props: DuckSheetProps) {
     {
       id: "capabilities",
       body: (
-        <>
-          {capabilities.length === 0 && extraGrants.length === 0 ? (
-            <Text {...NOTE}>no capability is registered yet</Text>
-          ) : (
-            <View gap={7}>
-              {[...registered.values()].map((capability) => {
-                const granted = draft.capabilities.find((entry) => entry.id === capability.id)
-                const open = openConfig === capability.id
-                return (
-                  <View
-                    key={capability.id}
-                    borderWidth={1}
-                    borderColor={granted === undefined ? palette.line : palette.accentLine}
-                    borderRadius={9}
-                    backgroundColor={granted === undefined ? palette.paper : palette.accentSoft}
-                    paddingVertical={9}
-                    paddingHorizontal={9}
-                  >
-                    <View flexDirection="row" alignItems="center" gap={8}>
-                      <View
-                        {...switchable(
-                          () => {
-                            if (!busy) toggleGrant(capability.id, granted === undefined)
-                          },
-                          `capability ${capability.id}`,
-                          granted !== undefined,
-                        )}
-                        aria-disabled={busy}
-                        width={13}
-                        height={13}
-                        alignItems="center"
-                        justifyContent="center"
-                        borderRadius={4}
-                        borderWidth={1}
-                        borderColor={granted === undefined ? palette.line2 : palette.accent}
-                        backgroundColor={granted === undefined ? palette.card : palette.accent}
-                      >
-                        {granted === undefined ? null : (
-                          <Text
-                            fontFamily="mono"
-                            fontSize={8.5}
-                            lineHeight="8.5px"
-                            fontWeight="600"
-                            color={palette.sendOn}
-                          >
-                            ✓
-                          </Text>
-                        )}
-                      </View>
-                      <View flex={1} minWidth={0}>
-                        <Text fontFamily="mono" fontSize={10} lineHeight="13px" fontWeight="600" color={palette.ink}>
-                          {capability.id}
-                        </Text>
-                        <Text {...NOTE}>
-                          {capability.description.length === 0
-                            ? "no description was registered"
-                            : capability.description}
-                        </Text>
-                      </View>
-                      {granted === undefined ? null : (
-                        <Chip
-                          label={open ? "hide settings" : "settings"}
-                          name={`${open ? "hide" : "show"} the settings of ${capability.id}`}
-                          selected={open}
-                          disabled={busy}
-                          onPress={() => setOpenConfig(open ? undefined : capability.id)}
-                        />
-                      )}
-                    </View>
-
-                    {granted === undefined || !open ? null : (
-                      <View
-                        marginTop={9}
-                        paddingTop={9}
-                        borderTopWidth={1}
-                        borderTopColor={palette.accentLine}
-                      >
-                        <SchemaForm
-                          schema={capability.configSchema}
-                          value={granted.config}
-                          onChange={(next) => grant(capability.id, next)}
-                          disabled={busy}
-                        />
-                      </View>
-                    )}
-                  </View>
-                )
-              })}
-
-              {extraGrants.map((entry) => (
-                <View
-                  key={entry.id}
-                  borderWidth={1}
-                  borderColor={palette.line2}
-                  borderStyle="dashed"
-                  borderRadius={9}
-                  paddingVertical={9}
-                  paddingHorizontal={9}
-                  flexDirection="row"
-                  alignItems="center"
-                  gap={8}
-                >
-                  <View flex={1} minWidth={0}>
-                    <Text fontFamily="mono" fontSize={10} lineHeight="13px" fontWeight="600" color={palette.muted}>
-                      {entry.id}
-                    </Text>
-                    <Text {...NOTE}>granted, but no plugin registered it — its settings cannot be edited here</Text>
-                  </View>
-                  <Button label="revoke" name={`revoke ${entry.id}`} disabled={busy} onPress={() => toggleGrant(entry.id, false)} />
-                </View>
-              ))}
-            </View>
-          )}
-        </>
+        <CapabilitySettings
+          scope="grant"
+          duckId={draft.id}
+          capabilities={capabilities}
+          grants={draft.capabilities}
+          legacy={draft.legacyTabs}
+          defaults={capabilityDefaults}
+          disabled={busy}
+          onChange={(capabilities, legacyTabs) => onChange({ capabilities, legacyTabs })}
+        />
       ),
     },
-    ...(openable.length === 0
-      ? []
-      : [
-          {
-            id: "its tabs",
-            body: (
-              <>
-                <Text {...NOTE}>
-                  A tab appears in a channel the first time this duck has something to show there. Name each
-                  one here; left empty, the duck names it when it writes.
-                </Text>
-                <View gap={10} marginTop={10}>
-                  {openable.map((id) => {
-                    const kind = tabTypes.find((tab) => tab.id === id)?.title
-                    const label = kind === undefined || kind.length === 0 ? id : kind
-                    return (
-                      <Field key={id} label={`${label} tab`}>
-                        <TextArea
-                          aria-label={`name of the ${label} tab`}
-                          value={draft.tabNames[id] ?? ""}
-                          onChangeText={(next: string) =>
-                            onChange({ tabNames: { ...draft.tabNames, [id]: singleLine(next) } })
-                          }
-                          disabled={busy}
-                          placeholder="named by the duck"
-                          rows={1}
-                          {...FIELD}
-                        />
-                      </Field>
-                    )
-                  })}
-                </View>
-              </>
-            ),
-          },
-        ]),
     {
       id: "when it wakes",
       body: (
@@ -1531,7 +1363,7 @@ export function DuckSheet(props: DuckSheetProps) {
       ) : null}
       <View
         {...(page
-          ? { flex: 1, minHeight: 0, marginHorizontal: pageBleed, marginTop: -22 }
+          ? { flex: 1, minHeight: 0 }
           : dialog
             ? {
                 position: "fixed",

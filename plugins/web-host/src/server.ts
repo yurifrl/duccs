@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, sep } from "node:path"
+import { RELEASES, openRelease, readPointer, runtimeType, type Release } from "@duck/contracts/release"
 
 import {
   MAX_PAGE_BYTES,
@@ -11,6 +12,8 @@ import {
   PageManifestSchema,
   pageHost,
   type PageServer,
+  type PluginOrigin,
+  type SocketSource,
   pageUrl,
   PLUGIN_FILE_PATH,
   PREVIEW_PREFIX,
@@ -77,18 +80,21 @@ export interface HostConnection {
 
 /** The core's client hub, as far as the server needs it (§11). */
 export interface HostMount {
-  attach(socket: HostSocket): HostConnection
+  attach(socket: HostSocket, source: SocketSource): HostConnection
 }
 
 /** One plugin folder, so its prebuilt view module can be served by id (§2, §6). */
 export interface PluginFolder {
   id: string
   dir: string
+  origin?: PluginOrigin
 }
 
 export interface WebHostOptions {
   /** `apps/web/dist`, the one build both clients load (§11). */
   appDist: string
+  /** Only a development composition may grant a second exact app origin. */
+  developmentOrigin?: string
   /** Where a published page's folder is copied: `<pubDir>/<surface>/v<version>` (§6). */
   pubDir: string
   /** The loaded plugin folders, read lazily: a plugin loads after the server starts (§2). */
@@ -197,7 +203,7 @@ function fileAt(target: string | undefined): Response | undefined {
   } catch {
     return undefined
   }
-  return new Response(Bun.file(target))
+  return new Response(Bun.file(target, { type: runtimeType(target) }))
 }
 
 /**
@@ -218,7 +224,7 @@ const NOT_BUILT = `<!doctype html>
 <title>DUCC</title>
 <body style="font: 16px system-ui; max-width: 40rem; margin: 4rem auto">
 <h1>The web app is not built</h1>
-<p><code>apps/web/dist</code> has no index.html. Build the app, then reload.</p>
+<p><code>apps/web/dist</code> has no verified app release. Build the app, then reload.</p>
 </body>
 `
 
@@ -228,22 +234,51 @@ const LOOPBACK_V6 = "::1"
 
 export function createWebHost(options: WebHostOptions): WebHost {
   const { appDist, log } = options
-  const built = statSafe(join(appDist, PAGE_ENTRY))
   let mount: HostMount | undefined
   /** The app's origin, read by a page's policy: the one frame a page may be drawn in (§6). */
   let origin = ""
 
-  /** One plugin's prebuilt view module, by id, resolved at request time (§2, §6). */
-  function pluginFile(pluginId: string, path: string): Response | undefined {
-    const folder = options.pluginFolders().find((candidate) => candidate.id === pluginId)
-    return folder === undefined ? undefined : fileAt(under(folder.dir, path))
+  const releases = new Map<string, Release>()
+
+  function selected(id?: string) {
+    try {
+      const key = id ?? readPointer(appDist)?.current
+      if (!key) return undefined
+      const release = releases.get(key) ?? openRelease(appDist, key)
+      releases.set(key, release)
+      return release
+    } catch {
+      // Neither a damaged pointer nor an invalid release may expose a loose file.
+      return undefined
+    }
   }
 
-  /** One path of the app's own build, with `/` answering the entry document (§11). */
+  /** Installed overrides keep their own lifecycle. A bundled plugin may only
+   * expose the browser assets declared in the selected release. */
+  function pluginFile(pluginId: string, path: string): Response | undefined {
+    const folder = options.pluginFolders().find((candidate) => candidate.id === pluginId)
+    if (!folder) return undefined
+    return folder.origin === "bundled"
+      ? appFile(`${PLUGIN_PREFIX}${pluginId}/${path}`)
+      : fileAt(under(folder.dir, path))
+  }
+
+  /** Resolve the root on every navigation. The document's base pins subsequent
+   * Vite imports, shared modules, built-in views and workers to one generation. */
   function appFile(pathname: string): Response | undefined {
-    if (!built) return undefined
-    if (pathname === "/") return fileAt(join(appDist, PAGE_ENTRY))
-    return fileAt(under(appDist, pathname))
+    const [, prefix, id, ...rest] = pathname.split("/")
+    const pinned = prefix === RELEASES
+    const release = selected(pinned ? id : undefined)
+    if (!release) return undefined
+    const path = (pinned ? rest.join("/") : pathname.slice(1)) || PAGE_ENTRY
+    const file = release.resolve(path)
+    if (!file) return undefined
+    if (path !== PAGE_ENTRY) return fileAt(file)
+    const base = `<base href="/${RELEASES}/${release.id}/">`
+    const html = readFileSync(file, "utf8").replace("<head>", "<head>" + base)
+    return new Response(html, { headers: {
+      "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+    } })
   }
 
   /**
@@ -300,7 +335,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     }
     const served = appFile(pathname)
     if (served !== undefined) return appDocument(served)
-    if (!built && (pathname === "/" || pathname === `/${PAGE_ENTRY}`)) {
+    if (pathname === "/" || pathname === `/${PAGE_ENTRY}`) {
       return appDocument(
         new Response(NOT_BUILT, { headers: { "content-type": "text/html; charset=utf-8" } }),
       )
@@ -324,14 +359,18 @@ export function createWebHost(options: WebHostOptions): WebHost {
   }
 
   const connections = new WeakMap<object, HostConnection>()
-  const server = Bun.serve<{ connection?: HostConnection }>({
+  const server = Bun.serve<{ appOrigin: boolean }>({
     hostname: LOOPBACK_V4,
     port: 0,
     fetch(request, bun) {
       if (new URL(request.url).pathname === WIRE_SOCKET_PATH) {
         // The token the client echoes in its `auth` frame comes from its own page URL (§11).
         if (mount === undefined) return new Response("the core is not attached", { status: 503 })
-        return bun.upgrade(request, { data: {} })
+        const from = request.headers.get("origin")
+        const appOrigin = from === origin || (
+          from !== null && from !== "null" && from === options.developmentOrigin
+        )
+        return bun.upgrade(request, { data: { appOrigin } })
           ? undefined
           : new Response("this endpoint speaks WebSocket", { status: 400 })
       }
@@ -343,7 +382,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
           ws.close(1011, "the core is not attached")
           return
         }
-        connections.set(ws, mount.attach(ws))
+        connections.set(ws, mount.attach(ws, { transport: "web", appOrigin: ws.data.appOrigin }))
       },
       message(ws, message) {
         connections.get(ws)?.receive(typeof message === "string" ? message : message.toString())
@@ -385,13 +424,13 @@ export function createWebHost(options: WebHostOptions): WebHost {
       return undefined
     }
   }
-  log.info("web-host", built ? "serving the web app" : "the web app is not built", {
+  log.info("web-host", selected()?.resolve(PAGE_ENTRY) ? "serving the web app" : "the web app is not built", {
     origin,
     pagesOrigin,
   })
 
   return {
-    built,
+    get built() { return !!selected()?.resolve(PAGE_ENTRY) },
     port,
     origin,
     pagesOrigin,
@@ -411,15 +450,6 @@ export function createWebHost(options: WebHostOptions): WebHost {
       pagesV4.stop(true)
       pagesV6?.stop(true)
     },
-  }
-}
-
-/** True when `path` names a readable file; a missing folder is simply not built yet. */
-function statSafe(path: string): boolean {
-  try {
-    return statSync(path).isFile()
-  } catch {
-    return false
   }
 }
 

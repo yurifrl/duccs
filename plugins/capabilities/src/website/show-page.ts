@@ -1,6 +1,7 @@
 import type { Tool } from "@duck/contracts"
 import { z } from "zod"
 
+import { newPageTitle } from "../page-title"
 import { surfacePart, writeSurface } from "../html/surface"
 import { websiteConfigOf } from "./config"
 import { type FetchText, pageAddress, titleOfPath } from "./site"
@@ -52,11 +53,14 @@ export function createShowPage(read: FetchText): Tool {
         return { output: await quote(read, url) }
       }
 
-      if (placement === "tab" && !title) return { output: "Give the new page a title." }
+      const name = placement === "tab"
+        ? newPageTitle(ctx, "website", title)
+        : { title: title ?? titleOfPath(path) }
+      if (!name) return { output: "Give the new page a title." }
       const written = await writeSurface(ctx, {
         renderer: "html",
         placement: placement ?? "inline",
-        title: title ?? titleOfPath(path),
+        ...name,
         source: null,
         frame: { url, allow: origin },
       })

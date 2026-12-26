@@ -64,6 +64,45 @@ describe("document store", () => {
     await expect(store.list("duck-spec")).rejects.toBeInstanceOf(DocumentStoreError)
   })
 
+  test("overlapping writes and retires wait for preparation, independent keys proceed", async () => {
+    const store = openDocumentStore({ engine: scriptedEngine() })
+    const first = { kind: "room" as const, id: ROOM.id }
+    const second = { ...first, id: "other" }
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const pending = store.mutate([first, second], async () => {
+      entered.resolve()
+      await resume.promise
+      return { unit: { documents: [{ ...first, body: ROOM }] }, result: "committed" }
+    })
+    await entered.promise
+    const queued = store.mutate([second, first], ([, doc]) => ({ result: doc?.version }))
+    const write = store.write([{ ...first, body: { ...ROOM, name: "next" } }])
+    const retire = store.commit({ retires: [first] })
+    await store.write([{ ...first, id: "free", body: { ...ROOM, id: "free" } }])
+    expect(await store.read("room", first.id)).toBeUndefined()
+    resume.resolve()
+    expect(await pending).toBe("committed")
+    expect(await queued).toBe(1)
+    expect(await write).toMatchObject([{ version: 2 }])
+    await retire
+    expect(await store.read("room", first.id)).toBeUndefined()
+  })
+
+  test("an unreserved write is rejected and a failed preparation releases the keys", async () => {
+    const store = openDocumentStore({ engine: scriptedEngine() })
+    const key = { kind: "room" as const, id: ROOM.id }
+    await expect(store.mutate([key], () => ({
+      unit: { documents: [{ ...key, id: "other", body: ROOM }] },
+      result: null,
+    }))).rejects.toThrow("reserve")
+    expect(await store.list("room")).toHaveLength(0)
+    await store.write([{ ...key, body: ROOM }])
+    await expect(store.mutate([{ ...key, expectedVersion: 0 }], () => ({ result: null })))
+      .rejects.toMatchObject({ code: "stale" })
+    expect(await store.read("room", key.id)).toMatchObject({ version: 1 })
+  })
+
   test("every commit announces what it changed", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })

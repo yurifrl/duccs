@@ -3,15 +3,25 @@ import { FileGlyph, PanelToggle, tailOfPath } from "@duck/ui"
 import { Explorer, WatchButton, type ExplorerProps } from "./FileExplorer"
 import type { FileAction } from "./explorer"
 import { FileActionDialog } from "./FileActionDialog"
-import { useLayoutEffect, useRef, useState } from "react"
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react"
 import { EditorView } from "@codemirror/view"
 import { openSearchPanel } from "@codemirror/search"
-import { changed, type BufferState } from "./use-files"
-import { codeState, languageOf } from "./code"
+import { changed, resolveConflict, type BufferState } from "./use-files"
+import type { EditorHost } from "./editor-host"
+import type { Extension } from "@codemirror/state"
+import { codeState, editorContributions, languageOf } from "./code"
 
-type FileEditorProps = ExplorerProps & { ask: (selection: string) => void }
+type FileEditorProps = ExplorerProps & {
+  ask: () => void
+  host?: EditorHost
+  toolbar?: ReactNode
+  extensions?: readonly Extension[]
+  treeCollapsed: boolean
+  onTreeCollapsed: (collapsed: boolean) => void
+}
 
-function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask" | "spaces"> & { file: BufferState }) {
+function Code({ file, files, ask, spaces, host: port, toolbar, extensions }:
+  Pick<FileEditorProps, "files" | "ask" | "spaces" | "host" | "toolbar" | "extensions"> & { file: BufferState }) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const latest = useRef(files)
@@ -30,7 +40,10 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
         instance.update(transactions)
         const state = instance.state
         if (transactions.some((t) => t.docChanged || t.selection)) {
-          latest.current.patch(file.path, (f) => ({ ...f, editor: state }))
+          const edited = transactions.some((t) => t.docChanged)
+          latest.current.patch(file.path, (f) => ({
+            ...f, editor: state, revision: (f.revision ?? 0) + (edited ? 1 : 0),
+          }))
           updatePosition()
         }
       },
@@ -42,11 +55,13 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
     }
     updatePosition()
     view.current = editor
+    const detach = port?.attach(file.path, editor)
     return () => {
+      detach?.()
       editor.destroy()
       view.current = null
     }
-  }, [file.path])
+  }, [file.path, port])
   useLayoutEffect(() => {
     const editor = view.current
     if (
@@ -64,6 +79,16 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
       editor.setState(state.update({ selection: { anchor: Math.min(anchor, state.doc.length) } }).state)
     }
   }, [file.base, file.editor, file.truncated])
+  useLayoutEffect(() => {
+    const editor = view.current
+    if (!editor) return
+    try {
+      editor.dispatch({ effects: editorContributions.reconfigure(extensions ?? []) })
+    } catch {
+      latest.current.report("An editor extension could not load.")
+      editor.dispatch({ effects: editorContributions.reconfigure([]) })
+    }
+  }, [extensions, file.base, file.truncated, port])
   return (
     <>
       <div className="file-actions">
@@ -72,15 +97,8 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
         </span>
         {workspaceForPath(spaces.linked, file.path) && <WatchButton spaces={spaces} path={file.path} />}
         <button onClick={() => view.current && openSearchPanel(view.current)}>Find</button>
-        <button
-          onClick={() => {
-            const state = view.current!.state
-            const { from, to } = state.selection.main
-            ask(state.sliceDoc(from, to))
-          }}
-        >
-          Ask in chat
-        </button>
+        <button onClick={ask}>Ask in chat</button>
+        {toolbar}
         <button
           className={changed(file) ? "primary" : "file-saved"}
           disabled={!changed(file) || file.truncated || file.saving || file.incoming !== undefined}
@@ -98,7 +116,7 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
           <button
             onClick={() => {
               if (confirm("Replace your draft with the version on disk?")) {
-                files.patch(file.path, (f) => ({ path: f.path, base: f.incoming!, truncated: false }))
+                files.patch(file.path, (f) => resolveConflict(f, "reload"))
                 view.current?.focus()
               }
             }}
@@ -107,13 +125,13 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
           </button>
           <button
             onClick={() => {
-              files.patch(file.path, (f) => ({ ...f, base: f.incoming!, incoming: undefined }))
+              files.patch(file.path, (f) => resolveConflict(f, "keep"))
               view.current?.focus()
             }}
           >
             Keep draft
           </button>
-          {compare && <pre>{file.incoming}</pre>}
+          {compare && <pre>{file.incoming.text}</pre>}
         </div>
       )}
       <div className="code-host" ref={host} />
@@ -129,7 +147,18 @@ function Code({ file, files, ask, spaces }: Pick<FileEditorProps, "files" | "ask
 export default function FileEditor(props: FileEditorProps) {
   const { files, spaces, ask, refresh } = props
   const [drawer, setDrawer] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const tree = useRef<HTMLElement>(null)
+  const [compact, setCompact] = useState(false)
+  useLayoutEffect(() => {
+    const aside = tree.current!
+    const pane = aside.closest(".files-pane")
+    if (!pane || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => {
+      setCompact(getComputedStyle(aside).getPropertyValue("--tree-drawer").trim() === "1")
+    })
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [])
   const [action, setAction] = useState<FileAction>()
   const file = files.current
   const parent = file && workspaceForPath(spaces.linked, file.path)?.kind === "dir"
@@ -154,10 +183,9 @@ export default function FileEditor(props: FileEditorProps) {
           {file && (
             <PanelToggle
               label="Toggle file tree"
-              onClick={() => {
-                setDrawer(!drawer)
-                setCollapsed(!collapsed)
-              }}
+              controls="file-tree"
+              expanded={compact ? drawer : !props.treeCollapsed}
+              onClick={() => compact ? setDrawer(!drawer) : props.onTreeCollapsed(!props.treeCollapsed)}
             />
           )}
           <span>Files</span>
@@ -219,7 +247,9 @@ export default function FileEditor(props: FileEditorProps) {
       )}
       <div className="files-body">
         <aside
-          className={(drawer || !file ? "shown " : "") + (collapsed && file ? "collapsed" : "")}
+          ref={tree}
+          id="file-tree"
+          className={(drawer || !file ? "shown " : "") + (props.treeCollapsed && file ? "collapsed" : "")}
           onClick={(e) => {
             const el = e.target as Element
             if (!el.closest("button") && el.closest("[role=treeitem]:not([aria-expanded])")) setDrawer(false)
@@ -229,7 +259,8 @@ export default function FileEditor(props: FileEditorProps) {
         </aside>
         {file && (
           <section className="file-buffer">
-            <Code key={file.path} file={file} files={files} ask={ask} spaces={spaces} />
+            <Code key={file.path} file={file} files={files} ask={ask} spaces={spaces}
+              host={props.host} toolbar={props.toolbar} extensions={props.extensions} />
           </section>
         )}
       </div>

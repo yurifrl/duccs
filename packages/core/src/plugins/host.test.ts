@@ -194,6 +194,24 @@ describe("capability tools", () => {
     expect(host.servicesFor("echo")).toBeUndefined()
   })
 
+  test("registration rejects missing views and collisions without partial tool installs", async () => {
+    const bad = [
+      'settingsEditor: "settings"',
+      'actions: ["run", "run"]',
+      'panels: [{id:"a",title:"One",view:"show"},{id:"a",title:"Two",view:"show"}]',
+    ]
+    await Promise.all(bad.map(async (fields, index) => {
+      const project = projectWithPlugin("echo", { ...MANIFEST, ...(index === 2 ? { view: "view.js" } : {}) },
+        CAPABILITY.replace('id: "echo",', 'id: "echo", ' + fields + ','))
+      const host = hostFor(project)
+      const report = await host.load()
+      expect(report.plugins).toEqual([])
+      expect(report.failures).toHaveLength(1)
+      expect(Object.keys(host.registrations().tools)).toEqual([])
+      expect(Object.keys(host.registrations().capabilities)).toEqual([])
+    }))
+  })
+
   test("two capabilities cannot mint the same tool name", async () => {
     const project = projectWithPlugin(
       "echo",

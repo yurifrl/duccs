@@ -868,20 +868,20 @@ const DOCS_DUCK: DuckSpec = {
 export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   {
     kind: "room",
-    id: "room/one-pass",
+    id: "one-pass",
     version: 1,
     body: { id: "one-pass", name: "one-pass", duckIds: ROSTER, fanOutPerSave: 4 },
   },
   {
     kind: "room",
-    id: "room/messages-catalog",
+    id: "messages-catalog",
     version: 1,
     body: { id: "messages-catalog", name: "messages-catalog", duckIds: ROSTER, fanOutPerSave: 4 },
   },
 
   {
     kind: "duck-spec",
-    id: "duck-spec/duck",
+    id: "duck",
     version: 1,
     body: {
       id: "duck",
@@ -922,7 +922,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/syntax",
+    id: "syntax",
     version: 1,
     body: {
       id: "syntax",
@@ -946,7 +946,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/structures",
+    id: "structures",
     version: 1,
     body: {
       id: "structures",
@@ -971,7 +971,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/canvas",
+    id: "canvas",
     version: 1,
     body: {
       id: "canvas",
@@ -995,13 +995,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/docs",
+    id: "docs",
     version: 1,
     body: DOCS_DUCK,
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/explainer",
+    id: "explainer",
     version: 1,
     body: {
       id: "explainer",
@@ -1026,7 +1026,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/html",
+    id: "html",
     version: 1,
     body: {
       id: "html",
@@ -1052,13 +1052,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
 
   {
     kind: "tab",
-    id: "tab/one-pass-files",
+    id: "one-pass-files",
     version: 1,
     body: { id: "one-pass-files", roomId: "one-pass", type: FILES_TAB_TYPE, title: "files" },
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-files",
+    id: "messages-catalog-files",
     version: 1,
     body: {
       id: "messages-catalog-files",
@@ -1069,7 +1069,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/one-pass-canvas",
+    id: "one-pass-canvas",
     version: 1,
     body: {
       id: "one-pass-canvas",
@@ -1082,7 +1082,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/one-pass-explain",
+    id: "one-pass-explain",
     version: 1,
     body: {
       id: "one-pass-explain",
@@ -1095,7 +1095,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/one-pass-page",
+    id: "one-pass-page",
     version: 1,
     body: {
       id: "one-pass-page",
@@ -1108,7 +1108,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-canvas",
+    id: "messages-catalog-canvas",
     version: 1,
     body: {
       id: "messages-catalog-canvas",
@@ -1121,7 +1121,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-explain",
+    id: "messages-catalog-explain",
     version: 1,
     body: {
       id: "messages-catalog-explain",
@@ -1134,7 +1134,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-page",
+    id: "messages-catalog-page",
     version: 1,
     body: {
       id: "messages-catalog-page",

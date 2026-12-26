@@ -56,7 +56,7 @@ export function useDirectories(
   useEffect(() => {
     for (const row of rows) {
       if (pending.current.size >= MAX_LISTINGS) break
-      if (!row.open || (watching && row.kind !== "folder")) continue
+      if (!row.open || row.missing || (watching && row.kind !== "folder")) continue
       if (!directories.has(row.path)) void load(row.path)
     }
   }, [rows, directories, watching])

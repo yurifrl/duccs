@@ -1,6 +1,7 @@
-import { type DuckSpec, DuckSpecSchema } from "@duck/contracts"
+import { type Capability, type DuckSpec, DuckSpecSchema } from "@duck/contracts"
 
 import type { DocumentStore } from "../storage/documents"
+import { automaticPage, normalizedSpec, renamedPage, validatedSpec } from "./grants"
 
 /**
  * The duck registry (§3, §8): a duck is one versioned document, and every save
@@ -32,11 +33,12 @@ export interface VersionedDuck {
 
 export interface DuckRegistryOptions {
   documents: DocumentStore
+  capabilities?: Readonly<Record<string, Capability>>
 }
 
 export interface DuckRegistry {
-  /** Writes a spec as a new version, creating the duck when it is new. */
-  save(spec: DuckSpec): Promise<VersionedDuck>
+  /** An absent base creates a duck. Editing requires the live document's version. */
+  save(spec: DuckSpec, expectedVersion?: number): Promise<VersionedDuck>
   get(duckId: string): Promise<DuckSpec | undefined>
   list(): Promise<DuckSpec[]>
   /** One saved version, or `undefined` when that version was never written. */
@@ -44,11 +46,16 @@ export interface DuckRegistry {
   /** The versions this duck has, ascending. */
   versions(duckId: string): Promise<number[]>
   /** Writes an old version forward as the next one, and returns it. */
-  rollback(duckId: string, version: number): Promise<VersionedDuck>
+  rollback(duckId: string, version: number, expectedVersion: number): Promise<VersionedDuck>
 }
 
 export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
-  const { documents } = options
+  const { documents, capabilities = {} } = options
+
+  function currentSpec(body: unknown): DuckSpec | undefined {
+    const spec = specFrom(body)
+    return spec && normalizedSpec(spec, capabilities)
+  }
 
   async function versions(duckId: string): Promise<number[]> {
     const stored = await documents.list(SPEC_KIND)
@@ -62,18 +69,35 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
 
   async function readVersion(duckId: string, version: number): Promise<DuckSpec | undefined> {
     const document = await documents.read(SPEC_KIND, versionDocumentId(duckId, version))
-    return document === undefined ? undefined : specFrom(document.body)
+    return document === undefined ? undefined : currentSpec(document.body)
   }
 
-  async function save(spec: DuckSpec): Promise<VersionedDuck> {
+  async function save(spec: DuckSpec, expectedVersion = 0): Promise<VersionedDuck> {
     const parsed = DuckSpecSchema.parse(spec)
-    const seen = await versions(parsed.id)
-    const version = (seen.at(-1) ?? 0) + 1
-    await documents.write([
-      { kind: SPEC_KIND, id: parsed.id, body: parsed },
-      { kind: SPEC_KIND, id: versionDocumentId(parsed.id, version), body: parsed },
-    ])
-    return { spec: parsed, version }
+    if (parsed.id.includes("@")) throw new Error("A duck id cannot contain the version separator @")
+    const version = expectedVersion + 1
+    const live = { kind: SPEC_KIND, id: parsed.id }
+    const history = { kind: SPEC_KIND, id: versionDocumentId(parsed.id, version) }
+    // Reserve the affected tabs in the same transaction. A concurrent manual rename
+    // or pin must win, even if it lands between discovery and acquiring the turn.
+    const pages = expectedVersion === 0 ? [] : (await documents.list("tab"))
+      .filter((doc) => automaticPage(doc, parsed.id))
+      .map(({ id }) => ({ kind: "tab" as const, id }))
+    return documents.mutate(
+      [{ ...live, expectedVersion }, { ...history, expectedVersion: 0 }, ...pages],
+      ([current, , ...tabs]) => {
+        const next = validatedSpec(parsed, currentSpec(current?.body), capabilities)
+        const updates = tabs.flatMap((doc) => {
+          const tab = automaticPage(doc, parsed.id)
+          const body = tab && renamedPage(tab, next.capabilities, capabilities)
+          return body ? [{ kind: "tab" as const, id: body.id, body }] : []
+        })
+        return {
+          unit: { documents: [{ ...live, body: next }, { ...history, body: next }, ...updates] },
+          result: { spec: next, version },
+        }
+      },
+    )
   }
 
   return {
@@ -81,7 +105,7 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
 
     async get(duckId) {
       const document = await documents.read(SPEC_KIND, duckId)
-      return document === undefined ? undefined : specFrom(document.body)
+      return document === undefined ? undefined : currentSpec(document.body)
     },
 
     async list() {
@@ -89,7 +113,7 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
       return stored
         .filter((document) => !document.id.includes("@"))
         .flatMap((document) => {
-          const spec = specFrom(document.body)
+          const spec = currentSpec(document.body)
           return spec === undefined ? [] : [spec]
         })
     },
@@ -98,10 +122,10 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
 
     versions,
 
-    async rollback(duckId, version) {
+    async rollback(duckId, version, expectedVersion) {
       const spec = await readVersion(duckId, version)
       if (spec === undefined) throw new Error(`no version ${version} of duck "${duckId}"`)
-      return save(spec)
+      return save(spec, expectedVersion)
     },
   }
 }

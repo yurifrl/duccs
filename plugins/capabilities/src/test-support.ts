@@ -1,4 +1,5 @@
 import {
+  PageNamingSchema,
   type Commands,
   type CommitUnit,
   type ConversationId,
@@ -135,6 +136,7 @@ function memorySurfaces(): SurfacePort {
           ownerDuckId: input.duckId,
           renderer: input.renderer,
           placement: input.placement,
+          ...PageNamingSchema.parse(input),
           title: input.title ?? "Untitled",
           version: 1,
           sourceHash: "sha256:1",

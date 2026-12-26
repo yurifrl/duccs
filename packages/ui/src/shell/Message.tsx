@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { DuckSpec, Message, MessagePart, MessageRef, SaveTargetInfo, TurnStep } from "@duck/contracts"
+import type { DuckSpec, Message, MessagePart, MessageRef, ReviewState, SaveTargetInfo, TurnStep } from "@duck/contracts"
 import { SYSTEM_AUTHOR, YOU_AUTHOR } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
@@ -13,6 +13,21 @@ import { StepsMenu } from "./StepsMenu"
 import { tailOfPath } from "./short-path"
 import { clock } from "./clock"
 import { pressable } from "./pressable"
+
+/** Only public delivery outcomes and action names belong next to a message. */
+export function DeliveryNotice({ deliveries }: Pick<Message, "deliveries">) {
+  const notices = deliveries?.flatMap(({ duckId, status, actions }) => {
+    const summary = actions?.map(({ name, outcome }) => `${name} (${outcome})`).join(", ")
+    if (status === "replied" && !summary) return []
+    return [`${duckId} · ${status}${summary ? " · " + summary : ""}`]
+  })
+  if (!notices?.length) return null
+  return (
+    <Text role="status" marginTop={4} fontSize={11} lineHeight="16px" color={palette.muted}>
+      {notices.join("  ·  ")}
+    </Text>
+  )
+}
 
 /**
  * Who wrote a message, as the room names and titles it (§3, §6): you, the system's own line, or a
@@ -45,6 +60,20 @@ export function authorOf(author: string, duck: DuckSpec | undefined): MessageAut
     ...(duck.title ? { role: duck.title } : {}),
     blind: duck.blind,
   }
+}
+
+export interface ReviewLocation {
+  state: ReviewState
+  outdated?: boolean
+}
+
+export function ReviewLabel({ state, outdated }: ReviewLocation) {
+  const { anchor, resolved } = state
+  return (
+    <Text fontFamily="mono" fontSize={11} lineHeight="16px" color={palette.accentDark}>
+      {`${anchor.path} · ${anchor.from}–${anchor.to} · ${resolved ? "resolved" : "open"}${outdated ? " · outdated" : ""}`}
+    </Text>
+  )
 }
 
 /** A name with the title its spec gives it, as the thread prints the author of a message (§3, §6). */
@@ -261,6 +290,7 @@ export function Message({
   author,
   names,
   replies,
+  review,
   onReply,
   saveTargets,
   onSave,
@@ -272,6 +302,7 @@ export function Message({
   author: MessageAuthorView
   names: readonly string[]
   replies: number
+  review?: ReviewLocation
   onReply: () => void
   /** The registered save targets, when this message can be saved (§10). */
   saveTargets?: readonly SaveTargetInfo[]
@@ -303,12 +334,18 @@ export function Message({
       {author.kind === "system" ? <View /> : <Avatar size="message" name={author.name} tint={author.tint} />}
       <View minWidth={0}>
         <Head author={author} when={message.at} editFile={editFile} blind={blind} />
+        {review && (
+          <View {...pressable(onReply, `Open review on ${review.state.anchor.path}`)} alignSelf="flex-start">
+            <ReviewLabel {...review} />
+          </View>
+        )}
         {mine ? (
           <View maxWidth={560}>
             <Text fontFamily="sans" fontSize={13} lineHeight="19.5px" color={palette.slate}>
               <Mentions text={textOf(message.parts)} names={names} />
             </Text>
             <Refs refs={message.refs ?? []} />
+            <DeliveryNotice deliveries={message.deliveries} />
           </View>
         ) : edit === undefined ? (
           message.parts.length === 0 ? null : (

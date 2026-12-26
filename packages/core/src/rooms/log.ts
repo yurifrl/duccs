@@ -1,11 +1,18 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  type CommandPayloads,
+  type DeliveryStatus,
+  type MessageReservation,
+  type QuerySummary,
+  ReviewInputSchema,
+  type ReviewPort,
   type DocumentWrite,
   type Message,
   type MessageAuthor,
   type MessagePart,
   MessageSchema,
+  messageDigest,
   type MessageRef,
   type RoomLogIndexBody,
   type RoomLogLast,
@@ -20,7 +27,9 @@ import {
   YOU_AUTHOR,
 } from "@duck/contracts"
 
+import { CommandError } from "../client/commands"
 import type { DocumentStore } from "../storage/documents"
+import { reviewIndex } from "./reviews"
 import { createWriteOrder } from "../storage/write-order"
 
 /**
@@ -62,6 +71,10 @@ export interface AppendMessageInput {
   author: MessageAuthor
   parts: MessagePart[]
   threadRoot?: string
+  logEpoch?: number
+  answerTo?: DeliveryTarget
+  /** Check after waiting for the writer, before publication. */
+  authorize?: () => Promise<void>
   refs?: MessageRef[]
   /** The engine span of the turn that wrote it (§5). */
   turn?: Message["turn"]
@@ -101,7 +114,32 @@ export interface RemoveMessageInput {
   messageId: string
 }
 
+export interface DeliveryTarget {
+  actions?: QuerySummary[]
+  messageId: string
+  duckId: string
+}
+
+interface PostInput {
+  payload: CommandPayloads["message.post"]
+  recipients(message: Message): readonly string[]
+  reserve?(recipients: readonly string[]): Promise<MessageReservation | undefined>
+}
+
+interface PostResult {
+  message: Message
+  fresh: boolean
+  reservation?: MessageReservation
+}
+
 export interface RoomLog {
+  /** Local-author post, including optional receipt and pending delivery records. */
+  post(input: PostInput): Promise<PostResult>
+  review: ReviewPort["append"]
+  epoch(roomId: string): Promise<number>
+  /** Rebuild the receipt lookup and interrupt unfinished deliveries before accepting clients. */
+  recover(): Promise<void>
+  settle(roomId: string, target: DeliveryTarget, status: Exclude<DeliveryStatus, "pending" | "replied">): Promise<boolean>
   append(input: AppendMessageInput): Promise<Message>
   /** Rewrites one message's parts in its own segment; `undefined` when it is not there. */
   update(input: UpdateMessageInput): Promise<Message | undefined>
@@ -125,8 +163,8 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
   async function segmentsOf(roomId: string): Promise<SegmentBody[]> {
     const stored = await documents.list(SEGMENT_KIND)
     return stored
-      .filter((document) => document.id.startsWith(`${roomId}:`))
       .map((document) => document.body as SegmentBody)
+      .filter((segment) => segment.roomId === roomId)
       .sort((a, b) => a.index - b.index)
   }
 
@@ -147,54 +185,221 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
   // Each append or edit reads and replaces the room's index and segment together.
   const inTurn = createWriteOrder()
 
-  return {
-    append: (input) => inTurn([input.roomId], async () => {
-      const at = input.at ?? now()
-      const message = MessageSchema.parse({
-        id: `msg_${randomUUID()}`,
-        roomId: input.roomId,
-        author: input.author,
-        at,
-        parts: input.parts,
-        ...(input.threadRoot === undefined ? {} : { threadRoot: input.threadRoot }),
-        ...(input.refs === undefined ? {} : { refs: input.refs }),
-        ...(input.turn === undefined ? {} : { turn: input.turn }),
-      })
+  // A receipt points into its own log segment. It is rebuilt from committed messages on startup.
+  const receipts = new Map<string, Map<string, number>>()
+  const serialSend = createWriteOrder()
+  const reviews = new Map<string, ReturnType<typeof reviewIndex>>()
 
-      const index = await readIndex(input.roomId)
-      const last = index.segments.at(-1)
-      let header: SegmentHeader
-      let segment: SegmentBody
+  async function epoch(roomId: string): Promise<number> {
+    return (await readIndex(roomId)).logEpoch ?? 0
+  }
 
-      if (last === undefined || last.count >= SEGMENT_MAX_MESSAGES || last.bytes >= SEGMENT_MAX_BYTES) {
-        header = { index: last === undefined ? 1 : last.index + 1, count: 0, bytes: 0 }
-        segment = { roomId: input.roomId, index: header.index, messages: [] }
-        index.segments.push(header)
-      } else {
-        header = { ...last }
-        index.segments[index.segments.length - 1] = header
-        segment = await readSegment(documents, last, input.roomId)
+  function checkEpoch(index: RoomLogIndex, expected: number | undefined): void {
+    if (expected !== undefined && (index.logEpoch ?? 0) !== expected) {
+      throw new CommandError("stale", "This chat was cleared. Review the draft before sending again.")
+    }
+  }
+
+  async function locate(index: RoomLogIndex, messageId: string, current?: SegmentBody) {
+    for (const header of [...index.segments].reverse()) {
+      const segment = header.index === current?.index
+        ? current
+        : await readSegment(documents, header, index.roomId)
+      const message = segment.messages.find((item) => item.id === messageId && item.roomId === index.roomId)
+      if (message) return { message, segment, header }
+    }
+    return undefined
+  }
+
+  async function rootOf(index: RoomLogIndex, id: string): Promise<string> {
+    const parent = (await locate(index, id))?.message
+    const root = parent?.threadRoot ? (await locate(index, parent.threadRoot))?.message : parent
+    if (!root || root.threadRoot !== undefined) throw new CommandError("stale", "This thread no longer exists.")
+    return root.id
+  }
+
+  function segmentWrite(segment: SegmentBody): DocumentWrite {
+    return { kind: SEGMENT_KIND, id: segmentDocumentId(segment.roomId, segment.index), body: segment }
+  }
+
+  /** A reply mutates its question in the very same in-memory segment if the log has not rolled. */
+  async function complete(
+    index: RoomLogIndex,
+    target: DeliveryTarget,
+    status: Exclude<DeliveryStatus, "pending">,
+    reply?: { id: string; segment: SegmentBody },
+  ): Promise<SegmentBody | undefined> {
+    const found = await locate(index, target.messageId, reply?.segment)
+    const delivery = found?.message.deliveries?.find((d) => d.duckId === target.duckId)
+    if (!found || delivery?.status !== "pending") return
+    const before = byteLength(found.message)
+    delivery.status = status
+    if (target.actions?.length) delivery.actions = target.actions
+    if (reply) delivery.replyId = reply.id
+    found.header.bytes += byteLength(found.message) - before
+    return found.segment
+  }
+
+  async function append(input: AppendMessageInput, posted?: Message): Promise<Message> {
+    const index = await readIndex(input.roomId)
+    checkEpoch(index, input.logEpoch)
+    const message = posted ?? newMessage(input)
+    if (message.threadRoot !== undefined) message.threadRoot = await rootOf(index, message.threadRoot)
+    const last = index.segments.at(-1)
+    let header: SegmentHeader
+    let segment: SegmentBody
+
+    if (!last || last.count >= SEGMENT_MAX_MESSAGES || last.bytes >= SEGMENT_MAX_BYTES) {
+      header = { index: (last?.index ?? 0) + 1, count: 0, bytes: 0 }
+      segment = { roomId: input.roomId, index: header.index, messages: [] }
+      index.segments.push(header)
+    } else {
+      header = last
+      segment = await readSegment(documents, last, input.roomId)
+    }
+
+    const writes: DocumentWrite[] = []
+    if (input.answerTo) {
+      const question = await complete(index, input.answerTo, "replied", { id: message.id, segment })
+      if (!question) throw new CommandError("stale", "This question is no longer pending.")
+      if (question !== segment) writes.push(segmentWrite(question))
+    }
+    segment.messages.push(message)
+    header.count += 1
+    header.bytes += byteLength(message)
+    index.last = summaryAfter(index.last, message)
+    writes.push(segmentWrite(segment), { kind: INDEX_KIND, id: input.roomId, body: index })
+    const raised = input.unreadTabs ?? (input.author === YOU_AUTHOR ? [] : await options.tabIds?.(input.roomId))
+    writes.push(...(await unreadWrites(input.roomId, message.at, raised)))
+    await input.authorize?.()
+    await documents.commit({ documents: writes })
+    if (message.receipt) receipts.get(input.roomId)?.set(message.receipt.sendId, segment.index)
+    return message
+  }
+
+  function newMessage(input: AppendMessageInput): Message {
+    return MessageSchema.parse({
+      id: `msg_${randomUUID()}`,
+      roomId: input.roomId,
+      author: input.author,
+      at: input.at ?? now(),
+      parts: input.parts,
+      ...(input.threadRoot === undefined ? {} : { threadRoot: input.threadRoot }),
+      ...(input.refs === undefined ? {} : { refs: input.refs }),
+      ...(input.turn === undefined ? {} : { turn: input.turn }),
+    })
+  }
+
+  function remember(roomId: string, segments: SegmentBody[]): Map<string, number> {
+    const entries = new Map<string, number>()
+    const review = reviewIndex()
+    reviews.set(roomId, review)
+    for (const segment of [...segments].sort((a, b) => a.index - b.index)) {
+      for (const message of segment.messages) {
+        if (message.roomId !== roomId) continue
+        if (message.review) review.record(message)
+        if (message.author === YOU_AUTHOR && message.receipt) entries.set(message.receipt.sendId, segment.index)
       }
+    }
+    receipts.set(roomId, entries)
+    return entries
+  }
 
-      segment.messages.push(message)
-      header.count += 1
-      header.bytes += byteLength(message)
+  async function recover(): Promise<void> {
+    const rooms = new Map<string, SegmentBody[]>()
+    for (const stored of await documents.list(SEGMENT_KIND)) {
+      const segment = stored.body as SegmentBody
+      const room = rooms.get(segment.roomId) ?? []
+      room.push(segment)
+      rooms.set(segment.roomId, room)
+    }
+    await Promise.all([...rooms].map(async ([roomId, segments]) => {
+      remember(roomId, segments)
+      const changed = segments.filter((segment) =>
+        segment.messages.some((message) => message.deliveries?.some((d) => d.status === "pending")))
+      if (!changed.length) return
+      const index = await readIndex(roomId)
+      for (const segment of changed) {
+        const header = index.segments.find((item) => item.index === segment.index)
+        if (!header) continue
+        for (const message of segment.messages) {
+          const before = byteLength(message)
+          for (const delivery of message.deliveries ?? []) {
+            if (delivery.status === "pending") delivery.status = "interrupted"
+          }
+          header.bytes += byteLength(message) - before
+        }
+      }
+      await documents.write([...changed.map(segmentWrite), { kind: INDEX_KIND, id: roomId, body: index }])
+    }))
+  }
 
-      // The line the sidebar shows is the newest one a person or duck wrote, so it can be derived
-      // from the line before and the message that just arrived (§6).
-      index.last = summaryAfter(index.last, message)
+  function post(input: PostInput): Promise<PostResult> {
+    const { roomId, sendId, logEpoch, contextId, text, threadRoot, refs } = input.payload
+    const body: AppendMessageInput = {
+      roomId, author: YOU_AUTHOR, parts: [{ type: "text", text }], threadRoot, refs, logEpoch,
+    }
+    if (sendId === undefined || logEpoch === undefined) {
+      return inTurn([roomId], async () => ({ message: await append(body), fresh: true }))
+    }
 
-      const writes: DocumentWrite[] = [
-        { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
-        { kind: INDEX_KIND, id: input.roomId, body: index },
-      ]
-      const raised =
-        input.unreadTabs ??
-        (input.author === YOU_AUTHOR ? [] : await options.tabIds?.(input.roomId))
-      writes.push(...(await unreadWrites(input.roomId, at, raised)))
+    // Only concurrent retries of this send wait on a reservation. A browser never holds the log writer.
+    return serialSend([JSON.stringify([roomId, logEpoch, sendId])], async () => {
+      const digest = await messageDigest(input.payload)
+      const prior = await inTurn([roomId], async () => {
+        const index = await readIndex(roomId)
+        checkEpoch(index, logEpoch)
+        const lookup = receipts.get(roomId) ?? remember(roomId, await segmentsOf(roomId))
+        const number = lookup.get(sendId)
+        if (number === undefined) return
+        const header = index.segments.find((entry) => entry.index === number)
+        const segment = header && await readSegment(documents, header, roomId)
+        const message = segment?.messages.find((item) =>
+          item.author === YOU_AUTHOR && item.receipt?.logEpoch === logEpoch && item.receipt.sendId === sendId)
+        if (!message || message.receipt?.digest !== digest) {
+          throw new CommandError("conflict", "This send ID already belongs to a different message.")
+        }
+        return message
+      })
+      if (prior) return { message: prior, fresh: false }
 
-      await documents.commit({ documents: writes })
-      return message
+      const message = newMessage(body)
+      const recipients = [...new Set(input.recipients(message))]
+      message.receipt = { sendId, logEpoch, digest }
+      message.deliveries = recipients.map((duckId) => ({ duckId, status: "pending" }))
+      const reservation = contextId === undefined ? undefined : await input.reserve?.(recipients)
+      if (contextId !== undefined && !reservation) {
+        throw new CommandError("unavailable", "The captured context is no longer available.")
+      }
+      try {
+        await inTurn([roomId], () => append(body, message))
+      } catch (error) {
+        reservation?.release()
+        throw error
+      }
+      return { message, fresh: true, reservation }
+    })
+  }
+
+  return {
+    append: (input) => inTurn([input.roomId], () => append(input)),
+    review: (input, author) => inTurn([input.roomId], async () => {
+      const parsed = ReviewInputSchema.safeParse(input)
+      if (!parsed.success) throw new CommandError("invalid", "Invalid review action.")
+      const { roomId, logEpoch } = parsed.data
+      checkEpoch(await readIndex(roomId), logEpoch)
+      if (!reviews.has(roomId)) remember(roomId, await segmentsOf(roomId))
+      return reviews.get(roomId)!.publish(parsed.data, author, newMessage, append)
+    }),
+    post,
+    epoch,
+    recover,
+    settle: (roomId, target, status) => inTurn([roomId], async () => {
+      const index = await readIndex(roomId)
+      const segment = await complete(index, target, status)
+      if (!segment) return false
+      await documents.write([segmentWrite(segment), { kind: INDEX_KIND, id: roomId, body: index }])
+      return true
     }),
 
     update: (input) => inTurn([input.roomId], async () => {
@@ -204,6 +409,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         const at = segment.messages.findIndex((message) => message.id === input.messageId)
         if (at < 0) continue
         const before = segment.messages[at] as Message
+        if (before.review || before.receipt) return undefined
         const after = MessageSchema.parse({ ...before, parts: input.parts })
         segment.messages[at] = after
         header.bytes += byteLength(after) - byteLength(before)
@@ -229,6 +435,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         const segment = await readSegment(documents, header, input.roomId)
         const at = segment.messages.findIndex((message) => message.id === input.messageId)
         if (at < 0) continue
+        if (segment.messages[at]?.receipt || segment.messages[at]?.review) return false
         const [gone] = segment.messages.splice(at, 1)
         if (gone === undefined) return false
         header.count -= 1
@@ -256,8 +463,10 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         id: segmentDocumentId(roomId, segment.index),
         body: { roomId, index: segment.index, messages: [] } satisfies SegmentBody,
       }))
-      const index: RoomLogIndex = { roomId, segments: [] }
+      const index: RoomLogIndex = { roomId, segments: [], logEpoch: (await epoch(roomId)) + 1 }
       await documents.write([...writes, { kind: INDEX_KIND, id: roomId, body: index }])
+      receipts.delete(roomId)
+      reviews.delete(roomId)
     }),
 
     async messages(roomId, readOptions = {}) {

@@ -2,11 +2,13 @@ import type { CommandPayloads, Tab } from "@duck/contracts"
 import { TabButton, palette, type TabStatus } from "@duck/ui"
 import { useState } from "react"
 
+export type DirectoryPage = Tab & { expectedVersion: number }
+
 type Directory = {
-  pages: Tab[]
+  pages: DirectoryPage[]
   status: Record<string, TabStatus>
   open: (id: string) => void
-  update: (page: Tab, change: CommandPayloads["page.update"]["change"]) => void
+  update: (page: DirectoryPage, change: CommandPayloads["page.update"]["change"]) => Promise<boolean>
 }
 
 const action = {
@@ -24,10 +26,10 @@ function PageRow({
   open,
   update,
 }: Pick<Directory, "open" | "update"> & {
-  page: Tab
+  page: DirectoryPage
   status: TabStatus | undefined
 }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<DirectoryPage>()
   const name = page.title || page.type
   return (
     <div
@@ -42,12 +44,12 @@ function PageRow({
       {editing ? (
         <form
           style={{ flex: 1, minWidth: 0 }}
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault()
             const title = String(new FormData(event.currentTarget).get("title")).trim()
             if (!title) return
-            if (title !== name) update(page, { title })
-            setEditing(false)
+            if (title !== (editing.title || editing.type) && !(await update(editing, { title }))) return
+            setEditing((current) => current === editing ? undefined : current)
           }}
         >
           <input
@@ -56,17 +58,17 @@ function PageRow({
             required
             pattern=".*\S.*"
             name="title"
-            defaultValue={name}
+            defaultValue={editing.title || editing.type}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.stopPropagation()
-                setEditing(false)
+                setEditing(undefined)
               }
             }}
             style={{ width: "100%", boxSizing: "border-box", padding: 6 }}
           />
           <button style={action}>Save</button>
-          <button type="button" style={action} onClick={() => setEditing(false)}>
+          <button type="button" style={action} onClick={() => setEditing(undefined)}>
             Cancel
           </button>
         </form>
@@ -84,7 +86,7 @@ function PageRow({
               {status?.version && " · v" + status.version}
             </div>
           </button>
-          <button style={action} onClick={() => setEditing(true)}>
+          <button style={action} onClick={() => setEditing(page)}>
             Rename
           </button>
           <button

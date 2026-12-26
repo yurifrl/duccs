@@ -39,8 +39,19 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
 
   test("a duck version names a positive version (§8, §11)", () => {
     const schema = COMMAND_PAYLOAD_SCHEMAS["duck.rollback"]
-    expect(schema.parse({ duckId: "dana", version: 2 }).version).toBe(2)
-    expect(() => schema.parse({ duckId: "dana", version: 0 })).toThrow()
+    expect(schema.parse({ duckId: "dana", version: 2, expectedVersion: 4 }).version).toBe(2)
+    expect(() => schema.parse({ duckId: "dana", version: 0, expectedVersion: 4 })).toThrow()
+    expect(() => schema.parse({ duckId: "dana", version: 2 })).toThrow()
+  })
+
+  test("a duck import names the existing version or explicitly creates a new duck", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["duck.import"]
+    for (const target of [{ entryId: "dana" }, { source: "local" }]) {
+      expect(schema.parse({ ...target, expectedVersion: 0 }).expectedVersion).toBe(0)
+      expect(schema.parse({ ...target, expectedVersion: 4 }).expectedVersion).toBe(4)
+      expect(() => schema.parse(target)).toThrow()
+      expect(() => schema.parse({ ...target, expectedVersion: -1 })).toThrow()
+    }
   })
 
   test("a watch read names a room and answers its list (§4, §11)", () => {

@@ -2,7 +2,7 @@ import { z } from "zod"
 
 import { DuckBudgetSchema, DuckMemorySchema, DuckSpecSchema } from "./duck"
 import { InstalledPluginSchema, InstalledSkillSchema, MarketCatalogSchema } from "./market"
-import { MessageSchema } from "./message"
+import { LogEpochSchema, MessageSchema } from "./message"
 import { RoomSchema, TabSchema, UnreadSchema, WatchListSchema } from "./room"
 import { SettingsSchema } from "./settings"
 import { SurfaceSchema } from "./surface"
@@ -74,6 +74,7 @@ export type RoomLogLast = z.infer<typeof RoomLogLastSchema>
 export const RoomLogIndexBodySchema = z.object({
   roomId: z.string().min(1),
   segments: z.array(RoomLogSegmentHeaderSchema),
+  logEpoch: LogEpochSchema.optional(),
   last: RoomLogLastSchema.optional(),
 })
 export type RoomLogIndexBody = z.infer<typeof RoomLogIndexBodySchema>

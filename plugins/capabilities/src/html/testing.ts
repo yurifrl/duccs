@@ -1,4 +1,5 @@
 import {
+  PageNamingSchema,
   pageUrl,
   previewUrl,
   type CoreServices,
@@ -65,6 +66,7 @@ function surfaceOf(
     ownerDuckId: input.duckId,
     renderer: input.renderer,
     placement: input.placement,
+    ...PageNamingSchema.parse(input),
     title: input.title ?? "",
     version,
     sourceHash,
@@ -163,7 +165,7 @@ export function fakePageCore(seed: DocumentWrite[] = []): FakePageCore {
     published,
     state,
     context(overrides: Partial<ToolContext> = {}) {
-      return callContext(core, { services, ...overrides })
+      return callContext(core, { services, capabilityId: "html", ...overrides })
     },
   }
 }

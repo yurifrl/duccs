@@ -1,7 +1,9 @@
 import { lstat, mkdir, realpath, rename, rmdir, stat, unlink } from "node:fs/promises"
-import { basename, dirname, relative } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import {
   MAX_TOOL_LIST_ENTRIES,
+  CommandError,
+  type WorkspaceBinding,
   WORKSPACE_LIBRARY,
   documentBodySchema,
   containsPath,
@@ -20,6 +22,7 @@ import {
   directoryEntries, isInternal, normalizeWatchPath, workspacePath,
 } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "./client/commands"
+import { identity } from "./files"
 import type { RoomStore } from "./rooms/rooms"
 import type { DocumentStore } from "./storage/documents"
 
@@ -33,21 +36,22 @@ function absolutePath(value: string) {
 
 /** Only one writer can change the library document at a time. Directory reads remain independent. */
 export function openWorkspaces(documents: DocumentStore, rooms: RoomStore, dataDir: string) {
-  async function list(): Promise<Workspace[]> {
-    const doc = await documents.read("workspaces", WORKSPACE_LIBRARY)
-    return doc ? documentBodySchema("workspaces").parse(doc.body).folders : []
+  const key = { kind: "workspaces" as const, id: WORKSPACE_LIBRARY }
+
+  function foldersOf(document: { body: unknown } | undefined): Workspace[] {
+    return document ? documentBodySchema(key.kind).parse(document.body).folders : []
   }
 
-  let writing = Promise.resolve()
+  async function list(): Promise<Workspace[]> {
+    return foldersOf(await documents.read(key.kind, key.id))
+  }
+
   function update<T>(edit: (folders: Workspace[]) => Promise<T>): Promise<T> {
-    const pending = writing.then(async () => {
-      const folders = await list()
+    return documents.mutate([key], async ([current]) => {
+      const folders = foldersOf(current)
       const result = await edit(folders)
-      await documents.write([{ kind: "workspaces", id: WORKSPACE_LIBRARY, body: { folders } }])
-      return result
+      return { unit: { documents: [{ ...key, body: { folders } }] }, result }
     })
-    writing = pending.then(() => {}, () => {})
-    return pending
   }
 
   async function connected(roomId: string) {
@@ -92,6 +96,60 @@ export function openWorkspaces(documents: DocumentStore, rooms: RoomStore, dataD
     return result.absolute
   }
 
+  async function bind(roomId: string, workspaceId: string, lifetime: AbortSignal): Promise<WorkspaceBinding> {
+    const controller = new AbortController()
+    const signal = AbortSignal.any([lifetime, controller.signal])
+    const release = () => controller.abort()
+    if (signal.aborted) throw new CommandError("unavailable", "Window disconnected.")
+    const locate = (folders: Workspace[]) => workspacesIn(folders, roomId).find((item) => item.id === workspaceId)
+    let entry: Workspace | undefined
+    // Subscribe before looking up the link. An intervening unlink must not be
+    // hidden by a second write restoring the same workspace to the same room.
+    const unsubscribe = documents.subscribe((changes) => {
+      for (const doc of changes) {
+        if (doc.kind !== key.kind || doc.id !== key.id) continue
+        const linked = locate(foldersOf(doc))
+        if (!linked || (entry && (linked.root !== entry.root || linked.kind !== entry.kind))) release()
+      }
+    })
+    signal.addEventListener("abort", unsubscribe, { once: true })
+    const stale = () => new CommandError("stale", "The workspace link or item changed.")
+    try {
+      entry = (await list()).find((item) => item.id === workspaceId && item.channels.some((c) => c.roomId === roomId))
+      if (!entry || signal.aborted) throw new CommandError("forbidden", "Workspace is not linked to this chat.")
+      const { root, kind } = entry
+      const checkRoot = async () => {
+        if (signal.aborted || await resolveEntry(root, kind) !== root) throw stale()
+        const current = await lstat(root, { bigint: true })
+        if (signal.aborted || (kind === "file" ? !current.isFile() : !current.isDirectory())) throw stale()
+        return identity(current)
+      }
+      const initial = await checkRoot()
+      async function verify() {
+        if (await checkRoot().catch(() => undefined) !== initial) {
+          release()
+          throw stale()
+        }
+      }
+      return {
+        signal, release, verify,
+        async identify(path) {
+          await verify()
+          // The same canonical-path and internal-folder checks as a normal Files read.
+          const base = kind === "file" ? dirname(root) : root
+          const absolute = await checked({ root, kind }, join(base, path))
+          if (relative(base, absolute) !== path) throw stale()
+          const file = await lstat(absolute, { bigint: true })
+          if (!file.isFile() || signal.aborted) throw stale()
+          return { absolute, fileId: identity(file) }
+        },
+      }
+    } catch (error) {
+      release()
+      throw error instanceof CommandError ? error : stale()
+    }
+  }
+
   async function link(folders: Workspace[], folder: Workspace, roomId: string) {
     if (folder.channels.some((channel) => channel.roomId === roomId)) return
     if (!(await rooms.get(roomId))) throw new CommandRefusedError("This channel no longer exists.")
@@ -123,11 +181,17 @@ export function openWorkspaces(documents: DocumentStore, rooms: RoomStore, dataD
   }
 
   async function mark(
-    folder: Workspace, channel: WorkspaceChannel, path: string, enabled: boolean, quiet = false,
+    folder: Workspace, channel: WorkspaceChannel, path: string, enabled: boolean | null, quiet = false,
   ) {
     const absolute = absolutePath(path)
     const [linked] = workspacesIn([folder], channel.roomId)
     if (!linked || !workspaceForPath([linked], absolute)) throw new CommandRefusedError("Choose an entry in this workspace.")
+    if (enabled === null) {
+      // Removing this one override is independent of both the disk and any child overrides.
+      const name = relative(folder.root, absolute) || "."
+      channel.watches = channel.watches.filter((watch) => watch.path !== name)
+      return
+    }
     const previous = linked.watches.find((watch) => watch.path === absolute)
     let kind = previous?.kind
     // An unavailable watch can still be removed. Only explicit, existing entries can expand coverage.
@@ -269,5 +333,5 @@ export function openWorkspaces(documents: DocumentStore, rooms: RoomStore, dataD
     })
   }
 
-  return { list, connected, forDuck, revoke, open, change, browse, createFolder, move, remove }
+  return { list, connected, bind, forDuck, revoke, open, change, browse, createFolder, move, remove }
 }

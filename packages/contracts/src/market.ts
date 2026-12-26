@@ -96,9 +96,18 @@ export type MarketQuery = z.infer<typeof MarketQuerySchema>
  * What an install names (§9): a catalog row, or the link a person pasted, which
  * resolves to a row by fetching it. One of the two, never both.
  */
+const byEntry = z.strictObject({ entryId: z.string().min(1) })
+const byLink = z.strictObject({ source: z.string().min(1) })
+export const ExpectedDuckVersionSchema = z.number().int().nonnegative()
+
+/** Duck imports always name a base. Other installs default to create-only. */
+export const DuckImportSchema = z.union([
+  byEntry.extend({ expectedVersion: ExpectedDuckVersionSchema }),
+  byLink.extend({ expectedVersion: ExpectedDuckVersionSchema }),
+])
 export const MarketTargetSchema = z.union([
-  z.object({ entryId: z.string().min(1) }).strict(),
-  z.object({ source: z.string().min(1) }).strict(),
+  byEntry.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() }),
+  byLink.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() }),
 ])
 export type MarketTarget = z.infer<typeof MarketTargetSchema>
 
@@ -236,5 +245,5 @@ export interface MarketSource {
   /** Removes what an install put in place; the documents that named it go too (§9). */
   uninstall(entryId: string): Promise<void>
   /** Re-fetches a pinned source and installs what moved since (§9). */
-  update(entryId: string): Promise<InstallReport>
+  update(entryId: string, expectedVersion?: number): Promise<InstallReport>
 }

@@ -132,6 +132,17 @@ describe("routing an event", () => {
     expect(routeSpoken({ speaker, text: "x", specs, chain: ["b", "a"] })).toEqual([])
   })
 
+  test("a blind listener gets no quote from another duck or a hook", () => {
+    const speaker = duckSpec({ id: "a", wakesDucks: true })
+    const specs = [duckSpec({ id: "b", blind: true, wakesOnDucks: true })]
+    const spoken = routeSpoken({ speaker, text: "private", specs, chain: ["a"] })
+    const asked = routeWakes([{ duckId: "b", input: "private" }], { specs, room: ROOM })
+    for (const routed of [spoken, asked]) {
+      expect(routed).toHaveLength(1)
+      expect(routed[0]?.input).toBeUndefined()
+    }
+  })
+
   test("a watched file the room never listed does not reach a duck", () => {
     const wakes = routeEvent({
       event: { kind: "file", id: "e1", roomId: ROOM.id, change: change("src/a.ts") },
@@ -238,6 +249,45 @@ describe("the turn queue", () => {
     await queue.idle("c1")
 
     expect(ran).toEqual(["first", "third"])
+  })
+
+  test("manual FIFO runs before suggestions and coalesced saves, with separate limits", async () => {
+    const queue = createTurnQueue({ roomLimit: 1 })
+    const turn = { conversationId: "c1", roomId: "r1" }
+    const ran: string[] = []
+    const dropped: string[] = []
+    const job = (label: string) => async () => { ran.push(label) }
+    const drop = (reason: string) => dropped.push(reason)
+    queue.offer(turn, job("active"))
+    queue.offer(turn, job("old save"), drop)
+    queue.offer(turn, job("save"))
+    queue.offer({ ...turn, lane: { suggestion: "a" } }, job("repeated"), drop)
+    queue.offer({ ...turn, lane: { suggestion: "a" } }, job("suggestion"))
+    expect(queue.offer({ ...turn, lane: { suggestion: "b" } }, job("extra"), drop)).toBe(false)
+    const manual = Array.from({ length: 16 }, (_, n) => String(n))
+    for (const entry of manual) expect(queue.offer({ ...turn, lane: "manual" }, job(entry))).toBe(true)
+    expect(queue.offer({ ...turn, lane: "manual" }, job("overflow"), drop)).toBe(false)
+    await queue.idle()
+    expect(ran).toEqual(["active", ...manual, "suggestion", "save"])
+    expect(dropped).toEqual(["interrupted", "interrupted", "busy", "busy"])
+  })
+
+  test("cancel and shutdown release pending callers and interrupt active work", async () => {
+    const queue = createTurnQueue({ roomLimit: 1 })
+    const turn = { roomId: "r", conversationId: "one", lane: "manual" as const }
+    const dropped: string[] = []
+    const drop = (reason: string) => dropped.push(reason)
+    queue.offer(turn, (signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve())))
+    const controller = new AbortController()
+    queue.offer({ ...turn, signal: controller.signal }, async () => {}, drop)
+    controller.abort()
+    queue.offer({ ...turn, conversationId: "two" }, async () => {}, drop)
+    queue.offer(turn, async () => {}, drop)
+    queue.close()
+    expect(queue.offer(turn, async () => {}, drop)).toBe(false)
+    await queue.idle()
+    expect(dropped).toEqual(Array(4).fill("interrupted"))
+    expect(queue.running()).toBe(0)
   })
 
   test("different conversations run beside each other", async () => {

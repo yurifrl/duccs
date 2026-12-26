@@ -17,7 +17,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language"
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
-import { EditorState, type Extension } from "@codemirror/state"
+import { Compartment, EditorState, type Extension } from "@codemirror/state"
 import { tags } from "@lezer/highlight"
 import {
   EditorView,
@@ -53,12 +53,16 @@ const languages = [
 ]
 export const languageOf = (path: string) => languages.find((lang) => lang.match.test(path))
 
+/** Reconfiguring plugin behavior leaves the document, undo history and language intact. */
+export const editorContributions = new Compartment()
+
 export function codeState(path: string, text: string, readOnly: boolean, dark: boolean) {
   const extensions: Extension[] = [
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
     EditorView.contentAttributes.of({ "aria-label": "File contents", spellcheck: "false" }),
     lineNumbers(),
+    editorContributions.of([]),
     history(),
     foldGutter(),
     highlightActiveLine(),

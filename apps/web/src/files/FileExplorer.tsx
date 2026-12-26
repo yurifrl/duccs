@@ -16,26 +16,32 @@ export type ExplorerProps = {
   onRemove: (path: string) => void
   refresh: () => void
   revision: string
+  selectProject?: (workspaceId: string) => void
 }
 
 type Menu = { row: TreeRow; x: number; y: number }
 
-function mark(spaces: Workspaces, path: string, enabled = !spaces.watching(path), quiet = false) {
+function clearLabel(row: TreeRow) {
+  if (row.excluded) return "Clear exclusion"
+  if (row.missing) return "Remove watch"
+}
+
+function mark(spaces: Workspaces, path: string, enabled: boolean | null, quiet = false) {
   const folder = workspaceForPath(spaces.linked, path)
   if (folder) void spaces.change({
     kind: "watch", roomId: folder.roomId, id: folder.id, path, enabled, quiet,
   })
 }
 
-export function WatchButton({ spaces, path }: { spaces: Workspaces; path: string }) {
+export function WatchButton({ spaces, path, clear }: { spaces: Workspaces; path: string; clear?: string }) {
   const active = spaces.watching(path)
   const on = !!active
-  const label = (on ? "Stop watching " : "Watch ") + path.split("/").at(-1)
+  const label = (clear ?? (on ? "Stop watching" : "Watch")) + " " + path.split("/").at(-1)
   return (
     <button type="button" className="watch-file" aria-label={label} aria-pressed={on}
       title={active?.quiet ? "Watching quietly · " + label : label}
       aria-description={active?.quiet ? "Change cards are muted" : undefined}
-      onClick={(event) => { event.stopPropagation(); mark(spaces, path) }}
+      onClick={(event) => { event.stopPropagation(); mark(spaces, path, clear ? null : !on) }}
       onKeyDown={(event) => event.stopPropagation()}>
       <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor"
         strokeWidth="1.55" aria-hidden="true">
@@ -46,7 +52,7 @@ export function WatchButton({ spaces, path }: { spaces: Workspaces; path: string
   )
 }
 
-export function Explorer({ spaces, files, entries, home, ducks, onRemove, refresh, revision, act }:
+export function Explorer({ spaces, files, entries, home, ducks, onRemove, refresh, revision, act, selectProject }:
   ExplorerProps & { act: (action: FileAction) => void }) {
   const [watching, setWatching] = useState(false)
   const [menu, setMenu] = useState<Menu>()
@@ -58,6 +64,7 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
   const open = (path: string) => void files.open(path)
   const target = menu && workspaceForPath(linked, menu.row.path)
   const active = menu && spaces.watching(menu.row.path)
+  const clear = menu && clearLabel(menu.row)
 
   function actions(row: TreeRow) {
     if (row.kind === "more") return row.label ? null : (
@@ -65,7 +72,7 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
     )
     return (
       <div className="entry-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <WatchButton spaces={spaces} path={row.path} />
+        <WatchButton spaces={spaces} path={row.path} clear={clearLabel(row)} />
         <button className="entry-menu" title={row.path} aria-label={"Actions for " + row.label} aria-haspopup="dialog"
           onClick={(event) => {
             const rect = event.currentTarget.getBoundingClientRect()
@@ -91,7 +98,7 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
               </svg>
             </button>
           </div>
-          {watching && !marked.length ? (
+          {watching && !tree.rows.length ? (
             <p className="file-tip">Right-click a file or folder and choose Enable watch.</p>
           ) : (
             <FileRows rows={tree.rows} label={watching ? "Watching" : "Workspace files"}
@@ -127,8 +134,8 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
           <div onClick={() => setMenu(undefined)}>
             <strong title={menu.row.path}>{menu.row.label}</strong>
             {!menu.row.opens && !menu.row.missing && <button onClick={() => open(menu.row.path)}>Open</button>}
-            <button onClick={() => mark(spaces, menu.row.path)}>
-              {active ? "Stop watching" : "Enable watch"}
+            <button onClick={() => mark(spaces, menu.row.path, clear ? null : !active)}>
+              {clear ?? (active ? "Stop watching" : "Enable watch")}
             </button>
             {active && !menu.row.opens && !menu.row.missing && (
               <button onClick={() => mark(spaces, menu.row.path, true, !active.quiet)}>
@@ -143,6 +150,7 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
             )}
             {menu.row.path === target.root ? (
               <>
+                {selectProject && <button onClick={() => selectProject(target.id)}>Use as project</button>}
                 <button onClick={() => setManage({ kind: "access", id: target.id })}>Duck access</button>
                 {target.kind === "dir" && (
                   <button onClick={() => setManage({ kind: "rename", id: target.id })}>Rename workspace</button>

@@ -1,5 +1,7 @@
 import { CanvasCreateArgsSchema, CanvasWriteResultSchema, type Tool } from "@duck/contracts"
 
+import { newPageTitle } from "../page-title"
+import { canvasTitlePath } from "./config"
 import { refused } from "./refused"
 import { asRendererInput, rendererOf } from "./renderer"
 import { createCanvas } from "./write"
@@ -19,7 +21,9 @@ export const canvasCreate: Tool = {
     const errors = found.renderer.validate(source)
     if (errors.length > 0) return refused(errors)
 
-    const written = await createCanvas(ctx, renderer.renderer, title, source)
+    const name = newPageTitle(ctx, "canvas", title, canvasTitlePath(renderer.renderer))
+    if (!name) return { output: "Give the new canvas page a title." }
+    const written = await createCanvas(ctx, renderer.renderer, name, source)
 
     const result = CanvasWriteResultSchema.parse({
       ok: true,
@@ -30,7 +34,7 @@ export const canvasCreate: Tool = {
     if (!result.ok) return refused(result.errors)
     return {
       output:
-        `wrote the canvas "${title}" as ${result.surfaceId} v${result.version}; ` +
+        `wrote the canvas "${name.title}" as ${result.surfaceId} v${result.version}; ` +
         `its elements are ${result.elementIds.join(", ")}`,
       part: written.part,
     }

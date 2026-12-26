@@ -5,9 +5,12 @@ import type { Capability, DuckDriver, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
+import type { ReviewPort } from "./review"
+import type { MessageContextPort } from "./message-context"
 import type { ProviderSource } from "./provider"
 import type { SaveTarget } from "./save"
 import type {
+  AccessPort,
   Commands,
   DuckPort,
   MarketPort,
@@ -320,6 +323,9 @@ export interface CoreServices {
   log: LogPort
   /** Registers a wire command no core handler answers (§11). */
   commands: Commands
+  access?: AccessPort
+  messageContext?: MessageContextPort
+  reviews?: ReviewPort
   /** The registered save targets behind `save.*` (§10). */
   save: SavePort
   /** The installed skills behind `/skills/<name>` (§7, §9). */

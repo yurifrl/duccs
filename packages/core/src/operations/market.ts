@@ -15,5 +15,5 @@ export function registerMarket({ commands, market }: Ports): void {
     return null
   })
 
-  commands.on("market.update", async (payload) => market.update(payload.entryId))
+  commands.on("market.update", async (payload) => market.update(payload.entryId, payload.expectedVersion))
 }

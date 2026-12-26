@@ -10,6 +10,7 @@ import {
   type Message,
   type PluginViewRef,
   type RegisteredCapability,
+  type RegistrationHeader,
   type RegisteredTabType,
   type Room,
   type Settings,
@@ -52,11 +53,11 @@ export type DocumentKey = `${DocumentKind}/${string}`
 /**
  * What a snapshot says about the host rather than the documents (§11, §6): the
  * plugin views a tab may load, the capabilities a duck's sheet may offer, the
- * tab types and renderers the host registered. Only a snapshot carries it — the
- * host's registrations do not change while the page is open — so a patch never
- * touches it.
+ * tab types and renderers the host registered. A plugin change replaces the
+ * whole registration header without replacing the user's documents.
  */
 export type SnapshotHeader = {
+  readonly generation?: number
   readonly views: readonly PluginViewRef[]
   readonly capabilities: readonly RegisteredCapability[]
   readonly tabTypes: readonly RegisteredTabType[]
@@ -92,6 +93,11 @@ export function keyOf(kind: DocumentKind, id: string): DocumentKey {
   return `${kind}/${id}`
 }
 
+/** The optimistic base for an edit. A missing document can only be created. */
+export function documentVersion(store: Store, kind: DocumentKind, id: string): number {
+  return store.documents.get(keyOf(kind, id))?.version ?? 0
+}
+
 export const EMPTY_STORE: Store = {
   documents: new Map(),
   header: EMPTY_HEADER,
@@ -108,6 +114,7 @@ export type SnapshotScope = "all" | "room"
 export function applySnapshot(
   snapshot: {
     roomId?: string
+    generation?: number
     documents: readonly DocumentEnvelope[]
     views?: readonly PluginViewRef[]
     capabilities?: readonly RegisteredCapability[]
@@ -127,19 +134,16 @@ export function applySnapshot(
     if (held !== undefined && held.version > document.version) continue
     documents.set(key, document)
   }
-  // The registrations belong to the app, not the room, so a room snapshot keeps the
-  // header it already has.
   const header =
-    scope === "all"
+    scope === "all" && (snapshot.generation ?? 0) >= (previous.header.generation ?? 0)
       ? {
+          generation: snapshot.generation,
           views: snapshot.views ?? [],
           capabilities: snapshot.capabilities ?? [],
           tabTypes: snapshot.tabTypes ?? [],
           renderers: snapshot.renderers ?? [],
-          ...(snapshot.home === undefined ? {} : { home: snapshot.home }),
-          ...(snapshot.definitionFolder === undefined
-            ? {}
-            : { definitionFolder: snapshot.definitionFolder }),
+          home: snapshot.home,
+          definitionFolder: snapshot.definitionFolder,
         }
       : previous.header
   // A copy, so the store owns the record: `EMPTY_STORE` is the default a first snapshot replaces,
@@ -148,7 +152,15 @@ export function applySnapshot(
 }
 
 /** A patch merges, and a change older than what we hold is dropped (§11). */
-export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): Store {
+export function applyPatch(
+  store: Store,
+  changes: readonly DocumentEnvelope[],
+  registrations?: RegistrationHeader,
+): Store {
+  const header = registrations && (registrations.generation ?? 0) > (store.header.generation ?? 0)
+    ? { ...store.header, ...registrations }
+    : store.header
+  if (changes.length === 0) return header === store.header ? store : { ...store, header }
   const documents = new Map(store.documents)
   for (const change of changes) {
     const key = keyOf(change.kind, change.id)
@@ -156,7 +168,7 @@ export function applyPatch(store: Store, changes: readonly DocumentEnvelope[]): 
     if (held && held.version >= change.version) continue
     documents.set(key, change)
   }
-  return { documents, header: store.header, reported: new Set(store.reported) }
+  return { documents, header, reported: new Set(store.reported) }
 }
 
 /**
@@ -309,6 +321,7 @@ export function messagesOfRoom(store: Store, roomId: string | undefined): Messag
 
 /** The three values the sidebar paints for a room: how much it holds, the line it ends on, its dot (§4, §6). */
 export interface RoomListing {
+  logEpoch?: number
   count: number
   /** The newest message a person or duck wrote, cut to one line; absent from a room that holds none. */
   preview?: string
@@ -329,6 +342,7 @@ export function roomListings(store: Store): Map<string, RoomListing> {
       count: index.segments.reduce((total, header) => total + header.count, 0),
       unread: false,
     }
+    if (index.logEpoch !== undefined) listing.logEpoch = index.logEpoch
     if (index.last !== undefined) {
       newest.set(index.roomId, index.last.at)
       if (index.last.preview !== undefined) listing.preview = index.last.preview

@@ -361,3 +361,21 @@ describe("a structured argument sent as its JSON text", () => {
     expect(asRendererInput("not json", accepts)).toBe("not json")
   })
 })
+
+test("each renderer retains its own configured name and an explicit title wins", async () => {
+  const titles = { "json-render": "exercise", openui: "walkthrough" }
+  const core = fakeCoreWith(RENDERERS)
+  const cases = [
+    { renderer: "json-render", source: SPEC, expected: "exercise", title: undefined },
+    { renderer: "openui", source: PROGRAM, expected: "walkthrough", title: undefined },
+    { renderer: "json-render", source: SPEC, expected: "mine", title: "mine" },
+  ]
+  await Promise.all(cases.map(async ({ renderer, source, expected, title }) => {
+    const config = capability().configSchema.parse({ renderer, titles })
+    expect(config).toEqual({ renderer, titles })
+    const result = await toolOf("canvas_create").execute({ source, title }, { ...context(core), capabilityId: "canvas", config })
+    const written = await store(core).read(partOf(result).surfaceId)
+    expect(result.output).toContain('"' + expected + '"')
+    expect(written?.surface).toMatchObject({ title: expected, producerId: "canvas", titleOrigin: title ? "explicit" : "grant" })
+  }))
+})

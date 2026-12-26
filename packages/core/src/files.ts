@@ -47,8 +47,9 @@ export async function readWatchedFile(
   const absolute = await checkedPath(path, rules, dataDir)
   const handle = await open(absolute, "r")
   try {
-    if (!(await handle.stat()).isFile()) throw new CommandRefusedError("Select a regular text file")
-    return { path: absolute, ...(await readText(handle)) }
+    const file = await handle.stat({ bigint: true })
+    if (!file.isFile()) throw new CommandRefusedError("Select a regular text file")
+    return { path: absolute, fileId: identity(file), ...(await readText(handle)) }
   } finally {
     await handle.close()
   }
@@ -58,7 +59,7 @@ function conflict() {
   return new CommandRefusedError("Changed on disk. Compare your draft before saving.")
 }
 
-function identity(file: { dev: bigint; ino: bigint }) {
+export function identity(file: { dev: bigint; ino: bigint }) {
   return `file:${file.dev}:${file.ino}`
 }
 

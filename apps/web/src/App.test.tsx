@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { WireFrameSchema } from "@duck/contracts"
+import { DuckSpecSchema, WireFrameSchema } from "@duck/contracts"
 import { act } from "react"
 
 /**
@@ -196,6 +196,61 @@ async function withMockRoom(check: (room: MockRoom) => Promise<void>) {
   }
 }
 
+test("a draft keeps its original version and stays editable after a concurrent save", async () => {
+  const { MOCK_DOCUMENTS } = await import("./connection/fixture")
+  const page = await renderApp()
+  try {
+    const socket = FakeSocket.made[0]!
+    const receive = async (frame: object) => {
+      await act(async () => socket.onmessage?.({ data: JSON.stringify({ v: 1, ...frame }) }))
+      await settle()
+    }
+    const spec = MOCK_DOCUMENTS.find((doc) => doc.kind === "duck-spec" && doc.id === "duck")!
+    await act(async () => socket.open())
+    await receive({
+      type: "snapshot",
+      payload: { documents: [spec], views: [], capabilities: [], tabTypes: [], renderers: [], home: "/demo" },
+    })
+    const click = async (label: string) => {
+      const button = page.container.querySelector<HTMLElement>(`[aria-label="${label}"]`)
+      if (!button) throw new Error(`Missing control ${label}`)
+      await act(async () => button.click())
+      await settle()
+    }
+    await click("library of ducks")
+    await click("open duck settings")
+    const rail = page.container.querySelector('[aria-label="sections"]')
+    expect(rail?.querySelector('[aria-label="open debug views"]')).toBeTruthy()
+    const name = page.container.querySelector<HTMLTextAreaElement>('[aria-label="duck name"]')!
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
+      setter.call(name, "My unsaved name")
+      name.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await receive({
+      type: "patch",
+      payload: { changes: [{ ...spec, version: 2, body: { ...DuckSpecSchema.parse(spec.body), name: "Other window" } }] },
+    })
+    const save = page.container.querySelector<HTMLElement>('[aria-label="save duck"]')
+      ?? [...page.container.querySelectorAll("button")].find((button) => button.textContent === "save duck")
+    if (!save) throw new Error("Missing save control")
+    await act(async () => save.click())
+    const sent = socket.sent.map((frame) => WireFrameSchema.parse(JSON.parse(frame)))
+      .find((frame) => frame.type === "duck.save")
+    if (!sent) throw new Error("The draft was never submitted")
+    expect(sent.payload).toMatchObject({ expectedVersion: 1, spec: { name: "My unsaved name" } })
+    await receive({ type: "reply", id: sent.id, ok: false, error: { code: "stale", message: "Version conflict" } })
+    expect(page.text()).toContain("Version conflict")
+    await click("Dismiss notice")
+    expect(page.text()).not.toContain("Version conflict")
+    expect(name.isConnected).toBe(true)
+    expect(name.value).toBe("My unsaved name")
+    expect(name.disabled).toBe(false)
+  } finally {
+    await page.close()
+  }
+})
+
 test("Files and Pages keep the room navigation, conversation and unsent draft mounted", async () => {
   await withMockRoom(async ({ container, click }) => {
     const only = <T extends HTMLElement>(selector: string) => {
@@ -251,15 +306,16 @@ test("Files and Pages keep the room navigation, conversation and unsent draft mo
     expectSameRoom()
     await act(async () => only('[aria-label="Hide chat"]').click())
     expectSameRoom()
-    expect(field.closest("[hidden]")).not.toBeNull()
+    expect(!!field.closest("[hidden]")).toBe(true)
     await act(async () => only('[aria-label="Show chat"]').click())
     expectSameRoom()
-    expect(field.closest("[hidden]")).toBeNull()
+    expect(!!field.closest("[hidden]")).toBe(false)
     await click("Pages 3")
-    expect(container.querySelector(pages)).not.toBeNull()
+    const directory = container.querySelector(pages)
+    expect(!!directory).toBe(true)
     expectSameRoom()
     await select("chat")
-    expect(container.querySelector(pages)).toBeNull()
+    expect(container.querySelector(pages) === directory).toBe(true)
 
     // A docked draft belongs only to its channel, including after switching back.
     const openRoom = async (name: string) => {

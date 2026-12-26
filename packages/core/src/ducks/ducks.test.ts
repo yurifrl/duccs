@@ -29,7 +29,7 @@ describe("duck registry", () => {
     const ducks = registry()
 
     const first = await ducks.save(spec({ id: "quack", instructions: "v1 rules" }))
-    const second = await ducks.save(spec({ id: "quack", instructions: "v2 rules" }))
+    const second = await ducks.save(spec({ id: "quack", instructions: "v2 rules" }), first.version)
 
     expect(first.version).toBe(1)
     expect(second.version).toBe(2)
@@ -39,12 +39,26 @@ describe("duck registry", () => {
     expect((await ducks.list()).map((duck) => duck.id)).toEqual(["quack"])
   })
 
+  test("a stale edit, import or rollback cannot replace the winner or its history", async () => {
+    const ducks = registry()
+    const base = await ducks.save(spec({ id: "quack" }))
+    const edits = ["red", "green"].map((name) => ({ ...base.spec, name }))
+    const results = await Promise.allSettled(edits.map((draft) => ducks.save(draft, base.version)))
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+    const winner = edits[results.findIndex((result) => result.status === "fulfilled")]
+    expect(await ducks.version("quack", 2)).toEqual(winner)
+    await expect(ducks.save(base.spec)).rejects.toThrow("conflict")
+    await expect(ducks.rollback("quack", 1, base.version)).rejects.toThrow("conflict")
+    expect(await ducks.get("quack")).toEqual(winner)
+    expect(await ducks.versions("quack")).toEqual([1, 2])
+  })
+
   test("a rollback writes the old spec forward as a new version", async () => {
     const ducks = registry()
 
     await ducks.save(spec({ id: "quack", instructions: "v1 rules" }))
-    await ducks.save(spec({ id: "quack", instructions: "v2 rules" }))
-    const rolled = await ducks.rollback("quack", 1)
+    await ducks.save(spec({ id: "quack", instructions: "v2 rules" }), 1)
+    const rolled = await ducks.rollback("quack", 1, 2)
 
     expect(rolled.version).toBe(3)
     expect((await ducks.get("quack"))?.instructions).toBe("v1 rules")
@@ -55,7 +69,7 @@ describe("duck registry", () => {
     const ducks = registry()
     await ducks.save(spec({ id: "quack" }))
 
-    await expect(ducks.rollback("quack", 9)).rejects.toThrow("no version 9")
+    await expect(ducks.rollback("quack", 9, 1)).rejects.toThrow("no version 9")
   })
 
   test("a stored spec the current schema no longer accepts is passed over", async () => {

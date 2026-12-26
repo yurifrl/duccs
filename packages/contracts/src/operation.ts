@@ -5,6 +5,8 @@ import { DuckSpecSchema, MemoryEntrySchema } from "./duck"
 import { TurnStepSchema } from "./engine"
 import {
   DuckExportSchema,
+  DuckImportSchema,
+  ExpectedDuckVersionSchema,
   InstalledSkillSchema,
   InstallReportSchema,
   MarketEntrySchema,
@@ -12,7 +14,7 @@ import {
   MarketQuerySchema,
   MarketTargetSchema,
 } from "./market"
-import { MessageRefSchema, MessageSchema } from "./message"
+import { LogEpochSchema, MessageRefSchema, MessageSchema } from "./message"
 import {
   FoundProviderSchema,
   ProviderCatalogSchema,
@@ -22,6 +24,7 @@ import {
 import {
   ChangeRecordSchema,
   PageUpdateSchema,
+  RoomLayoutUpdateSchema,
   PathChoiceSchema,
   RoomSchema,
   WatchTreeSchema,
@@ -51,6 +54,9 @@ export interface OperationDefinition<I = unknown, O = unknown> {
   output: z.ZodType<O>
   effect: z.infer<typeof EffectSchema>
   expose: readonly SurfaceClient[]
+  /** Default to ordered commands. Keyed work serializes by one validated input field. */
+  execution?: "ordered" | "parallel" | "control" | { key: string }
+  browserOnly?: boolean
   /** Ordered string fields accepted directly on the command line. */
   positionals?: readonly string[]
 }
@@ -88,7 +94,28 @@ export function describeOperation(id: string, definition: OperationDefinition): 
   return info
 }
 
+/** The listener supplies this evidence. The wire handshake cannot choose it. */
+export type SocketSource =
+  | { transport: "web"; appOrigin: boolean }
+  | { transport: "pipe"; token: string }
+
+export const PrivateEventSchema = z.strictObject({
+  pluginId: z.string().min(1),
+  type: z.enum(["plugin.request", "plugin.cancel"]),
+  payload: z.unknown(),
+})
+export type PrivateEvent = z.infer<typeof PrivateEventSchema>
+
+/** Issued by the host only to an authenticated browser on the app origin. */
+export interface BrowserSender {
+  readonly id: string
+  readonly transport: "web"
+  readonly signal: AbortSignal
+  send(event: PrivateEvent): void
+}
+
 export interface InvocationContext {
+  readonly sender?: BrowserSender
   readonly surface: SurfaceClient
   readonly id?: string
   readonly signal?: AbortSignal
@@ -126,6 +153,7 @@ function group<const Owner extends "core" | "plugin">(
 
 const query = group("core", "read", "web", "cli")
 const write = group("core", "write", "web", "cli")
+const webWrite = group("core", "write", "web")
 const shared = group("core", "read", "web", "cli", "mcp")
 const interactive = group("core", "interactive", "web")
 const pluginQuery = group("plugin", "read", "web", "cli")
@@ -173,6 +201,11 @@ export const operations = {
     z.object({ roomId: z.string().min(1) }),
     z.null(),
   ),
+  "room.layout.set": webWrite(
+    "Save the wide panel arrangement for this room",
+    RoomLayoutUpdateSchema,
+    z.object({ revision: z.number().int().positive() }),
+  ),
   "room.roster.add": write(
     "Add a duck to a room",
     z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
@@ -183,17 +216,24 @@ export const operations = {
     z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
     RoomSchema,
   ),
-  "message.post": write(
+  "message.post": { execution: { key: "roomId" }, ...write(
     "Post a message and wake matching ducks",
     z.object({
       roomId: z.string().min(1),
       text: z.string(),
       threadRoot: z.string().min(1).optional(),
       refs: z.array(MessageRefSchema).optional(),
-    }),
-    z.null(),
+      sendId: z.uuid().optional(),
+      logEpoch: LogEpochSchema.optional(),
+      contextId: z.string().min(1).optional(),
+      ticket: z.string().min(1).optional(),
+    }).refine(({ sendId, logEpoch, contextId, ticket }) =>
+      (sendId === undefined) === (logEpoch === undefined)
+      && (contextId === undefined || sendId !== undefined)
+      && (ticket === undefined || contextId !== undefined)),
+    z.strictObject({ messageId: z.string().min(1), logEpoch: LogEpochSchema }).nullable(),
     ["roomId", "text"],
-  ),
+  ) },
   "surface.action": write("Run a surface action", SurfaceActionSchema, SurfaceActionOutcomeSchema),
   "surface.comment": write("Comment on a surface", SurfaceCommentSchema, z.null()),
   "surface.list": shared(
@@ -289,7 +329,11 @@ export const operations = {
   ),
   "duck.save": write(
     "Create or update a duck",
-    z.object({ duckId: z.string().min(1), spec: DuckSpecSchema }),
+    z.object({
+      duckId: z.string().min(1),
+      spec: DuckSpecSchema,
+      expectedVersion: ExpectedDuckVersionSchema,
+    }),
     z.null(),
   ),
   "duck.versions": shared(
@@ -299,8 +343,12 @@ export const operations = {
   ),
   "duck.rollback": write(
     "Restore a previous duck version",
-    z.object({ duckId: z.string().min(1), version: z.number().int().positive() }),
-    DuckSpecSchema,
+    z.object({
+      duckId: z.string().min(1),
+      version: z.number().int().positive(),
+      expectedVersion: z.number().int().positive(),
+    }),
+    z.object({ spec: DuckSpecSchema, version: z.number().int().positive() }),
   ),
   "duck.memory.set": write(
     "Replace duck memories",
@@ -312,7 +360,7 @@ export const operations = {
     z.object({ duckId: z.string().min(1) }),
     DuckExportSchema,
   ),
-  "duck.import": pluginWrite("Import a duck", MarketTargetSchema, z.object({ duckId: z.string() })),
+  "duck.import": pluginWrite("Import a duck", DuckImportSchema, z.object({ duckId: z.string() })),
   "skill.create": pluginWrite(
     "Create a local skill",
     z.object({ name: z.string().min(1), description: z.string() }),
@@ -337,7 +385,7 @@ export const operations = {
   ),
   "market.update": write(
     "Update a marketplace entry",
-    z.object({ entryId: z.string().min(1) }),
+    z.object({ entryId: z.string().min(1), expectedVersion: ExpectedDuckVersionSchema.optional() }),
     InstallReportSchema,
   ),
   "prompt.resolve": query(
@@ -468,6 +516,9 @@ export interface DefineOperation<Release = void> {
   ): Release
 }
 
+export const PRIVATE_EVENT = "plugin.private"
+export const CANCEL = "operation.cancel"
+export const CancellationSchema = z.strictObject({ id: z.string().min(1) })
 export const INVOKE = "operation.invoke"
 export const DESCRIBE = "operation.describe"
 export const InvocationSchema = z.object({ id: z.string().min(1), input: z.unknown() })

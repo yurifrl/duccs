@@ -1,7 +1,10 @@
 import { z } from "zod"
+import { newPageTitle } from "../page-title"
 import { titleOf } from "./work"
 import {
   MessagePartSchema,
+  PageNamingSchema,
+  type PageNaming,
   PAGE_ENTRY,
   type MessagePart,
   type SurfacePlacement,
@@ -10,7 +13,7 @@ import {
   type ToolContext,
 } from "@duck/contracts"
 
-export interface SurfaceDraft {
+export interface SurfaceDraft extends PageNaming {
   surfaceId?: string
   renderer: SurfaceRenderer
   placement: SurfacePlacement
@@ -48,6 +51,7 @@ export async function writeSurface(
           duckId: ctx.duckId,
           renderer: draft.renderer,
           placement: draft.placement,
+          ...PageNamingSchema.parse(draft),
           title: draft.title,
           source: draft.source,
           ...(draft.frame === undefined ? {} : { frame: draft.frame }),
@@ -92,7 +96,7 @@ export function surfacePart(ref: SurfaceRef): MessagePart {
 /** Publishing text and publishing a folder share the same page identity rules. */
 export const publicationFields = {
   placement: z.enum(["inline", "tab"]).optional(),
-  title: z.string().trim().min(1).optional().describe("Required for a new tab page"),
+  title: z.string().trim().min(1).optional().describe("Name a new page or use the grant’s default"),
   surfaceId: z.string().min(1).optional().describe("Existing page to update in this chat"),
 }
 
@@ -103,11 +107,12 @@ export function publishFiles(
     [K in keyof typeof publicationFields]?: z.infer<(typeof publicationFields)[K]>
   },
 ) {
+  const name = placement === "tab" && !surfaceId ? newPageTitle(ctx, "html", title) : undefined
   return writeSurface(ctx, {
     renderer: "html",
     placement,
     ...(surfaceId ? { surfaceId } : {}),
-    title: title ?? (placement === "tab" ? "" : titleOf(files)),
+    ...(name ?? { title: title ?? (placement === "tab" ? "" : titleOf(files)) }),
     source: files,
     files,
   })

@@ -64,6 +64,9 @@ export const PROVIDER_RETRY_PAUSE_MS = 400
  */
 export const MAX_PARALLEL_TURNS_PER_ROOM = 2
 
+/** Pending questions per conversation, in addition to the currently running turn. */
+export const MAX_PENDING_MANUAL_TURNS = 16
+
 /** Ducks that may start per save; a room's `fanOutPerSave` starts at this (§4). */
 export const MAX_FANOUT_PER_SAVE = 4
 
@@ -85,6 +88,18 @@ export const SCHEMA_FORM_MAX_DEPTH = 3
 
 /** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
 export const MAX_EDIT_FILE_BYTES = 1_048_576
+
+/** Shared by the host, browser workers and private coding operations. */
+export const CODING_LIMITS = {
+  captures: 8, bytes: 32 * 1024 * 1024, claimMs: 30_000, lifetimeMs: 300_000, readMs: 30_000,
+  files: 512, projectBytes: 16 * 1024 * 1024, fileBytes: MAX_EDIT_FILE_BYTES,
+  workers: 4, processWorkers: 8, queueMs: 10_000,
+  semanticMs: 20_000, buildMs: 60_000, runMs: 10_000, inspectionMs: 30_000, memoryBytes: 256,
+  guestMemoryBytes: 256 * 1024 ** 2, runOutputBytes: 1024 ** 2,
+  reportBytes: 32 * 1024 ** 2, expandedReportBytes: 128 * 1024 ** 2,
+  reportStacks: 100_000, reportFrames: 256, reportMs: 15_000,
+  activeCauses: 128, groupMs: 500,
+} as const
 
 /** Maximum number of concurrent file reads within one room’s baseline or catch-up. */
 export const MAX_WATCH_READS = 8
@@ -174,6 +189,12 @@ export const SQLITE_BUSY_TIMEOUT_MS = 5000
  * legitimately waits that long (§11).
  */
 export const COMMAND_TIMEOUT_MS = 1_200_000
+
+/** Browser dispatch admission. Replies and cancellation never take a work slot. */
+export const MAX_PARALLEL_REQUESTS = 8
+export const MAX_PROCESS_REQUESTS = 64
+export const MAX_PRIVATE_REQUEST_BYTES = 64 * 1024
+export const MAX_PRIVATE_ANSWER_BYTES = 96 * 1024
 
 /** Maximum UTF-8 JSON payload for a single operation response. */
 export const MAX_OPERATION_RESULT_BYTES = 16 * 1024 * 1024

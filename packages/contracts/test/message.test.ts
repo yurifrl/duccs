@@ -40,6 +40,31 @@ describe("MessagePart", () => {
 })
 
 describe("Message", () => {
+  test("review events carry normalized fingerprints and a valid thread shape", () => {
+    const anchor = {
+      roomId: "r", workspaceId: "w", fileId: "f", inputId: "i", path: "lib/a.ts",
+      revision: "a".repeat(64), from: 1, to: 3, selectionLength: 2, selectionDigest: "b".repeat(64),
+      leftLength: 1, leftDigest: "c".repeat(64), rightLength: 0, rightDigest: "d".repeat(64),
+    }
+    const message = { roomId: "r", id: "root", author: "you", parts: [], at: 1 }
+    const common = { actionKey: crypto.randomUUID(), logEpoch: 1, revision: 0 } as const
+    const start = { ...message, review: { ...common, kind: "start" as const, anchor } }
+    expect(MessageSchema.parse(start)).toEqual(start)
+    expect(MessageSchema.safeParse({ ...start, threadRoot: "invalid" }).success).toBe(false)
+    for (const partial of [{ path: "../x" }, { path: "/absolute" }, { path: "C:\\unsafe" }, { from: 3 },
+      { to: 2 }, { leftLength: 2 }, { rightLength: 33 }, { revision: "unverified" }, { source: "leak" }]) {
+      expect(MessageSchema.safeParse({
+        ...start, review: { ...start.review, anchor: { ...anchor, ...partial } },
+      }).success).toBe(false)
+    }
+    for (const kind of ["reply", "resolve", "reopen", "reattach"] as const) {
+      const review = kind === "reattach" ? { ...common, kind, revision: 1, anchor } : { ...common, kind, revision: 1 }
+      const action = { ...message, id: "action", threadRoot: "root", review }
+      expect(MessageSchema.parse(action)).toEqual(action)
+      expect(MessageSchema.safeParse({ ...message, review }).success).toBe(false)
+    }
+  })
+
   test("accepts a duck author and a thread root", () => {
     const message: Message = {
       id: "m1",

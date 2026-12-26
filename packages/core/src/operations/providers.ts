@@ -1,13 +1,22 @@
+import type { Capability } from "@duck/contracts"
+import { validateConfig } from "../ducks/grants"
 import { readSettingsFile, writeSettingsFile } from "@duck/contracts/settings-file"
 import type { Providers } from "../providers/dispatch"
 import type { Core } from "../core"
 
-type Ports = Pick<Core, "commands" | "paths" | "documents"> & { providers: Providers }
+type Ports = Pick<Core, "commands" | "paths" | "documents"> & {
+  providers: Providers
+  capabilities: Readonly<Record<string, Capability>>
+}
 
-export function registerProviders({ commands, providers, paths, documents }: Ports): void {
+export function registerProviders({ commands, providers, paths, documents, capabilities }: Ports): void {
   commands.on("settings.get", async () => readSettingsFile(paths.settingsFile))
 
   commands.on("settings.set", async (payload) => {
+    const previous = readSettingsFile(paths.settingsFile).capabilityDefaults
+    for (const [id, config] of Object.entries(payload.settings.capabilityDefaults)) {
+      validateConfig(capabilities[id], config, previous[id])
+    }
     // A key travels beside the document and lands in the store, so the file, the document and
     // every read of either hold settings only (§11). It is the last thing written, so a settings
     // write that fails leaves the store as it was; a store that refuses is reported instead.

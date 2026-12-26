@@ -72,10 +72,10 @@ export function routeWakes(
   for (const request of requests) {
     if (kept.length >= MAX_WAKES_PER_CAUSALITY) break
     if (visited.has(request.duckId)) continue
-    const inRoom = options.specs.some((spec) => spec.id === request.duckId)
-    if (!inRoom) continue
+    const spec = options.specs.find((candidate) => candidate.id === request.duckId)
+    if (!spec) continue
     visited.add(request.duckId)
-    kept.push({ duckId: request.duckId, why: "a hook asked for it" })
+    kept.push({ duckId: request.duckId, why: "a hook asked for it", ...(!spec.blind && { input: request.input }) })
   }
   return kept
 }
@@ -164,7 +164,7 @@ export function routeSpoken(options: {
     .map((spec) => ({
       duckId: spec.id,
       why: `${options.speaker.name} spoke, and it listens for other ducks`,
-      input: `${options.speaker.name} said:\n\n${options.text}`,
+      ...(!spec.blind && { input: `${options.speaker.name} said:\n\n${options.text}` }),
     }))
 }
 

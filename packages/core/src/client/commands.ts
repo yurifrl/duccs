@@ -1,4 +1,9 @@
 import {
+  CommandError,
+  CANCEL,
+  MAX_PRIVATE_REQUEST_BYTES,
+  MAX_PRIVATE_ANSWER_BYTES,
+  WAITS_FOR_PERSON,
   type CommandName,
   type CommandPayloads,
   type CommandReplies,
@@ -20,19 +25,7 @@ import {
   INVOKE,
 } from "@duck/contracts"
 
-/**
- * A command that answers with its own code and one line the client shows as is,
- * instead of the generic failure a thrown error becomes (§11).
- */
-export class CommandError extends Error {
-  readonly code: string
-
-  constructor(code: string, message: string) {
-    super(message)
-    this.name = "CommandError"
-    this.code = code
-  }
-}
+export { CommandError }
 
 /** A command this build names but cannot serve yet (§11). */
 export class CommandUnavailableError extends CommandError {
@@ -52,6 +45,7 @@ export class CommandRefusedError extends CommandError {
 
 /** Session services provided by the host, never taken from request data. */
 export interface CommandClient {
+  readonly sender?: InvocationContext["sender"]
   send(event: WireEvent): void
   snapshot(roomId?: string): Promise<void>
   readonly id?: string
@@ -69,6 +63,7 @@ type Handler = (payload: unknown, client: CommandClient & InvocationContext) => 
 export interface CommandTable {
   on<K extends OperationName>(name: K, handler: CommandHandler<K>): () => void
   define: DefineOperation<() => void>
+  execution(id: string, input: unknown): "parallel" | "control" | { key: string }
   has(name: CommandName): boolean
   describe(surface: SurfaceClient): OperationInfo[]
   invoke(
@@ -96,7 +91,7 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
   const pending = new Set<Promise<OperationResult>>()
 
   function register(id: string, definition: OperationDefinition, handler: Handler) {
-    if (entries.has(id) || id === INVOKE || id === DESCRIBE)
+    if (entries.has(id) || id === INVOKE || id === DESCRIBE || id === CANCEL)
       throw new Error(`Duplicate operation ${id}`)
     const entry = { definition, info: describeOperation(id, definition), handler }
     entries.set(id, entry)
@@ -115,19 +110,32 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
   async function handle(id: string, input: unknown, client: CommandClient) {
     const surface = client.surface ?? "web"
     const entry = entries.get(id)
-    const definition =
+    const definition: OperationDefinition | undefined =
       entry?.definition ??
       (Object.hasOwn(operations, id) ? operations[id as OperationName] : undefined)
     if (!definition) return { handled: false }
     if (!policy(id, definition, surface)) throw new CommandRefusedError("Operation denied")
+    if (definition.browserOnly) {
+      if (!client.sender || surface !== "web" || client.sender.signal.aborted) {
+        throw new CommandError("forbidden", "This operation needs a live app window.")
+      }
+      const limit = definition.execution === "control" ? MAX_PRIVATE_ANSWER_BYTES : MAX_PRIVATE_REQUEST_BYTES
+      if (Buffer.byteLength(JSON.stringify(input) ?? "") > limit) {
+        throw new CommandError("too_large", "Private request exceeds the size limit.")
+      }
+    }
     if (client.signal?.aborted) throw new CommandError("cancelled", "Request cancelled")
     const parsed = definition.input.safeParse(input)
     if (!parsed.success) {
+      if (definition.browserOnly) throw new CommandError("invalid", "Invalid private operation input.")
       const field = parsed.error.issues[0]?.path.join(".")
       throw new CommandRefusedError(`bad ${id} payload${field ? " at " + field : ""}`)
     }
     if (!entry) throw new CommandUnavailableError(`${id} is unavailable`)
     const result = await entry.handler(parsed.data, { ...client, surface })
+    if (definition.browserOnly && (client.signal?.aborted || client.sender?.signal.aborted)) {
+      throw new CommandError("cancelled", "Request cancelled")
+    }
     const output = definition.output.safeParse(result)
     if (!output.success) throw new CommandError("failed", `Invalid ${id} result`)
     return { handled: true, payload: output.data }
@@ -144,7 +152,8 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
       // Direct and remote callers see the same JSON value, even for plugin-defined outputs.
       const json = JSON.stringify(result.payload)
       if (json === undefined) throw new CommandError("failed", "Missing operation result")
-      if (Buffer.byteLength(json) > MAX_OPERATION_RESULT_BYTES) {
+      const limit = entries.get(id)?.definition.browserOnly ? MAX_PRIVATE_ANSWER_BYTES : MAX_OPERATION_RESULT_BYTES
+      if (Buffer.byteLength(json) > limit) {
         throw new CommandError("too_large", "Operation result exceeds the response limit")
       }
       return { ok: true, payload: JSON.parse(json) }
@@ -167,11 +176,20 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
   }
 
   return {
+    execution(id, input) {
+      const definition = entries.get(id)?.definition
+      const policy = definition?.execution ?? (WAITS_FOR_PERSON[id] ? "parallel" : "ordered")
+      if (policy === "ordered") return { key: "ordered" }
+      if (typeof policy === "string") return policy
+      const parsed = definition?.input.safeParse(input)
+      const value = parsed?.success && (parsed.data as Record<string, unknown> | null)?.[policy.key]
+      return { key: JSON.stringify([policy.key, value]) }
+    },
     on: (name, handler) => register(name, operations[name], handler as Handler),
     define(id, definition, handler) {
       if (Object.hasOwn(operations, id)) throw new Error(`Reserved operation ${id}`)
-      return register(id, definition, (input, { surface, id, signal }) =>
-        handler(input as Parameters<typeof handler>[0], { surface, id, signal }),
+      return register(id, definition, (input, { surface, id, signal, sender }) =>
+        handler(input as Parameters<typeof handler>[0], { surface, id, signal, sender }),
       )
     },
     has: (name) => entries.has(name),

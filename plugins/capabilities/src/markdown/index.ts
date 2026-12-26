@@ -1,5 +1,5 @@
 import { type Capability, MARKDOWN_TAB_TYPE } from "@duck/contracts"
-import { z } from "zod"
+import { PageConfigSchema, pageTitleRule } from "../page-title"
 
 import { explainWrite } from "./explain-write"
 import { MARKDOWN_PROMPT } from "./prompt"
@@ -12,7 +12,8 @@ import { MARKDOWN_PROMPT } from "./prompt"
 export const markdownCapability: Capability = {
   id: "markdown",
   description: "Create and edit named markdown pages in this chat.",
-  configSchema: z.object({}),
+  configSchema: PageConfigSchema,
+  pageTitles: [pageTitleRule(MARKDOWN_TAB_TYPE)],
   tabTypes: [MARKDOWN_TAB_TYPE],
   tools: [explainWrite],
   promptSection: MARKDOWN_PROMPT,

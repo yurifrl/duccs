@@ -6,6 +6,7 @@ import {
   type Capability,
   capabilityPrompt,
   DuckBudgetSchema,
+  DuckDefinitionSchema,
   DuckMemorySchema,
   type DuckSpec,
   DuckSpecSchema,
@@ -141,4 +142,12 @@ describe("capabilityPrompt", () => {
     )
     expect(capabilityPrompt(capability, {})).toBe("No site.")
   })
+})
+
+test("old and new module settings coexist, and an unknown module retains its opaque grant", () => {
+  const capabilities = [{ id: "absent", config: { untouched: [1, false] } }]
+  const duck = { name: "Tester", instructions: "Draw", capabilities }
+  expect(DuckDefinitionSchema.parse(duck).tabs.names).toEqual({})
+  expect(DuckDefinitionSchema.parse({ ...duck, tabs: { names: { html: "sketch" } } }).capabilities).toEqual(capabilities)
+  expect(DuckDefinitionSchema.safeParse({ ...duck, misspelled: true }).success).toBe(false)
 })

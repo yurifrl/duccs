@@ -5,7 +5,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/provid
 
 import type { ConversationEntry } from "@duck/contracts"
 
-import { createEngine, openEngineStorage, type EngineHandle } from "./adapter"
+import { createEngine, openEngineStorage, openTransientEngine, type EngineHandle } from "./adapter"
 import {
   changes,
   config,
@@ -35,6 +35,37 @@ function texts(entries: readonly ConversationEntry[]): string[] {
 }
 
 describe("a model turn", () => {
+  test("a private submission, parked call and answer live in one disposable engine", async () => {
+    const { faux, models, model } = scripted()
+    const marker = crypto.randomUUID()
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("echo", { text: marker }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("published answer"),
+    ])
+    const room = "room-1:duck-1"
+    const publicEngine = await open(scratch(), models)
+    const turn = await openTransientEngine(models)
+    try {
+      await turn.configure(room, config(model))
+      await turn.submit(room, marker, "private")
+      const [call] = await parkedCalls(turn, room)
+      expect(call?.args).toEqual({ text: marker })
+      await turn.signal(call!.wait, { output: marker })
+      await turn.reader.idle(room)
+      expect(texts(await turn.reader.entries(room))).toContain(marker)
+      expect(await publicEngine.reader.entries(room)).toEqual([])
+      expect(await publicEngine.reader.pending(room)).toEqual([])
+    } finally {
+      await Promise.all([turn.close(), publicEngine.close()])
+    }
+    const next = await openTransientEngine(models)
+    try {
+      expect(await next.reader.entries(room)).toEqual([])
+    } finally {
+      await next.close()
+    }
+  }, 20_000)
+
   test("a tool call parks, the core answers it, and the answer lands in order", async () => {
     const { faux, models, model } = scripted()
     faux.setResponses([

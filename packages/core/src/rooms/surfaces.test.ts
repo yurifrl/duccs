@@ -236,3 +236,19 @@ describe("surfaces", () => {
     expect(unread[0]?.id).toBe(`${ROOM}:${surfaceTabId(canvas.surface.id)}`)
   })
 })
+
+test("a current surface follows the tab, and version reads keep the original name and producer", async () => {
+  const { documents, surfaces } = await surfaceStore()
+  const { surface } = await surfaces.create({
+    roomId: ROOM, duckId: DUCK, renderer: "html", placement: "tab", producerId: "website",
+    title: "site", titleOrigin: "grant", source: { html: "first" },
+  })
+  const [tab] = await documents.list("tab")
+  expect(tab.body).toMatchObject({ producerId: "website", titleOrigin: "grant", pinned: false })
+  await documents.write([{ kind: "tab", id: tab.id, body: { ...(tab.body as object), title: "mine", titleOrigin: "explicit" } }])
+  expect((await surfaces.read(surface.id))?.surface.title).toBe("mine")
+  const next = await surfaces.write(surface.id, { source: { html: "second" }, title: "ignored" })
+  expect(next.surface).toMatchObject({ title: "mine", titleOrigin: "explicit", producerId: "website" })
+  expect((await surfaces.read(surface.id, 1))?.surface).toEqual(surface)
+  expect((await surfaces.listTabs(ROOM))[0].title).toBe("mine")
+})

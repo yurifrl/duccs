@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { MessagePart } from "./message"
+import type { HarnessTurn } from "./services"
 import type { Tool } from "./tools"
 
 /** A duck's id. Ducks are addressed by id everywhere: roster, messages, wakes. */
@@ -115,7 +116,7 @@ export const DuckSpecSchema = z.object({
   /** The default routine's file patterns. */
   caresAbout: z.array(z.string()),
   routines: z.array(RoutineSchema),
-  tabs: DuckTabsSchema,
+  tabs: DuckTabsSchema.default({ names: {} }),
   limits: DuckLimitsSchema,
 })
 export type DuckSpec = z.infer<typeof DuckSpecSchema>
@@ -212,10 +213,61 @@ export function turnText(input: Pick<DuckInput, "blind" | "digest" | "instructio
 export interface DuckDriver {
   id: string
   run(input: DuckInput): Promise<MessagePart[]>
+  /** Opt in only when the driver can keep one turn out of logs, storage and resume state. */
+  transient?(turn: TransientHarnessTurn): Promise<TransientDriver>
 }
 
+/** Protected calls reach the owning browser. There is no live progress or mounted filesystem. */
+export type TransientHarnessTurn = Pick<HarnessTurn, "system" | "tools" | "model" | "call"> & {
+  signal: AbortSignal
+}
+
+/** One isolated run. Only returned text parts are public. Close releases all in-memory state. */
+export interface TransientDriver extends Pick<DuckDriver, "run"> {
+  close(): Promise<void>
+}
+
+/** Only serializable contributions appear in a registration header. */
+const key = z.string().min(1).refine((value) => value.trim() === value).refine((value) => !Object.hasOwn(Object.prototype, value)
+  && value !== "prototype", "Choose a distinct contribution name")
+
+/** A module owns the mapping from a legacy tab type to one of its grant settings. */
+export const PageTitleRuleSchema = z.object({ type: key, path: z.array(key).min(1) })
+export type PageTitleRule = z.infer<typeof PageTitleRuleSchema>
+
+export function settingAt(value: unknown, path: readonly string[]): unknown {
+  for (const key of path) {
+    if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined
+    value = (value as Record<string, unknown>)[key]
+  }
+  return value
+}
+
+/** Copy only the edited path. Never replace an opaque intermediate value. */
+export function withSetting(value: unknown, path: readonly string[], next: unknown): unknown {
+  const [key, ...rest] = path
+  if (key === undefined) return next
+  if (value !== undefined && (!value || typeof value !== "object" || Array.isArray(value))) return value
+  const copy: Record<string, unknown> = { ...value }
+  const child = withSetting(settingAt(value, [key]), rest, next)
+  if (child === undefined) delete copy[key]
+  else return { ...copy, [key]: child }
+  return copy
+}
+
+export const CapabilityContributionsSchema = z.object({
+  actions: z.array(key).optional(),
+  groups: z.array(z.object({ id: key, title: key, fields: z.array(key).min(1) })).optional(),
+  settingsEditor: key.optional(),
+  panels: z.array(z.object({ id: key, title: key, view: key, order: z.number().int().optional() })).optional(),
+  editorExtensions: z.array(key).optional(),
+  pageTitles: z.array(PageTitleRuleSchema).optional(),
+})
+
+export type CapabilityContributions = z.infer<typeof CapabilityContributionsSchema>
+
 /** A package of tools, a prompt section and optionally tab types (§3). */
-export interface Capability {
+export interface Capability extends CapabilityContributions {
   id: string
   /** The one line a duck's sheet shows for it (§3, §11). */
   description: string

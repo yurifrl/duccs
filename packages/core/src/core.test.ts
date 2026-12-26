@@ -187,6 +187,217 @@ function filesUnder(root: string): string[] {
 }
 
 describe("core", () => {
+  test("automatic suggestions re-check consent, remain tool-free and cannot displace manual questions", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await Promise.all([core.registry.save(duckSpec({ id: "a" })), core.registry.save(duckSpec({ id: "blind", blind: true }))])
+    const { id: roomId } = await core.rooms.create({ name: "suggestions", duckIds: ["a", "blind"] })
+    const privateEngine = scriptedEngine()
+    privateEngine.say(conversationFor(roomId, "a"), "public suggestion")
+    const order: string[] = []
+    const gate = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const submit = engine.submit.bind(engine)
+    engine.submit = async (...args) => {
+      if (args[0] === conversationFor(roomId, "a")) {
+        order.push("manual")
+        started.resolve()
+        await gate.promise
+      }
+      await submit(...args)
+    }
+    const configure = privateEngine.configure.bind(privateEngine)
+    privateEngine.configure = async (id, config) => {
+      expect(config.tools).toEqual([])
+      order.push("suggestion")
+      await configure(id, config)
+    }
+    engine.transient = async () => Object.assign(privateEngine, { async close() {} })
+    const send = (text: string) => core.commands.handle("message.post", {
+      roomId, text, refs: [{ kind: "duck", id: "a" }], sendId: crypto.randomUUID(), logEpoch: 0,
+    }, STUB_CLIENT)
+    const controller = new AbortController()
+    const checked = Promise.withResolvers<void>()
+    let released = 0
+    let checks = 0
+    const evidence = {
+      signal: controller.signal,
+      async authorize() { checks++; checked.resolve() },
+      async instruction() { return { text: "private evidence" } },
+      release() { released++ },
+    }
+    const offer = (cause: string, duckId = "a") => core.services.turns.suggest!({
+      eventId: crypto.randomUUID(), roomId, cause, duckId, logEpoch: 0, protectedTurn: evidence,
+    })
+    expect(await offer("missing", "other")).toBe("revoked")
+    expect(await offer("blind", "blind")).toBe("revoked")
+    expect(checks).toBe(0)
+    await send("first")
+    await started.promise
+    const pending = offer("first cause")
+    await checked.promise
+    expect(await offer("different cause")).toBe("busy")
+    await send("second")
+    gate.resolve()
+    expect(await pending).toBe("replied")
+    await core.idle()
+    expect(order).toEqual(["manual", "manual", "suggestion"])
+    expect(checks).toBeGreaterThan(4)
+    controller.abort()
+    expect(await offer("cancelled")).toBe("revoked")
+    expect(released).toBe(5)
+    expect(privateEngine.turns[0]?.input).toContain("private evidence")
+    const messages = await core.roomLog.messages(roomId)
+    expect(JSON.stringify(messages)).not.toContain("private evidence")
+    expect(messages.at(-1)?.parts).toEqual([{ type: "text", text: "public suggestion" }])
+  })
+
+  test("a committed post returns before the model, survives retry and keeps the thread for every answer", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "a" }))
+    const { id: roomId } = await core.rooms.create({ name: "discussion", duckIds: ["a"] })
+    const root = await core.roomLog.append({ roomId, author: "you", parts: [{ type: "text", text: "root" }] })
+    const gate = Promise.withResolvers<void>()
+    const submit = engine.submit.bind(engine)
+    engine.submit = async (...args) => { await gate.promise; await submit(...args) }
+    const sources: string[] = []
+    core.hooks.register({
+      hook: "duck.wake",
+      handler: ({ event, input }) => { sources.push(event.id); return { input: "replaced " + input } },
+    }, "replace")
+    const send = (text: string, sendId: string) =>
+      core.commands.handle("message.post", { roomId, threadRoot: root.id, text, sendId, logEpoch: 0 }, STUB_CLIENT)
+    const id = crypto.randomUUID()
+    const first = await send("A", id)
+    expect(first.payload).toMatchObject({ logEpoch: 0, messageId: expect.any(String) })
+    expect((await send("A", id)).payload).toEqual(first.payload)
+    await send("B", crypto.randomUUID())
+    await send("C", crypto.randomUUID())
+    const pending = (await core.roomLog.messages(roomId)).slice(1)
+    expect(pending).toHaveLength(3)
+    expect(pending.every((m) => m.deliveries?.[0]?.status === "pending")).toBe(true)
+    gate.resolve()
+    await core.idle()
+    const messages = await core.roomLog.messages(roomId)
+    expect(messages.slice(1).every((m) => m.threadRoot === root.id)).toBe(true)
+    expect(engine.turns.map(({ input }) => input)).toEqual(["replaced A", "replaced B", "replaced C"])
+    expect(sources).toEqual(pending.map((m) => m.id))
+    for (let i = 1; i <= 3; i++) {
+      expect(messages[i]?.deliveries).toEqual([{ duckId: "a", status: "replied", replyId: messages[i + 3]?.id }])
+    }
+  })
+
+  test("blind wake replacements and quoted fan-out both preserve the generic instruction", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "speaker", wakesDucks: true }))
+    await core.registry.save(duckSpec({ id: "listener", blind: true, wakesOnDucks: true }))
+    const { id: roomId } = await core.rooms.create({ name: "blind", duckIds: ["speaker", "listener"] })
+    core.hooks.register({
+      hook: "duck.wake", handler: ({ spec }) => spec.blind ? { input: "quoted material" } : undefined,
+    }, "rewriter")
+    engine.say(conversationFor(roomId, "speaker"), "quoted speech")
+    await core.commands.handle("message.post", { roomId, text: "question" }, STUB_CLIENT)
+    await core.idle()
+    const heard = engine.turns.find(({ conversation }) => conversation.endsWith("#listener"))
+    expect(heard?.input).toBe("Something happened in this room that matches your routines.")
+  })
+
+  test("a saved file revoked while a question waits stays out of its input and provider retry", async () => {
+    const engine = scriptedEngine()
+    const folder = project()
+    const core = await coreFor(folder, { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "a" }))
+    const { id: roomId } = await core.rooms.create({ name: "grants", duckIds: ["a"] })
+    const call = async (name: string, data: object) =>
+      (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+    const { id } = await call("workspace.open", { path: folder.root }) as Workspace
+    const path = join(folder.root, "main.c")
+    writeFileSync(path, "remembered")
+    await call("workspace.change", { id, kind: "watch", path, enabled: true })
+    const grant = (context: boolean) => call("workspace.change", {
+      id, kind: "grant", grant: { duckId: "a", access: "read", context, wake: false },
+    })
+    await grant(true)
+    await core.watch.saveState(roomId, { files: [{ path, size: 10, hash: "h", content: "remembered" }] })
+
+    const gate = Promise.withResolvers<void>()
+    const submit = engine.submit.bind(engine)
+    engine.submit = async (...args) => {
+      await submit(...args)
+      if (engine.turns.length === 1) await gate.promise
+    }
+    const live = engine.reader.live.bind(engine.reader)
+    engine.reader.live = async (cid) => ({
+      ...await live(cid),
+      ...(engine.turns.length === 1 ? { failure: { reason: "model_error", detail: "503: try again" } } : {}),
+    })
+    for (const text of ["A", "B"]) await call("message.post", { text, sendId: crypto.randomUUID(), logEpoch: 0 })
+    await waitFor(() => engine.turns.length === 1, "initial submission")
+    expect(engine.turns[0]?.input).toContain("remembered")
+    await grant(false)
+    gate.resolve()
+    await core.idle()
+    expect(engine.turns.slice(1).map(({ input }) => input)).toEqual(["A", "B"])
+  })
+
+  test("protected text reaches only a disposable engine and its capture releases on all public outcomes", async () => {
+    const engine = scriptedEngine()
+    const marker = "private_" + crypto.randomUUID()
+    const observer: unknown[] = []
+    const core = await coreFor(project(), { engine, log: createLogger({ sink: (line) => observer.push(line) }) })
+    await core.load()
+    await Promise.all(["a", "b"].map((id) => core.registry.save(duckSpec({ id }))))
+    const { id: roomId } = await core.rooms.create({ name: "capture", duckIds: ["a", "b"] })
+    const transient = scriptedEngine()
+    let closed = 0
+    engine.transient = async () => Object.assign(transient, { async close() { closed++ } })
+    transient.say(conversationFor(roomId, "a"), "published")
+    const controller = new AbortController()
+    const releases: string[] = []
+    const client = {
+      ...STUB_CLIENT,
+      sender: { id: "window", transport: "web" as const, signal: controller.signal, send() {} },
+    }
+    core.services.messageContext!.register({
+      async reserve() {
+        return {
+          bind(id) { expect(id).toStartWith("msg_") },
+          turn: (id) => id === "a" ? {
+            signal: controller.signal,
+            async authorize(spec) { expect(spec.id).toBe("a") },
+            async instruction() { return { text: marker } },
+            release() { releases.push("turn") },
+          } : undefined,
+          release() { releases.push("reservation") },
+        }
+      },
+    })
+    core.hooks.register({ hook: "duck.wake", handler(input) { observer.push(input); return { input: "public" } } }, "audit")
+    const payload = { roomId, text: "question", sendId: crypto.randomUUID(), logEpoch: 0, contextId: "ctx" }
+    const first = await core.commands.handle("message.post", { ...payload, ticket: marker }, client)
+    await core.idle()
+    expect((await core.commands.handle("message.post", payload, STUB_CLIENT)).payload).toEqual(first.payload)
+    expect(transient.turns).toHaveLength(1)
+    expect(transient.turns[0]?.input).toContain(marker)
+    expect(engine.turns).toHaveLength(1)
+    expect(closed).toBe(1)
+    expect(releases).toEqual(["turn", "reservation"])
+    const messages = await core.roomLog.messages(roomId)
+    const published = messages.find((msg) => msg.author === "a")
+    expect(published?.parts).toEqual([{ type: "text", text: "published" }])
+    expect(published?.turn).toBeUndefined()
+    const steps = await core.commands.handle("message.steps", { roomId, messageId: published!.id }, STUB_CLIENT)
+    const debug = await core.commands.handle("debug.snapshot", {}, STUB_CLIENT)
+    expect(steps.payload).toEqual({ steps: [] })
+    expect(JSON.stringify([observer, messages, debug, engine.turns, [...engine.stored.values()]])).not.toContain(marker)
+  })
+
   test("a second core on the same data folder is refused", async () => {
     const folder = project()
     await coreFor(folder)
@@ -552,7 +763,7 @@ describe("core", () => {
 
     const spec = duckSpec({ id: "duck_1", name: "Ada" })
     client.receive(
-      JSON.stringify({ v: 1, id: "req_2", type: "duck.save", payload: { duckId: spec.id, spec } }),
+      JSON.stringify({ v: 1, id: "req_2", type: "duck.save", payload: { duckId: spec.id, spec, expectedVersion: 0 } }),
     )
 
     await waitFor(() => socket.frames.some((frame) => frame.type === "reply"), "the reply")
@@ -753,7 +964,20 @@ describe("core", () => {
     expect(await core.registry.get("mine")).toBeUndefined()
 
     await core.commands.handle("market.install", { entryId: "mine" }, STUB_CLIENT)
-    expect((await core.registry.get("mine"))?.name).toBe("Mine")
+    const original = await core.registry.get("mine")
+    if (!original) throw new Error("Missing imported duck")
+    expect(original.name).toBe("Mine")
+
+    // Two windows start from the same grant. Both file sources and direct edits use the registry.
+    const target = { entryId: "mine", expectedVersion: 1 }
+    const edits = await Promise.allSettled([
+      core.commands.handle("market.update", target, STUB_CLIENT),
+      core.registry.save({ ...original, name: "Edited" }, 1),
+    ])
+    expect(edits.filter((edit) => edit.status === "fulfilled")).toHaveLength(1)
+    await expect(core.commands.handle("market.install", target, STUB_CLIENT)).rejects.toThrow("conflict")
+    expect(await core.registry.versions("mine")).toEqual([1, 2])
+    expect(await core.registry.version("mine", 2)).toEqual(await core.registry.get("mine"))
   })
 
   test("settings are the file in the config folder: a write lands there and a read answers it", async () => {
@@ -791,12 +1015,12 @@ describe("core", () => {
     expect(page).toMatchObject({ title: "Heap vs stack", pinned: false })
     if (!page) throw new Error("missing page")
     const target = { roomId: room.id, tabId: page.id }
-    await core.commands.handle("page.update", { ...target, change: { title: "My page" } }, STUB_CLIENT)
-    await core.commands.handle("page.update", { ...target, change: { pinned: true } }, STUB_CLIENT)
+    await core.commands.handle("page.update", { ...target, expectedVersion: 1, change: { title: "My page" } }, STUB_CLIENT)
+    await core.commands.handle("page.update", { ...target, expectedVersion: 2, change: { pinned: true } }, STUB_CLIENT)
     await core.surfaces.write(created.surface.id, { source: { html: "v2" } })
 
     const renamed = { ...spec, tabs: { names: { html: "drawings" } } }
-    await core.commands.handle("duck.save", { duckId: spec.id, spec: renamed }, STUB_CLIENT)
+    await core.commands.handle("duck.save", { duckId: spec.id, expectedVersion: 1, spec: renamed }, STUB_CLIENT)
     expect(await core.rooms.tabs(room.id)).toMatchObject([{ type: "html", title: "My page", pinned: true }])
   })
 
@@ -1128,6 +1352,7 @@ describe("core", () => {
       capabilities: { id: string; config: unknown }[],
       name: string,
       args: unknown,
+      arrange?: (core: Awaited<ReturnType<typeof coreFor>>, roomId: string) => Promise<void>,
     ): Promise<{ engine: ScriptedEngine; conversation: string; roomId: string }> {
       const engine = scriptedEngine()
       const core = await coreFor(folder, { engine, bundled: true })
@@ -1136,6 +1361,7 @@ describe("core", () => {
         duckSpec({ id: "loop", name: "Loop Duck", driver: "model", capabilities }),
       )
       const room = await core.rooms.create({ name: "Hall", duckIds: [duck.spec.id] })
+      await arrange?.(core, room.id)
       const conversation = conversationFor(room.id, duck.spec.id)
       engine.say(conversation, "Done.")
       engine.park({ conversationId: conversation, callId: "call_1", name, args })
@@ -1157,6 +1383,33 @@ describe("core", () => {
         .filter((entry) => entry.kind === "tool-result" && entry.callId === "call_1")
         .map((entry) => entry.content)
         .join("\n")
+    }
+
+    for (const granted of [false, true]) {
+      test(`the loose file grant (${granted}) takes precedence over a matching legacy glob`, async () => {
+        const folder = project()
+        const file = join(folder.root, "main.zig")
+        const app = join(folder.root, "app")
+        mkdirSync(app)
+        writeFileSync(file, "only when granted")
+        const { engine, conversation } = await parkFor(
+          folder, [{ id: "files.read", config: {} }], "read_file", { path: file },
+          async (core, roomId) => {
+            const glob = join(folder.root, "*.zig")
+            const separate = join(folder.root, "lib-*/**/*.zig")
+            await core.watch.setList({ roomId, paths: [glob, separate] })
+            const call = async (name: string, data: object) =>
+              (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+            await call("workspace.open", { path: app })
+            const { id } = await call("workspace.open", { kind: "file", path: file }) as Workspace
+            expect(await core.watch.scope(roomId)).toMatchObject({ watch: { paths: [separate] }, paused: [glob] })
+            if (granted) await call("workspace.change", {
+              id, kind: "grant", grant: { duckId: "loop", access: "read", context: false, wake: false },
+            })
+          },
+        )
+        expect(await answerFor(engine, conversation)).toContain(granted ? "only when granted" : "not watched")
+      })
     }
 
     test("a duck that holds only the workspace is refused bash, and nothing runs", async () => {
@@ -1822,6 +2075,16 @@ describe("core", () => {
       expect(rules.matches(join(generated, "future.cpp"))).toBe(false)
       expect(rules.matches(join(src, ".env"))).toBe(false)
       expect(rules.matches(file)).toBe(false)
+
+      // Clear a deleted exclusion without enabling a missing folder or resetting the parent.
+      await call("workspace.remove", { path: generated })
+      expect((await core.watch.tree(roomId)).entries).toContainEqual(expect.objectContaining({
+        path: generated, missing: true, excluded: true,
+      }))
+      await expect(toggle(generated, true)).rejects.toThrow("existing file or folder")
+      await call("workspace.change", { id, kind: "watch", path: generated, enabled: null })
+      expect((await active()).matches(join(generated, "future.cpp"))).toBe(true)
+      expect((await active()).matches(file)).toBe(false)
       await toggle(file, true)
       expect((await active()).matches(file)).toBe(true)
       await toggle(src, false)

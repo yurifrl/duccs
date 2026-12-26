@@ -73,10 +73,10 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
     }
   }
 
-  async function install(definition: Definition): Promise<InstallReport> {
+  async function install(definition: Definition, expectedVersion?: number): Promise<InstallReport> {
     const records = createRecords(options.host.state)
     const previous = await records.get(definition.entry.id)
-    await definition.install(options.host)
+    await definition.install(options.host, expectedVersion)
     await records.save({
       entryId: definition.entry.id,
       kind: definition.entry.kind,
@@ -101,9 +101,9 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
         .map((definition) => definition.entry.id),
     list: async (query) => filterCatalog(definitions().map((definition) => definition.entry), query),
     inspect: async (target) => inspection(named(target)),
-    install: async (target) => install(named(target)),
+    install: async (target) => install(named(target), target.expectedVersion),
     uninstall: (entryId) => uninstallEntry(entryId, options.host),
     // A file has no upstream to fetch: updating is installing what the file says now.
-    update: async (entryId) => install(named({ entryId })),
+    update: async (entryId, expectedVersion) => install(named({ entryId }), expectedVersion),
   }
 }

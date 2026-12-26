@@ -1,5 +1,6 @@
 import { type Capability, HTML_TAB_TYPE } from "@duck/contracts"
 
+import { pageTitleRule } from "../page-title"
 import { WebsiteCapabilityConfigSchema } from "./config"
 import { type FetchText, fetchText } from "./site"
 import { createShowPage } from "./show-page"
@@ -38,6 +39,7 @@ export function createWebsiteCapability(read: FetchText): Capability {
     id: "website",
     description: "Know one website: its page list, and showing its pages.",
     configSchema: WebsiteCapabilityConfigSchema,
+    pageTitles: [pageTitleRule(HTML_TAB_TYPE)],
     tabTypes: [HTML_TAB_TYPE],
     tools: [createSitePages(read), createShowPage(read)],
     promptSection: websitePrompt,

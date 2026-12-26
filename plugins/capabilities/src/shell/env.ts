@@ -1,11 +1,6 @@
 import { HOME_MOUNT } from "@duck/contracts"
-import { resolve } from "node:path"
-
-/**
- * The folder holding the `node` shim this plugin ships (§7). Resolved from this module, not from
- * the working folder: a command's cwd is the duck's /work, never the app's own install.
- */
-export const SHELL_BIN_DIR = resolve(import.meta.dir, "../../bin")
+import { SHELL_BIN_DIR } from "../bin"
+export { SHELL_BIN_DIR }
 
 /**
  * The environment name for a mount (§7): `/work` is `DUCC_WORK`, `/skills/node-docs` is

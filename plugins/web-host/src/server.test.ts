@@ -1,11 +1,13 @@
+import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { afterAll, describe, expect, test } from "bun:test"
 
 import { PAGES_ORIGIN_PARAM, pageHost, WIRE_SOCKET_PATH } from "@duck/contracts"
+import { INVENTORY, POINTER, releaseFolder, releaseId } from "@duck/contracts/release"
 
 import { createWebHost, type HostConnection, type HostLog } from "./server"
 
@@ -15,11 +17,29 @@ function folder(): string {
   return mkdtempSync(join(tmpdir(), "web-host-"))
 }
 
-function appBuild(root: string): string {
+function appBuild(root: string, generation = "ready"): string {
   const dist = join(root, "dist")
-  mkdirSync(join(dist, "assets"), { recursive: true })
-  writeFileSync(join(dist, "index.html"), "<h1>ducc</h1>")
-  writeFileSync(join(dist, "assets", "app.js"), "export const ready = true")
+  const bodies = {
+    "assets/app.js": `export const ${generation} = true`,
+    "coding/clang.wasm": "wasm",
+    "coding/clang.wasm.gz": "gzip",
+    "coding/debug.bin": "bin",
+    "coding/run.worker.js": `postMessage("${generation}")`,
+    "index.html": "<head></head><h1>ducc</h1>",
+    "plugin/demo/view.js": `export default "${generation}"`,
+    "shared/react.js": `export default "${generation}"`,
+  }
+  const files = Object.entries(bodies).map(([path, body]) => ({
+    path, bytes: Buffer.byteLength(body), sha256: createHash("sha256").update(body).digest("hex"),
+  }))
+  const current = releaseId(files)
+  const dir = releaseFolder(dist, current)
+  for (const [name, body] of Object.entries(bodies)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true })
+    writeFileSync(join(dir, name), body)
+  }
+  writeFileSync(join(dir, INVENTORY), JSON.stringify(files))
+  writeFileSync(join(dist, POINTER), JSON.stringify({ current }))
   return dist
 }
 
@@ -65,6 +85,34 @@ async function waitFor(ready: () => boolean, label: string, timeoutMs = 1000): P
 }
 
 describe("web host", () => {
+  test("only the exact app origin can receive a private sender", async () => {
+    const root = folder()
+    folders.push(root)
+    const host = hostWith(appBuild(root), [])
+    host.listen({
+      attach(socket, source) {
+        socket.send(JSON.stringify(source))
+        return { receive() {}, closed() {} }
+      },
+    })
+    const origins = [host.origin, host.pagesOrigin, host.origin.replace("http:", "https:"), "null", undefined]
+    try {
+      const got = await Promise.all(origins.map((origin) => new Promise<boolean>((resolve, reject) => {
+        const ws = new WebSocket(host.origin.replace("http:", "ws:") + WIRE_SOCKET_PATH, {
+          headers: origin === undefined ? {} : { origin },
+        })
+        ws.onmessage = ({ data }) => {
+          resolve(JSON.parse(String(data)).appOrigin)
+          ws.close()
+        }
+        ws.onerror = reject
+      })))
+      expect(got).toEqual([true, false, false, false, false])
+    } finally {
+      host.close()
+    }
+  })
+
   test("serves the app at the root and its assets beside it", async () => {
     const root = folder()
     folders.push(root)
@@ -80,6 +128,55 @@ describe("web host", () => {
     expect(await asset.text()).toContain("ready")
 
     host.close()
+  })
+
+  test("an open window keeps the original app, shared imports, worker and plugin after publication", async () => {
+    const root = folder()
+    folders.push(root)
+    const dist = appBuild(root)
+    const bundled = { ...plugin(root), origin: "bundled" as const }
+    const host = hostWith(dist, [bundled])
+    async function open() {
+      const entry = await fetch(host.origin)
+      expect(entry.headers.get("cache-control")).toContain("no-store")
+      // No threaded profile is offered. Preserve the separate Pages and preview origins.
+      expect(entry.headers.has("cross-origin-embedder-policy")).toBe(false)
+      expect(entry.headers.has("cross-origin-opener-policy")).toBe(false)
+      const base = /<base href="([^"]+)">/.exec(await entry.text())![1]
+      return new URL(base, host.origin)
+    }
+
+    try {
+      const first = await open()
+      expect(first.pathname).toMatch(/^\/releases\/[0-9a-f]{64}\/$/)
+      appBuild(root, "second")
+      const second = await open()
+      expect(first.href).not.toBe(second.href)
+      await Promise.all(["assets/app.js", "shared/react.js", "plugin/demo/view.js", "coding/run.worker.js"]
+        .map(async path => {
+          const [before, after] = await Promise.all([fetch(new URL(path, first)), fetch(new URL(path, second))])
+          expect(before.headers.get("content-type")).toContain("javascript")
+          expect(await before.text()).toContain("ready")
+          expect(await after.text()).toContain("second")
+        }))
+      const wasm = await fetch(new URL("coding/clang.wasm?v=1", first))
+      expect(wasm.headers.get("content-type")).toBe("application/wasm")
+      expect(await wasm.text()).toBe("wasm")
+      await Promise.all(["coding/clang.wasm.gz", "coding/debug.bin"].map(async path => {
+        const asset = await fetch(new URL(path, first))
+        expect(asset.headers.get("content-type")).toBe("application/octet-stream")
+        expect(asset.headers.has("content-encoding")).toBe(false)
+      }))
+      writeFileSync(join(dist, first.pathname, "extra.txt"), "not indexed")
+      writeFileSync(join(bundled.dir, "source.ts"), "not a browser module")
+      expect((await fetch(new URL("extra.txt", first))).status).toBe(404)
+      expect((await fetch(new URL(INVENTORY, first))).status).toBe(404)
+      expect((await fetch(host.pages.file("demo", "source.ts"))).status).toBe(404)
+      expect((await fetch(host.pagesOrigin + first.pathname + "coding/clang.wasm")).status).toBe(404)
+      expect(await (await fetch(host.pages.file("demo", "view.js"))).text()).toContain("second")
+    } finally {
+      host.close()
+    }
   })
 
   test("serves the app's own documents so that no page may frame them (§6, §11)", async () => {

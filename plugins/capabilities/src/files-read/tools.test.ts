@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from "@duck/contracts"
@@ -7,14 +7,20 @@ import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from
 import { callContext, fakeCore } from "../test-support"
 import { listFiles, readFile, searchFiles } from "./tools"
 
+const temporary: string[] = []
+afterEach(async () => {
+  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
 /** A throwaway folder holding `{ "src/a.ts": "text" }` entries. */
 async function project(files: Record<string, string>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "duck-files-read-"))
-  for (const [path, text] of Object.entries(files)) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "duck-files-read-")))
+  temporary.push(root)
+  await Promise.all(Object.entries(files).map(async ([path, text]) => {
     const absolute = join(root, path)
     await mkdir(dirname(absolute), { recursive: true })
     await writeFile(absolute, text, "utf8")
-  }
+  }))
   return root
 }
 
@@ -65,7 +71,7 @@ describe("read_file", () => {
   })
 
   test("refuses an absolute path the room does not watch, even when the file exists", async () => {
-    const base = await mkdtemp(join(tmpdir(), "duck-files-read-"))
+    const base = await project({})
     const root = join(base, "project")
     await mkdir(root)
     await writeFile(join(base, "outside.txt"), "not watched\n", "utf8")

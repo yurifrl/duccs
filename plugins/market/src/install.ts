@@ -48,6 +48,7 @@ export async function installEntry(
   commit: string,
   host: InstallHost,
   link?: string,
+  expectedVersion?: number,
 ): Promise<Installed> {
   const records = createRecords(host.state)
   const { id, inspection } = inspectEntry(entry, dir, commit, {}, link === undefined ? entry.id : undefined)
@@ -57,10 +58,10 @@ export async function installEntry(
 
   switch (inspection.kind) {
     case "skill": {
+      const starter = entry.starterDuck
+      if (starter !== undefined) await host.ducks.save(starter, expectedVersion)
       replaceFolder(dir, join(host.paths.skills, inspection.name))
       host.skills.changed(inspection.name)
-      const starter = entry.starterDuck
-      if (starter !== undefined) await host.ducks.save(starter)
       await records.save({
         entryId: key,
         name: inspection.name,
@@ -99,7 +100,7 @@ export async function installEntry(
       // entry is never parsed twice.
       const spec = inspection.spec
       if (spec === undefined) throw new Error(`${entry.id} has no spec to install`)
-      await host.ducks.save(spec)
+      await host.ducks.save(spec, expectedVersion)
       duckId = spec.id
       await records.save({
         entryId: key,
@@ -165,10 +166,11 @@ export async function installUpdate(
   commit: string,
   host: InstallHost,
   link?: string,
+  expectedVersion?: number,
 ): Promise<Installed> {
   const records = createRecords(host.state)
   const previous = await records.get(entryId)
-  const installed = await installEntry(entry, dir, commit, host, link)
+  const installed = await installEntry(entry, dir, commit, host, link, expectedVersion)
   if (previous !== undefined && installed.report.commit === previous.commit) {
     const { previousCommit: _replaced, ...rest } = installed.report
     return { ...installed, report: rest }

@@ -1,11 +1,10 @@
 import {
-  CanvasCapabilityConfigSchema,
-  tabTypeOf,
   type Capability,
   type Registry,
   type Renderer,
 } from "@duck/contracts"
 
+import { CanvasConfigSchema, canvasTitles } from "./config"
 import { canvasCreate } from "./create"
 import { canvasPatch } from "./patch"
 import { canvasPrompt } from "./prompt"
@@ -23,10 +22,11 @@ export function createCanvasCapability(renderers: Registry<Renderer>): Capabilit
   return {
     id: "canvas",
     description: "Build and revise named canvas pages in this chat.",
-    configSchema: CanvasCapabilityConfigSchema,
+    configSchema: CanvasConfigSchema,
+    pageTitles: canvasTitles,
     tools: [canvasCreate, canvasPatch, canvasRead],
     promptSection: (config) => canvasPrompt(config, renderers),
-    tabTypes: [tabTypeOf("json-render"), tabTypeOf("openui")],
+    tabTypes: canvasTitles.map(({ type }) => type),
     // A replay reuses the versions its calls recorded instead of writing new ones:
     // a canvas version is room state, not something a replay may mint (§8).
     replay: "recorded",

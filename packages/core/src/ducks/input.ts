@@ -37,16 +37,26 @@ const BLIND = "Something happened in this room that matches your routines."
 export function turnInput(
   spec: DuckSpec,
   event: WakeEvent,
-  context: { watch?: WatchList; change?: ChangeContext; files?: readonly WatchedFile[] } = {},
+  context: {
+    watch?: WatchList
+    change?: ChangeContext
+    files?: readonly WatchedFile[]
+    publicInput?: string
+    omitPath?: string
+  } = {},
 ): string {
   if (spec.blind) return BLIND
+  if (context.publicInput !== undefined && event.kind !== "message") return context.publicInput
   switch (event.kind) {
     case "file":
       return context.change === undefined
         ? fileNote(event.change, context.watch)
         : changeInput(context.change, context.watch)
     case "message":
-      return [event.message.parts.map(partText).join("\n"), ...watchedInput(context.files ?? [])].join("\n\n")
+      return [
+        context.publicInput ?? event.message.parts.map(partText).join("\n"),
+        ...watchedInput((context.files ?? []).filter(({ path }) => path !== context.omitPath)),
+      ].join("\n\n")
     case "comment":
       return `A comment on surface ${event.comment.surfaceId}, element ${event.comment.elementId}: ${event.comment.text}`
     case "call":

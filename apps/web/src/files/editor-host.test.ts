@@ -1,0 +1,115 @@
+import { expect, test } from "bun:test"
+import { EditorState } from "@codemirror/state"
+import type { EditorView } from "@codemirror/view"
+import type { ChannelWorkspace } from "@duck/contracts"
+
+import { editorHost } from "./editor-host"
+import type { BufferState } from "./use-files"
+
+const linked: ChannelWorkspace = {
+  id: "project", name: "Records", root: "/records", kind: "dir", roomId: "room", watches: [], grants: [],
+}
+const main = { path: "/records/main.c", fileId: "main", base: "int n;\r\n", truncated: false, revision: 2 }
+
+function windowFor(tabs: BufferState[], open: () => Promise<string | undefined> = async () => undefined) {
+  const current = tabs[0]
+  let activations = 0
+  const options = {
+    linked: [linked], files: { tabs, current, open },
+    async send(): Promise<never> { throw new Error("Unexpected network read") },
+    showFiles() { activations++ },
+  }
+  const host = editorHost(linked.roomId, options)
+  return { host, options, activations: () => activations }
+}
+
+test("an inactive header keeps its CodeMirror history and its own revision across tab changes", () => {
+  const header = { ...main, path: "/records/record.h", fileId: "header", revision: 8,
+    editor: EditorState.create({ doc: "short n;\n" }) }
+  const { host, options } = windowFor([main, header])
+  expect(host.access.buffer(main.path)).toMatchObject({ text: "int n;\n", dirty: false, base: main.base })
+  expect(host.access.buffer(header.path)).toMatchObject({ text: "short n;\n", dirty: true, fileId: "header", revision: 8 })
+  let count = 0
+  const stop = host.access.subscribe(() => count++)
+  host.update({ ...options, files: { ...options.files, current: header } })
+  host.notify()
+  expect(host.access.buffer(header.path)?.text).toBe(header.editor.doc.toString())
+  expect(options.files.tabs[1]?.editor).toBe(header.editor)
+  stop()
+  host.notify()
+  expect(count).toBe(1)
+})
+
+test("a toolbar subscribed before mount sees the first selection and its replacement", () => {
+  const { host } = windowFor([main])
+  const mounted = (anchor: number) => ({
+    state: EditorState.create({ doc: main.base, selection: { anchor } }),
+  }) as EditorView
+  const starts: Array<number | undefined> = []
+  const stop = host.access.subscribe(() => starts.push(host.access.selection()?.from))
+  const first = host.attach(main.path, mounted(0))
+  expect(starts).toEqual([0])
+  const second = host.attach(main.path, mounted(4))
+  first()
+  expect(starts).toEqual([0, 4])
+  second()
+  expect(starts).toEqual([0, 4, undefined])
+  stop()
+})
+
+test("a detached view cannot clear the new view or reveal a stale selection", () => {
+  const { host, options } = windowFor([main])
+  const state = EditorState.create({ doc: main.base, selection: { anchor: 4, head: 5 } })
+  const mounted = () => ({ state }) as EditorView
+  const detach = host.attach(main.path, mounted())
+  const cleanup = host.attach(main.path, mounted())
+  detach()
+  const selection = host.access.selection()!
+  expect(selection).toEqual({ path: main.path, fileId: main.fileId, workspaceId: "project", revision: 2, from: 4, to: 5 })
+  expect(() => host.access.reveal({ ...selection, revision: 1 })).toThrow("outdated")
+  expect(() => host.access.reveal({ ...selection, fileId: "other" })).toThrow("outdated")
+  expect(() => host.access.reveal({ ...selection, to: 999 })).toThrow("outdated")
+  host.update({ ...options, linked: [] })
+  expect(host.access.buffer(main.path)).toBeUndefined()
+  expect(host.access.selection()).toBeUndefined()
+  cleanup()
+})
+
+test("the latest open owns focus and a late read cannot reactivate an unlinked workspace", async () => {
+  const gate = Promise.withResolvers<string | undefined>()
+  let first = true
+  const { host, options, activations } = windowFor([main], async () => {
+    if (!first) return
+    first = false
+    return gate.promise
+  })
+  const old = host.access.open(main.path)
+  await host.access.open("/records/record.h")
+  gate.resolve(undefined)
+  await old
+  expect(activations()).toBe(1)
+  const loading = host.access.open(main.path)
+  host.update({ ...options, linked: [] })
+  await expect(loading).rejects.toThrow("outside")
+  await expect(host.access.browse("/other", 0)).rejects.toThrow("outside")
+  await expect(host.access.readFile(main.path)).rejects.toThrow("outside")
+  expect(activations()).toBe(1)
+})
+
+test("a deferred reveal ignores an invalid range or a selection superseded before mount", async () => {
+  const { host } = windowFor([main])
+  const state = EditorState.create({ doc: main.base })
+  let focused = 0
+  const view = { state, dispatch() {}, focus() { focused++ } } as unknown as EditorView
+  for (const to of [999, 2.5, Number.NaN]) {
+    await host.access.open(main.path, { from: 0, to })
+    const detach = host.attach(main.path, view)
+    await Promise.resolve()
+    expect(focused).toBe(0)
+    detach()
+  }
+  await host.access.open(main.path, { from: 0, to: 2 })
+  host.attach(main.path, view)
+  await host.access.open(main.path, { from: 4, to: 5 })
+  expect(focused).toBe(1)
+})
