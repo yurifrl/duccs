@@ -18,7 +18,7 @@ Implements `2026-12-27_channel-agent-mailbox-scheduler.md`. Written against main
 | 1 | **Built**, uncommitted (shares files with another session's uncommitted work). `delivery` table and store in place of `reaction`; a row is written before the turn. |
 | 2 | **Part built**: a person's message whose turn never began is answered after a restart, whether the app died or was closed. Not built: hold reasons, the per-duck limit, the wire event and the line in the channel. |
 | 3 | **Built.** `description`, `parallelLimit` and `agent` on the room; `room.settings.set`; the queue takes each room's own limit. |
-| 4 | In progress: the settings sheet and the channel as an author in the window. |
+| 4 | **Built.** The settings dialog with the model picker; the channel as an author in the window. |
 | 5 | **Built.** Router phase 1 (`leadingAddress`, thread, channel); `plugins/channel-agent` with the Jev check; `DuckPort.handOff`. |
 | 6 | **Part built**: phase 3 runs. The old duck-to-duck paths are not removed yet. |
 
@@ -43,8 +43,12 @@ the row through the same `fire`. Rules a restart follows:
   by the tools it calls. `runsIn(room, duckId)` in contracts says who may run in a room.
 - The key port is `CoreServices.keys?.get(provider)`, optional like the other newer ports; the
   plugin falls back to `OPENROUTER_API_KEY` in the environment.
-- The eval still lives in `.agents/plans/jev-routing-eval/` with its own copy of the request. It is
-  to move into the plugin and import `checkRequest` from it.
+- The eval lives in `plugins/channel-agent/eval/` and runs the plugin's own `check` and `decide`,
+  so the request has one home.
+- What a quick check found is kept with its delivery (`DuckPort.explain`, the `delivery_decision`
+  table) and the debugger's Routing view draws it: the message, who it reached, and every duck's
+  score against the bar.
+- The settings page has the model picker, and the channel's replies are shown under its name.
 
 ## What the code looks like today
 

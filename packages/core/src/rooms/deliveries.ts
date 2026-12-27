@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 
 import {
   type Delivery,
+  type DeliveryDecision,
   DeliverySchema,
   type HostDatabase,
   REACTION_RECORD_TTL_DAYS,
@@ -18,7 +19,7 @@ import {
  */
 
 /** What the caller knows when a duck is chosen; the store adds the id, the state and the time. */
-export type NewDelivery = Omit<Delivery, "id" | "state" | "tokens" | "costUsd" | "timings" | "at" | "hook">
+export type NewDelivery = Omit<Delivery, "id" | "state" | "tokens" | "costUsd" | "timings" | "at" | "hook" | "decision">
 
 /** How a turn ended, as the row keeps it. */
 export type DeliveryEnd = Pick<Delivery, "state" | "tokens" | "costUsd" | "timings"> & {
@@ -30,6 +31,8 @@ export interface DeliveryStore {
   enqueue(delivery: NewDelivery): Promise<Delivery>
   /** The turn began: `queued` becomes `running`. A row that already ended is left as it is. */
   start(id: string): Promise<void>
+  /** Keeps what a quick check found during the delivery's turn. */
+  explain(id: string, decision: DeliveryDecision): Promise<void>
   /** The turn ended, or was never run: the row takes its final state. */
   settle(id: string, end: DeliveryEnd): Promise<void>
   /** One room's deliveries, newest first. */
@@ -51,6 +54,8 @@ const LIST_LIMIT = 50
 
 const COLUMNS =
   "id, room_id, duck_id, event_kind, event_id, cause, caused_by, why, lane, resumable, state, queue, hook, tokens, cost_usd, timings, at"
+/** A listing reads each row with the decision kept beside it. */
+const READ = `SELECT ${COLUMNS}, (SELECT body FROM delivery_decision WHERE delivery_id = delivery.id) AS decision FROM delivery`
 
 interface Row {
   id: string
@@ -70,6 +75,7 @@ interface Row {
   cost_usd: number
   timings: string
   at: number
+  decision?: string | null
 }
 
 function delivery(row: Row): Delivery {
@@ -86,6 +92,7 @@ function delivery(row: Row): Delivery {
     state: row.state,
     queue: row.queue,
     ...(row.hook === null ? {} : { hook: JSON.parse(row.hook) }),
+    ...(row.decision ? { decision: JSON.parse(row.decision) } : {}),
     tokens: row.tokens,
     costUsd: row.cost_usd,
     timings: JSON.parse(row.timings),
@@ -115,6 +122,14 @@ export function openDeliveryStore(options: DeliveryStoreOptions): DeliveryStore 
       await host.run("UPDATE delivery SET state = 'running' WHERE id = ? AND state = 'queued'", id)
     },
 
+    async explain(id, decision) {
+      await host.run(
+        "INSERT INTO delivery_decision (delivery_id, body) VALUES (?, ?) " +
+          "ON CONFLICT(delivery_id) DO UPDATE SET body = excluded.body",
+        id, JSON.stringify(decision),
+      )
+    },
+
     async settle(id, end) {
       await host.run(
         "UPDATE delivery SET state = ?, hook = ?, tokens = ?, cost_usd = ?, timings = ? WHERE id = ?",
@@ -125,7 +140,7 @@ export function openDeliveryStore(options: DeliveryStoreOptions): DeliveryStore 
 
     async list(roomId, limit) {
       const rows = await host.all<Row>(
-        `SELECT ${COLUMNS} FROM delivery WHERE room_id = ? ORDER BY at DESC, rowid DESC LIMIT ?`,
+        `${READ} WHERE room_id = ? ORDER BY at DESC, rowid DESC LIMIT ?`,
         roomId, limit ?? LIST_LIMIT,
       )
       return rows.map(delivery)
@@ -133,12 +148,15 @@ export function openDeliveryStore(options: DeliveryStoreOptions): DeliveryStore 
 
     async open() {
       const rows = await host.all<Row>(
-        `SELECT ${COLUMNS} FROM delivery WHERE state IN ('queued', 'running') ORDER BY at, rowid`,
+        `${READ} WHERE state IN ('queued', 'running') ORDER BY at, rowid`,
       )
       return rows.map(delivery)
     },
 
     async remove(roomId) {
+      await host.run(
+        "DELETE FROM delivery_decision WHERE delivery_id IN (SELECT id FROM delivery WHERE room_id = ?)", roomId,
+      )
       await host.run("DELETE FROM delivery WHERE room_id = ?", roomId)
     },
 
@@ -148,6 +166,7 @@ export function openDeliveryStore(options: DeliveryStoreOptions): DeliveryStore 
         "DELETE FROM delivery WHERE at < ? AND state NOT IN ('queued', 'running') RETURNING id",
         cutoff,
       )
+      await host.run("DELETE FROM delivery_decision WHERE delivery_id NOT IN (SELECT id FROM delivery)")
       return gone.length
     },
   }

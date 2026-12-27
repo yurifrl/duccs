@@ -1,5 +1,6 @@
 # What the channel agent's Jev call looks like, as a runnable check.
-#   OPENROUTER_API_KEY=... npx promptfoo@latest eval -c .agents/plans/jev-routing-eval/promptfooconfig.yaml
+#   OPENROUTER_API_KEY=... npx promptfoo@latest eval -c "$PWD/plugins/channel-agent/eval/promptfooconfig.yaml"
+# The path is absolute because npx runs from the package root, not from this folder.
 #   npx promptfoo@latest view
 description: Channel agent phase 2 — which ducks does Jev pick for a message?
 
@@ -7,7 +8,7 @@ prompts:
   - "{{message}}"
 
 providers:
-  - id: file://jev-router.mjs
+  - id: file://provider.ts
     label: jev certainty 0.6
     config:
       certainty: 0.6

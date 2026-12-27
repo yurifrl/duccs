@@ -19,6 +19,7 @@ import {
   type EventName,
   type EventPayloads,
   type HostDatabase,
+  type DebugSnapshot,
   DEFAULT_PARALLEL_TURNS_PER_ROOM,
   operations,
   type Message,
@@ -1955,6 +1956,24 @@ describe("core", () => {
           ["one", "channel", "ok"],
         ])
         expect(rows[1]?.causedBy).toBe(rows[0]?.id)
+      })
+
+      test("the debugger's routes show who a message reached, by whom, and the check's scores", async () => {
+        const scores = { one: 0.93, two: 0.05, channel: 0.3 }
+        const { core, engine, room, post } = await channelWith(scores)
+        engine.say(conversationFor(room.id, "one"), "That one is mine.")
+        const message = await post("a question for one")
+
+        const snapshot = (await core.commands.handle("debug.snapshot", {}, STUB_CLIENT)).payload as DebugSnapshot
+        const route = snapshot.routes.find((item) => item.eventId === message.id)
+
+        expect(route).toMatchObject({ roomName: "Hall", text: "a question for one" })
+        expect(route?.steps.map((step) => [step.duckName, step.cause, step.state])).toEqual([
+          ["#Hall", "person", "ok"],
+          ["one duck", "channel", "ok"],
+        ])
+        expect(route?.steps[0]?.decision).toEqual({ scores, certainty: 0.6 })
+        expect(route?.steps[1]?.causedBy).toBe(route?.steps[0]?.id)
       })
 
       test("the check says the channel should answer: it answers with the model, under its own name", async () => {

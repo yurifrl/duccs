@@ -36,6 +36,7 @@ describe("DuckPort", () => {
     const port: DuckPort = {
       roster: async () => [SPEC],
       handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       call: async (request) => {
         seen.push(request)
         return { kind: "started", conversationId: "conv-1/dana", name: "Dana" }
@@ -61,6 +62,7 @@ describe("DuckPort", () => {
     const port: DuckPort = {
       roster: async () => [],
       handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       call: async () => ({ kind: "refused", reason: "dana is already in this chain." }),
       get: async () => undefined,
       save: async () => {},
@@ -80,6 +82,7 @@ describe("DuckPort", () => {
     const port: DuckPort = {
       roster: async () => [...saved.values()],
       handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       call: async () => ({ kind: "refused", reason: "unused" }),
       get: async (id) => saved.get(id),
       save: async (spec) => {

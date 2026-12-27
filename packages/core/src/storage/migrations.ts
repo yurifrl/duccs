@@ -66,6 +66,11 @@ function deliveryTables(orderColumn: string) {
       );
       CREATE INDEX IF NOT EXISTS delivery_room_at ON delivery (room_id, at);
       CREATE INDEX IF NOT EXISTS delivery_state ON delivery (state);
+      -- What a quick check found during a delivery's turn, beside the row it explains (§8).
+      CREATE TABLE IF NOT EXISTS delivery_decision (
+        delivery_id TEXT PRIMARY KEY,
+        body TEXT NOT NULL
+      );
   `
 }
 

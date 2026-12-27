@@ -6,6 +6,7 @@ import type { DeliveryStatus } from "./message"
 import type { ProtectedTurn } from "./message-context"
 import type { DocumentWrite } from "./documents"
 import type { DuckInput, DuckSpec, ModelRef } from "./duck"
+import type { DeliveryDecision } from "./delivery"
 import type { ConversationEntry } from "./engine"
 import type { InstalledPlugin, InstalledSkill, MarketEntry, MarketSource } from "./market"
 import type { SaveRun, SaveRunReply, SaveTargetInfo } from "./save"
@@ -104,6 +105,11 @@ export interface DuckPort {
    * hand it on, so a chain is the person, the agent, a duck (§4).
    */
   handOff(request: HandOffRequest): Promise<HandOffOutcome>
+  /**
+   * Keeps what a quick check found during the caller's running turn, so the room's record can show
+   * why each duck did or did not answer (§8). Nothing is kept when no turn runs there.
+   */
+  explain(request: { roomId: string; conversationId: string; decision: DeliveryDecision }): Promise<void>
   /** One duck's spec by id; undefined when the project has none (§3). */
   get(id: string): Promise<DuckSpec | undefined>
   /**

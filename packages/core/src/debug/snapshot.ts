@@ -1,14 +1,19 @@
-import type {
-  DebugAgent,
-  DebugEngine,
-  DebugPhase,
-  DebugSnapshot,
-  DebugWait,
-  DuckSpec,
-  Engine,
-  ModelRef,
-  Room,
+import {
+  CHANNEL_AGENT_ID,
+  parallelLimitOf,
+  type DebugRoute,
+  type DebugAgent,
+  type DebugEngine,
+  type DebugPhase,
+  type DebugSnapshot,
+  type DebugWait,
+  type DuckSpec,
+  type Engine,
+  type ModelRef,
+  type Room,
 } from "@duck/contracts"
+import type { DeliveryStore } from "../rooms/deliveries"
+import type { RoomLog } from "../rooms/log"
 
 import type { TurnClock } from "../ducks/clock"
 import type { TurnQueue } from "../ducks/queue"
@@ -29,6 +34,61 @@ export interface DebugSnapshotOptions {
   engine: Engine
   trace: DebugTrace
   defaultModel?: ModelRef
+  deliveries: Pick<DeliveryStore, "list">
+  roomLog: Pick<RoomLog, "messages">
+}
+
+/** How many messages one room's routing view goes back. */
+const ROUTES_PER_ROOM = 12
+/** How much of a message the routing view shows. */
+const ROUTE_TEXT_CHARS = 140
+
+/**
+ * The newest messages of every room and where each went (§8): the deliveries of one message, in the
+ * order they were made, each with who handed it on and why. A step that waits says what it waits
+ * for: a place in the room, or its own duck's earlier turn.
+ */
+async function routesOf(
+  options: DebugSnapshotOptions,
+  rooms: readonly Room[],
+  specById: ReadonlyMap<string, DuckSpec>,
+): Promise<DebugRoute[]> {
+  const perRoom = await Promise.all(rooms.map(async (room) => {
+    const rows = (await options.deliveries.list(room.id, 200)).filter((row) => row.event.kind === "message")
+    if (rows.length === 0) return []
+    const messages = new Map((await options.roomLog.messages(room.id)).map((message) => [message.id, message]))
+    const running = rows.filter((row) => row.state === "running")
+    const full = running.length >= parallelLimitOf(room)
+    const byEvent = new Map<string, typeof rows>()
+    for (const row of [...rows].reverse()) byEvent.set(row.event.id, [...(byEvent.get(row.event.id) ?? []), row])
+    return [...byEvent].map(([eventId, steps]): DebugRoute => {
+      const message = messages.get(eventId)
+      const text = message?.parts.flatMap((part) => ("text" in part ? [part.text] : [])).join(" ").trim() ?? ""
+      return {
+        eventId,
+        roomId: room.id,
+        roomName: room.name,
+        at: message?.at ?? steps[0]?.at ?? 0,
+        text: text.length > ROUTE_TEXT_CHARS ? `${text.slice(0, ROUTE_TEXT_CHARS - 1)}…` : text,
+        steps: steps.map((row) => ({
+          id: row.id,
+          duckId: row.duckId,
+          duckName: row.duckId === CHANNEL_AGENT_ID ? `#${room.name}` : specById.get(row.duckId)?.name ?? row.duckId,
+          cause: row.cause,
+          ...(row.causedBy === undefined ? {} : { causedBy: row.causedBy }),
+          why: row.why,
+          state: row.state,
+          ...(row.state !== "queued" ? {} : {
+            hold: running.some((other) => other.duckId === row.duckId)
+              ? "its earlier turn here is still running"
+              : full ? `the channel runs ${parallelLimitOf(room)} at once: ${running.map((other) => specById.get(other.duckId)?.name ?? other.duckId).join(", ")}` : "about to start",
+          }),
+          ...(row.decision === undefined ? {} : { decision: row.decision }),
+        })),
+      }
+    }).sort((a, b) => b.at - a.at).slice(0, ROUTES_PER_ROOM)
+  }))
+  return perRoom.flat().sort((a, b) => b.at - a.at)
 }
 
 /** The room and duck a conversation id names, or `undefined` for an id that is not one. */
@@ -117,7 +177,8 @@ export async function buildDebugSnapshot(options: DebugSnapshotOptions): Promise
     }),
   )
 
-  return { generatedAt: options.now(), roomLimit: queue.roomLimit, agents }
+  const routes = await routesOf(options, roomList, specById)
+  return { generatedAt: options.now(), roomLimit: queue.roomLimit, agents, routes }
 }
 
 function phaseOf(

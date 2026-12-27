@@ -40,6 +40,19 @@ export function isOpen(state: DeliveryState): state is "queued" | "running" {
   return state === "queued" || state === "running"
 }
 
+/**
+ * What a quick check found before a turn chose who answers (§4, §8): how sure it was of each duck,
+ * and how sure it had to be. Kept with the delivery so "why this duck and not that one" can be read
+ * back.
+ */
+export const DeliveryDecisionSchema = z.strictObject({
+  /** How sure the check was of each duck, by duck id, from 0 to 1. */
+  scores: z.record(z.string(), z.number()),
+  /** How sure it had to be for a duck to answer. */
+  certainty: z.number(),
+})
+export type DeliveryDecision = z.infer<typeof DeliveryDecisionSchema>
+
 export const DeliverySchema = z.strictObject({
   id: z.string().min(1),
   roomId: z.string().min(1),
@@ -62,6 +75,8 @@ export const DeliverySchema = z.strictObject({
   queue: ReactionQueueSchema,
   /** What the `duck.wake` hook answered, once the turn was offered to it. */
   hook: z.strictObject({ drop: z.boolean(), wake: z.array(z.string().min(1)) }).optional(),
+  /** What a quick check found during this delivery's turn, when it ran one. */
+  decision: DeliveryDecisionSchema.optional(),
   tokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),
   /** The turn's step marks, epoch ms (§8). */

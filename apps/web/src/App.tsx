@@ -10,6 +10,7 @@ import { useFiles } from "./files/use-files"
 import { useWorkspaces } from "./files/use-workspaces"
 import "./files/workspaces.css"
 import { type DirectoryPage, Pages, PagesMenu } from "./Pages"
+import { CHANNEL_AGENT_ID } from "@duck/contracts"
 import type {
   ChangeRecord,
   CommandPayloads,
@@ -53,6 +54,7 @@ import {
 import type { PluginTabProps } from "@duck/ui"
 import {
   authorOf,
+  type MessageAuthorView,
   type ChannelDuck,
   ChannelDucks,
   clock,
@@ -274,6 +276,16 @@ function ServerAccess({ connect, refused }: { connect(token: string): void; refu
 }
 
 /** Deployment credentials stay in memory and travel in the socket handshake. */
+/**
+ * Who an author id names in one channel. The channel's own agent is no duck of the library: it is
+ * shown as the channel itself, by the channel's name.
+ */
+function authorIn(room: Room | undefined, store: Parameters<typeof findDuck>[0], id: string): MessageAuthorView {
+  return id === CHANNEL_AGENT_ID && room
+    ? { kind: "duck", name: `#${room.name}`, tint: "duck", role: "channel" }
+    : authorOf(id, findDuck(store, id))
+}
+
 export function App() {
   const server = document.querySelector<HTMLBaseElement>('base[data-storage="production"]')
   const [launch, setLaunch] = useState(() => server?.hasAttribute("data-auth") ? undefined : readLaunch(window.location.href))
@@ -441,7 +453,7 @@ function Workspace({ launch, reconnect, session }: {
   const writing = turns.filter((turn) => partsOf(turn).length > 0)
   const thinking = turns
     .filter((turn) => partsOf(turn).length === 0)
-    .map((turn) => authorOf(turn.duckId, findDuck(store, turn.duckId)))
+    .map((turn) => authorIn(room, store, turn.duckId))
   const roomDucks = useMemo(
     () => (room?.duckIds ?? []).map((id) => ({ id, spec: findDuck(store, id) })),
     [room, store],
@@ -1135,7 +1147,7 @@ function Workspace({ launch, reconnect, session }: {
   const threadReplies: ThreadReply[] = messages
     .filter((item) => item.threadRoot === thread)
     .map((item) => {
-      const author = authorOf(item.author, findDuck(store, item.author))
+      const author = authorIn(room, store, item.author)
       return {
         author,
         text: textOf(item.parts),
@@ -1248,7 +1260,7 @@ function Workspace({ launch, reconnect, session }: {
               <MessageRow
                 key={message.id}
                 message={message}
-                author={authorOf(message.author, findDuck(store, message.author))}
+                author={authorIn(room, store, message.author)}
                 names={names}
                 replies={messages.filter((item) => item.threadRoot === message.id).length}
                 review={reviewLocation(message.id)}
@@ -1279,7 +1291,7 @@ function Workspace({ launch, reconnect, session }: {
               <MessageRow
                 key={`live-${turn.turnId}`}
                 message={liveMessageOf(turn)}
-                author={authorOf(turn.duckId, findDuck(store, turn.duckId))}
+                author={authorIn(room, store, turn.duckId)}
                 names={names}
                 replies={0}
                 onReply={() => undefined}
@@ -1581,7 +1593,7 @@ function Workspace({ launch, reconnect, session }: {
             key={room.id}
           />
 
-          <ChannelSettings key={`settings-${room.id}`} room={room} request={request}
+          <ChannelSettings key={`settings-${room.id}`} room={room} catalog={catalog} request={request}
             report={message => setNotice({ code: "settings", message })} />
           <DeleteChat key={`delete-${room.id}`} room={room} files={files} request={request}
             report={message => setNotice({ code: "delete", message })} />
@@ -1746,7 +1758,7 @@ function Workspace({ launch, reconnect, session }: {
             threadRoot === undefined
               ? undefined
               : {
-                  author: authorOf(threadRoot.author, findDuck(store, threadRoot.author)),
+                  author: authorIn(room, store, threadRoot.author),
                   when: clock(threadRoot.at),
                   excerpt: textOf(threadRoot.parts),
                 }

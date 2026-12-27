@@ -30,6 +30,7 @@ import {
   CHANNEL_AGENT_ID,
   channelAgentSpec,
   type Delivery,
+  type DuckPort,
   type HandOffOutcome,
   type HandOffRequest,
   hasChannelAgent,
@@ -393,7 +394,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
         throw new CommandError("revoked", "This conversation is no longer active.")
       }
     }
-    const ports = createDuckPorts({ engine, session, waits, log, registry, roster, authorizeConversation, handOff })
+    const ports = createDuckPorts({ engine, session, waits, log, registry, roster, authorizeConversation, handOff, explain })
 
     const workspaces = paths && openWorkspaces(documents, rooms, paths.dataDir)
     const watch = paths ? openWatchStore({
@@ -604,6 +605,8 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
         engine,
         trace,
         defaultModel,
+        deliveries: mailbox,
+        roomLog,
       }),
     )
 
@@ -720,6 +723,12 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       if (duckId !== CHANNEL_AGENT_ID) return registry.get(duckId)
       const room = await rooms.get(roomId)
       return room && hasChannelAgent(room) ? channelAgentSpec(room, await roster(roomId)) : undefined
+    }
+
+    /** What a quick check found during the turn running in one conversation, kept with its delivery (§8). */
+    async function explain({ conversationId, decision }: Parameters<DuckPort["explain"]>[0]): Promise<void> {
+      const turn = running.get(conversationId)
+      if (turn) await mailbox.explain(turn.delivery.id, decision)
     }
 
     /**

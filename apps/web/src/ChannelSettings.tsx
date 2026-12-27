@@ -1,7 +1,9 @@
 import {
   DEFAULT_CHANNEL_CERTAINTY,
   MAX_PARALLEL_TURNS_PER_ROOM,
+  type ModelRef,
   parallelLimitOf,
+  type ProviderCatalog,
   type Room,
   type RoomSettings,
 } from "@duck/contracts"
@@ -15,7 +17,21 @@ export interface ChannelDraft {
   rules: string[]
   /** The certainty as a whole percent, which is what the slider shows. */
   certainty: number
+  /** The model the channel answers with; none is the app's own. */
+  model?: ModelRef
   parallelLimit: number
+}
+
+/** A model as the picker's one value: the provider and the model id, which a provider's ids never hold a newline in. */
+const modelKey = (model: ModelRef | undefined) => (model ? `${model.provider}\n${model.model}` : "")
+
+/** Every model the person's providers offer, for the picker. */
+export function modelChoices(catalog: ProviderCatalog | undefined): { key: string; label: string; model: ModelRef }[] {
+  return (catalog?.providers ?? []).flatMap((provider) =>
+    provider.models.map((model) => {
+      const ref = { provider: provider.id, model: model.id }
+      return { key: modelKey(ref), label: `${provider.name} · ${model.name}`, model: ref }
+    }))
 }
 
 /** The draft a channel's dialog opens with: what it has set, and the app's own values for the rest. */
@@ -25,12 +41,13 @@ export function draftOf(room: Room): ChannelDraft {
     picks: room.agent?.enabled === true,
     rules: [...(room.agent?.rules ?? [])],
     certainty: Math.round((room.agent?.certainty ?? DEFAULT_CHANNEL_CERTAINTY) * 100),
+    ...(room.agent?.model ? { model: room.agent.model } : {}),
     parallelLimit: parallelLimitOf(room),
   }
 }
 
-/** The settings a draft saves. An empty rule line is not a rule; the model the channel had is kept. */
-export function settingsOf(draft: ChannelDraft, room: Room): RoomSettings {
+/** The settings a draft saves. An empty rule line is not a rule. */
+export function settingsOf(draft: ChannelDraft): RoomSettings {
   return {
     description: draft.description.trim(),
     parallelLimit: Math.min(MAX_PARALLEL_TURNS_PER_ROOM, Math.max(1, Math.round(draft.parallelLimit))),
@@ -38,26 +55,29 @@ export function settingsOf(draft: ChannelDraft, room: Room): RoomSettings {
       enabled: draft.picks,
       rules: draft.rules.map((rule) => rule.trim()).filter(Boolean),
       certainty: Math.min(100, Math.max(0, draft.certainty)) / 100,
-      ...(room.agent?.model ? { model: room.agent.model } : {}),
+      ...(draft.model ? { model: draft.model } : {}),
     },
   }
 }
 
 /** The channel's own settings: what it is for, who answers a message, and how many ducks run at once. */
-export function ChannelSettings({ room, request, report }: {
+export function ChannelSettings({ room, catalog, request, report }: {
   room: Room
+  /** The providers' models, for the model the channel answers with. */
+  catalog: ProviderCatalog | undefined
   request: RequestFn
   report(message: string): void
 }) {
   const [draft, setDraft] = useState<ChannelDraft>()
   const [busy, setBusy] = useState(false)
+  const choices = modelChoices(catalog)
   const change = (next: Partial<ChannelDraft>) => setDraft((current) => current && { ...current, ...next })
 
   async function save() {
     if (!draft || busy) return
     setBusy(true)
     try {
-      const result = await request("room.settings.set", { roomId: room.id, settings: settingsOf(draft, room) })
+      const result = await request("room.settings.set", { roomId: room.id, settings: settingsOf(draft) })
       if (result.ok) setDraft(undefined)
       else report(result.error.message)
     } finally {
@@ -114,6 +134,27 @@ export function ChannelSettings({ room, request, report }: {
                   onChange={(event) => change({ certainty: Number(event.target.value) })} />
               </label>
               <p>How sure the quick check must be before a duck answers. Below it, the channel answers itself.</p>
+
+              <label>
+                Model
+                <select value={modelKey(draft.model)} disabled={busy}
+                  onChange={(event) => {
+                    const chosen = choices.find((choice) => choice.key === event.target.value)?.model
+                    setDraft((current) => {
+                      if (!current) return current
+                      const { model: _, ...rest } = current
+                      return chosen ? { ...rest, model: chosen } : rest
+                    })
+                  }}>
+                  <option value="">App default</option>
+                  {/* A model the providers no longer list stays chosen until the person changes it. */}
+                  {draft.model && !choices.some((choice) => choice.key === modelKey(draft.model)) && (
+                    <option value={modelKey(draft.model)}>{draft.model.provider} · {draft.model.model}</option>
+                  )}
+                  {choices.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
+                </select>
+              </label>
+              <p>What the channel answers with when it answers itself. Ducks keep their own models.</p>
             </>
           )}
 

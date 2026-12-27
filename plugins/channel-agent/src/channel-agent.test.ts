@@ -31,6 +31,7 @@ function input(message = "where do i declare a vector?"): DuckInput {
 function driverWith(scores: Record<string, number> | Error, options: { key?: string; refuse?: boolean } = {}) {
   const requests: { url: string; body: any; auth: string | null }[] = []
   const handed: HandOffRequest[] = []
+  const explained: unknown[] = []
   const driver = channelAgentDriver(
     {
       ducks: {
@@ -40,6 +41,9 @@ function driverWith(scores: Record<string, number> | Error, options: { key?: str
           return options.refuse
             ? { kind: "refused", reason: "none of those ducks is here" }
             : { kind: "handed", duckIds: [...request.duckIds] }
+        },
+        explain: async (request) => {
+          explained.push(request.decision)
         },
         call: async () => ({ kind: "refused", reason: "unused" }),
         get: async () => undefined,
@@ -60,7 +64,7 @@ function driverWith(scores: Record<string, number> | Error, options: { key?: str
       }) as never,
     },
   )
-  return { driver, requests, handed }
+  return { driver, requests, handed, explained }
 }
 
 describe("the quick check's request", () => {
@@ -89,9 +93,12 @@ describe("what the scores decide", () => {
 
 describe("the channel agent's turn", () => {
   test("hands the message to the ducks the check picked, with no model and nothing posted", async () => {
-    const { driver, requests, handed } = driverWith({ cpp: 0.93, html: 0.02, channel: 0.3 })
+    const { driver, requests, handed, explained } = driverWith({ cpp: 0.93, html: 0.02, channel: 0.3 })
 
     expect(await driver.run(input())).toEqual([])
+
+    // What the check found is handed to the core, which keeps it with the turn.
+    expect(explained).toEqual([{ scores: { cpp: 0.93, html: 0.02, channel: 0.3 }, certainty: 0.6 }])
 
     expect(handed).toEqual([{ roomId: "room_1", conversationId: `room_1#${CHANNEL_AGENT_ID}`, duckIds: ["cpp"] }])
     expect(requests).toHaveLength(1)

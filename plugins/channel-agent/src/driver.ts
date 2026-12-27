@@ -39,7 +39,11 @@ export function channelAgentDriver(
         )
         decision = decide(scores, ducks, config.certainty)
         // The scores are why a duck did or did not answer, so they are kept where that is read.
-        services.log.info("the quick check decided", { scores, certainty: config.certainty, decision })
+        await services.ducks.explain({
+          roomId: input.roomId,
+          conversationId: input.conversationId,
+          decision: { scores, certainty: config.certainty },
+        })
       } catch (error) {
         services.log.warn("the quick check failed; the model decides", { error: String(error) })
         return PASS_TO_MODEL

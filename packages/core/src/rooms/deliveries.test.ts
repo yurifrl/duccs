@@ -60,6 +60,20 @@ describe("the delivery store", () => {
     ])
   })
 
+  test("what a quick check found is kept with the row, and goes with it", async () => {
+    const { store } = await storeAt()
+    const made = await store.enqueue(chosen({ duckId: "channel" }))
+
+    await store.explain(made.id, { scores: { loop: 0.4 }, certainty: 0.6 })
+    await store.explain(made.id, { scores: { loop: 0.9, quack: 0.1 }, certainty: 0.6 })
+
+    const decision = { scores: { loop: 0.9, quack: 0.1 }, certainty: 0.6 }
+    expect((await store.list(ROOM))[0]?.decision).toEqual(decision)
+    expect((await store.open())[0]?.decision).toEqual(decision)
+    await store.remove(ROOM)
+    expect(await store.list(ROOM)).toEqual([])
+  })
+
   test("a turn that ended is not started again", async () => {
     const { store } = await storeAt()
     const made = await store.enqueue(chosen())

@@ -333,7 +333,28 @@ export function openMock(
       ]
     }
 
-    return { generatedAt: stamp, roomLimit: MAX_PARALLEL_TURNS_PER_ROOM, agents }
+    // One message of the sample channel, routed by its own agent: the check picked one duck and
+    // passed over the rest, and a second duck was handed the message and waits for a place.
+    const routes: DebugSnapshot["routes"] = [
+      {
+        eventId: "sample-route",
+        roomId: agents[0]?.roomId ?? "sample",
+        roomName: agents[0]?.roomName ?? "sample",
+        at: stamp - 4_000,
+        text: "make me a page that shows two pointers walking a sorted array",
+        steps: [
+          {
+            id: "s1", duckId: "channel", duckName: `#${agents[0]?.roomName ?? "sample"}`, cause: "person",
+            why: "the channel decides who answers", state: "ok",
+            decision: { certainty: 0.6, scores: { html: 0.92, canvas: 0.64, duck: 0.55, structures: 0.23, docs: 0.04, channel: 0.41 } },
+          },
+          { id: "s2", duckId: "html", duckName: "HTML Duck", cause: "channel", causedBy: "s1", why: "the channel handed it the message", state: "running" },
+          { id: "s3", duckId: "canvas", duckName: "Canvas Duck", cause: "channel", causedBy: "s1", why: "the channel handed it the message", state: "queued", hold: "about to start" },
+        ],
+      },
+    ]
+
+    return { generatedAt: stamp, roomLimit: MAX_PARALLEL_TURNS_PER_ROOM, agents, routes }
   }
 
   /**

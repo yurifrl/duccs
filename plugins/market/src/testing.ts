@@ -103,6 +103,7 @@ export function fixtures(): Fixtures {
       roster: async () => [],
       call: async () => ({ kind: "started" as const, conversationId: "mock", name: "mock-duck" }),
       handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       get: async (id: string) => savedDucks.find((d) => d.id === id),
       save: async (spec: DuckSpec) => {
         savedDucks.push(spec)

@@ -340,6 +340,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
       ducks: {
         roster: async () => roster(),
         handOff: async () => ({ kind: "refused" as const, reason: "no channel agent in this test" }),
+        explain: async () => {},
         async get(duckId) {
           return roster().find((spec) => spec.id === duckId)
         },

@@ -17,6 +17,7 @@ import {
 
 import { FAMILY, palette } from "../theme"
 import { pressable } from "./pressable"
+import { RoutingView } from "./RoutingView"
 import { useDropdown } from "./useDropdown"
 
 type ViewProps = Omit<HTMLAttributes<HTMLDivElement>, "style"> & {
@@ -78,7 +79,7 @@ function Text({
 }
 
 /** The three debug views the bug button opens. */
-export type DebugView = "inspector" | "drawer" | "theater"
+export type DebugView = "inspector" | "drawer" | "theater" | "routing"
 
 export interface DebugWorkspaceProps {
   view: DebugView
@@ -94,6 +95,7 @@ const VIEWS: readonly { id: DebugView; label: string }[] = [
   { id: "inspector", label: "Inspector" },
   { id: "drawer", label: "Drawer" },
   { id: "theater", label: "Theater" },
+  { id: "routing", label: "Routing" },
 ]
 
 const PHASES: Record<
@@ -1380,7 +1382,12 @@ export function DebugWorkspace({
     error !== undefined || snapshot === undefined || snapshot.agents.length === 0
 
   const body =
-    empty ? (
+    view === "routing" && snapshot !== undefined && error === undefined ? (
+      <RoutingView
+        routes={snapshot.routes}
+        names={new Map(snapshot.agents.map((agent) => [agent.duckId, agent.duckName]))}
+      />
+    ) : empty ? (
       <EmptyState snapshot={snapshot} error={error} live={live} />
     ) : view === "theater" ? (
       <>
@@ -1463,11 +1470,11 @@ export function DebugWorkspace({
     />
   )
 
-  if (view === "theater") {
+  if (view === "theater" || view === "routing") {
     return (
       <View
         role="dialog"
-        aria-label="Debug theater"
+        aria-label={view === "routing" ? "Debug routing" : "Debug theater"}
         style={{
           position: "fixed",
           top: 0,

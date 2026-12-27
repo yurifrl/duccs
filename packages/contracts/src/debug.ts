@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { DeliveryCauseSchema, DeliveryDecisionSchema, DeliveryStateSchema } from "./delivery"
+
 /**
  * What the debug views read from the core (§8, §11): one snapshot of every agent
  * in every room, with the queue slot, turn timings, engine state, parked calls
@@ -120,10 +122,41 @@ export const DebugAgentSchema = z.object({
 })
 export type DebugAgent = z.infer<typeof DebugAgentSchema>
 
+/** One duck a message was handed to, as the routing view draws it (§4, §8). */
+export const DebugRouteStepSchema = z.object({
+  id: z.string(),
+  duckId: z.string(),
+  duckName: z.string(),
+  cause: DeliveryCauseSchema,
+  /** The step whose turn handed the message on to this one. */
+  causedBy: z.string().optional(),
+  why: z.string(),
+  state: DeliveryStateSchema,
+  /** Why it has not started, while it is queued. */
+  hold: z.string().optional(),
+  /** What a quick check found during this step's turn: every duck's score, and the bar it had to clear. */
+  decision: DeliveryDecisionSchema.optional(),
+})
+export type DebugRouteStep = z.infer<typeof DebugRouteStepSchema>
+
+/** One message and everyone it reached: who was asked, by whom, why, and how each turn ended (§8). */
+export const DebugRouteSchema = z.object({
+  eventId: z.string(),
+  roomId: z.string(),
+  roomName: z.string(),
+  at: z.number(),
+  /** The message's own words, cut short. */
+  text: z.string(),
+  steps: DebugRouteStepSchema.array(),
+})
+export type DebugRoute = z.infer<typeof DebugRouteSchema>
+
 export const DebugSnapshotSchema = z.object({
   generatedAt: z.number(),
   /** How many turns one room may run at once (§4). */
   roomLimit: z.number(),
   agents: DebugAgentSchema.array(),
+  /** The newest messages and where each went, newest first. */
+  routes: DebugRouteSchema.array(),
 })
 export type DebugSnapshot = z.infer<typeof DebugSnapshotSchema>
