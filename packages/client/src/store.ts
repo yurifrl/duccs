@@ -156,12 +156,14 @@ export function applyPatch(
   store: Store,
   changes: readonly DocumentEnvelope[],
   registrations?: RegistrationHeader,
+  retires: readonly { kind: DocumentKind; id: string }[] = [],
 ): Store {
   const header = registrations && (registrations.generation ?? 0) > (store.header.generation ?? 0)
     ? { ...store.header, ...registrations }
     : store.header
-  if (changes.length === 0) return header === store.header ? store : { ...store, header }
+  if (changes.length === 0 && retires.length === 0) return header === store.header ? store : { ...store, header }
   const documents = new Map(store.documents)
+  for (const retired of retires) documents.delete(keyOf(retired.kind, retired.id))
   for (const change of changes) {
     const key = keyOf(change.kind, change.id)
     const held = documents.get(key)
