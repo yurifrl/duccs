@@ -114,7 +114,8 @@ export function BrowseFiles({ request, home, kind, saved, onChoose, onCancel }: 
           <span>Saved</span>
           {saved.map((folder) => (
             <button key={folder.id} disabled={busy} title={folder.root} onClick={() => void choose(folder.root)}>
-              <FileGlyph kind="path" />{folder.name}
+              <FileGlyph kind="path" />
+              <span>{folder.name}<small>{folder.root}</small></span>
             </button>
           ))}
         </div>
