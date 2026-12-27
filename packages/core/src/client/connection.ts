@@ -14,6 +14,7 @@ import {
   InvocationSchema,
   type SurfaceClient,
   type DocumentEnvelope,
+  type DocumentRetire,
   type EventPayloads,
   type ReplyError,
   type ReplyFrame,
@@ -75,7 +76,7 @@ export interface ClientConnection {
 export interface ClientHub {
   attach(socket: ClientSocket, source?: SocketSource): ClientConnection
   /** One patch carrying every document one commit changed (§11). */
-  publish(changes: DocumentEnvelope[]): void
+  publish(changes: DocumentEnvelope[], retires?: DocumentRetire[]): void
   registrations(header: NonNullable<EventPayloads["patch"]["registrations"]>): void
   progress(live: LivePart): void
   /** A turn's edge: it started, or it settled with an outcome (§11). */
@@ -307,13 +308,13 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
       broadcast({ v: WIRE_VERSION, type: "patch", payload: { changes: [], registrations } })
     },
 
-    publish(changes) {
-      if (changes.length === 0) return
+    publish(changes, retires = []) {
+      if (changes.length === 0 && retires.length === 0) return
       for (const [socket, opened] of live) {
         if (!opened.events) continue
         const mine = changes.filter((change) => inRoom(change, opened.roomId))
-        if (mine.length === 0) continue
-        socket.send(JSON.stringify({ v: WIRE_VERSION, type: "patch", payload: { changes: mine } }))
+        if (mine.length === 0 && retires.length === 0) continue
+        socket.send(JSON.stringify({ v: WIRE_VERSION, type: "patch", payload: { changes: mine, ...(retires.length ? { retires } : {}) } }))
       }
     },
 

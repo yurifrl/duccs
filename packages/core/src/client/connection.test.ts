@@ -205,6 +205,16 @@ describe("client connection", () => {
     expect(socket.frames[1]?.payload).toEqual({ changes: [{ ...document, version: 2 }] })
   })
 
+  test("retired documents reach connected clients", async () => {
+    const socket = testSocket()
+    const hub = hubWith([])
+    hub.attach(socket).receive(authFrame())
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+    hub.publish([], [{ kind: "room", id: "gone" }])
+    await waitFor(() => socket.frames.length === 2, "the retirement")
+    expect(socket.frames[1]?.payload).toEqual({ changes: [], retires: [{ kind: "room", id: "gone" }] })
+  })
+
   test("a command with an id is answered with its handler's value", async () => {
     const commands = createCommandTable()
     commands.on("room.open", async () => null)
