@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test"
+import { autocompletion, selectedCompletion } from "@codemirror/autocomplete"
 import { indentUnit } from "@codemirror/language"
 import { EditorState } from "@codemirror/state"
-import type { EditorView } from "@codemirror/view"
+import { EditorView, runScopeHandlers } from "@codemirror/view"
 import type { ChannelWorkspace } from "@duck/contracts"
 
-import { codeState } from "./code"
+import { codeState, editorContributions } from "./code"
 import { editorHost } from "./editor-host"
 import type { BufferState } from "./use-files"
 
@@ -71,6 +72,38 @@ test("the status bar and breakpoint command use the active editor’s indentatio
     expect(host.state()?.sliceDoc()).toBe(source)
     detach()
     expect(host.access.cursorLine?.()).toBeUndefined()
+  }
+})
+
+test("Tab accepts the selected completion and otherwise leaves the line and focus traversal alone", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
+  await GlobalRegistrator.register()
+  const { host } = windowFor([main])
+  const source = "  int result = 0; return res;"
+  const view = new EditorView({ state: codeState(main.path, source, false) })
+  const detach = host.attach(main.path, view)
+  const tab = () => runScopeHandlers(view, new KeyboardEvent("keydown", { key: "Tab" }), "editor")
+  try {
+    const ready = Promise.withResolvers<void>()
+    view.dispatch({
+      selection: { anchor: source.length - 1 },
+      effects: editorContributions.reconfigure([
+        autocompletion({ interactionDelay: 0 }),
+        EditorView.updateListener.of(({ state }) => {
+          if (selectedCompletion(state)) ready.resolve()
+        }),
+      ]),
+    })
+    expect(tab()).toBe(false)
+    expect(view.state.sliceDoc()).toBe(source)
+    host.access.complete!()
+    await ready.promise
+    expect(tab()).toBe(true)
+    expect(view.state.sliceDoc()).toBe("  int result = 0; return result;")
+  } finally {
+    detach()
+    view.destroy()
+    await GlobalRegistrator.unregister()
   }
 })
 

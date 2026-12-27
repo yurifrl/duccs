@@ -38,7 +38,7 @@ export function useWorkspaces(
   }
 
   return {
-    linked, marked, watching, roomId, request, change, browse, saved,
+    linked, marked, watching, roomId, request, change, browse,
     picker: picker && {
       request, kind: picker,
       saved: picker === "dir" ? saved : [],

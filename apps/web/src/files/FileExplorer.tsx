@@ -57,7 +57,7 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
   const [watching, setWatching] = useState(false)
   const [menu, setMenu] = useState<Menu>()
   const [manage, setManage] = useState<WorkspaceAction>()
-  const { roomId, linked, marked } = spaces
+  const { linked, marked } = spaces
   const legacy = entries.filter((entry) => !entry.workspaceId)
   const tree = useDirectories(spaces, watching, entries, revision)
   const selected = files.current?.path
@@ -84,7 +84,7 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
 
   return (
     <>
-      {linked.length > 0 ? (
+      {linked.length > 0 && (
         <>
           <div className="file-filters">
             <button aria-pressed={!watching} onClick={() => setWatching(false)}>All files</button>
@@ -109,17 +109,6 @@ export function Explorer({ spaces, files, entries, home, ducks, onRemove, refres
             <input type="checkbox" checked={tree.hidden} onChange={tree.toggleHidden} /> Show hidden files
           </label>}
         </>
-      ) : (
-        <div className="file-intro">
-          <strong>Add a workspace or a single file</strong>
-          <p>You can add several folders here. Right-click a file or folder to enable watch.</p>
-          {spaces.saved.map((folder) => (
-            <button key={folder.id} title={folder.root} onClick={() => roomId &&
-              void spaces.change({ kind: "link", id: folder.id, roomId, attached: true })}>
-              Add {folder.name}
-            </button>
-          ))}
-        </div>
       )}
       {legacy.length > 0 && (
         <details className="previous-watches" open={linked.length === 0 || watching}>

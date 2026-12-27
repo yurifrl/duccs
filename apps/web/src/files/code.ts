@@ -1,11 +1,12 @@
 import {
+  acceptCompletion,
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
   completeAnyWord,
   completionKeymap,
 } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { cpp } from "@codemirror/lang-cpp"
 import { rust } from "@codemirror/lang-rust"
 import {
@@ -83,10 +84,11 @@ export function codeState(path: string, text: string, readOnly: boolean) {
       ...defaultKeymap,
       ...historyKeymap,
       ...searchKeymap,
-      indentWithTab,
+      // Returning false without a suggestion leaves Tab available for focus traversal.
+      { key: "Tab", run: acceptCompletion },
     ]),
   ]
-  // Keep Tab, automatic indentation and the footer in sync with the opened source.
+  // Keep automatic indentation and the footer in sync with the opened source.
   const indent = text.match(/^(\t| {2,8})(?=\S)/m)?.[1]
   if (indent) extensions.push(indentUnit.of(indent))
   if (text.includes("\r\n")) extensions.push(EditorState.lineSeparator.of("\r\n"))
