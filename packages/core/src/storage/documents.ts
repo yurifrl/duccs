@@ -76,7 +76,7 @@ export interface DocumentStore {
   /** Writes documents alone, under the core's own conversation. */
   write(writes: readonly DocumentWrite[], conversation?: string): Promise<DocumentEnvelope[]>
   /** Called with every document a commit changed; returns the unsubscribe. */
-  subscribe(listener: (changes: DocumentEnvelope[]) => void): () => void
+  subscribe(listener: (changes: DocumentEnvelope[], retires: DocumentRetire[]) => void): () => void
 }
 
 /**
@@ -100,7 +100,7 @@ export class DocumentStoreError extends Error {
 export function openDocumentStore(options: DocumentStoreOptions): DocumentStore {
   const { engine } = options
   const inTurn = createWriteOrder()
-  const listeners = new Set<(changes: DocumentEnvelope[]) => void>()
+  const listeners = new Set<(changes: DocumentEnvelope[], retires: DocumentRetire[]) => void>()
   /** Documents whose last commit failed, by kind and id, with the reason (§12). */
   const tainted = new Map<string, string>()
 
@@ -113,11 +113,11 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
     })
   }
 
-  function notify(changes: DocumentEnvelope[]): void {
-    if (changes.length === 0) return
+  function notify(changes: DocumentEnvelope[], retires: DocumentRetire[]): void {
+    if (changes.length === 0 && retires.length === 0) return
     for (const listener of listeners) {
       try {
-        listener(changes)
+        listener(changes, retires)
       } catch (error) {
         options.log?.error("documents", "a change listener threw", {
           error: error instanceof Error ? (error.stack ?? error.message) : String(error),
@@ -165,7 +165,7 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
     for (const write of writes) tainted.delete(keyOf(write.kind, write.id))
     const stored = await Promise.all(writes.map(({ kind, id }) => engine.reader.document(kind, id)))
     const changes = stored.flatMap((doc) => (doc === undefined ? [] : [envelope(doc)]))
-    notify(changes)
+    notify(changes, retires)
     return changes
   }
 

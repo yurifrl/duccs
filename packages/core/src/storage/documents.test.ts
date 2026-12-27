@@ -103,6 +103,16 @@ describe("document store", () => {
     expect(await store.read("room", key.id)).toMatchObject({ version: 1 })
   })
 
+  test("retiring a document announces its removal", async () => {
+    const store = openDocumentStore({ engine: scriptedEngine() })
+    const seen: string[] = []
+    store.subscribe((_changes, retires) => seen.push(...retires.map(({ id }) => id)))
+    await store.write([{ kind: "room", id: "r1", body: ROOM }])
+    await store.commit({ retires: [{ kind: "room", id: "r1" }] })
+    expect(seen).toEqual(["r1"])
+    expect(await store.read("room", "r1")).toBeUndefined()
+  })
+
   test("every commit announces what it changed", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })
