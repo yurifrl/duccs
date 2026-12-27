@@ -24,6 +24,7 @@ type Ports = Pick<
   provider(): MessageContextProvider | undefined
   deliver(post: PostedMessage): void
   cancel(conversationId: string): void
+  deleteRoom(roomId: string): Promise<void>
 }
 
 export function registerRooms({
@@ -38,6 +39,7 @@ export function registerRooms({
   provider,
   deliver,
   cancel,
+  deleteRoom,
 }: Ports): void {
   commands.on("room.list", async () => ({ rooms: await rooms.list() }))
 
@@ -62,6 +64,11 @@ export function registerRooms({
 
   commands.on("room.read", async (payload) => {
     await rooms.markRead(payload.roomId)
+    return null
+  })
+
+  commands.on("room.delete", async ({ roomId }) => {
+    await deleteRoom(roomId)
     return null
   })
 
