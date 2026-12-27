@@ -196,6 +196,11 @@ export const operations = {
     z.null(),
   ),
   "room.read": write("Mark a room as read", z.object({ roomId: z.string().min(1) }), z.null()),
+  "room.delete": write(
+    "Delete a room and its chat data",
+    z.object({ roomId: z.string().min(1) }),
+    z.null(),
+  ),
   "room.clear": write(
     "Clear messages and reset conversations",
     z.object({ roomId: z.string().min(1) }),

@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { CapabilityContributionsSchema } from "./duck"
-import { DocumentEnvelopeSchema } from "./documents"
+import { DocumentEnvelopeSchema, DocumentRetireSchema } from "./documents"
 import { WIRE_VERSION } from "./limits"
 import { MessagePartSchema } from "./message"
 import type { CommandName, CommandPayloads, CommandReplies } from "./operation"
@@ -131,7 +131,7 @@ export interface EventPayloads {
      */
     definitionFolder?: string
   }
-  patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[]; registrations?: RegistrationHeader }
+  patch: { changes: z.infer<typeof DocumentEnvelopeSchema>[]; retires?: z.infer<typeof DocumentRetireSchema>[]; registrations?: RegistrationHeader }
   /**
    * One part of a turn still running (§5, §6). `turnId` groups the parts of one
    * turn, and `slot` is the placeholder's key: the index the part takes in the
@@ -170,7 +170,7 @@ export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[
     home: z.string().min(1),
     definitionFolder: z.string().min(1).optional(),
   }),
-  patch: z.object({ changes: z.array(DocumentEnvelopeSchema), registrations: RegistrationHeaderSchema.optional() }),
+  patch: z.object({ changes: z.array(DocumentEnvelopeSchema), retires: z.array(DocumentRetireSchema).optional(), registrations: RegistrationHeaderSchema.optional() }),
   progress: z.object({
     roomId: z.string().min(1),
     duckId: z.string().min(1),
