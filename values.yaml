@@ -1,0 +1,37 @@
+# Set the exact external HTTPS origin, for example https://duccs.example.org.
+origin: ""
+
+image:
+  repository: ghcr.io/yurifrl/duccs
+  # Choose one published tag or a full sha256 digest.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Workspace Secret with DUCC_SECRETS_KEY, DUCC_TOKEN and (by default) DATABASE_URL.
+existingSecret: duccs
+
+database:
+  # Optionally source DATABASE_URL from another Secret in the release namespace.
+  # A CloudNativePG cluster named duccs-pg generates duccs-pg-app with key uri.
+  existingSecret: ""
+  key: uri
+
+auth:
+  # Optional Secret with DUCC_GOOGLE_CLIENT_ID, DUCC_GOOGLE_CLIENT_SECRET
+  # and DUCC_ALLOWED_EMAILS. Leave empty to configure login in the app.
+  existingSecret: ""
+
+virtualService:
+  enabled: false
+  # List only gateways intended to serve this origin, as namespace/name.
+  gateways: []
+clusterDomain: cluster.local
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi

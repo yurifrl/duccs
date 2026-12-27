@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "duccs.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "duccs.labels" . | nindent 4 }}
+spec:
+  # A single database session owns the workspace. Wait for it to exit on upgrade.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "duccs.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "duccs.selector" . | nindent 8 }}
+        app.kubernetes.io/version: {{ include "duccs.version" . | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: duccs
+          image: {{ include "duccs.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ include "duccs.port" . }}
+          {{- with .Values.auth.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . | quote }}
+          {{- end }}
+          env:
+            - name: DUCC_MODE
+              value: production
+            - name: DUCC_HOST
+              value: "0.0.0.0"
+            - name: DUCC_PORT
+              value: {{ include "duccs.port" . | quote }}
+            - name: DUCC_ORIGIN
+              value: {{ include "duccs.origin" . | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret | default .Values.existingSecret | quote }}
+                  key: {{ ternary .Values.database.key "DATABASE_URL" (ne .Values.database.existingSecret "") | quote }}
+            {{- range list "DUCC_SECRETS_KEY" "DUCC_TOKEN" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.existingSecret | quote }}
+                  key: {{ . }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
