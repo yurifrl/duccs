@@ -384,7 +384,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           }
         },
         subscribe(listener) {
-          return documents.subscribe((changes) => {
+          return documents.subscribe((changes, retires) => {
+            for (const doc of retires) if (doc.kind === "room") listener({ roomId: doc.id, members: [] })
             for (const doc of changes) {
               if (doc.kind === "duck-spec" && !doc.id.includes("@")) listener({ duckId: doc.id })
               if (doc.kind === "room") {
@@ -492,7 +493,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       limits: options.requestLimits,
     })
     const clientDocument = (doc: DocumentEnvelope) => grantDocument(doc, tables.capabilities)
-    documents.subscribe((changes) => clients.publish(changes.map(clientDocument)))
+    documents.subscribe((changes, retires) => clients.publish(changes.map(clientDocument), retires))
 
     registerDucks({ commands, registry, rooms, documents, session })
     registerMarket({ commands, market })
@@ -500,6 +501,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     registerRooms({
       commands, rooms, revoke: workspaces.revoke, registry, roomLog, engine, openChannelTabs,
       roster, deliver, provider: () => provider, cancel: queue.cancel,
+      deleteRoom: async (roomId) => {
+        const room = await rooms.get(roomId)
+        if (!room) throw new Error(`no room "${roomId}"`)
+        const conversations = new Set([
+          ...room.duckIds.map((duckId) => conversationFor(roomId, duckId)),
+          ...queue.snapshot().entries.filter((entry) => entry.roomId === roomId).map((entry) => entry.conversationId),
+        ])
+        for (const id of conversations) queue.cancel(id)
+        await Promise.all([...conversations].map((id) => queue.idle(id)))
+        await Promise.all([...conversations].map((id) => engine.reset(id)))
+        await workspaces.unlinkRoom(roomId)
+        const kinds = ["tab", "unread", "room-log-segment", "room-log-index", "room-watch", "surface"] as const
+        const groups = await Promise.all(kinds.map((kind) => documents.list(kind)))
+        const retires = groups.flat().filter((doc) => {
+          const body = doc.body
+          return typeof body === "object" && body !== null && "roomId" in body && body.roomId === roomId
+        }).map(({ kind, id }) => ({ kind, id }))
+        await documents.commit({ retires: [...retires, { kind: "room", id: roomId }] })
+        await Promise.all([watch.remove(roomId), reactions.remove(roomId)])
+      },
     })
     registerSurfaces({ commands, surfaces, hooks, roomLog, wake })
     registerWorkshop({ commands, registry, catalog, paths, settings: options.settings, watch, rooms, session, reactions })

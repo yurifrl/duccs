@@ -839,6 +839,31 @@ describe("core", () => {
     expect(await core.rooms.tabs(room.id)).toEqual([])
   })
 
+  test("deleting a chat removes its messages and tabs without affecting another chat", async () => {
+    const folder = project()
+    const core = await coreFor(folder)
+    const room = await core.rooms.create({ name: "to delete" })
+    const other = await core.rooms.create({ name: "keep" })
+    const file = join(folder.root, "keep.txt")
+    writeFileSync(file, "keep on disk")
+    await core.commands.handle("workspace.open", { roomId: room.id, path: folder.root }, STUB_CLIENT)
+    await core.rooms.createTab({ roomId: room.id, type: "markdown", title: "notes" })
+    await core.roomLog.append({ roomId: room.id, author: "you", parts: [{ type: "text", text: "hello" }] })
+    await core.roomLog.append({ roomId: other.id, author: "you", parts: [{ type: "text", text: "keep" }] })
+
+    const answer = await core.commands.handle("room.delete", { roomId: room.id }, STUB_CLIENT)
+
+    expect(answer.handled).toBe(true)
+    expect(await core.rooms.get(room.id)).toBeUndefined()
+    expect(await core.rooms.tabs(room.id)).toEqual([])
+    expect(await core.roomLog.messages(room.id)).toEqual([])
+    expect(readFileSync(file, "utf8")).toBe("keep on disk")
+    const library = await core.documents.read("workspaces", WORKSPACE_LIBRARY)
+    expect(library?.body).toMatchObject({ folders: [{ channels: [] }] })
+    expect(await core.rooms.get(other.id)).toBeDefined()
+    expect(await core.roomLog.messages(other.id)).toHaveLength(1)
+  })
+
   test("clearing a channel empties its chat and starts each of its ducks' conversations over", async () => {
     const resets: string[] = []
     const engine = scriptedEngine()

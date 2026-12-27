@@ -333,5 +333,11 @@ export function openWorkspaces(documents: DocumentStore, rooms: RoomStore, dataD
     })
   }
 
-  return { list, connected, bind, forDuck, revoke, open, change, browse, createFolder, move, remove }
+  async function unlinkRoom(roomId: string) {
+    await update(async (folders) => {
+      for (const folder of folders) folder.channels = folder.channels.filter((channel) => channel.roomId !== roomId)
+    })
+  }
+
+  return { list, connected, bind, forDuck, revoke, unlinkRoom, open, change, browse, createFolder, move, remove }
 }
