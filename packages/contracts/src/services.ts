@@ -45,6 +45,22 @@ export interface LogPort {
 }
 
 /** One duck call a tool asks the core to run (§5). */
+export interface HandOffRequest {
+  roomId: string
+  /** The caller's conversation: the turn whose event is handed off. */
+  conversationId: string
+  duckIds: readonly string[]
+}
+
+/** The ducks that got the event, or the one line that says why none did. */
+export type HandOffOutcome = { kind: "handed"; duckIds: string[] } | { kind: "refused"; reason: string }
+
+/** A provider's key, for a plugin that calls that provider itself (§11). */
+export interface KeyPort {
+  /** The key saved for one provider; nothing when none is saved or the store cannot answer. */
+  get(providerId: string): Promise<string | undefined>
+}
+
 export interface DuckCallRequest {
   roomId: string
   /** The caller's conversation, which the answer is signalled back to. */
@@ -82,6 +98,12 @@ export interface DuckPort {
    * in the room (§4, §5), so a tool never reads the chain off a conversation id.
    */
   call(request: DuckCallRequest): Promise<DuckCallOutcome>
+  /**
+   * The channel's own agent hands the event it is answering to ducks of the room, which then answer
+   * in the channel. Only that agent's running turn may call it, and a duck handed an event cannot
+   * hand it on, so a chain is the person, the agent, a duck (§4).
+   */
+  handOff(request: HandOffRequest): Promise<HandOffOutcome>
   /** One duck's spec by id; undefined when the project has none (§3). */
   get(id: string): Promise<DuckSpec | undefined>
   /**

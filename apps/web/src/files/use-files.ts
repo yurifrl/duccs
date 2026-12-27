@@ -1,104 +1,60 @@
-import { containsPath, type FileReadReply } from "@duck/contracts"
+import {
+  libraryFileId, libraryPath, libraryWorkspace, type LibraryFile,
+} from "@duck/contracts"
 import type { RequestFn } from "@duck/ui"
-import { useEffect, useRef, useState } from "react"
-import type { EditorState } from "@codemirror/state"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
-export type BufferState = {
-  path: string
-  fileId?: string
-  revision?: number
-  base: string
-  editor?: EditorState
-  truncated: boolean
-  incoming?: FileReadReply
-  error?: string
-  /** Routine reads must not erase a failed save before the user sees it. */
-  saveError?: string
-  saving?: boolean
-}
-export const contents = (file: BufferState) => file.editor?.sliceDoc() ?? file.base
-export const changed = (file: BufferState) => contents(file) !== file.base
+import { bufferSaves } from "./autosave"
+import {
+  affected, bufferOf, changed, closeTab, contents, fileBuffers, fromStorage, hasDraft as pending,
+  librarySnapshot, relocate, type BufferState, type Session,
+} from "./file-buffers"
 
-export function fromDisk(file: BufferState, read: FileReadReply): BufferState {
-  if (file.saving) return file
-  const replaced = !!read.fileId && !!file.fileId && file.fileId !== read.fileId
-  if (changed(file)) {
-    if (read.truncated) {
-      return {
-        ...file, incoming: undefined, saveError: undefined,
-        error: "File grew beyond the edit limit. Keep a copy of your draft.",
-      }
-    }
-    if (replaced || (read.text !== file.base && read.text !== contents(file))) {
-      return { ...file, incoming: read, saveError: undefined, error: replaced ? "The file was replaced on disk." : undefined }
-    }
-  }
-  if (!replaced && file.base === read.text && file.truncated === read.truncated) {
-    const fileId = read.fileId ?? file.fileId
-    return file.fileId === fileId && !file.incoming && !file.error
-      ? file
-      : { ...file, fileId, incoming: undefined, error: undefined }
-  }
-  return { path: file.path, fileId: read.fileId, revision: (file.revision ?? 0) + 1,
-    base: read.text, truncated: read.truncated }
-}
-
-/** Accept both the bytes and identity that the user reviewed, even when only the inode changed. */
-export function resolveConflict(file: BufferState, action: "keep" | "reload"): BufferState {
-  const { incoming } = file
-  if (!incoming) return file
-  return {
-    path: file.path, fileId: incoming.fileId ?? file.fileId, base: incoming.text, truncated: incoming.truncated,
-    revision: (file.revision ?? 0) + 1, editor: action === "keep" ? file.editor : undefined,
-  }
-}
-
-type Session = { tabs: BufferState[]; selected?: string; error?: string }
 const empty: Session = { tabs: [] }
 
-function affected(file: BufferState, path: string) {
-  return containsPath(path, file.path)
-}
-
-/** Keep the same buffer through an in-app move, including another channel's open tabs. */
-export function relocate(session: Session, path: string, to?: string): Session {
-  let selected = session.selected
-  const tabs = session.tabs.flatMap((file) => {
-    if (!affected(file, path)) return [file]
-    if (to) {
-      const next = to + file.path.slice(path.length)
-      if (selected === file.path) selected = next
-      // A change of extension can change the editor language. Keep any edits made during the move.
-      return [{ ...file, path: next, editor: changed(file) ? file.editor : undefined }]
-    }
-    if (file.saving || changed(file)) return [file]
-    if (selected === file.path) selected = undefined
-    return []
-  })
-  return { tabs, selected: selected ?? tabs.at(-1)?.path }
-}
-
 // Keep drafts across room, page and tab changes. Never persist source text in browser storage.
-export function useFiles(request: RequestFn, room: string | undefined, visible: boolean) {
-  const [rooms, setRooms] = useState<Record<string, Session>>({})
+export function useFiles(
+  request: RequestFn,
+  room: string | undefined,
+  visible: boolean,
+  mode: "local" | "production" = "local",
+  files: readonly LibraryFile[] = [],
+) {
+  const [buffers] = useState(fileBuffers)
+  const [saves] = useState(bufferSaves)
+  const rooms = useSyncExternalStore(buffers.subscribe, buffers.snapshot, buffers.snapshot)
   const id = room ?? ""
   const session = rooms[id] ?? empty
   const current = session.tabs.find((f) => f.path === session.selected)
   const opening = useRef(0)
-  const pending = useRef(new Set<string>())
+  const previous = useRef(files)
+  const local = mode === "local"
+  const linked = files.filter((file) => file.roomIds.includes(id))
+  const key = (path: string) => JSON.stringify([id, path])
+  const latest = (path: string) => buffers.snapshot()[id]?.tabs.find((f) => f.path === path)
+
+  useEffect(() => saves.clear, [saves])
+
   function update(change: (s: Session) => Session) {
-    setRooms((all) => ({ ...all, [id]: change(all[id] ?? empty) }))
+    buffers.update((all) => ({ ...all, [id]: change(all[id] ?? empty) }))
   }
   function patch(path: string, change: (f: BufferState) => BufferState) {
-    update((s) => ({
-      ...s,
-      tabs: s.tabs.map((f) => {
-        if (f.path !== path) return f
-        const next = change(f)
-        // Undo can return to the saved version before or after the failure arrives.
-        return next.saveError && !changed(next) ? { ...next, saveError: undefined } : next
-      }),
-    }))
+    const file = latest(path)
+    if (!file) return
+    let next = change(file)
+    if (next === file) return
+    // Linking a channel advances the file version, even when the text did
+    // not change. A retained draft can resume only after rereading its base.
+    const metadataOnly = next.libraryVersion !== undefined && file.libraryVersion !== next.libraryVersion &&
+      file.base === next.base
+    const edited = file.editor?.doc !== next.editor?.doc || (file.incoming && !next.incoming) || metadataOnly
+    // Undo can return to the saved version before or after the failure arrives.
+    if (next.saveError && (!changed(next) || (edited && next.libraryVersion))) next = { ...next, saveError: undefined }
+    if (edited && next.libraryVersion !== undefined) {
+      if (changed(next) && !next.incoming) saves.schedule(key(path), () => write(path))
+      else saves.cancel(key(path))
+    }
+    update((s) => ({ ...s, tabs: s.tabs.map((f) => f === file ? next : f) }))
   }
   function report(error?: string) {
     update((s) => ({ ...s, error }))
@@ -108,39 +64,17 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
     update((s) => ({ ...s, selected: path, error: undefined }))
   }
   function hasDraft(path: string, roomId?: string) {
-    return Object.entries(rooms).some(([key, value]) =>
-      (!roomId || key === roomId) && value.tabs.some((file) =>
-        affected(file, path) && (file.saving || changed(file))))
+    return Object.entries(buffers.snapshot()).some(([key, value]) =>
+      (!roomId || key === roomId) && value.tabs.some((file) => affected(file, path) && pending(file)))
   }
   function moved(path: string, to?: string, roomId?: string) {
     opening.current++
-    setRooms((all) => Object.fromEntries(Object.entries(all).map(([key, value]) =>
+    buffers.update((all) => Object.fromEntries(Object.entries(all).map(([key, value]) =>
       [key, (!roomId || key === roomId) && value.tabs.some((file) => affected(file, path))
         ? relocate(value, path, to) : value],
     )))
   }
-  async function open(path: string, create = false): Promise<string | undefined> {
-    if (!room) return "Open a channel first."
-    if (!create && session.tabs.some((f) => f.path === path)) {
-      select(path)
-      return
-    }
-    const ticket = ++opening.current
-    const read = create
-      ? await request("file.write", { roomId: id, path, text: "", expected: null })
-      : await request("file.read", { roomId: id, path })
-    if (!read.ok) {
-      if (!create) report(read.error.message)
-      return read.error.message
-    }
-    const payload = read.payload
-    const file = {
-      path: payload.path,
-      fileId: "fileId" in payload ? payload.fileId : undefined,
-      revision: 0,
-      base: "text" in payload ? payload.text : "",
-      truncated: "truncated" in payload && payload.truncated,
-    }
+  function show(file: BufferState, ticket: number) {
     update((s) => ({
       ...s,
       error: undefined,
@@ -148,70 +82,197 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
       tabs: s.tabs.some((f) => f.path === file.path) ? s.tabs : [...s.tabs, file],
     }))
   }
-  function close(f: BufferState) {
-    if (f.saving || (changed(f) && !window.confirm("Discard the unsaved edits to " + f.path + "?"))) return
-    update((s) => {
-      const tabs = s.tabs.filter((item) => item.path !== f.path)
-      return { ...s, tabs, selected: s.selected === f.path ? tabs.at(-1)?.path : s.selected }
+  async function read(path: string) {
+    const fileId = libraryFileId(path)
+    if (fileId) {
+      const result = await request("library.read", { roomId: id, id: fileId })
+      if (!result.ok) return result
+      const payload = librarySnapshot(result.payload, id)
+      if (payload.path === path) return { ok: true as const, payload }
+    } else if (local) return request("file.read", { roomId: id, path })
+    return { ok: false as const, error: { code: "invalid", message: "Select a file linked to this channel." } }
+  }
+  async function open(path: string): Promise<string | undefined> {
+    if (!room) return "Open a channel first."
+    if (latest(path)) {
+      select(path)
+      return
+    }
+    const ticket = ++opening.current
+    const result = await read(path)
+    if (!result.ok) {
+      report(result.error.message)
+      return result.error.message
+    }
+    show(bufferOf(result.payload), ticket)
+  }
+  async function close(file: BufferState) {
+    const { path } = file
+    if (file.libraryVersion !== undefined && pending(file) && !file.incoming && !file.saveError) {
+      await flush([path])
+    }
+    const last = latest(path)
+    if (!last || last.saving) return
+    if (changed(last) && !window.confirm("Discard the unsaved edits to " + path.split("/").at(-1) + "?")) return
+    saves.cancel(key(path))
+    update((s) => closeTab(s, path))
+  }
+
+  /** Re-read exactly the version we started comparing. An acknowledgement or
+   * manual conflict resolution that arrived meanwhile takes precedence. */
+  async function refresh(file: BufferState, signal?: AbortSignal) {
+    const { path, base, fileId, libraryVersion } = file
+    const result = await read(path)
+    if (signal?.aborted) return
+    if (!result.ok && libraryVersion !== undefined && result.error.code === "forbidden" && latest(path) === file && !pending(file)) {
+      moved(path, undefined, id)
+      return
+    }
+    patch(path, (f) => {
+      if (f.base !== base || f.fileId !== fileId || f.libraryVersion !== libraryVersion || f.saving) return f
+      return result.ok ? fromStorage(f, result.payload) : { ...f, error: result.error.message }
     })
   }
-  async function save() {
-    if (
-      !current ||
-      current.truncated ||
-      current.incoming !== undefined ||
-      !changed(current) ||
-      pending.current.has(current.path)
-    )
-      return
-    const { path, base } = current
-    const text = contents(current)
-    pending.current.add(path)
-    patch(path, (f) => ({ ...f, saving: true, saveError: undefined }))
-    try {
-      const reply = await request("file.write", { roomId: id, path, text, expected: base })
-      if (!reply.ok) patch(path, (f) => ({ ...f, saveError: reply.error.message }))
-      else patch(path, (f) => ({ ...f, base: text, error: undefined, incoming: undefined }))
-    } finally {
-      pending.current.delete(path)
-      patch(path, (f) => ({ ...f, saving: false }))
+
+  /** Only a database tab drains edits made while the preceding save was in flight.
+   * A disk save always covers exactly the text the user chose to save. */
+  async function write(path: string): Promise<boolean> {
+    const fileId = libraryFileId(path)
+    for (;;) {
+      const file = latest(path)
+      if (!file) return true
+      if (file.truncated || file.incoming || file.saving) return false
+      if (!changed(file)) return !file.error
+      const { base, libraryVersion } = file
+      if ((!fileId && !local) || (!!fileId !== (libraryVersion !== undefined))) return false
+      const text = contents(file)
+      patch(path, (f) => ({ ...f, saving: true, saveError: undefined }))
+      const reply = fileId && libraryVersion !== undefined
+        ? await request("library.write", { roomId: id, id: fileId, text, expectedVersion: libraryVersion })
+        : await request("file.write", { roomId: id, path, text, expected: base })
+      if (!reply.ok) {
+        patch(path, (f) => ({ ...f, saving: false, saveError: reply.error.message }))
+        if (fileId && reply.error.code === "stale") await refresh(file)
+        return false
+      }
+      const version = "version" in reply.payload ? reply.payload.version : undefined
+      patch(path, (f) => ({ ...f, base: text, libraryVersion: version, saving: false, error: undefined, incoming: undefined }))
+      if (!fileId) return true
     }
   }
-  const path = current?.path
-  const base = current?.base
-  const fileId = current?.fileId
+  // Sending a mention must not race a debounced save. Disk files retain manual save semantics.
+  async function flush(paths: readonly string[]) {
+    const targets = [...new Set(paths)].filter((path) => libraryFileId(path) && latest(path))
+    const results = await Promise.all(targets.map((path) => saves.flush(key(path), () => write(path))))
+    return results.every(Boolean)
+  }
+  async function save() {
+    if (current) await saves.flush(key(current.path), () => write(current.path))
+  }
+
+  async function create(name: string, suggestedFolder?: string) {
+    if (!room) return "Open a channel first."
+    const ticket = ++opening.current
+    const reply = await request("library.create", { roomId: id, name })
+    if (!reply.ok) return reply.error.message
+    show({ ...bufferOf(librarySnapshot({ ...reply.payload, text: "" }, room)), suggestedFolder }, ticket)
+  }
+  async function link(file: LibraryFile, attached: boolean) {
+    if (!room) return "Open a channel first."
+    const path = libraryPath(file)
+    if (!attached && hasDraft(path)) return "Save or close the pending edits first."
+    const result = await request("library.link", { roomId: id, id: file.id, attached, expectedVersion: file.version })
+    if (!result.ok) return result.error.message
+    if (!attached) moved(path, undefined, id)
+    else return open(path)
+  }
+  async function remove(file: LibraryFile) {
+    const path = libraryPath(file)
+    if (hasDraft(path)) return "Save or close the pending edits first."
+    const result = await request("library.delete", { id: file.id, expectedVersion: file.version })
+    if (!result.ok) return result.error.message
+    moved(path)
+  }
+  async function saveAs(path: string, destination: string) {
+    const fileId = libraryFileId(path)
+    if (!local || !fileId || !room) return "Only local drafts can be saved to disk."
+    if (hasDraft(destination)) return "There are pending edits at that path."
+    if (!await flush([path])) return "Resolve the pending edits before saving to disk."
+    const draft = latest(path)
+    if (!draft?.libraryVersion) return "Reopen the draft before saving to disk."
+    patch(path, (f) => ({ ...f, saving: true }))
+    const result = await request("library.saveAs", {
+      roomId: id, id: fileId, path: destination, expectedVersion: draft.libraryVersion,
+    })
+    if (!result.ok) {
+      patch(path, (f) => ({ ...f, saving: false }))
+      return result.error.message
+    }
+    saves.cancel(key(path))
+    update((s) => {
+      const next = closeTab(s, result.payload.path)
+      return {
+        ...next, selected: s.selected === path ? result.payload.path : next.selected,
+        tabs: next.tabs.map((file) => file.path !== path ? file : {
+          path: result.payload.path, base: draft.base, truncated: false,
+          editor: changed(file) ? file.editor : undefined, revision: file.revision,
+        }),
+      }
+    })
+  }
+
+  // A link removed in another window invalidates every clean tab in that
+  // channel. A draft remains available to copy, or to compare after relinking.
   useEffect(() => {
-    if (!path || !visible) return
-    let active = true
+    const now = new Map(files.map((file) => [file.id, file]))
+    for (const file of previous.current) {
+      const updated = now.get(file.id)
+      if (updated?.version === file.version) continue
+      const path = libraryPath(file)
+      for (const roomId of file.roomIds) {
+        if (updated?.roomIds.includes(roomId)) continue
+        const held = buffers.snapshot()[roomId]?.tabs.find((tab) => tab.path === path)
+        if (held && !pending(held)) moved(path, undefined, roomId)
+      }
+    }
+    previous.current = files
+  }, [files])
+
+  const path = current?.path
+  const version = current?.libraryVersion
+  const savingDraft = version !== undefined && current?.saving
+  const published = version === undefined ? undefined : linked.find((file) => libraryPath(file) === path)?.version
+  useEffect(() => {
+    if (!current || !visible) return
+    const task = new AbortController()
+    if (version !== undefined) {
+      // The metadata patch is the invalidation signal. Never poll database files.
+      if (!savingDraft && published !== undefined && published > version) void refresh(current, task.signal)
+      return () => task.abort()
+    }
+    if (!local) return
     let reading = false
-    async function refresh(target: string) {
-      if (reading || document.hidden || pending.current.has(target)) return
+    const poll = async () => {
+      const target = latest(current.path)
+      if (reading || document.hidden || !target || target.saving) return
       reading = true
       try {
-        const result = await request("file.read", { roomId: id, path: target })
-        if (!active) return
-        patch(target, (f) =>
-          f.base !== base || f.fileId !== fileId || f.saving
-            ? f
-            : result.ok
-            ? fromDisk(f, result.payload)
-            : { ...f, error: result.error.message },
-        )
+        await refresh(target, task.signal)
       } finally {
         reading = false
       }
     }
-    const poll = () => void refresh(path)
-    poll()
+    void poll()
     const timer = setInterval(poll, 2000)
     window.addEventListener("focus", poll)
     return () => {
-      active = false
+      task.abort()
       clearInterval(timer)
       window.removeEventListener("focus", poll)
     }
-  }, [id, visible, path, base, fileId, request])
-  const dirty = Object.values(rooms).some((s) => s.tabs.some(changed))
+  }, [id, visible, local, path, version, published, savingDraft, request])
+
+  const dirty = Object.values(rooms).some((s) => s.tabs.some(pending))
   useEffect(() => {
     if (!dirty) return
     const warn = (event: BeforeUnloadEvent) => {
@@ -221,6 +282,8 @@ export function useFiles(request: RequestFn, room: string | undefined, visible: 
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
   }, [dirty])
-  return { ...session, current, open, select, close, save, patch, report, hasDraft, moved }
+  const workspaces = linked.map((file) => libraryWorkspace(file, id))
+  const library = { files, linked, workspaces, local, room, create, link, remove, saveAs }
+  return { ...session, current, open, select, close, save, patch, report, hasDraft, moved, library, flush }
 }
 export type Files = ReturnType<typeof useFiles>

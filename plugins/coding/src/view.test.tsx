@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import {
   type ChannelWorkspace, type EditorBuffer, type EventPayloads, type WorkspaceView,
-  DuckDefinitionSchema, duckFromDefinition,
+  codingActions, DuckDefinitionSchema, duckFromDefinition, libraryWorkspace,
 } from "@duck/contracts"
 import { act, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -60,7 +60,7 @@ function setup() {
     onPrivate() { return () => {} },
     async invoke(name) {
       calls.push(name)
-      if (name === "coding.connect") return { ok: true, payload: { attachmentId: "attachment", actions: [], limits: {}, logEpoch: 0 } }
+      if (name === "coding.connect") return { ok: true, payload: { attachmentId: "attachment", actions: codingActions, limits: {}, logEpoch: 0 } }
       if (name === "coding.lease") return { ok: false, error: { code: "busy", message: "Capacity reached." } }
       return { ok: true, payload: null }
     },
@@ -202,6 +202,58 @@ async function renderView(content: ReactNode) {
     },
   }
 }
+
+test("the empty panel directs people to the file library without suggesting a watch", () =>
+  trial(async ({ session, view }) => {
+    view.editor.workspaces = () => []
+    const Problems = panels.problems
+    await using panel = await renderView(
+      <Problems {...view} controller={session} panelId="problems" capabilityId={panelOwners.problems.owner} />,
+    )
+    expect(panel.element.textContent).toContain("Create a file or link one from the library")
+    expect(panel.element.textContent).not.toMatch(/workspace|watch/i)
+  }))
+
+test("library projects can run, test and debug across an autosave without private capture or automatic suggestions", () =>
+  trial(async ({ session, view, sources, calls }) => {
+    const file = libraryWorkspace({ id: crypto.randomUUID(), name: "main.c", version: 2, roomIds: ["room"] }, "room")
+    const draft = { workspaceId: file.id, entry: file.name, paths: [file.name], candidates: [file.name] }
+    const text = "int n;"
+    sources.set(file.root, { fileId: file.id, text, base: "", dirty: true, revision: 1, conflict: false })
+    view.editor.workspace = (id) => id === file.id ? file : undefined
+    view.editor.workspaces = () => [file]
+    view.editor.readFile = async path => ({ path, fileId: file.id, text, truncated: false })
+    view.editor.selection = () => ({ workspaceId: file.id, fileId: file.id, path: file.root, revision: 1, from: 4, to: 5 })
+    view.onPrivate = () => { throw new Error("No private listener should be installed") }
+    const invoke = view.invoke
+    view.invoke = async (...args) => {
+      if (args[0] !== "coding.connect") return invoke(...args)
+      calls.push("coding.connect")
+      return { ok: true, payload: { attachmentId: "attachment", actions: [], limits: {}, logEpoch: 0 } }
+    }
+    const picker = renderToStaticMarkup(<ProjectPicker session={session} initial={draft} />)
+    expect(picker).toContain("library file")
+    expect(picker).not.toContain("watch")
+    await session.attach(draft)
+    expect(session.project?.selection.entry).toBe(file.name)
+    await session.analyze()
+    await session.consent("ada", "diagnostic", true)
+    await session.prepare("ask")
+    expect(session.preview).toBeUndefined()
+    expect(session.opted.size).toBe(0)
+    expect(new Set(calls)).toEqual(new Set(["coding.connect", "coding.lease"]))
+    const commands = session.commands().map((command) => command.title)
+    expect(commands).toEqual(expect.arrayContaining(["Run", "Run tests", "Debug", "Step into"]))
+    expect(commands).not.toContain("Add review comment")
+    const Problems = panels.problems
+    await using studio = await renderView(<>
+      {session.toolbar()}
+      <Problems {...view} controller={session} panelId="problems" capabilityId={panelOwners.problems.owner} />
+    </>)
+    expect(studio.element.textContent).not.toContain("Automatic suggestions")
+    expect(studio.button("Add review comment")).toBeUndefined()
+    for (const button of ["Run", "Debug", "Show Tests"]) expect(studio.button(button)).toBeDefined()
+  }))
 
 test("Reference opens on a project header symbol, searches offline and returns focus from the results", () =>
   trial(async ({ session, view, sources, calls }) => {

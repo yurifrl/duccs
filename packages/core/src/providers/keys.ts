@@ -9,21 +9,12 @@ import { CommandRefusedError } from "../client/commands"
  * person: the key was not saved, and why.
  */
 export async function writeKey(secrets: SecretStore, write: SettingsKeyWrite): Promise<void> {
-  if (!(await secrets.available())) {
-    throw new CommandRefusedError(
-      "keychain unavailable: this computer has no store for a provider key",
-    )
-  }
   try {
-    if (write.value === null) {
-      await secrets.delete(write.provider)
-      return
-    }
-    await secrets.set(write.provider, write.value)
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error)
-    throw new CommandRefusedError(
-      `keychain unavailable: the key for "${write.provider}" was not saved: ${why}`,
-    )
+    if (!(await secrets.available())) throw new Error()
+    if (write.value === null) await secrets.delete(write.provider)
+    else await secrets.set(write.provider, write.value)
+  } catch {
+    // Backends can include the attempted value in an exception. Never forward it.
+    throw new CommandRefusedError("Could not update the provider API key. The secret store is unavailable.")
   }
 }

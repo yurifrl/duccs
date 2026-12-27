@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { Text, View } from "tamagui"
 
-import { SURFACE_FRAME_SANDBOX, type Surface } from "@duck/contracts"
+import type { Surface } from "@duck/contracts"
 
 import { palette } from "../theme"
 import { Avatar } from "./Avatar"
@@ -49,11 +49,8 @@ export type SurfaceFrameProps = {
  * on screen, whether a turn is still writing it, and the picker that moves
  * between versions.
  *
- * The body is the surface itself: a frame when the surface points at a site,
- * the caller's own renderer when it passes `children`, and an honest empty card
- * otherwise. Nothing here reaches a socket, and no page posts into it: a page's
- * actions and comments belong to the renderer that draws it and knows the
- * elements it marks, which is the view the tab mounts, not this chrome.
+ * Only the registered renderer can draw the body. It owns site policy, page
+ * origins, sandboxing and the bridge for comments and actions.
  */
 export function SurfaceFrame({ surface, versions, onPickVersion, children }: SurfaceFrameProps) {
   const [picking, setPicking] = useState(false)
@@ -127,11 +124,11 @@ export function SurfaceFrame({ surface, versions, onPickVersion, children }: Sur
           }}
         >
           <View
-            {...pressable(
+            {...(choices.length ? pressable(
               () => setPicking((open) => !open),
               `version ${surface.version}, choose a version`,
               picking,
-            )}
+            ) : {})}
             flexDirection="row"
             alignItems="center"
             gap={4}
@@ -143,11 +140,13 @@ export function SurfaceFrame({ surface, versions, onPickVersion, children }: Sur
             <Text {...CHIP} color={picking ? palette.can : palette.slate}>
               v{surface.version}
             </Text>
-            <Text {...CHIP} fontSize={7.5} color={palette.faint}>
-              {picking ? "▲" : "▼"}
-            </Text>
+            {choices.length > 0 && (
+              <Text {...CHIP} fontSize={7.5} color={palette.faint}>
+                {picking ? "▲" : "▼"}
+              </Text>
+            )}
           </View>
-          {picking ? (
+          {picking && choices.length > 0 ? (
             <View
               position="absolute"
               top={26}
@@ -161,12 +160,7 @@ export function SurfaceFrame({ surface, versions, onPickVersion, children }: Sur
               borderRadius={8}
               boxShadow="0 14px 30px -16px rgba(0,0,0,0.6)"
             >
-              {choices.length === 0 ? (
-                <Text {...CHIP} color={palette.faint} paddingVertical={4} paddingHorizontal={7}>
-                  only v{surface.version}
-                </Text>
-              ) : (
-                choices.map((version) => (
+              {choices.map((version) => (
                   <View
                     key={version}
                     {...pressable(
@@ -195,8 +189,7 @@ export function SurfaceFrame({ surface, versions, onPickVersion, children }: Sur
                       </Text>
                     ) : null}
                   </View>
-                ))
-              )}
+                ))}
             </View>
           ) : null}
         </View>
@@ -210,65 +203,9 @@ export function SurfaceFrame({ surface, versions, onPickVersion, children }: Sur
           borderRadius={9}
           overflow="hidden"
         >
-          {surface.frame === undefined ? (
-            <View padding={12} minHeight={120}>
-              {children ?? (
-                <View
-                  borderWidth={1}
-                  borderStyle="dashed"
-                  borderColor={palette.line2}
-                  borderRadius={8}
-                  padding={12}
-                  gap={5}
-                  backgroundColor={palette.card}
-                >
-                  <Text {...KICKER} color={palette.faint}>
-                    nothing to draw
-                  </Text>
-                  <Text fontFamily="mono" fontSize={11} lineHeight="16px" color={palette.muted}>
-                    this surface is drawn by its plugin renderer
-                  </Text>
-                  <Text fontFamily="mono" fontSize={9} lineHeight="13px" color={palette.faint}>
-                    {`v${surface.version} · ${surface.renderer}`}
-                  </Text>
-                </View>
-              )}
-            </View>
-          ) : (
-            <View>
-              <View
-                paddingVertical={5}
-                paddingHorizontal={12}
-                borderBottomWidth={1}
-                borderColor={palette.line}
-                backgroundColor={palette.paper2}
-              >
-                <Text
-                  fontFamily="mono"
-                  fontSize={8.5}
-                  lineHeight="12px"
-                  letterSpacing={0.68}
-                  textTransform="uppercase"
-                  color={palette.faint}
-                >
-                  {`allow ${surface.frame.allow} · the client's own policy must allow it`}
-                </Text>
-              </View>
-              <iframe
-                title={`${surface.title} — surface ${surface.id} v${surface.version}`}
-                src={surface.frame.url}
-                sandbox={SURFACE_FRAME_SANDBOX}
-                referrerPolicy="no-referrer"
-                style={{
-                  width: "100%",
-                  height: "clamp(320px, 62vh, 760px)",
-                  border: 0,
-                  display: "block",
-                  backgroundColor: palette.card,
-                }}
-              />
-            </View>
-          )}
+          <View padding={12} minHeight={120}>
+            {children ?? <Text {...KICKER} color={palette.muted}>View unavailable</Text>}
+          </View>
         </View>
       </View>
     </View>

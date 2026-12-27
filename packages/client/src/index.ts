@@ -1,10 +1,20 @@
-import type { OperationClient, SurfaceClient, WireEvent } from "@duck/contracts"
+import { deploymentOrigin, type OperationClient, type SurfaceClient, type WireEvent } from "@duck/contracts"
 import { readLaunch } from "./launch"
 import { openLink, type LinkOptions, type Link } from "./socket"
 
 export * from "./launch"
 export * from "./socket"
 export * from "./store"
+
+/** An explicitly configured server gets the token only in the authenticated socket handshake. */
+export function deploymentTransport(origin: string, token: string): Pick<LinkOptions, "url" | "token"> {
+  const url = deploymentOrigin(origin)
+  if (!url) {
+    throw new Error("DUCC_URL must be an HTTPS origin or an HTTP loopback origin.")
+  }
+  if (!token.trim()) throw new Error("Set DUCC_TOKEN for the production workspace.")
+  return { url: readLaunch(url.href).socketUrl, token }
+}
 
 /** Local clients never forward the launch credential to an arbitrary host. */
 export async function connect(

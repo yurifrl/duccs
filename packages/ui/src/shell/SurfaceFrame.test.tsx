@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { SURFACE_FRAME_SANDBOX, type Surface } from "@duck/contracts"
+import type { Surface } from "@duck/contracts"
 import { act, createElement } from "react"
 
 import { UiProvider } from "../provider"
@@ -30,9 +30,7 @@ describe("the frame around a surface", () => {
   beforeAll(async () => {
     // Loaded here, and registered before `react-dom/client`, which reads the document once.
     const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
-    // A site's frame is only a frame when it has a window of its own, and happy-dom does not
-    // give an iframe one unless page loading is turned on.
-    await GlobalRegistrator.register({ settings: { enableIframePageLoading: true } })
+    await GlobalRegistrator.register()
     unregister = () => GlobalRegistrator.unregister()
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
   })
@@ -66,15 +64,10 @@ describe("the frame around a surface", () => {
     return { container, surface, root }
   }
 
-  test("draws the site's own address under the sandbox every frame shares (§6)", async () => {
-    const { container, surface, root } = await mount()
-
-    const frame = container.querySelector("iframe")
-    if (frame === null) throw new Error("the surface drew no frame")
-    const drawn = surface.frame
-    if (drawn === undefined) throw new Error("a site surface names its frame")
-    expect(frame.getAttribute("src")).toBe(drawn.url)
-    expect(frame.getAttribute("sandbox")).toBe(SURFACE_FRAME_SANDBOX)
+  test("a site without its renderer stays unavailable and never loads a URL", async () => {
+    const { container, root } = await mount()
+    expect(container.querySelector("iframe")).toBeNull()
+    expect(container.textContent).toContain("View unavailable")
 
     act(() => root.unmount())
   })

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from "@duck/contracts"
+import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, requireLocalPaths, type ToolContext } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
 import { listFiles, readFile, searchFiles } from "./tools"
@@ -35,7 +35,7 @@ function overProject(root: string, paths: string[], roomId = "room-1"): ToolCont
     roomId,
     services: {
       ...core.services,
-      paths: { ...core.services.paths, dataDir: join(root, ".data") },
+      paths: { ...requireLocalPaths(core.services), dataDir: join(root, ".data") },
       watch: {
         ...core.services.watch,
         lists: async () => [{ roomId, watch: { roomId, paths } }],
@@ -43,6 +43,15 @@ function overProject(root: string, paths: string[], roomId = "room-1"): ToolCont
     },
   })
 }
+
+test("files.read refuses a host without local paths before querying the watch list", async () => {
+  const core = fakeCore()
+  const { paths: _paths, ...services } = core.services
+  const ctx = callContext(core, { services })
+  await expect(readFile.execute({ path: "/tmp/main.c" }, ctx)).rejects.toMatchObject({ code: "unavailable" })
+  await expect(searchFiles.execute({ pattern: "a" }, ctx)).rejects.toMatchObject({ code: "unavailable" })
+  await expect(listFiles.execute({}, ctx)).rejects.toMatchObject({ code: "unavailable" })
+})
 
 describe("read_file", () => {
   test("returns a watched file's text", async () => {

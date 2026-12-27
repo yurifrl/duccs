@@ -21,7 +21,7 @@ interface Project {
   attachmentId: string
   signal: AbortSignal
   jobs: ReturnType<typeof browserJobs>
-  pins: ReturnType<typeof sharing>
+  pins?: ReturnType<typeof sharing>
   runs: Runs
 }
 
@@ -80,7 +80,7 @@ export class CodingSession implements WorkspaceController {
   constructor(readonly view: WorkspaceView) {
     const stop = view.editor.subscribe(() => this.edited())
     const unsubscribe = view.subscribe("patch", ({ changes }) => {
-      if (!this.project) return
+      if (!this.project?.pins) return
       for (const { kind, id, body } of changes) {
         if (kind === "duck-spec") this.revoke((duckId) => duckId === id)
         if (kind === "room" && id === view.room.id) {
@@ -187,7 +187,7 @@ export class CodingSession implements WorkspaceController {
       this.lifetime = lifetime
       const signal = AbortSignal.any([this.view.signal, lifetime.signal])
       const unsupported: CodingAction[] = profiles[selection.language].languageService ? [] : ["hover", "definition", "references"]
-      const { attachmentId } = await call(this.view, "coding.connect", {
+      const { attachmentId, actions } = await call(this.view, "coding.connect", {
         roomId: this.view.room.id, workspaceId: selection.workspaceId, version: CODING_VERSION, target,
         actions: codingActions.filter((action) => !unsupported.includes(action)),
       })
@@ -198,7 +198,7 @@ export class CodingSession implements WorkspaceController {
         return
       }
       const jobs = browserJobs(this.view, attachmentId, signal)
-      const pins = sharing(this.view, attachmentId, jobs, signal)
+      const pins = actions.includes("context") ? sharing(this.view, attachmentId, jobs, signal) : undefined
       // Runs admits one build at a time. Its output remains inspectable after an edit, but may
       // only update live diagnostics or wake a duck for the generation which started that build.
       let capturedAt = -1
@@ -215,7 +215,7 @@ export class CodingSession implements WorkspaceController {
       const folder = editor.workspace(selection.workspaceId)!
       const preview = this.nextPreview
       this.nextPreview = undefined
-      if (preview) await this.prepare(preview.intent, preview.selection, preview.root)
+      if (pins && preview) await this.prepare(preview.intent, preview.selection, preview.root)
       else {
         const focused = editor.selection()
         if (!focused || !selection.paths.includes(relativePath(folder, focused.path) ?? "")) {
@@ -353,7 +353,7 @@ export class CodingSession implements WorkspaceController {
     kind: Kind, input: CapturedProject, issues: CodingDiagnostic[], generation: number, build?: BuildResult,
   ) {
     const project = this.project
-    if (!project) return
+    if (!project?.pins) return
     const base = { attachmentId: project.attachmentId, inputId: input.id, kind, generation,
       eventId: crypto.randomUUID(), runId: build?.run?.id }
     const first = issues.find((issue) => issue.severity === "error")
@@ -400,7 +400,7 @@ export class CodingSession implements WorkspaceController {
 
   async consent(duckId: string, kind: Kind, enabled: boolean) {
     const project = this.project
-    if (!project) return
+    if (!project?.pins) return
     const key = JSON.stringify([kind, duckId])
     const request = { duckId }
     this.preferences.set(key, request)
@@ -488,6 +488,7 @@ export class CodingSession implements WorkspaceController {
   ask = (selection: EditorSelection) => { void this.prepare("ask", selection) }
 
   async prepare(intent: Preview["intent"], selected = this.view.editor.selection(), root?: ReviewState) {
+    if (this.project && !this.project.pins) return
     const request = Symbol()
     this.preparing = request
     try {
@@ -531,7 +532,7 @@ export class CodingSession implements WorkspaceController {
 
   async share(preview: Preview, recipients: string[], detail: string, include: Set<Extra>) {
     const project = this.project
-    if (!project || this.preview !== preview) return
+    if (!project?.pins || this.preview !== preview) return
     const { evidence, label } = selectedEvidence(preview, include, project.runs)
     await project.pins.capture(evidence, preview.anchor, recipients, detail, label,
       () => this.project === project && this.preview === preview)
@@ -540,7 +541,7 @@ export class CodingSession implements WorkspaceController {
   }
 
   async publish(preview: Preview, text: string) {
-    if (!this.project || this.preview !== preview) return
+    if (!this.project?.pins || this.preview !== preview) return
     const { root, anchor } = preview
     const { room, logEpoch } = this.view
     const base = { actionKey: crypto.randomUUID(), roomId: room.id, logEpoch, anchor }
@@ -559,7 +560,7 @@ export class CodingSession implements WorkspaceController {
     try {
       if (action === "reattach") return await this.prepare("reattach", this.view.editor.selection(), state)
       const project = this.project
-      if (!project || project.selection.workspaceId !== state.anchor.workspaceId) {
+      if (!project?.pins || project.selection.workspaceId !== state.anchor.workspaceId) {
         throw new Error("Attach the review's original workspace in Files.")
       }
       const { roomId, logEpoch, revision, rootId } = state
@@ -578,7 +579,7 @@ export class CodingSession implements WorkspaceController {
   async revealReview(state: ReviewState) {
     const anchor = state.anchor
     const folder = this.view.editor.workspace(anchor.workspaceId)
-    if (!folder || folder.id !== this.project?.selection.workspaceId) throw stale()
+    if (!this.project?.pins || !folder || folder.id !== this.project.selection.workspaceId) throw stale()
     const input = await this.capture()
     const item = input.sources.find((source) => source.fileId === anchor.fileId)
     if (!item) throw stale()

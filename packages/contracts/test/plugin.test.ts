@@ -11,6 +11,7 @@ import {
   PluginRegistrationIdsSchema,
   PluginRegistrationKindSchema,
   type Renderer,
+  requireLocalPaths,
 } from "../src/plugin"
 
 describe("PluginManifestSchema", () => {
@@ -119,6 +120,10 @@ describe("PageServer", () => {
 })
 
 describe("CoreServices", () => {
+  test("a deployment gives local plugins no implicit data folder", () => {
+    expect(() => requireLocalPaths({})).toThrow("requires local filesystem access")
+  })
+
   test("a capability reaches the surface store through the core, never a table of its own (§6)", () => {
     const keys: (keyof CoreServices)[] = [
       "engine",

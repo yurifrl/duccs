@@ -432,6 +432,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     ducks: {
       roster: async () => [],
       call: async () => ({ kind: "refused", reason: "no ducks in this test" }),
+      handOff: async () => ({ kind: "refused", reason: "no ducks in this test" }),
       get: async () => undefined,
       save: async () => {},
     },

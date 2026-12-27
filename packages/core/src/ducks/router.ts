@@ -1,5 +1,11 @@
 import {
+  CHANNEL_AGENT_ID,
+  type DeliveryCause,
+  hasChannelAgent,
+  leadingAddress,
   MAX_FANOUT_PER_SAVE,
+  SYSTEM_AUTHOR,
+  YOU_AUTHOR,
   MAX_WAKES_PER_CAUSALITY,
   MAX_WAKE_DEPTH,
   hearsDuck,
@@ -32,6 +38,8 @@ export interface RouteInput {
   /** The room's watch list, for a `file` event: without one the room asked for nothing (§4). */
   watch?: WatchList
   workspaces?: readonly ChannelWorkspace[]
+  /** The ducks that wrote in the thread a message replies in; see `threadDucks` (§4). */
+  thread?: readonly string[]
   /** The room's own fan-out, inside the design's cap (§4). */
   fanOutPerSave?: number
 }
@@ -42,12 +50,16 @@ export interface RoutedWake {
   why: string
   /** What the duck is told, when the router knows it better than the event does: what another duck said. */
   input?: string
+  /** What made the wake, when it is not the event itself: the channel's agent handing it off. */
+  cause?: DeliveryCause
 }
 
 /** The ducks one event wakes, in roster order, inside the design's bounds (§4). */
 export function routeEvent(input: RouteInput): RoutedWake[] {
   // A room that turns fan-out off wakes nobody for a save; a call still arrives (§4).
   if (input.fanOutPerSave === 0 && input.event.kind !== "call") return []
+  const addressed = addressedTo(input)
+  if (addressed) return addressed
 
   const visited = new Set<string>()
   const candidates = candidatesFor(input).filter((spec) => !visited.has(spec.id))
@@ -58,6 +70,35 @@ export function routeEvent(input: RouteInput): RoutedWake[] {
       : Math.max(1, Math.min(input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE, MAX_WAKES_PER_CAUSALITY))
 
   return candidates.slice(0, cap).map((spec) => ({ duckId: spec.id, why: whyCause(input.event, spec) }))
+}
+
+/**
+ * Who a message goes to in a channel that has its own agent (§4), decided without a model: the
+ * ducks the message opens by naming, else the ducks of the thread it replies in, else the channel's
+ * agent, which chooses. Nothing in a channel without one: there every duck reads every message.
+ */
+function addressedTo({ event, room, specs, thread }: RouteInput): RoutedWake[] | undefined {
+  if (event.kind !== "message" || !hasChannelAgent(room)) return undefined
+  const address = leadingAddress(event.message.parts.map(partText).join("\n"), specs)
+  if (address.everyone) {
+    return specs.map((spec) => ({ duckId: spec.id, why: "the message opens with @everyone" }))
+  }
+  if (address.duckIds.length > 0) {
+    return address.duckIds.map((duckId) => ({ duckId, why: "the message opens by naming it" }))
+  }
+  const inThread = (thread ?? []).filter((duckId) => specs.some((spec) => spec.id === duckId))
+  if (inThread.length > 0) return inThread.map((duckId) => ({ duckId, why: "it wrote in this thread" }))
+  return [{ duckId: CHANNEL_AGENT_ID, why: "the channel decides who answers" }]
+}
+
+/** The ducks that wrote in one thread, its first message included, once each and in order (§4). */
+export function threadDucks(messages: readonly Message[], threadRoot: string | undefined): string[] {
+  if (threadRoot === undefined) return []
+  const authors = messages
+    .filter((message) => message.id === threadRoot || message.threadRoot === threadRoot)
+    .map((message) => message.author)
+    .filter((author) => author !== YOU_AUTHOR && author !== SYSTEM_AUTHOR)
+  return [...new Set(authors)]
 }
 
 /** The wakes a `*.wake` hook asked for, kept to ducks in the room and not yet woken (§2, §4). */

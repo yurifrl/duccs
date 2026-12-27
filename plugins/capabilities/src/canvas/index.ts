@@ -23,6 +23,7 @@ export function createCanvasCapability(renderers: Registry<Renderer>): Capabilit
     id: "canvas",
     description: "Build and revise named canvas pages in this chat.",
     configSchema: CanvasConfigSchema,
+    publicSettings: ["renderer", "titles"],
     pageTitles: canvasTitles,
     tools: [canvasCreate, canvasPatch, canvasRead],
     promptSection: (config) => canvasPrompt(config, renderers),

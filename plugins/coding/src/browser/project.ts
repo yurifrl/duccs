@@ -1,5 +1,5 @@
 import {
-  CODING_LIMITS, CodingTargetSchema, CommandError, MAX_WATCH_READS, sha256Text,
+  CODING_LIMITS, CodingTargetSchema, CommandError, isLibraryWorkspaceId, MAX_WATCH_READS, sha256Text,
   type ChannelWorkspace, type CodingLanguage, type EditorAccess, type EditorBuffer,
 } from "@duck/contracts"
 
@@ -218,8 +218,10 @@ export async function captureProject(
       bytes = countBytes(path, content, bytes)
       const fingerprint = sha256Text(content)
       const [revision, saved] = await Promise.all([fingerprint, content === text ? fingerprint : sha256Text(text)])
+      // A versioned autosave can land before the reply updates the editor baseline.
+      const autosaved = isLibraryWorkspaceId(workspaceId) && buffer?.text === text
       const conflict = buffer && (buffer.fileId !== fileId || buffer.conflict ||
-        (buffer.dirty && buffer.base !== text))
+        (buffer.dirty && buffer.base !== text && !autosaved))
       const source = Object.freeze({ path, fileId, revision, ...(buffer && { bufferVersion: buffer.revision }) })
       return { file: Object.freeze({ path, content }), source, saved, buffer, conflict }
     })

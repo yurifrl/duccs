@@ -10,6 +10,7 @@ import {
   PluginManifestSchema,
   type PluginView,
   SURFACE_BRIDGE_CHANNEL,
+  SURFACE_FRAME_SANDBOX,
   SurfaceSchema,
 } from "@duck/contracts"
 import { createElement } from "react"
@@ -143,6 +144,18 @@ describe("the frame a surface asks for", () => {
       sourceHash: "abc",
       ...(frame === undefined ? {} : { frame }),
     })
+
+  test("the mounted plugin sizes an inline page and frames its precise version", () => {
+    const pinned = { ...surface(), version: 1 }
+    const view = tabView({
+      surfaceId: pinned.id,
+      inline: { surface: pinned, source: "", elementIds: [] },
+    })
+    const html = renderToStaticMarkup(createElement(HtmlTabView, view))
+    expect(html).toContain("/page/room-1/surf-1/1")
+    expect(html).toContain(`height:${INLINE_HEIGHT_PX}px`)
+    expect(html).toContain(`sandbox="${SURFACE_FRAME_SANDBOX}"`)
+  })
 
   test("frames a published page at the version it shows", () => {
     const frame = frameOf(surface(), PAGES)

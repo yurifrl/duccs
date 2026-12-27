@@ -112,6 +112,10 @@ export const SurfaceActionSchema = z.object({
 })
 export type SurfaceAction = z.infer<typeof SurfaceActionSchema>
 
+/** A renderer's published action, scoped by its surrounding surface and version. */
+const DeclaredSurfaceActionSchema = SurfaceActionSchema.omit({ surfaceId: true, version: true })
+export type DeclaredSurfaceAction = z.infer<typeof DeclaredSurfaceActionSchema>
+
 /** A comment anchored to an element, over the bridge (§6). */
 export const SurfaceCommentSchema = z.object({
   surfaceId: z.string().min(1),
@@ -358,6 +362,7 @@ export const SurfaceReadReplySchema = z.object({
   surface: SurfaceSchema,
   source: z.unknown(),
   elementIds: z.array(z.string().min(1)),
+  actions: z.array(DeclaredSurfaceActionSchema).optional(),
 })
 export type SurfaceReadReply = z.infer<typeof SurfaceReadReplySchema>
 

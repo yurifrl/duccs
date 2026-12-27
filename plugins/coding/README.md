@@ -23,6 +23,14 @@ The first and offline sync commands should print the same release directory.
 `toolchains verify` prints that directory's digest. The browser receives only the
 runtime assets, worker entries, stripped integrity index and redistribution notices.
 
+### Database files
+
+A linked library file is a single browser project. The worker sees its name
+and the current editor text. In production the host verifies the file link
+and reserves worker capacity. It registers no private capture, review,
+suggestion or duck tool handlers. To share the saved file, mention it in
+chat. Editing, testing and debugging never post a message.
+
 ### WebKit asset loading
 
 WebKit can stall while releasing JavaScript stream readers during garbage collection.

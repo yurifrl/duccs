@@ -1,4 +1,6 @@
-import { containsPath, HOME_MOUNT, WORK_MOUNT, workspaceForPath, workspaceGrant, type ToolContext } from "@duck/contracts"
+import {
+  containsPath, HOME_MOUNT, requireLocalPaths, WORK_MOUNT, workspaceForPath, workspaceGrant, type ToolContext,
+} from "@duck/contracts"
 import { containPath, workspacePath } from "@duck/contracts/watch-paths"
 
 /**
@@ -41,7 +43,8 @@ export async function resolveMountPath(
 
   const named = mountFor(mounts, path)
   const ctx = options.ctx
-  if (ctx?.services.workspaces) {
+  const local = ctx && requireLocalPaths(ctx.services)
+  if (local && ctx?.services.workspaces) {
     // A Linux project under /home/user must win over the duck's virtual /home.
     // Resolve it on every call so a running turn also sees revocations.
     const { roomId, duckId } = ctx
@@ -52,7 +55,7 @@ export async function resolveMountPath(
       if (access === "none" || (options.write && access !== "write")) {
         return { error: "This workspace is read-only." }
       }
-      const exclude = ctx.services.paths.dataDir
+      const exclude = local.dataDir
       const target = await workspacePath(folder, path, exclude)
       if ("refusal" in target) return { error: target.refusal }
       return { ...target, exclude }

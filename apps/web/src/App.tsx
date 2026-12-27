@@ -3,6 +3,8 @@ import { ChatDock, type DockPanel } from "./ChatDock"
 import { collapsePanel, useRoomLayout } from "./dock-layout"
 import "./workspace.css"
 import { usePluginWorkspace } from "./PluginWorkspace"
+import { DeleteChat } from "./DeleteChat"
+import { Library as FileLibrary } from "./files/Library"
 import { useFiles } from "./files/use-files"
 import { useWorkspaces } from "./files/use-workspaces"
 import "./files/workspaces.css"
@@ -25,7 +27,6 @@ import type {
   Room,
   SaveTargetInfo,
   Settings,
-  SettingsKeyWrite,
   Surface,
   Tab,
   WatchTree,
@@ -34,9 +35,11 @@ import {
   type CustomAgent,
   type FoundProvider,
   FILES_TAB_TYPE,
+  libraryPath,
+  libraryFileId,
   isChannelTab,
   isEnabled,
-  MODEL_DRIVER_ID,
+  isTriggerAvailable,
   type ModelRef,
   pickableProviders,
   reviewStates,
@@ -62,7 +65,7 @@ import {
   DuckSheet,
   EmptyState,
   BrowseFiles,
-  type FindSurfaceFn,
+  shortPath,
   InlineSurface,
   LibraryPane,
   marketCountsOf,
@@ -78,7 +81,6 @@ import {
   ProvidersPane,
   Rail,
   type RailSection,
-  type RequestFn,
   RoomHeader,
   PanelToggle,
   type RoomTab,
@@ -96,7 +98,7 @@ import {
   useMedia,
   type ThreadReply,
   tintOf,
-  useSurface,
+  useSurfaceRead,
   View,
   ViewBoundary,
   Workshop,
@@ -104,8 +106,11 @@ import {
 } from "@duck/ui"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import { readLaunch } from "@duck/client"
+import { type Launch, readLaunch } from "@duck/client"
+import { type DuckEditor, draftOf, duckIdForSave, existingDuck, hasUnsavedChanges, newDuck, specOf } from "./duck-draft"
+import { readDuckFile } from "./import-duck"
 import { useCore } from "./connection/use-core"
+import { GoogleAccess, type GoogleSession } from "./connection/GoogleAccess"
 import { ContextChip } from "./state/ContextChip"
 import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
@@ -113,8 +118,8 @@ import {
   documentVersion,
   ducks,
   findDuck,
-  findSurface,
   isUnread,
+  libraryFiles,
   memoriesOf,
   messagesOfRoom,
   pluginsOf,
@@ -127,53 +132,6 @@ import {
   watchOf,
   workspaces,
 } from "@duck/client"
-
-const BLANK: DuckDraft = {
-  id: "",
-  name: "",
-  title: "",
-  description: "",
-  color: "#2e6a4e",
-  origin: "custom",
-  driver: undefined,
-  instructions: "",
-  replyStyle: "",
-  blind: false,
-  model: undefined,
-  skills: [],
-  // A new duck keeps memories; the sheet can switch that off.
-  capabilities: [{ id: "memory", config: {} }],
-  legacyTabs: { names: {} },
-  caresAbout: [],
-  // A new duck answers you and no other duck; the sheet can switch either on.
-  wakesOnDucks: false,
-  wakesDucks: false,
-  routines: [],
-  limits: {
-    maxTurns: 8,
-    duckCallDepth: 1,
-    turnTimeoutMs: 60_000,
-    budgetUsd: 1,
-    compaction: { reserveTokens: 20_000, keepRecentTokens: 40_000 },
-  },
-}
-
-/** The draft as it was opened is the one source of truth for whether leaving would lose work. */
-type DuckEditor = {
-  duckId: string
-  expectedVersion: number
-  draft: DuckDraft
-  openedDraft: DuckDraft
-}
-
-function cloneDraft(draft: DuckDraft): DuckDraft {
-  return structuredClone(draft)
-}
-
-/** Drafts contain only definition data, so their serialized document is their complete equality. */
-function hasUnsavedChanges(editor: DuckEditor): boolean {
-  return JSON.stringify(editor.draft) !== JSON.stringify(editor.openedDraft)
-}
 
 /** A turn in flight, as the log renders it before the core commits its message. */
 function liveMessageOf(turn: LiveTurn): Message {
@@ -222,9 +180,6 @@ function scrollerOf(column: HTMLElement) {
   }
 }
 
-/** How tall a page framed inside a message is drawn; the tab shows it at full height (§6). */
-const INLINE_PAGE_HEIGHT = 260
-
 /** What a surface placed in a message needs to be drawn by its renderer's plugin view (§6). */
 interface InlineHost {
   views: readonly PluginViewRef[]
@@ -239,90 +194,44 @@ interface InlineHost {
 /** Renders a surface inside a message using the store and wire (§6). */
 function SurfaceInline({
   surfaceId,
-  findSurface,
-  request,
+  version,
+  surfaces,
   host,
 }: {
   surfaceId: string
-  findSurface: FindSurfaceFn
-  request: RequestFn
+  version: number
+  surfaces: readonly Surface[]
   host: InlineHost
 }) {
-  const { surface, versions, loading } = useSurface(findSurface, request, surfaceId)
-  // The tab a surface of this renderer would live in names the plugin view that draws it; the same
-  // module draws it here, told which surface through `surfaceId`.
-  const tab = useMemo<Tab | undefined>(
-    () =>
-      surface === undefined
-        ? undefined
-        : {
-            id: `inline_${surface.id}`,
-            roomId: surface.roomId,
-            duckId: surface.ownerDuckId,
-            type: tabTypeOf(surface.renderer),
-            renderer: surface.renderer,
-            title: surface.title,
-          },
-    [surface],
-  )
-  if (loading || surface === undefined || tab === undefined) return null
-  const view = host.views.find((candidate) => candidate.tabTypes.includes(tab.type))
+  // Only a published surface visible in this room may trigger an exact historical read.
+  const member = surfaces.find((item) => item.roomId === host.room.id && item.id === surfaceId && !item.draft)
+  const view = member && host.views.find((candidate) => candidate.tabTypes.includes(tabTypeOf(member.renderer)))
+  const { reply, error } = useSurfaceRead(host.send, view ? member : undefined, version)
+  if (!view || error) return <Text>{`Surface ${surfaceId} · v${version} unavailable`}</Text>
+  if (!reply) return <Text>{`Reading surface v${version}…`}</Text>
+  const { surface } = reply
+  const tab: Tab = {
+    id: `inline_${surface.id}`,
+    roomId: surface.roomId,
+    duckId: surface.ownerDuckId,
+    type: tabTypeOf(surface.renderer),
+    renderer: surface.renderer,
+    title: surface.title,
+  }
   return (
-    <InlineSurface surface={surface} versions={versions} onOpen={() => {}}>
-      {view === undefined ? undefined : (
-        // A framed page has no height of its own, so the message gives it one; a canvas keeps its own.
-        <View height={surface.renderer === "html" ? INLINE_PAGE_HEIGHT : undefined}>
-          <PluginTab
-            view={view}
-            room={host.room}
-            tab={tab}
-            ducks={host.ducks}
-            pagesOrigin={host.pagesOrigin}
-            surfaceId={surface.id}
-            send={host.send}
-            subscribe={host.subscribe}
-          />
-        </View>
-      )}
+    <InlineSurface surface={surface} versions={[]}>
+      <PluginTab
+        view={view}
+        room={host.room}
+        tab={tab}
+        ducks={host.ducks}
+        pagesOrigin={host.pagesOrigin}
+        inline={reply}
+        send={host.send}
+        subscribe={host.subscribe}
+      />
     </InlineSurface>
   )
-}
-
-function slugOf(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-}
-
-/** A saved spec as the sheet edits it: the same document, copied so it can be changed. */
-function draftOf(spec: DuckSpec | undefined): DuckDraft {
-  if (spec === undefined) return { ...BLANK }
-  return {
-    id: spec.id,
-    name: spec.name,
-    title: spec.title,
-    description: spec.description,
-    color: spec.color,
-    origin: spec.origin,
-    // A duck that runs on the engine carries no driver of its own: its model names one (§3).
-    driver: spec.driver === MODEL_DRIVER_ID ? undefined : spec.driver,
-    instructions: spec.instructions,
-    replyStyle: spec.replyStyle ?? "",
-    blind: spec.blind,
-    model: spec.model,
-    skills: [...spec.skills],
-    capabilities: spec.capabilities.map((capability) => ({
-      id: capability.id,
-      config: capability.config,
-    })),
-    legacyTabs: spec.tabs,
-    caresAbout: [...spec.caresAbout],
-    wakesOnDucks: spec.wakesOnDucks === true,
-    wakesDucks: spec.wakesDucks === true,
-    routines: spec.routines.map((routine) => ({ ...routine })),
-    limits: { ...spec.limits, compaction: { ...spec.limits.compaction } },
-  }
 }
 
 /** The page's top padding; what sticks to the top of a channel covers it (§4). */
@@ -330,67 +239,75 @@ const PAGE_TOP = 22
 
 /** The surface a tab shows: its own when the tab names one, else its duck's tab surface (§6). */
 function surfaceOfTab(surfaces: readonly Surface[], tab: Tab): Surface | undefined {
-  return tab.surfaceId === undefined
-    ? surfaces.find((item) => item.placement === "tab" && item.ownerDuckId === tab.duckId)
-    : surfaces.find((item) => item.id === tab.surfaceId)
-}
-
-/** The draft as the spec `duck.save` writes, keeping the origin it was installed with (§3). */
-function specOf(draft: DuckDraft, id: string, previous: DuckSpec | undefined): DuckSpec {
-  const replyStyle = draft.replyStyle.trim()
-  return {
-    id,
-    name: draft.name.trim(),
-    title: draft.title.trim(),
-    description: draft.description.trim(),
-    color: draft.color,
-    origin: previous?.origin ?? draft.origin,
-    ...(draft.driver === undefined ? {} : { driver: draft.driver }),
-    instructions: draft.instructions,
-    ...(replyStyle.length > 0 ? { replyStyle } : {}),
-    ...(draft.model === undefined ? {} : { model: draft.model }),
-    blind: draft.blind,
-    skills: [...draft.skills],
-    capabilities: draft.capabilities.map((capability) => ({
-      id: capability.id,
-      config: capability.config,
-    })),
-    caresAbout: [...draft.caresAbout],
-    ...(draft.wakesOnDucks ? { wakesOnDucks: true } : {}),
-    ...(draft.wakesDucks ? { wakesDucks: true } : {}),
-    routines: draft.routines.map((routine) => ({ ...routine })),
-    tabs: draft.legacyTabs,
-    limits: {
-      maxTurns: draft.limits.maxTurns > 0 ? Math.round(draft.limits.maxTurns) : 8,
-      duckCallDepth: Math.max(0, Math.round(draft.limits.duckCallDepth)),
-      turnTimeoutMs:
-        draft.limits.turnTimeoutMs > 0 ? Math.round(draft.limits.turnTimeoutMs) : 60_000,
-      budgetUsd: Math.max(0, draft.limits.budgetUsd),
-      compaction: {
-        reserveTokens: Math.max(0, Math.round(draft.limits.compaction.reserveTokens)),
-        keepRecentTokens: Math.max(0, Math.round(draft.limits.compaction.keepRecentTokens)),
-      },
-    },
+  let latest: Surface | undefined
+  for (const item of surfaces) {
+    if (item.roomId !== tab.roomId || item.draft) continue
+    const matches = tab.surfaceId === undefined
+      ? item.placement === "tab" && item.ownerDuckId === tab.duckId && tabTypeOf(item.renderer) === tab.type
+      : item.id === tab.surfaceId
+    if (matches && (!latest || item.version > latest.version)) latest = item
   }
+  return latest
 }
 
 const FileEditor = lazy(() => import("./files/FileEditor"))
 const FileStatus = lazy(() => import("./files/FileStatus"))
 
-/** The web client: one room, its log, its tabs, and the ducks that write them. */
+function ServerAccess({ connect, refused }: { connect(token: string): void; refused?: boolean }) {
+  return (
+    <main className="server-access">
+      <form onSubmit={event => {
+        event.preventDefault()
+        const key = new FormData(event.currentTarget).get("access")
+        if (typeof key === "string" && key) connect(key)
+      }}>
+        <small>Production · PostgreSQL</small>
+        <h1>Connect to DUCC</h1>
+        <label htmlFor="ducc-access">Server access token</label>
+        <input id="ducc-access" type="password" name="access" autoComplete="current-password" required autoFocus />
+        {refused && <p role="alert">The server refused this token. Check it and try again.</p>}
+        <button type="submit">Connect</button>
+      </form>
+    </main>
+  )
+}
+
+/** Deployment credentials stay in memory and travel in the socket handshake. */
 export function App() {
-  const launch = useMemo(() => readLaunch(window.location.href), [])
+  const server = document.querySelector<HTMLBaseElement>('base[data-storage="production"]')
+  const [launch, setLaunch] = useState(() => server?.hasAttribute("data-auth") ? undefined : readLaunch(window.location.href))
+  if (!launch) {
+    return (
+      <GoogleAccess mode={server?.dataset.auth === "setup" ? "setup" : "google"}>
+        {(verified, session) => <Workspace launch={verified} session={session} />}
+      </GoogleAccess>
+    )
+  }
+  const connect = (token: string) => setLaunch({ ...launch, token, mock: false })
+  if (server && launch.mock) return <ServerAccess connect={connect} />
+  return <Workspace launch={launch} reconnect={server ? connect : undefined} />
+}
+
+/** The web client with its room, log, tabs and ducks. */
+function Workspace({ launch, reconnect, session }: {
+  launch: Launch
+  reconnect?: (token: string) => void
+  session?: GoogleSession
+}) {
   // Destructured so a dependency list can name one stable callback: the hook's
   // return object is rebuilt every render.
   const { store, live, state, stateDetail, views, request, invoke, send: pluginSend, subscribe, onPrivate, simulateSave } = useCore(launch)
+
+  useLayoutEffect(() => {
+    if (state === "refused") session?.onExpired()
+    if (state === "offline") session?.onDisconnect()
+  }, [session, state])
 
   const [section, setSection] = useState<RailSection>("channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
   // Choosing a room view can enlarge a panel. Focusing a panel in the split never does.
   const [{ tab, maximized }, selectTab] = useState<{ tab: string; maximized?: boolean }>({ tab: "chat" })
   const [pickedPage, setPickedPage] = useState<string>()
-  const { draftFor, updateDraft, post } = useMessageDrafts(roomId, request)
-  const { text: draft, refs, context } = draftFor()
   const { narrow } = useMedia()
   const [channelListOpen, setChannelListOpen] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -400,9 +317,11 @@ export function App() {
   const [creating, setCreating] = useState(false)
   const [watchRevision, refreshWatches] = useState(0)
   const [thread, setThread] = useState<string | undefined>(undefined)
-  const [sheet, setSheet] = useState<DuckEditor | undefined>(undefined)
-  /** Set only after an attempted exit that would discard a changed duck draft. */
-  const [leavingDuck, setLeavingDuck] = useState(false)
+  const [{ sheet, leavingDuck }, setDuckPane] = useState<{
+    sheet?: DuckEditor
+    /** A switch to another duck must protect the current draft just like closing the editor. */
+    leavingDuck?: { next?: DuckEditor }
+  }>({})
   /** The refusal the person has to read, kept whole so its code says whether it describes an outage. */
   const [notice, setNotice] = useState<ReplyError | undefined>(undefined)
   const [catalog, setCatalog] = useState<ProviderCatalog | undefined>(undefined)
@@ -541,7 +460,11 @@ export function App() {
     if (group) selectTab({ tab: group.active === "files" ? filesTab?.id ?? "chat" : group.active })
   }, [room, filesTab?.id, dock.layout])
   const onFiles = filesTab !== undefined && !dock.layout.collapsed.includes("files")
-  const files = useFiles(request, roomId, section === "channels" && onFiles)
+  const catalogFiles = useMemo(() => libraryFiles(store), [store.documents])
+  const files = useFiles(request, roomId, section === "channels" && onFiles, store.header.storageMode, catalogFiles)
+  const { local } = files.library
+  const { draftFor, updateDraft, post } = useMessageDrafts(roomId, request, files.flush)
+  const { text: draft, refs, context } = draftFor()
   const spaces = useWorkspaces(workspaces(store), roomId, request, setNotice, files.open)
   const inRoom = section === "channels" && room !== undefined
   const folded = (key: string) => dock.layout.collapsed.includes(key)
@@ -697,7 +620,7 @@ export function App() {
   const entries = tree?.roomId === roomId && tree ? tree.entries : []
   const paused = new Set(entries.filter((item) => item.paused).map((item) => item.path))
   const activeLegacy = legacy.filter((path) => !paused.has(path))
-  const attachedCount = activeLegacy.length + spaces.linked.length
+  const attachedCount = activeLegacy.length + spaces.linked.length + files.library.linked.length
   const watched = [...activeLegacy, ...spaces.marked]
   const home = store.header.home
   // Disk changes already arrive as edit cards. Only those cards invalidate the expanded folders.
@@ -708,7 +631,7 @@ export function App() {
 
   // A watch snapshot is a small list of explicit marks plus any older watch entries.
   useEffect(() => {
-    if ((!onFiles && !searchOpen) || roomId === undefined || !inRoom || state !== "live") return
+    if (!local || (!onFiles && !searchOpen) || roomId === undefined || !inRoom || state !== "live") return
     let live = true
     void request("watch.get", { roomId }).then((read) => {
       if (!live) return
@@ -720,7 +643,7 @@ export function App() {
       live = false
       window.removeEventListener("focus", refreshTree)
     }
-  }, [onFiles, searchOpen, roomId, request, watchKey, inRoom, state, revision, refreshTree])
+  }, [local, onFiles, searchOpen, roomId, request, watchKey, inRoom, state, revision, refreshTree])
   const openRoom = (next: string) => {
     setRoomId(next)
     setSection("channels")
@@ -760,10 +683,10 @@ export function App() {
   }
 
   /** Adds a duck to the open channel, or takes it out. */
-  const setInChannel = async (duckId: string, inChannel: boolean) => {
-    if (room === undefined) return
+  const setInChannel = async (duckId: string, inChannel: boolean, target = room?.id) => {
+    if (target === undefined) return
     const saved = await request(inChannel ? "room.roster.add" : "room.roster.remove", {
-      roomId: room.id,
+      roomId: target,
       duckId,
     })
     if (!saved.ok) setNotice(saved.error)
@@ -772,7 +695,7 @@ export function App() {
   /** Switches a duck on or off in the library: whether it joins a new channel by itself. */
   const toggleEnabled = async (duckId: string) => {
     const spec = findDuck(store, duckId)
-    if (spec === undefined) return
+    if (spec === undefined || spec.bundled) return
     const saved = await request("duck.save", {
       duckId,
       expectedVersion: documentVersion(store, "duck-spec", duckId),
@@ -781,32 +704,26 @@ export function App() {
     if (!saved.ok) setNotice(saved.error)
   }
 
-  /**
-   * Writes the settings document whole, then re-reads it so the page shows what landed (§11), and
-   * answers whether the write landed. A key travels beside the document and never inside it, so
-   * saving one also re-reads the providers: the status line and the pill say where the key a turn
-   * will run on comes from.
-   */
-  const writeSettings = async (next: Settings, key?: SettingsKeyWrite): Promise<boolean> => {
+  const writeSettings = async (next: Settings): Promise<boolean> => {
     setBusy(true)
-    const replied = await request(
-      "settings.set",
-      key === undefined ? { settings: next } : { settings: next, key },
-    )
+    const replied = await request("settings.set", { settings: next })
     setBusy(false)
-    if (!replied.ok) {
-      setNotice(replied.error)
-      return false
-    }
-    void refreshSettings()
-    if (key !== undefined) void refreshCatalog()
-    return true
+    if (!replied.ok) setNotice(replied.error)
+    else void refreshSettings()
+    return replied.ok
   }
 
-  /** Saves the key the provider page typed, or takes the saved one out with `null` (§11). */
-  const writeKey = (id: string, value: string | null): Promise<boolean> => {
-    if (settings === undefined) return Promise.resolve(false)
-    return writeSettings(settings, { provider: id, value })
+  /** A key edit must never resubmit a previous copy of the settings document. */
+  const writeKey = async (provider: string, value: string | null): Promise<boolean> => {
+    setBusy(true)
+    try {
+      const replied = await request("providers.key.set", { provider, value })
+      if (!replied.ok) setNotice(replied.error)
+      else await refreshCatalog()
+      return replied.ok
+    } finally {
+      setBusy(false)
+    }
   }
 
   /** One provider's app-owned entry: the models it hides, its variables, whether it is offered. */
@@ -836,6 +753,7 @@ export function App() {
 
   /** "Scan again" and "Found on this computer": what the sources can see (§3). */
   const scanProviders = () => {
+    if (!local) return
     void request("providers.scan", {}).then((replied) => {
       if (replied.ok) setFound(replied.payload.providers)
       else setNotice(replied.error)
@@ -874,49 +792,61 @@ export function App() {
     })
   }
 
+  // Versions belong to one saved definition. Ignore replies for ducks no longer open.
+  const versionedDuck = sheet?.bundled ? undefined : sheet?.duckId
+  useEffect(() => {
+    setVersions([])
+    if (!versionedDuck) return
+    let current = true
+    void request("duck.versions", { duckId: versionedDuck }).then((listed) => {
+      if (current && listed.ok) setVersions(listed.payload.versions)
+    })
+    return () => { current = false }
+  }, [request, versionedDuck, sheet?.expectedVersion])
+
+  const requestDuckExit = (next?: DuckEditor) => {
+    if (busy) return
+    setDuckPane((current) => current.sheet && hasUnsavedChanges(current.sheet)
+      ? { sheet: current.sheet, leavingDuck: { next } }
+      : { sheet: next })
+  }
+
   const openDuck = (duckId: string) => {
-    const draft = draftOf(findDuck(store, duckId))
-    // Bind the draft to the spec the user opened, even after another window patches it.
-    const expectedVersion = documentVersion(store, "duck-spec", duckId)
-    setSheet({ duckId, expectedVersion, draft, openedDraft: cloneDraft(draft) })
-    void (async () => {
-      const listed = await request("duck.versions", { duckId })
-      if (listed.ok) setVersions(listed.payload.versions)
-    })()
+    const spec = findDuck(store, duckId)
+    if (!spec || sheet?.duckId === duckId) return
+    requestDuckExit(existingDuck(spec, documentVersion(store, "duck-spec", duckId)))
   }
 
-  const createDuck = () => {
-    const draft = cloneDraft(BLANK)
-    setSheet({ duckId: "", expectedVersion: 0, draft, openedDraft: cloneDraft(draft) })
+  const createDuck = (spec?: DuckSpec) => {
+    requestDuckExit(newDuck(allDucks, spec, inRoom ? room.id : undefined))
   }
 
-  /** Leaves immediately when nothing changed; otherwise lets the person decide what happens to it. */
-  const requestDuckExit = () => {
-    if (sheet !== undefined && hasUnsavedChanges(sheet)) {
-      setLeavingDuck(true)
-      return
-    }
-    setSheet(undefined)
+  const importDuck = async (file: File) => {
+    const read = await readDuckFile(file)
+    if (!read.ok) return read.message
+    createDuck(read.spec)
   }
 
-  const saveDuck = useCallback(async () => {
-    if (sheet === undefined || busy) return
-    const id = sheet.duckId || slugOf(sheet.draft.name)
-    if (id.length === 0 || sheet.draft.name.trim().length === 0) return
+  const canSaveDuck = sheet && !sheet.bundled && sheet.draft.name.trim().length > 0
+    && sheet.draft.routines.every(({ on }) => isTriggerAvailable(on.kind, store.header.storageMode))
+
+  const saveDuck = async () => {
+    if (!sheet || busy || !canSaveDuck) return
+    const id = duckIdForSave(sheet, allDucks)
     setBusy(true)
     const saved = await request("duck.save", {
       duckId: id,
       expectedVersion: sheet.expectedVersion,
-      spec: specOf(sheet.draft, id, findDuck(store, id)),
+      spec: specOf(sheet.draft, id),
     })
+    if (saved.ok && sheet.addToRoom) await setInChannel(id, true, sheet.addToRoom)
     setBusy(false)
     if (!saved.ok) {
       setNotice(saved.error)
       return
     }
-    setLeavingDuck(false)
-    setSheet(undefined)
-  }, [busy, request, sheet, store])
+    setDuckPane({ sheet: leavingDuck?.next })
+  }
 
   /** A duck leaves as one JSON file the project can import again (§9). */
   const exportDuck = async () => {
@@ -939,20 +869,19 @@ export function App() {
 
   /** Rolling back makes that version current; the sheet then edits what the core saved (§8). */
   const rollbackDuck = async (version: number) => {
-    if (sheet === undefined) return
+    if (!sheet || sheet.bundled || busy || !sheet.duckId) return
+    setBusy(true)
     const rolled = await request("duck.rollback", {
       duckId: sheet.duckId,
       version,
       expectedVersion: sheet.expectedVersion,
     })
+    setBusy(false)
     if (!rolled.ok) {
       setNotice(rolled.error)
       return
     }
-    const draft = draftOf(rolled.payload.spec)
-    setSheet({ ...sheet, expectedVersion: rolled.payload.version, draft, openedDraft: cloneDraft(draft) })
-    const listed = await request("duck.versions", { duckId: sheet.duckId })
-    if (listed.ok) setVersions(listed.payload.versions)
+    setDuckPane({ sheet: existingDuck(rolled.payload.spec, rolled.payload.version) })
   }
 
   // Market handlers (§9).
@@ -1095,16 +1024,12 @@ export function App() {
     id: spec.id,
     name: spec.name,
     title: spec.title,
+    description: spec.description,
     tint: tintOf(spec.color),
+    bundled: spec.bundled,
     enabled: isEnabled(spec),
   }))
-
-  const channelDucks: ChannelDuck[] = allDucks.map((spec) => ({
-    id: spec.id,
-    name: spec.name,
-    title: spec.title,
-    tint: tintOf(spec.color),
-  }))
+  const channelDucks: ChannelDuck[] = sidebarDucks
 
   /** What a model picker may offer: the providers left on, with the models they leave shown (§3). */
   const pickable =
@@ -1184,7 +1109,7 @@ export function App() {
   }
   const workspace = usePluginWorkspace({
     room, capabilities, ducks: allDucks.filter((item) => room?.duckIds.includes(item.id)),
-    files, linked: spaces.linked, live: state === "live", send: pluginSend, invoke, subscribe, onPrivate,
+    files, linked: [...spaces.linked, ...files.library.workspaces], live: state === "live", send: pluginSend, invoke, subscribe, onPrivate,
     defaultModel: settings?.defaultModel, logEpoch: listings.get(roomId ?? "")?.logEpoch ?? 0,
     reviews: [...reviews.values()], activate: (key) => setTab(key === "files" ? filesTab?.id ?? key : key),
     openThread: setThread,
@@ -1223,16 +1148,33 @@ export function App() {
 
 
   /** The duck editor: a page of its own in the library, a sheet over a channel anywhere else. */
-  const duckEditor = (layout: "sheet" | "page") =>
-    sheet === undefined ? null : (
+  const duckEditor = (layout: "sheet" | "page") => {
+    if (!sheet) return null
+    const mode = sheet.bundled ? {
+      readOnly: true as const,
+      onCustomize: () => createDuck(specOf(sheet.draft, sheet.duckId)),
+    } : {
+      versions,
+      onChange: (patch: Partial<DuckDraft>) => setDuckPane((current) => {
+        if (!current.sheet) return current
+        const draft = { ...current.sheet.draft, ...patch }
+        return { ...current, sheet: { ...current.sheet, draft } }
+      }),
+      onSave: () => void saveDuck(),
+      onExport: () => void exportDuck(),
+      onRollback: (version: number) => void rollbackDuck(version),
+    }
+    return (
       <DuckSheet
+        {...mode}
+        key={sheet.duckId || sheet.suggestedId}
+        storageMode={store.header.storageMode}
         layout={layout}
         draft={sheet.draft}
         capabilities={capabilities}
         skills={skills}
         providers={pickable}
         capabilityDefaults={settings?.capabilityDefaults ?? {}}
-        versions={versions}
         memories={memoriesOf(store, sheet.duckId)}
         onMemories={(entries) => {
           void request("duck.memory.set", { duckId: sheet.duckId, entries }).then((set) => {
@@ -1240,21 +1182,15 @@ export function App() {
           })
         }}
         busy={busy}
-        onChange={(patch) =>
-          setSheet((current) =>
-            current === undefined ? current : { ...current, draft: { ...current.draft, ...patch } },
-          )
-        }
-        onSave={() => void saveDuck()}
-        onCancel={requestDuckExit}
-        onExport={() => void exportDuck()}
-        onRollback={(version) => void rollbackDuck(version)}
+        onCancel={() => requestDuckExit()}
       />
     )
+  }
 
   const visibleFiles = [...new Set([
     ...entries.flatMap((entry) => entry.files.map((file) => file.path)),
-    ...files.tabs.map((file) => file.path),
+    ...files.library.linked.map(libraryPath),
+    ...files.tabs.flatMap(file => libraryFileId(file.path) ? [] : [file.path]),
   ])]
   const searchItems = searchOpen
     ? [
@@ -1264,7 +1200,7 @@ export function App() {
           open: () => directory.open(page.id),
         })),
         ...visibleFiles.map((path) => ({
-          name: path,
+          name: shortPath(path, home),
           kind: "File",
           open: () => {
             if (filesTab) setTab(filesTab.id)
@@ -1273,6 +1209,14 @@ export function App() {
         })),
       ]
     : []
+  const renderSurface = (surfaceId: string, version: number) => room && (
+    <SurfaceInline
+      surfaceId={surfaceId}
+      version={version}
+      surfaces={surfaces}
+      host={{ views, room, ducks: allDucks, pagesOrigin: launch.pagesOrigin, send: pluginSend, subscribe }}
+    />
+  )
   const conversation = room && (
     <View
       flexDirection="column"
@@ -1327,21 +1271,7 @@ export function App() {
                     id: message.id,
                   })
                 }}
-                renderSurface={(surfaceId, _) => (
-                  <SurfaceInline
-                    surfaceId={surfaceId}
-                    findSurface={(sid) => findSurface(store, sid)}
-                    request={request}
-                    host={{
-                      views,
-                      room,
-                      ducks: allDucks,
-                      pagesOrigin: launch.pagesOrigin,
-                      send: pluginSend,
-                      subscribe,
-                    }}
-                  />
-                )}
+                renderSurface={renderSurface}
               />
             ))}
             {writing.map((turn) => (
@@ -1361,21 +1291,7 @@ export function App() {
                     id: turn.turnId,
                   })
                 }}
-                renderSurface={(surfaceId, _) => (
-                  <SurfaceInline
-                    surfaceId={surfaceId}
-                    findSurface={(sid) => findSurface(store, sid)}
-                    request={request}
-                    host={{
-                      views,
-                      room,
-                      ducks: allDucks,
-                      pagesOrigin: launch.pagesOrigin,
-                      send: pluginSend,
-                      subscribe,
-                    }}
-                  />
-                )}
+                renderSurface={renderSurface}
               />
             ))}
           </>
@@ -1455,7 +1371,7 @@ export function App() {
                 const path = files.current?.path
                 if (!path) return
                 const selection = workspace.editor.access.selection()
-                if (selection && selection.to > selection.from) {
+                if (local && selection && selection.to > selection.from) {
                   if (workspace.ask) workspace.ask(selection)
                   else setNotice({ code: "unavailable", message: "Private selection sharing is unavailable." })
                   return
@@ -1590,6 +1506,7 @@ export function App() {
     <div className={inRoom ? "navigation channel-navigation" : "navigation"}>
       <Rail
         section={section}
+        market={local}
         connection={state}
         detail={stateDetail}
         onSection={(next) => {
@@ -1602,6 +1519,7 @@ export function App() {
       </Rail>
 
       <Sidebar
+        storageMode={store.header.storageMode}
         collapsed={!sidebarOpen}
         section={section}
         rooms={sidebarRooms}
@@ -1611,6 +1529,7 @@ export function App() {
         onCreateRoom={() => setCreating(true)}
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
+        onImportDuck={importDuck}
         onToggleDuck={toggleEnabled}
         marketKind={marketKind}
         marketCounts={marketCountsOf(marketEntries)}
@@ -1619,6 +1538,8 @@ export function App() {
     </div>
   )
 
+  if (session && state === "refused") return null
+  if (reconnect && state === "refused") return <ServerAccess connect={reconnect} refused />
   return (
     <PluginViews.Provider value={{ views, capabilities }}>
     {workspace.ownersUI}
@@ -1654,15 +1575,13 @@ export function App() {
             onAdd={(duckId) => void setInChannel(duckId, true)}
             onRemove={(duckId) => void setInChannel(duckId, false)}
             onOpen={openDuck}
+            onCreateDuck={createDuck}
+            onImportDuck={importDuck}
             key={room.id}
           />
 
-          <button type="button" onClick={() => {
-            if (!window.confirm(`Delete #${room.name}? Its messages and pages will be deleted. Linked files will stay on disk.`)) return
-            void request("room.delete", { roomId: room.id }).then((result) => {
-              if (!result.ok) setNotice(result.error)
-            })
-          }}>Delete chat</button>
+          <DeleteChat key={`delete-${room.id}`} room={room} files={files} request={request}
+            report={message => setNotice({ code: "delete", message })} />
           {debugControl}
         </RoomHeader>
       )}
@@ -1700,15 +1619,18 @@ export function App() {
           duckEditor("page")
         ) : section === "library" ? (
           <LibraryPane
+            ducks={sidebarDucks}
+            onOpenDuck={openDuck}
             skills={skillsOf(store)}
             plugins={pluginsOf(store)}
             busy={busy}
-            onCreateSkill={(name, description) => {
+            onCreateSkill={local ? (name, description) => {
               void request("skill.create", { name, description })
-            }}
+            } : undefined}
           />
         ) : section === "settings" && providersOpen && catalog !== undefined ? (
           <ProvidersPane
+            storageMode={store.header.storageMode}
             catalog={catalog}
             settings={settings}
             found={found}
@@ -1737,6 +1659,8 @@ export function App() {
           />
         ) : section === "settings" ? (
           <SettingsPane
+            account={session}
+            storageMode={store.header.storageMode}
             settings={settings}
             providers={catalog?.providers ?? []}
             capabilities={capabilities}
@@ -1769,15 +1693,12 @@ export function App() {
             onUpdate={handleMarketUpdate}
           />
         ) : room === undefined ? (
-          <EmptyState
-            kicker="room"
-            line="no room open"
-            note={
-              launch.mock
-                ? "the mock transport lists two rooms; a real core sends the project's own"
-                : "the core sends the project's rooms when it answers the handshake"
-            }
-          />
+          <section className="empty-channels">
+            <h2>{catalogFiles.length ? "File library" : "Create a channel"}</h2>
+            {!catalogFiles.length && <p>Add a channel to start chatting and editing files.</p>}
+            <button type="button" onClick={() => setCreating(true)}>New channel</button>
+            {catalogFiles.length > 0 && <FileLibrary files={files} />}
+          </section>
         ) : (
           <section className="room-workspace" aria-label="Channel workspace">
             <ChatDock
@@ -1842,14 +1763,11 @@ export function App() {
 
       {leavingDuck && sheet !== undefined ? (
         <UnsavedDuckChangesDialog
-          canSave={sheet.draft.name.trim().length > 0}
+          canSave={!!canSaveDuck}
           busy={busy}
           onSave={() => void saveDuck()}
-          onDiscard={() => {
-            setLeavingDuck(false)
-            setSheet(undefined)
-          }}
-          onKeepEditing={() => setLeavingDuck(false)}
+          onDiscard={() => setDuckPane({ sheet: leavingDuck.next })}
+          onKeepEditing={() => setDuckPane({ sheet })}
         />
       ) : null}
 
@@ -1858,6 +1776,7 @@ export function App() {
           would offer (§3). */}
       {look === undefined ? null : (
         <DuckSheet
+          storageMode={store.header.storageMode}
           readOnly
           layout="dialog"
           draft={draftOf(look.spec)}

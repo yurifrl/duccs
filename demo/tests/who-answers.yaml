@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: Who answers what. The general duck reads every message; the syntax helper only answers when named.
+
+providers:
+  - id: file://provider.ts
+    config:
+      name: who-answers
+      ducks: [duck, syntax]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: a plain question reaches the general duck, and the syntax helper stays quiet
+    vars:
+      send: "In C++, what does & mean in a parameter list? One sentence."
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [duck] }
+
+  - description: a message that names one duck is answered by that duck alone
+    vars:
+      send: "@Syntax Helper Duck show the syntax of a range-based for loop in C++."
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [syntax] }

@@ -1,12 +1,9 @@
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/chord/sqlite"
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite"
-import {
-  openNodeSqliteDatabase,
-  type NodeSqliteDatabase,
-} from "@earendil-works/pi-durable/storage/sqlite/node"
+import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node"
 import type { Storage } from "@earendil-works/pi-durable"
 
-import type { EngineStorage, HostDatabase, SqlValue } from "@duck/contracts"
+import type { EngineStorage, HostDatabase, HostExecutor, SqlValue } from "@duck/contracts"
 
 /** How the engine opens its tables in the one database file (§12). */
 export interface EngineStorageOptions {
@@ -16,173 +13,120 @@ export interface EngineStorageOptions {
   readonly prefix?: string
 }
 
-/** The savepoint of engine work inside the core's transaction; one name, because that work runs one at a time (§12). */
-const JOINED_SAVEPOINT = "duck_joined"
+type Backend<T extends HostExecutor> = T & {
+  transaction<R>(write: (tx: T) => Promise<R>): Promise<R>
+  close(): Promise<void>
+}
+
+function serial() {
+  let tail: Promise<unknown> = Promise.resolve()
+  return {
+    run<R>(operation: () => Promise<R>): Promise<R> {
+      const result = tail.then(operation)
+      tail = result.then(() => undefined, () => undefined)
+      return result
+    },
+    drain: () => tail,
+  }
+}
 
 /**
- * One SQLite file, opened once (§12): the core writes its own tables through `host`, and the engine's tables open on the
- * same connection, so one transaction covers a core table write and an engine commit together.
- *
- * The connection is the unit of serialization: one transaction at a time, and whatever else arrives waits for it. That
- * is the rule the engine's storage is written against — an adapter queues unrelated operations and other transactions
- * until the open one finishes — and several ducks answering at once depend on it, because their commits overlap.
- *
- * The one exception is a transaction the core opened: an engine commit that arrives while it is open joins it as a
- * savepoint, so a core table write and an engine commit land or roll back together. The engine's own writes run on a
- * session line whose async context is not the caller's, so the connection — not the call chain — has to say whose
- * transaction is open. What joins runs one at a time, and the core's transaction ends only once all of it has ended.
+ * Both drivers give Pi and the core one connection. Pi schedules work on its own session line, outside
+ * the caller's async context. While a host transaction is open its Pi statements use the same transaction
+ * handle. Its Pi commits are individual savepoints, in order. Everything else waits for the driver to
+ * commit or roll back before it can start another transaction.
  */
-class Connection implements HostDatabase {
-  readonly #database: NodeSqliteDatabase
-  /** Executor for statements already in turn: the one a transaction's callback writes through (§12). */
-  readonly #inside: SqliteExecutor
-  /** Who opened the transaction the connection is in: the core, the engine, or nobody (§12). */
-  #owner: "host" | "engine" | undefined
-  #queue: Promise<unknown> = Promise.resolve()
-  /** The engine's work that joined the core's open transaction, one at a time (§12). */
-  #joined: Promise<unknown> = Promise.resolve()
+export class Connection<T extends HostExecutor> implements HostDatabase {
+  readonly #database: Backend<T>
+  readonly #queue = serial()
+  readonly #joined = serial()
+  readonly #session = new AbortController()
+  readonly invalidated = this.#session.signal
+  #host?: T
+  #joinedTransaction = false
 
-  constructor(database: NodeSqliteDatabase) {
+  constructor(database: Backend<T>) {
     this.#database = database
-    this.#inside = {
-      exec: (sql) => database.exec(sql),
-      run: (sql, ...params) => database.run(sql, ...params),
-      get: (sql, ...params) => database.get(sql, ...params),
-      all: (sql, ...params) => database.all(sql, ...params),
-      runCounted: async (sql, ...params) => {
-        await database.run(sql, ...params)
-        const row = await database.get<{ changes: number }>("SELECT changes() AS changes")
-        return row?.changes ?? 0
-      },
-    }
   }
 
   exec(sql: string): Promise<void> {
-    return this.#enqueue(() => this.#database.exec(sql))
+    return this.#queue.run(() => this.#database.exec(sql))
   }
 
   run(sql: string, ...params: SqlValue[]): Promise<void> {
-    return this.#enqueue(() => this.#database.run(sql, ...params))
+    return this.#queue.run(() => this.#database.run(sql, ...params))
   }
 
-  get<T extends object>(sql: string, ...params: SqlValue[]): Promise<T | undefined> {
-    return this.#enqueue(() => this.#database.get<T>(sql, ...params))
+  get<R extends object>(sql: string, ...params: SqlValue[]): Promise<R | undefined> {
+    return this.#queue.run(() => this.#database.get<R>(sql, ...params))
   }
 
-  all<T extends object>(sql: string, ...params: SqlValue[]): Promise<T[]> {
-    return this.#enqueue(() => this.#database.all<T>(sql, ...params))
+  all<R extends object>(sql: string, ...params: SqlValue[]): Promise<R[]> {
+    return this.#queue.run(() => this.#database.all<R>(sql, ...params))
   }
 
-  runCounted(sql: string, ...params: SqlValue[]): Promise<number> {
-    return this.#enqueue(() => this.#inside.runCounted(sql, ...params))
+  invalidate() {
+    this.#session.abort(new Error("The Pi storage session is closed. Reopen the database to continue."))
   }
 
-  /** One transaction of the core's own, behind whatever holds the connection: it never joins another (§12). */
-  transaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
-    return this.#enqueue(() => this.#begin("host", callback))
+  transaction<R>(callback: (tx: T) => Promise<R>): Promise<R> {
+    return this.#queue.run(async () => {
+      this.#joinedTransaction = false
+      try {
+        return await this.#database.transaction(async (tx) => {
+          this.#host = tx
+          try {
+            return await callback(tx)
+          } finally {
+            this.#host = undefined
+            await this.#joined.drain()
+          }
+        })
+      } catch (error) {
+        // Pi publishes a successful savepoint into its cache before the outer transaction
+        // can roll back. That session must never serve or write its uncommitted state again.
+        if (this.#joinedTransaction) this.invalidate()
+        throw error
+      }
+    })
   }
 
-  /**
-   * One statement of the engine's tables (§12): it joins a transaction the core has open, and otherwise queues like any
-   * other statement — behind the engine's own transaction too, whose body writes through the handle it was given.
-   */
-  engine<T>(operation: () => Promise<T>): Promise<T> {
-    return this.#owner === "host" ? this.#join(operation) : this.#enqueue(operation)
+  engine<R>(operation: (tx: T) => Promise<R>): Promise<R> {
+    const tx = this.#host
+    return (tx ? this.#joined : this.#queue).run(() => {
+      this.invalidated.throwIfAborted()
+      return operation(tx ?? this.#database)
+    })
   }
 
-  /**
-   * One transaction of the engine's (§12): a savepoint of the transaction the core has open, so a commit the core runs
-   * inside its own transaction rolls back with it, and otherwise a transaction of its own, in turn.
-   */
-  engineTransaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
-    return this.#owner === "host"
-      ? this.#join(() => this.#savepoint(callback))
-      : this.#enqueue(() => this.#begin("engine", callback))
-  }
-
-  /** The executor a transaction's callback writes through: it is already in turn (§12). */
-  get inside(): SqliteExecutor {
-    return this.#inside
+  engineTransaction<R>(operation: (tx: T) => Promise<R>): Promise<R> {
+    const tx = this.#host
+    return (tx ? this.#joined : this.#queue).run(async () => {
+      this.invalidated.throwIfAborted()
+      if (!tx) return this.#database.transaction(operation)
+      await tx.exec("SAVEPOINT duck_joined")
+      try {
+        const result = await operation(tx)
+        await tx.exec("RELEASE SAVEPOINT duck_joined")
+        this.#joinedTransaction = true
+        return result
+      } catch (error) {
+        try {
+          await tx.exec("ROLLBACK TO SAVEPOINT duck_joined")
+          await tx.exec("RELEASE SAVEPOINT duck_joined")
+        } catch (failure) {
+          throw new AggregateError([error, failure], "engine: the savepoint could not be rolled back")
+        }
+        throw error
+      }
+    })
   }
 
   close(): Promise<void> {
-    return this.#enqueue(() => this.#database.close())
-  }
-
-  /** Run one operation in turn with the rest of the connection. */
-  #enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#queue.then(operation)
-    this.#queue = result.then(
-      () => undefined,
-      () => undefined,
-    )
-    return result
-  }
-
-  /** Run one piece of the engine's work inside the core's open transaction, in turn with the rest that joined. */
-  #join<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#joined.then(operation)
-    this.#joined = result.then(
-      () => undefined,
-      () => undefined,
-    )
-    return result
-  }
-
-  async #begin<T>(
-    owner: "host" | "engine",
-    callback: (transaction: SqliteExecutor) => Promise<T>,
-  ): Promise<T> {
-    await this.#database.exec("BEGIN IMMEDIATE")
-    this.#owner = owner
-    try {
-      const value = await callback(this.#inside)
-      await this.#settleJoined()
-      await this.#database.exec("COMMIT")
-      return value
-    } catch (error) {
-      await this.#settleJoined()
-      await this.#undo(undefined)
-      throw error
-    } finally {
-      this.#owner = undefined
-    }
-  }
-
-  /**
-   * Closes the transaction to new work and waits for what already joined (§12): from here a new engine operation queues
-   * behind the transaction instead of joining it, so nothing is still inside when it commits or rolls back.
-   */
-  async #settleJoined(): Promise<void> {
-    this.#owner = undefined
-    await this.#joined
-  }
-
-  async #savepoint<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
-    await this.#database.exec(`SAVEPOINT ${JOINED_SAVEPOINT}`)
-    try {
-      const value = await callback(this.#inside)
-      await this.#database.exec(`RELEASE ${JOINED_SAVEPOINT}`)
-      return value
-    } catch (error) {
-      await this.#undo(JOINED_SAVEPOINT)
-      throw error
-    }
-  }
-
-  /** Undo after a failed transaction body, reporting the rollback's own failure instead of the body's (§12). */
-  async #undo(savepoint: string | undefined): Promise<void> {
-    try {
-      if (savepoint === undefined) {
-        await this.#database.exec("ROLLBACK")
-        return
-      }
-      await this.#database.exec(`ROLLBACK TO ${savepoint}`)
-      await this.#database.exec(`RELEASE ${savepoint}`)
-    } catch (failure) {
-      const why = failure instanceof Error ? failure.message : String(failure)
-      throw new AggregateError([failure], `engine: the transaction could not be rolled back (${why})`)
-    }
+    return this.#queue.run(() => {
+      this.invalidate()
+      return this.#database.close()
+    })
   }
 }
 
@@ -191,32 +135,30 @@ class Connection implements HostDatabase {
  * connection belongs to the composition root, which closes the host.
  */
 class Tables implements SqliteDatabase {
-  readonly #connection: Connection
-  readonly #inside: SqliteExecutor
+  readonly #connection: Connection<SqliteExecutor>
 
-  constructor(connection: Connection) {
+  constructor(connection: Connection<SqliteExecutor>) {
     this.#connection = connection
-    this.#inside = connection.inside
   }
 
   exec(sql: string): Promise<void> {
-    return this.#connection.engine(() => this.#inside.exec(sql))
+    return this.#connection.engine((tx) => tx.exec(sql))
   }
 
   run(sql: string, ...params: SqlValue[]): Promise<void> {
-    return this.#connection.engine(() => this.#inside.run(sql, ...params))
+    return this.#connection.engine((tx) => tx.run(sql, ...params))
   }
 
   get<T extends object>(sql: string, ...params: SqlValue[]): Promise<T | undefined> {
-    return this.#connection.engine(() => this.#inside.get<T>(sql, ...params))
+    return this.#connection.engine((tx) => tx.get<T>(sql, ...params))
   }
 
   all<T extends object>(sql: string, ...params: SqlValue[]): Promise<T[]> {
-    return this.#connection.engine(() => this.#inside.all<T>(sql, ...params))
+    return this.#connection.engine((tx) => tx.all<T>(sql, ...params))
   }
 
   runCounted(sql: string, ...params: SqlValue[]): Promise<number> {
-    return this.#connection.engine(() => this.#inside.runCounted(sql, ...params))
+    return this.#connection.engine((tx) => tx.runCounted(sql, ...params))
   }
 
   transaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
@@ -228,7 +170,19 @@ class Tables implements SqliteDatabase {
   }
 }
 
-const tables = new WeakMap<EngineStorage, Storage>()
+export interface EngineTables {
+  readonly storage: Storage
+  readonly invalidated?: AbortSignal
+}
+
+const tables = new WeakMap<EngineStorage, EngineTables>()
+
+/** Only this package sees Pi's tables. The rest of the application holds the shared host port. */
+export function storageHandle<T extends HostExecutor>(host: Connection<T>, storage: Storage): EngineStorage {
+  const handle: EngineStorage = { host }
+  tables.set(handle, { storage, invalidated: host.invalidated })
+  return handle
+}
 
 /**
  * Open the one database file and both table sets on it (§12). The handle carries the core's way in; the engine's tables
@@ -243,14 +197,12 @@ export async function openEngineStorage(
     path,
     busyTimeoutMs === undefined ? {} : { busyTimeoutMs },
   )
-  const connection = new Connection(database)
+  const connection = new Connection<SqliteExecutor>(database)
   try {
     const storage = await SqliteStorage.open(new Tables(connection), {
       prefix: options?.prefix ?? "pi",
     })
-    const handle: EngineStorage = { host: connection }
-    tables.set(handle, storage)
-    return handle
+    return storageHandle(connection, storage)
   } catch (error) {
     // The tables could not open, so nothing else will use this connection: close it before reporting (§12).
     await connection.close().catch(() => undefined)
@@ -259,10 +211,10 @@ export async function openEngineStorage(
 }
 
 /** The engine's tables of one storage handle (§12); only `createEngine` asks, and only for its own handle. */
-export function tablesOf(storage: EngineStorage): Storage {
+export function tablesOf(storage: EngineStorage): EngineTables {
   const found = tables.get(storage)
   if (found === undefined) {
-    throw new TypeError("engine: the storage was not opened by openEngineStorage")
+    throw new TypeError("engine: the storage was not opened by this engine adapter")
   }
   return found
 }

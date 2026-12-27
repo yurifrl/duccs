@@ -39,6 +39,8 @@ export interface DuckPortsOptions {
   authorizeConversation(roomId: string, duckId: string, logEpoch?: number): Promise<void>
   /** Duck spec registry for reading and saving (§3). */
   registry: DuckRegistry
+  /** The channel agent's hand-off, which the core that runs the turns carries out (§4). */
+  handOff: DuckPort["handOff"]
 }
 
 export interface DuckPorts {
@@ -54,6 +56,7 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
 
   const ducks: DuckPort = {
     roster: options.roster,
+    handOff: options.handOff,
     get: (id) => registry.get(id),
 
     async save(spec, expectedVersion) {

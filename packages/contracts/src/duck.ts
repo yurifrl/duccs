@@ -2,10 +2,22 @@ import { z } from "zod"
 
 import type { MessagePart } from "./message"
 import type { HarnessTurn } from "./services"
-import type { Tool } from "./tools"
+import type { HOME_MOUNT, Tool, WORK_MOUNT } from "./tools"
+import type { StorageMode } from "./wire"
 
 /** A duck's id. Ducks are addressed by id everywhere: roster, messages, wakes. */
 export type DuckId = string
+
+/** Values that form part of a local mount must stay within that mount. */
+function folderName(value: string): boolean {
+  return !!value && value === value.trim() && value !== "." && value !== ".." && value.isWellFormed()
+    && !/[/\\:\x00-\x1f\x7f]/u.test(value)
+}
+
+/** A live ID must also be distinct from a conversation or a historical document. */
+export const DuckInstallIdSchema = z.string()
+  .min(1, "A duck needs an ID. Set id in the definition or use a named file.")
+  .refine((id) => folderName(id) && !/[@#]/.test(id), "Use a duck ID without paths, # or the version separator @.")
 
 /** A provider, a model id and how hard it thinks; falls back to the app default (§3). */
 export const ModelRefSchema = z.object({
@@ -32,6 +44,11 @@ export const TriggerSchema = z.union([
   z.object({ kind: z.string().min(1), config: z.unknown() }),
 ])
 export type Trigger = z.infer<typeof TriggerSchema>
+
+/** Only a local workspace emits file changes. Autosaves never wake a duck. */
+export function isTriggerAvailable(kind: Trigger["kind"], storageMode: StorageMode = "local"): boolean {
+  return kind !== "file" || storageMode === "local"
+}
 
 /** A named instruction with a trigger (§3). */
 export const RoutineSchema = z.object({
@@ -86,6 +103,8 @@ export const DuckSpecSchema = z.object({
   description: z.string(),
   color: z.string(),
   origin: z.enum(["installed", "custom"]),
+  /** Set exclusively by the host when it reconciles the ducks shipped with the app. */
+  bundled: z.literal(true).optional(),
   /**
    * Whether the duck joins a new channel by itself (§3). Left out means enabled: a duck you have is
    * on until you switch it off in the library. A disabled duck stays in the library and in the
@@ -120,6 +139,12 @@ export const DuckSpecSchema = z.object({
   limits: DuckLimitsSchema,
 })
 export type DuckSpec = z.infer<typeof DuckSpecSchema>
+
+/** Validate writable definitions without losing read access to older documents. */
+export const DuckInstallSpecSchema = DuckSpecSchema.extend({
+  id: DuckInstallIdSchema,
+  skills: z.array(z.string().refine(folderName, "A skill name must be one folder name.")),
+})
 
 /** The loop bounds a duck gets when nothing says otherwise (§3). */
 export const DEFAULT_DUCK_LIMITS: DuckLimits = {
@@ -210,9 +235,17 @@ export function turnText(input: Pick<DuckInput, "blind" | "digest" | "instructio
 }
 
 /** How a duck runs: the bundled model loop, or code a plugin registers (§2, §3). */
+/** What a code driver answers to hand its turn to the model (§3). */
+export const PASS_TO_MODEL: unique symbol = Symbol("pass-to-model")
+
 export interface DuckDriver {
   id: string
-  run(input: DuckInput): Promise<MessagePart[]>
+  /**
+   * The parts the duck posts. A code driver that has decided this turn needs a model after all
+   * answers `PASS_TO_MODEL`, and the turn goes on as a model duck's would, with the spec's own
+   * instructions, tools and model.
+   */
+  run(input: DuckInput): Promise<MessagePart[] | typeof PASS_TO_MODEL>
   /** Opt in only when the driver can keep one turn out of logs, storage and resume state. */
   transient?(turn: TransientHarnessTurn): Promise<TransientDriver>
 }
@@ -277,11 +310,15 @@ export interface Capability extends CapabilityContributions {
    * capability's fields in advance.
    */
   configSchema: z.ZodTypeAny
+  /** Top-level config fields safe to publish and edit as defaults without a browser session. */
+  publicSettings?: readonly string[]
   /**
    * Its tools; §5 lists every one the app ships. They register through the
    * capability alone — a plugin does not also list them flat as `tools` (§2).
    */
   tools: Tool[]
+  /** Logical folders requested by an active grant. Only the host assigns physical paths. */
+  mounts?: readonly (typeof WORK_MOUNT | typeof HOME_MOUNT)[]
   /**
    * What the duck is told it can do: one text for every duck, or a function of
    * the config this duck granted the capability (§3). The core resolves it once

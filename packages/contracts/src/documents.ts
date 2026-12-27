@@ -6,15 +6,12 @@ import { LogEpochSchema, MessageSchema } from "./message"
 import { RoomSchema, TabSchema, UnreadSchema, WatchListSchema } from "./room"
 import { SettingsSchema } from "./settings"
 import { SurfaceSchema } from "./surface"
-import { WorkspaceChannelSchema, WorkspaceLibrarySchema, WorkspaceSchema } from "./workspace"
+import {
+  type LibraryFile, LibraryFileBodySchema, WorkspaceChannelSchema, WorkspaceLibrarySchema, WorkspaceSchema,
+} from "./workspace"
 
-/**
- * Every document kind the engine commits and the wire ships (§12): a room log
- * segment and its index, the surface structure, a duck's spec, memories and
- * spend, the room and tab metadata, the room's watch list, an unread mark, the
- * settings, an installed skill and plugin, and the cached catalog.
- */
-export const DOCUMENT_KINDS = [
+/** Kinds the shell may receive through snapshots and patches. File bodies require a scoped read. */
+export const CLIENT_DOCUMENT_KINDS = [
   "room",
   "tab",
   "unread",
@@ -22,6 +19,7 @@ export const DOCUMENT_KINDS = [
   "room-log-index",
   "room-watch",
   "workspaces",
+  "library-file",
   "surface",
   "duck-spec",
   "duck-memory",
@@ -32,8 +30,15 @@ export const DOCUMENT_KINDS = [
   "market-catalog",
 ] as const
 
+export const DOCUMENT_KINDS = [...CLIENT_DOCUMENT_KINDS, "library-content"] as const
 export const DocumentKindSchema = z.enum(DOCUMENT_KINDS)
 export type DocumentKind = z.infer<typeof DocumentKindSchema>
+
+const clientKinds = new Set<DocumentKind>(CLIENT_DOCUMENT_KINDS)
+
+export function isClientDocument({ kind }: Pick<DocumentRetire, "kind">): boolean {
+  return clientKinds.has(kind)
+}
 
 /** One log segment's body: the messages it holds, under the header the index lists (§6, §12). */
 export const RoomLogSegmentBodySchema = z.object({
@@ -123,6 +128,8 @@ export const DOCUMENT_BODY_SCHEMAS = {
   "room-log-index": RoomLogIndexBodySchema,
   "room-watch": RoomWatchBodySchema,
   workspaces: StoredWorkspaces,
+  "library-file": LibraryFileBodySchema,
+  "library-content": z.strictObject({ text: z.string() }),
   surface: SurfaceSchema,
   "duck-spec": DuckSpecSchema,
   "duck-memory": DuckMemorySchema,
@@ -151,6 +158,13 @@ export const DocumentEnvelopeSchema = z.object({
   body: z.unknown(),
 })
 export type DocumentEnvelope = z.infer<typeof DocumentEnvelopeSchema>
+
+/** A text change also commits the metadata, so its version guards both. */
+export function libraryFile(document: DocumentEnvelope): LibraryFile {
+  const body = LibraryFileBodySchema.parse(document.body)
+  if (document.kind !== "library-file" || document.id !== body.id) throw new Error("Invalid library file identity")
+  return { ...body, version: document.version }
+}
 
 /**
  * One document the engine writes in a commit (§12). The store assigns the

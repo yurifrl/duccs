@@ -4,6 +4,11 @@ import { registerProviders } from "./operations/providers"
 import { type PostedMessage, registerRooms } from "./operations/rooms"
 import { registerSurfaces } from "./operations/surfaces"
 import { registerWorkshop } from "./operations/workshop"
+import { openFileLibrary } from "./file-library"
+import { registerLibrary } from "./operations/library"
+import { registerPages } from "./operations/pages"
+import { fileMentions, openMentionWatch } from "./rooms/file-mentions"
+import { openSettings } from "./storage/settings"
 import { openWorkspaces } from "./workspaces"
 import { registerWorkspace } from "./operations/workspace"
 import { openSave } from "./rooms/save"
@@ -18,15 +23,26 @@ import {
   type ProtectedTurn,
   type OperationPolicy,
   type CoreServices,
-  DOCUMENT_KINDS,
+  CLIENT_DOCUMENT_KINDS,
+  isClientDocument,
+  isLibraryWorkspaceId,
   type DocumentEnvelope,
+  CHANNEL_AGENT_ID,
+  channelAgentSpec,
+  type Delivery,
+  type HandOffOutcome,
+  type HandOffRequest,
+  hasChannelAgent,
+  runsIn,
+  type DeliveryCause,
   type DuckSpec,
   DuckSpecSchema,
   RoomSchema,
   RoomLogIndexBodySchema,
   type Engine,
   type EngineStorage,
-  MAX_PARALLEL_TURNS_PER_ROOM,
+  DEFAULT_PARALLEL_TURNS_PER_ROOM,
+  parallelLimitOf,
   type PageServer,
   type PluginViewRef,
   type ProjectPaths,
@@ -48,7 +64,7 @@ import {
   CommandUnavailableError,
   createCommandTable,
 } from "./client/commands"
-import { type ClientHub, createClientHub, type SnapshotPayload } from "./client/connection"
+import { type ClientHub, createClientHub, SESSION_FEATURES, type SnapshotPayload } from "./client/connection"
 import { inRoom } from "./client/scope"
 import { createTurnClock, type TurnClock } from "./ducks/clock"
 import { type ChangeContext, turnInput } from "./ducks/input"
@@ -68,7 +84,7 @@ import {
   sourcesOf,
   toolsOf,
 } from "./ducks/resolve"
-import { type RoutedWake, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
+import { type RoutedWake, threadDucks, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
 import { buildDebugSnapshot } from "./debug/snapshot"
 import { createDebugTrace } from "./debug/trace"
 import { createDuckSession, type DuckSession } from "./ducks/session"
@@ -76,7 +92,7 @@ import { createToolPipeline } from "./ducks/tool-pipeline"
 import { createWaitTable } from "./engine/waits"
 import { createHookBus, type HookBus } from "./hooks/bus"
 import { createLogger, describeError, type Logger } from "./log"
-import { createPluginHost, type LoadReport, type PluginHost } from "./plugins/host"
+import { createPluginHost, type BundledPlugin, type LoadReport, type PluginHost } from "./plugins/host"
 import {
   checkRegistrations,
   configSchemaOf,
@@ -86,7 +102,7 @@ import {
   type RegistrationTables,
 } from "./plugins/registrations"
 import { fillSummaries, openRoomLog, type RoomLog } from "./rooms/log"
-import { openReactionStore, type ReactionStore } from "./rooms/reactions"
+import { type DeliveryStore, openDeliveryStore } from "./rooms/deliveries"
 import { openRoomStore, type RoomStore } from "./rooms/rooms"
 import {
   ownDefinitionFolder,
@@ -98,7 +114,7 @@ import { openSurfaceStore } from "./rooms/surfaces"
 import { openWatchStore, watchPermissions, type WatchStore } from "./rooms/watch"
 import { type DocumentStore, openDocumentStore } from "./storage/documents"
 import { acquireLock, type StorageLock, StorageLockError } from "./storage/lock"
-import { migrate } from "./storage/migrations"
+import { migrate, POSTGRES_MIGRATIONS } from "./storage/migrations"
 import { ensurePaths } from "./storage/paths"
 
 /**
@@ -130,11 +146,15 @@ export interface CoreOptions {
   /** Where a provider's key is kept, outside the settings document (§11). */
   secrets: SecretStore
   settings?: Settings
+  /** Provider policy belongs to the app. Apply it after storage is ready for settings reads. */
+  selectDefaultModel?: (settings: Settings) => Promise<Settings["defaultModel"]>
   /**
    * The sources the composition root builds itself, before any plugin loads (§2, §3): the engine's
    * own model catalog is one. A plugin may not take the same source id.
    */
   providers?: readonly ProviderSource[]
+  /** Definitions owned by this installation, reconciled after capabilities load. */
+  bundledDucks?: readonly DuckSpec[]
   /** Where installed plugins live; `<data>/plugins` by default (§2). */
   installedPluginsDir?: string
   /** The repo's own `plugins/` folder, when the caller has one (§2). */
@@ -149,8 +169,13 @@ export interface CoreOptions {
   now?: () => number
 }
 
-export interface Core {
-  readonly paths: ProjectPaths
+/** The production owner is the database session. No plugin search or filesystem lock is available. */
+export type ProductionCoreOptions = Omit<CoreOptions,
+  "paths" | "lock" | "bundledPluginsDir" | "installedPluginsDir" | "pluginModuleFiles" | "keepBackups"
+> & { paths?: never; bundled: readonly BundledPlugin[] }
+
+export interface Core<Paths extends ProjectPaths | undefined = ProjectPaths> {
+  readonly paths: Paths
   readonly engine: Engine
   readonly log: Logger
   readonly documents: DocumentStore
@@ -161,7 +186,7 @@ export interface Core {
   readonly registry: DuckRegistry
   readonly session: DuckSession
   /** What each change made the ducks do, kept 30 days for the room's config page (§8). */
-  readonly reactions: ReactionStore
+  readonly deliveries: DeliveryStore
   readonly hooks: HookBus
   readonly plugins: PluginHost
   readonly clients: ClientHub
@@ -197,11 +222,15 @@ function seedProviders(tables: RegistrationTables, sources: readonly ProviderSou
   commitTables(registrations, tables, emptyIds())
 }
 
-export async function createCore(options: CoreOptions): Promise<Core> {
+export function createCore(options: ProductionCoreOptions): Promise<Core<undefined>>
+export function createCore(options: CoreOptions): Promise<Core>
+export async function createCore(options: CoreOptions | ProductionCoreOptions): Promise<Core<ProjectPaths | undefined>> {
   const { engine, paths } = options
   const host = options.storage.host
   const now = options.now ?? Date.now
   const log = options.log ?? createLogger()
+  const mode = paths ? "local" : "production"
+  if (!paths) return assemble()
   // The lock file lives in the data folder, so the layout must exist first.
   ensurePaths(paths)
   if (options.lock) {
@@ -225,15 +254,28 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     throw error
   }
 
-  async function assemble(held?: StorageLock): Promise<Core> {
+  async function assemble(held?: StorageLock): Promise<Core<ProjectPaths | undefined>> {
     await migrate({
-      host,
-      file: paths.database,
-      log,
-      ...(options.keepBackups === undefined ? {} : { keepBackups: options.keepBackups }),
+      host, log,
+      ...(options.paths
+        ? { file: options.paths.database, keepBackups: options.keepBackups }
+        : { migrations: POSTGRES_MIGRATIONS }),
     })
 
     const documents = openDocumentStore({ engine, log })
+    const settings = openSettings(documents, paths?.settingsFile)
+    const initial = options.settings ?? await settings.read()
+    const chooseModel = options.selectDefaultModel ?? (async (value: Settings) => value.defaultModel)
+    let defaultModel = await chooseModel(initial)
+    let selection = 0
+    // A slow lookup for an earlier key must not undo a newer selection.
+    async function refreshDefaultModel() {
+      const ticket = ++selection
+      const next = await chooseModel(await settings.read())
+      if (ticket === selection) defaultModel = next
+    }
+    const library = openFileLibrary(documents)
+    const mentions = fileMentions(library, mode)
     // An index written before the summary existed gets one as the core opens, so the first
     // snapshot's sidebar is whole (§12).
     await fillSummaries(documents)
@@ -244,19 +286,28 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
     })
     const tables: RegistrationTables = createTableSet()
-    await roomLog.recover()
     const surfaces = openSurfaceStore({ documents, host })
-    const registry = openDuckRegistry({ documents, capabilities: tables.capabilities })
+    const registry = openDuckRegistry({
+      documents, capabilities: tables.capabilities, storageMode: mode, bundledDucks: options.bundledDucks,
+    })
 
     const hooks = createHookBus({
       log,
       ...(options.hookDeadlineMs === undefined ? {} : { deadlineMs: options.hookDeadlineMs }),
     })
     const waits = createWaitTable()
-    const queue = createTurnQueue({ roomLimit: MAX_PARALLEL_TURNS_PER_ROOM })
+    const queue = createTurnQueue({ roomLimit: DEFAULT_PARALLEL_TURNS_PER_ROOM })
     const clock: TurnClock = createTurnClock()
     const trace = createDebugTrace({ now })
-    const reactions = openReactionStore({ host, now })
+    const mailbox = openDeliveryStore({ host, now })
+    // What the last run left unfinished (§4). A message the person posted whose turn never began is
+    // answered once the plugins are loaded; anything else ended with the process, as its row now says.
+    const unfinished = await mailbox.open()
+    const waiting = unfinished.filter((delivery) => delivery.state === "queued" && delivery.resumable)
+    await Promise.all(unfinished.filter((delivery) => !waiting.includes(delivery)).map(({ id, timings }) =>
+      mailbox.settle(id, { state: "interrupted", tokens: 0, costUsd: 0, timings })))
+    await roomLog.recover((messageId, duckId) =>
+      waiting.some((delivery) => delivery.event.id === messageId && delivery.duckId === duckId))
     seedProviders(tables, options.providers ?? [])
 
     // The sources the composition root builds go in before any plugin loads, so a turn resolves
@@ -291,12 +342,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tools: () => new Map(Object.entries(tables.tools)),
       owner: async (conversationId) => {
         const { roomId, duckId } = parseConversation(conversationId)
-        const spec = await registry.get(duckId)
+        const spec = await specFor(roomId, duckId)
         if (spec === undefined) return undefined
         const grants = grantsFor(spec, catalog)
         return {
           spec,
-          mounts: mountsFor(spec, { roomId, paths }),
+          mounts: mountsFor(spec, grants, { roomId, paths }),
           holds: new Set(toolsOf(grants).map((tool) => tool.name)),
           config: (toolName) => grantOf(grants, toolName)?.config,
           grant: (toolName) => grantOf(grants, toolName),
@@ -331,23 +382,21 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       trace,
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
       onTurn: (edge) => clients.turn(edge),
-      ...(options.settings?.defaultModel === undefined
-        ? {}
-        : { defaultModel: options.settings.defaultModel }),
+      get defaultModel() { return defaultModel },
     })
 
     async function authorizeConversation(roomId: string, duckId: string, logEpoch?: number) {
       const [current, epoch] = await Promise.all([
         rooms.get(roomId), logEpoch === undefined ? undefined : roomLog.epoch(roomId),
       ])
-      if (!current?.duckIds.includes(duckId) || epoch !== logEpoch) {
+      if (!current || !runsIn(current, duckId) || epoch !== logEpoch) {
         throw new CommandError("revoked", "This conversation is no longer active.")
       }
     }
-    const ports = createDuckPorts({ engine, session, waits, log, registry, roster, authorizeConversation })
+    const ports = createDuckPorts({ engine, session, waits, log, registry, roster, authorizeConversation, handOff })
 
-    const workspaces = openWorkspaces(documents, rooms, paths.dataDir)
-    const watch = openWatchStore({
+    const workspaces = paths && openWorkspaces(documents, rooms, paths.dataDir)
+    const watch = paths ? openWatchStore({
       workspaces,
       host,
       documents,
@@ -358,25 +407,32 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       fanOut: (event, requests) => wake(event, requests),
       tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
       dataDir: paths.dataDir,
-    })
+    }) : openMentionWatch()
 
     const commands = createCommandTable(options.policy)
     const deliveries = new Set<Promise<void>>()
+    /** The turns running now, by conversation: what a hand-off from one of them hands on. */
+    const running = new Map<string, { event: WakeEvent; room: Room; specs: readonly DuckSpec[]; delivery: Delivery }>()
     let provider: MessageContextProvider | undefined
 
     const services: Omit<CoreServices, "ids" | "unload" | "log"> = {
+      // A store that cannot answer reads as no key: the plugin then does without that provider.
+      keys: { get: (providerId) => options.secrets.get(providerId).catch(() => undefined) },
       engine,
       pages: options.pages,
       watch,
-      workspaces: { forDuck: workspaces.forDuck },
+      workspaces: workspaces && { forDuck: workspaces.forDuck },
       access: {
-        bind: workspaces.bind,
+        bind(roomId, workspaceId, lifetime) {
+          const bind = !workspaces || isLibraryWorkspaceId(workspaceId) ? library.bind : workspaces.bind
+          return bind(roomId, workspaceId, lifetime)
+        },
         async grants(roomId, duckId) {
           const [room, doc] = await Promise.all([rooms.get(roomId), documents.read("duck-spec", duckId)])
           if (!doc || !room?.duckIds.includes(duckId)) return
           const spec = DuckSpecSchema.safeParse(grantDocument(doc, tables.capabilities).body).data
           if (!spec || spec.id !== duckId || spec.blind || spec.enabled === false) return
-          const model = spec.model ?? options.settings?.defaultModel
+          const model = spec.model ?? defaultModel
           return {
             version: doc.version, spec,
             ...(model && { model }),
@@ -409,8 +465,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       tabTypes: { get: (id: string) => tables.tabTypes[id] },
       save: openSave(tables.saveTargets, rooms, documents, surfaces),
       skills: {
-        installed: async () => installedSkills(paths.skills),
-        pathOf: async (name) => installedSkills(paths.skills).find((entry) => entry.name === name)?.path,
+        installed: async () => paths ? installedSkills(paths.skills) : [],
+        pathOf: async (name) => paths && installedSkills(paths.skills).find((entry) => entry.name === name)?.path,
         changed: () => {},
       },
       market: {
@@ -455,8 +511,11 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       appVersion: options.appVersion,
       services,
       runTasks: options.runTasks,
-      installedDir: options.installedPluginsDir ?? paths.plugins,
-      ...(options.bundledPluginsDir === undefined ? {} : { bundledDir: options.bundledPluginsDir }),
+      ...(options.paths ? {
+        installedDir: options.installedPluginsDir ?? options.paths.plugins,
+        bundledDir: options.bundledPluginsDir,
+        moduleFiles: options.pluginModuleFiles,
+      } : { bundled: options.bundled }),
       tables,
       registrar: { define: commands.define, register: commands.on },
       stateFor: (owner) => {
@@ -480,9 +539,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           },
         }
       },
-      ...(options.pluginModuleFiles === undefined
-        ? {}
-        : { moduleFiles: [...options.pluginModuleFiles] }),
     })
     const clients = createClientHub({
       token: options.token,
@@ -493,15 +549,19 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       limits: options.requestLimits,
     })
     const clientDocument = (doc: DocumentEnvelope) => grantDocument(doc, tables.capabilities)
-    documents.subscribe((changes, retires) => clients.publish(changes.map(clientDocument), retires))
+    documents.subscribe((changes, retires) => clients.publish(
+      changes.filter(isClientDocument).map(clientDocument), retires.filter(isClientDocument),
+    ))
 
     registerDucks({ commands, registry, rooms, documents, session })
-    registerMarket({ commands, market })
-    registerProviders({ commands, providers, paths, documents, capabilities: tables.capabilities })
+    if (paths) registerMarket({ commands, market })
+    registerProviders({ commands, providers, settings, local: !!paths, capabilities: tables.capabilities, refreshDefaultModel })
     registerRooms({
-      commands, rooms, revoke: workspaces.revoke, registry, roomLog, engine, openChannelTabs,
-      roster, deliver, provider: () => provider, cancel: queue.cancel,
-      deleteRoom: async (roomId) => {
+      commands, rooms, registry, roomLog, engine, openChannelTabs,
+      revoke: async (roomId, duckId) => { await workspaces?.revoke(roomId, duckId) },
+      prepareRefs: mentions.pin,
+      roster, deliver, provider: () => provider, queue,
+      deleteRoom: async (roomId, deleteFiles) => {
         const room = await rooms.get(roomId)
         if (!room) throw new Error(`no room "${roomId}"`)
         const conversations = new Set([
@@ -511,26 +571,31 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         for (const id of conversations) queue.cancel(id)
         await Promise.all([...conversations].map((id) => queue.idle(id)))
         await Promise.all([...conversations].map((id) => engine.reset(id)))
-        await workspaces.unlinkRoom(roomId)
+        await workspaces?.unlinkRoom(roomId)
         const kinds = ["tab", "unread", "room-log-segment", "room-log-index", "room-watch", "surface"] as const
         const groups = await Promise.all(kinds.map((kind) => documents.list(kind)))
         const retires = groups.flat().filter((doc) => {
           const body = doc.body
           return typeof body === "object" && body !== null && "roomId" in body && body.roomId === roomId
         }).map(({ kind, id }) => ({ kind, id }))
-        await documents.commit({ retires: [...retires, { kind: "room", id: roomId }] })
-        await Promise.all([watch.remove(roomId), reactions.remove(roomId)])
+        await library.deleteRoom(roomId, retires, deleteFiles)
+        await Promise.all([watch.remove(roomId), mailbox.remove(roomId)])
       },
     })
-    registerSurfaces({ commands, surfaces, hooks, roomLog, wake })
-    registerWorkshop({ commands, registry, catalog, paths, settings: options.settings, watch, rooms, session, reactions })
-    registerWorkspace({ commands, paths, watch, documents, hooks, workspaces })
+    registerSurfaces({ commands, surfaces, renderers: services.renderers, hooks, roomLog, wake })
+    registerWorkshop({
+      commands, registry, catalog, paths, watch, rooms, session, deliveries: mailbox,
+      settings: { ...initial, get defaultModel() { return defaultModel } },
+    })
+    registerPages({ commands, documents })
+    registerLibrary({ commands, library })
+    if (paths && workspaces) registerWorkspace({ commands, paths, watch, documents, hooks, workspaces, library })
     commands.on("save.run", (input) => services.save.run(input))
     commands.on("save.targets", () => ({ targets: services.save.targets() }))
     commands.on("debug.snapshot", async () =>
       buildDebugSnapshot({
         now,
-        roomLimit: MAX_PARALLEL_TURNS_PER_ROOM,
+        roomLimit: DEFAULT_PARALLEL_TURNS_PER_ROOM,
         rooms,
         registry,
         queue,
@@ -538,9 +603,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         waits,
         engine,
         trace,
-        ...(options.settings?.defaultModel === undefined
-          ? {}
-          : { defaultModel: options.settings.defaultModel }),
+        defaultModel,
       }),
     )
 
@@ -577,6 +640,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       ])
       const routed = routeEvent({
         workspaces: scope?.workspaces,
+        thread: event.kind === "message" && event.message.threadRoot
+          ? threadDucks(await roomLog.messages(room.id), event.message.threadRoot) : undefined,
         event,
         room,
         specs,
@@ -646,6 +711,73 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       void task.finally(() => deliveries.delete(task))
     }
 
+    /**
+     * The duck that runs under one id in one room (§3, §4): a duck of the library, or the room's own
+     * agent, which no library holds and which is read off the room as it stands now. The one home
+     * of that rule, for the turn and for the tools it calls.
+     */
+    async function specFor(roomId: string, duckId: string): Promise<DuckSpec | undefined> {
+      if (duckId !== CHANNEL_AGENT_ID) return registry.get(duckId)
+      const room = await rooms.get(roomId)
+      return room && hasChannelAgent(room) ? channelAgentSpec(room, await roster(roomId)) : undefined
+    }
+
+    /**
+     * The channel agent hands the event its running turn is answering to ducks of the room (§4).
+     * The recursion rule has this one home: only the channel's own agent hands off, and it hands to
+     * the room's ducks, never to itself, so a duck that was handed an event cannot pass it on.
+     */
+    async function handOff({ roomId, conversationId, duckIds }: HandOffRequest): Promise<HandOffOutcome> {
+      const turn = running.get(conversationId)
+      if (!turn || conversationId !== conversationFor(roomId, CHANNEL_AGENT_ID)) {
+        return { kind: "refused", reason: "Only the channel itself hands a message to a duck." }
+      }
+      const { event, room, specs, delivery } = turn
+      const chosen = [...new Set(duckIds)].filter((duckId) => specs.some((spec) => spec.id === duckId))
+      if (chosen.length === 0) return { kind: "refused", reason: "None of those ducks is in this channel." }
+      const startedAt = now()
+      for (const duckId of chosen) {
+        // The ducks answer beside each other and the agent's turn does not wait for them.
+        const task = fire(
+          event, room, specs, [], { duckId, why: "the channel handed it the message", cause: "channel" },
+          startedAt, undefined, delivery.id,
+        ).catch((error: unknown) => log.error("ducks", "A handed-off turn failed.", { roomId, duckId, error: String(error) }))
+        deliveries.add(task)
+        void task.finally(() => deliveries.delete(task))
+      }
+      return { kind: "handed", duckIds: chosen }
+    }
+
+    /**
+     * Starts the turns a restart found waiting (§4): each is the person's message handed to one duck,
+     * so the message is read back from the log and the wake goes on from its stored row. A row whose
+     * channel, duck or message is gone ends interrupted, in the row and on the message.
+     */
+    function resume(found: readonly Delivery[]): void {
+      const startedAt = now()
+      for (const delivery of found) {
+        const task = (async () => {
+          const { roomId, duckId, why } = delivery
+          const [room, specs, messages] = await Promise.all([
+            rooms.get(roomId), roster(roomId), roomLog.messages(roomId),
+          ])
+          const message = messages.find((posted) => posted.id === delivery.event.id)
+          if (room && message && runsIn(room, duckId)) {
+            const event = { kind: "message" as const, id: message.id, roomId, message }
+            return fire(event, room, specs, [], { duckId, why }, startedAt, undefined, undefined, delivery)
+          }
+          await Promise.all([
+            mailbox.settle(delivery.id, { state: "interrupted", tokens: 0, costUsd: 0, timings: delivery.timings }),
+            roomLog.settle(roomId, { messageId: delivery.event.id, duckId }, "interrupted"),
+          ])
+        })().catch((error: unknown) => log.error("ducks", "A waiting turn could not be started again.", {
+          roomId: delivery.roomId, duckId: delivery.duckId, error: String(error),
+        }))
+        deliveries.add(task)
+        void task.finally(() => deliveries.delete(task))
+      }
+    }
+
     async function fire(
       event: WakeEvent,
       room: Room,
@@ -654,11 +786,34 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       target: RoutedWake | WakeRequest,
       startedAt: number,
       protectedTurn?: ProtectedTurn,
+      /** The delivery whose turn asked for this one. */
+      causedBy?: string,
+      /** The stored delivery this wake is, when a restart starts it again. */
+      resumed?: Delivery,
     ): Promise<void> {
-      const wake = "why" in target ? target : routeWakes([target], { room, specs, chain })[0]
+      const routed = "why" in target
+      const wake = routed ? target : routeWakes([target], { room, specs, chain })[0]
       if (!wake) return
       const { duckId, why } = wake
       const conversationId = conversationFor(room.id, duckId)
+      const lane = event.kind === "message" && !chain.length ? "manual" : "routine"
+      // The delivery is on disk before the turn is offered, so what waits is never only in memory.
+      let began = false
+      // The room's own limit is the one its turns wait under, from the first one offered.
+      queue.limit(room.id, parallelLimitOf(room))
+      const delivery = resumed ?? await mailbox.enqueue({
+        roomId: room.id,
+        duckId,
+        // A save is known by its change record, which is what its card and its replay name (§8).
+        event: { kind: event.kind, id: event.kind === "file" ? event.change.id : event.id },
+        cause: wake.cause ?? (!routed ? "hook" : chain.length ? "duck" : causeOf(event)),
+        ...(causedBy === undefined ? {} : { causedBy }),
+        why,
+        lane,
+        // Private context is never stored, so a turn that carries it cannot be started again.
+        resumable: routed && !chain.length && event.kind === "message" && protectedTurn === undefined,
+        queue: queue.state(conversationId),
+      })
       const message = event.kind === "message" ? event.message : undefined
       const logEpoch = message?.receipt?.logEpoch
       const selected = !chain.length && message?.deliveries?.some((item) => item.duckId === duckId)
@@ -669,9 +824,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       /** Resolve grants where the input is used. Only public text is ever sent to wake hooks. */
       async function inputFor(spec: DuckSpec, publicOnly: boolean, omitPath?: string): Promise<string> {
         const readFiles = !publicOnly && !spec.blind && event.kind === "message"
-        const [scope, state] = await Promise.all([
+        const [scope, state, attached] = await Promise.all([
           event.kind === "message" || event.kind === "file" || event.kind === "app" ? watch.scope(room.id) : undefined,
           readFiles ? watch.state(room.id) : undefined,
+          readFiles && !chain.length ? mentions.read(event.message, omitPath) : undefined,
         ])
         const permission = scope && watchPermissions(scope, duckId)
         if (event.kind === "file" && !permission?.(event.change.path)?.wake) {
@@ -686,6 +842,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         return turnInput(spec, permitted, {
           publicInput: opted.input ?? wake?.input,
           watch: scope?.watch,
+          mentions: attached,
           files: state?.files.filter(({ path }) => permission?.(path)?.context),
           omitPath,
           change: !publicOnly && !spec.blind && event.kind === "file" && permission?.(event.change.path)?.context
@@ -693,11 +850,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         })
       }
 
+      // What a hand-off from this turn hands on: the event it is answering.
+      running.set(conversationId, { event, room, specs, delivery })
       const report = await session.run({
         roomId: room.id,
         duckId,
+        spec: () => specFor(room.id, duckId),
         origin: event,
-        lane: event.kind === "message" && !chain.length ? "manual" : "routine",
+        lane,
         protectedTurn,
         answerTo: selected ? { messageId: event.id, duckId, actions: [] } : undefined,
         logEpoch,
@@ -706,6 +866,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
         authorize: () => authorizeConversation(room.id, duckId, logEpoch),
         async before(spec) {
           speaker = spec
+          began = true
+          await mailbox.start(delivery.id)
           trace.note(conversationId, "routed", `event routed · ${why}`)
           clock.start(conversationId, startedAt)
           const input = await inputFor(spec, true)
@@ -719,13 +881,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           return { instruction, digest }
         },
       })
-      await reactions.record({
-        roomId: room.id,
-        ...(event.kind === "file" ? { changeId: event.change.id } : {}),
-        duckId, why,
-        queue: queue.state(conversationId),
+      running.delete(conversationId)
+      // The app is closing and this turn never began: its row stays queued, and the next start runs it.
+      if (closed && !began && delivery.resumable) return
+      await mailbox.settle(delivery.id, {
+        state: opted.drop ? "dropped" : report.outcome.status,
         hook: hookAnswer(opted),
-        status: opted.drop ? "dropped" : report.outcome.status,
         tokens: report.outcome.tokens,
         costUsd: report.outcome.costUsd,
         timings: { ...report.timings, started: startedAt },
@@ -738,7 +899,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       const heard = said ? routeSpoken({ speaker, text: said, specs, chain: next }) : []
       const extras = routeWakes([...(opted.wake ?? []), ...report.wakes], { room, specs, chain: next })
       await together([...extras, ...heard].map((recipient) =>
-        fire(event, room, specs, next, recipient, startedAt)))
+        fire(event, room, specs, next, recipient, startedAt, undefined, delivery.id)))
     }
 
     /** The change a file event carries, with the current text when the watch kept it (§4). */
@@ -775,15 +936,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
      * plugins ship, so a client paints what exists and loads what it draws (§11).
      */
     async function snapshotOf(roomId?: string): Promise<SnapshotPayload> {
-      const groups = await Promise.all(DOCUMENT_KINDS.map((kind) => documents.list(kind)))
+      const groups = await Promise.all(CLIENT_DOCUMENT_KINDS.map((kind) => documents.list(kind)))
       return {
-        operations: true,
-        cancellation: true,
+        ...SESSION_FEATURES,
         roomId,
         documents: groups.flat().filter((document) => inRoom(document, roomId)).map(clientDocument),
         ...registrationsOf(),
-        home: homedir(),
-        definitionFolder: ownDefinitionFolder(paths),
+        storageMode: mode,
+        ...(paths && { home: homedir(), definitionFolder: ownDefinitionFolder(paths) }),
       }
     }
 
@@ -862,7 +1022,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       surfaces,
       watch,
       registry,
-      reactions,
+      deliveries: mailbox,
       session,
       hooks,
       plugins,
@@ -876,8 +1036,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
       async load() {
         const loaded = await plugins.load()
+        await registry.installBundled()
         // The channels made before a plugin was there get the tabs it gives every channel (§6).
         await Promise.all((await rooms.list()).map((room) => openChannelTabs(room.id)))
+        resume(waiting.splice(0))
         return loaded
       },
 
@@ -888,6 +1050,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
           })
         }
         await watch.pruneChanges(now() - REACTION_RECORD_TTL_DAYS * 24 * 60 * 60 * 1000)
+        await mailbox.prune()
       },
 
       /**
@@ -924,7 +1087,26 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   }
 }
 
-/** What a `duck.wake` handler answered, as the reaction record keeps it (§2, §8). */
+/** What made a delivery the event itself asked for (§4). */
+function causeOf(event: WakeEvent): DeliveryCause {
+  switch (event.kind) {
+    case "message":
+      return "person"
+    case "file":
+    case "app":
+      return "file"
+    case "schedule":
+      return "routine"
+    case "turn":
+      return "duck"
+    case "call":
+    case "action":
+    case "comment":
+      return "call"
+  }
+}
+
+/** What a `duck.wake` handler answered, as the delivery keeps it (§2, §8). */
 function hookAnswer(draft: { drop?: boolean; wake?: readonly WakeRequest[] }): {
   drop: boolean
   wake: string[]

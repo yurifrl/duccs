@@ -2,5 +2,6 @@
   "id": "schedule",
   "name": "Schedule",
   "version": "0.1.0",
+  "production": "src/index.ts",
   "appVersion": ">=0.1.0"
 }

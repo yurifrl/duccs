@@ -83,6 +83,7 @@ export interface CommandTable {
 interface Entry {
   definition: OperationDefinition
   info: OperationInfo
+  scoped: Map<SurfaceClient, OperationInfo>
   handler: Handler
 }
 
@@ -93,7 +94,12 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
   function register(id: string, definition: OperationDefinition, handler: Handler) {
     if (entries.has(id) || id === INVOKE || id === DESCRIBE || id === CANCEL)
       throw new Error(`Duplicate operation ${id}`)
-    const entry = { definition, info: describeOperation(id, definition), handler }
+    const scoped = new Map<SurfaceClient, OperationInfo>()
+    for (const surface of definition.expose) {
+      const input = definition.inputBySurface?.[surface]
+      if (input) scoped.set(surface, describeOperation(id, { ...definition, input }))
+    }
+    const entry = { definition, info: describeOperation(id, definition), scoped, handler }
     entries.set(id, entry)
     return () => {
       if (entries.get(id) === entry) entries.delete(id)
@@ -103,7 +109,7 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
   function describe(surface: SurfaceClient) {
     return [...entries.values()]
       .filter(({ info, definition }) => policy(info.id, definition, surface))
-      .map(({ info }) => info)
+      .map(({ info, scoped }) => scoped.get(surface) ?? info)
       .sort((a, b) => a.id.localeCompare(b.id))
   }
 
@@ -125,7 +131,7 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
       }
     }
     if (client.signal?.aborted) throw new CommandError("cancelled", "Request cancelled")
-    const parsed = definition.input.safeParse(input)
+    const parsed = (definition.inputBySurface?.[surface] ?? definition.input).safeParse(input)
     if (!parsed.success) {
       if (definition.browserOnly) throw new CommandError("invalid", "Invalid private operation input.")
       const field = parsed.error.issues[0]?.path.join(".")
@@ -136,7 +142,7 @@ export function createCommandTable(policy: OperationPolicy = localPolicy): Comma
     if (definition.browserOnly && (client.signal?.aborted || client.sender?.signal.aborted)) {
       throw new CommandError("cancelled", "Request cancelled")
     }
-    const output = definition.output.safeParse(result)
+    const output = (definition.outputBySurface?.[surface] ?? definition.output).safeParse(result)
     if (!output.success) throw new CommandError("failed", `Invalid ${id} result`)
     return { handled: true, payload: output.data }
   }

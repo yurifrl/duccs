@@ -23,6 +23,7 @@ const refresh = StateEffect.define<null>()
 /** Extensions for the mounted Files editor only. No document replacements or parallel editor state. */
 export function codingExtensions(session: CodingSession): readonly Extension[] {
   const { view: host } = session
+  const reviews = () => session.project?.pins ? host.reviews : []
   function breakpoint() {
     const point = session.project?.runs.breakpoint
     return point && "path" in point && point.path === session.currentFile()?.path ? point.line : undefined
@@ -65,7 +66,7 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
           const live = session.live
           const runs = session.project?.runs
           const marks = JSON.stringify([file?.fileId, breakpoint(), session.outputCurrent, runs?.paused?.state.id, runs?.paused?.frameId])
-          const roots = JSON.stringify([file?.fileId, host.reviews.map((root) => root.messageId)])
+          const roots = JSON.stringify([file?.fileId, reviews().map((root) => root.messageId)])
           const moved = marks !== this.markers
           if (this.last !== live || moved) {
             const problems: Diagnostic[] = []
@@ -119,7 +120,7 @@ export function codingExtensions(session: CodingSession): readonly Extension[] {
 
   return [
     sync, stoppedLine,
-    reviewDecorations(() => host.reviews, () => session.currentFile(), host.openThread, host.reviewStatus),
+    reviewDecorations(reviews, () => session.currentFile(), host.openThread, host.reviewStatus),
     gutter({
       class: "cm-breakpoint", renderEmptyElements: true,
       lineMarker: (view, line) => view.state.doc.lineAt(line.from).number === breakpoint() ? dot : null,

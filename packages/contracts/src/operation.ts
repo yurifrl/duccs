@@ -1,7 +1,7 @@
 import { z } from "zod"
 
-import { DebugSnapshotSchema } from "./debug"
-import { DuckSpecSchema, MemoryEntrySchema } from "./duck"
+import { DebugQueueSchema, DebugSnapshotSchema } from "./debug"
+import { CapabilityContributionsSchema, DuckMemorySchema, DuckSpecSchema, ModelRefSchema } from "./duck"
 import { TurnStepSchema } from "./engine"
 import {
   DuckExportSchema,
@@ -14,10 +14,11 @@ import {
   MarketQuerySchema,
   MarketTargetSchema,
 } from "./market"
-import { LogEpochSchema, MessageRefSchema, MessageSchema } from "./message"
+import { ComposerRefSchema, LogEpochSchema, MessageRefSchema, MessageSchema } from "./message"
 import {
   FoundProviderSchema,
   ProviderCatalogSchema,
+  ProviderSchema,
   ProviderVersionSchema,
   RegistryEntrySchema,
 } from "./provider"
@@ -25,13 +26,17 @@ import {
   ChangeRecordSchema,
   PageUpdateSchema,
   RoomLayoutUpdateSchema,
+  RoomSettingsUpdateSchema,
   PathChoiceSchema,
   RoomSchema,
+  type Tab,
+  TabSchema,
   WatchTreeSchema,
 } from "./room"
 import { SaveRunReplySchema, SaveRunSchema, SaveTargetsReplySchema } from "./save"
-import { SettingsSchema, SettingsWriteSchema } from "./settings"
+import { SettingsKeyWriteSchema, SettingsSchema, SettingsWriteSchema } from "./settings"
 import {
+  MARKDOWN_TAB_TYPE,
   SurfaceActionOutcomeSchema,
   SurfaceActionSchema,
   SurfaceCommentSchema,
@@ -40,18 +45,22 @@ import {
 } from "./surface"
 import { ReactionRecordSchema, ReplayResultSchema, ResolvedPromptSchema } from "./workshop"
 import {
-  FileReadReplySchema, FileWriteReplySchema, WorkspaceChangeSchema, WorkspaceDirectorySchema,
-  WorkspaceEntrySchema, WorkspaceLibrarySchema, WorkspaceSchema,
+  FileReadReplySchema, FileWriteReplySchema, LibraryFileSchema, WorkspaceChangeSchema, WorkspaceDirectorySchema,
+  WorkspaceEntrySchema, WorkspaceLibrarySchema, WorkspaceLinkChangeSchema, WorkspaceSchema,
 } from "./workspace"
 
-export const SurfaceClientSchema = z.enum(["web", "cli", "mcp"])
+export const SurfaceClientSchema = z.enum(["web", "cli", "mcp", "tui"])
 export type SurfaceClient = z.infer<typeof SurfaceClientSchema>
 export const EffectSchema = z.enum(["read", "write", "interactive"])
 
 export interface OperationDefinition<I = unknown, O = unknown> {
   description: string
   input: z.ZodType<I>
+  /** Narrow a caller's input for both discovery and dispatch, retaining one handler. */
+  inputBySurface?: Partial<Record<SurfaceClient, z.ZodType<I>>>
   output: z.ZodType<O>
+  /** Project trusted handler results before either wire path can send them. */
+  outputBySurface?: Partial<Record<SurfaceClient, z.ZodType<O>>>
   effect: z.infer<typeof EffectSchema>
   expose: readonly SurfaceClient[]
   /** Default to ordered commands. Keyed work serializes by one validated input field. */
@@ -96,7 +105,7 @@ export function describeOperation(id: string, definition: OperationDefinition): 
 
 /** The listener supplies this evidence. The wire handshake cannot choose it. */
 export type SocketSource =
-  | { transport: "web"; appOrigin: boolean }
+  | { transport: "web"; appOrigin: boolean; authentication?: { surface: "web" | "cli"; token: string } }
   | { transport: "pipe"; token: string }
 
 export const PrivateEventSchema = z.strictObject({
@@ -127,8 +136,11 @@ export type OperationPolicy = (
   surface: SurfaceClient,
 ) => boolean
 
-export const localPolicy: OperationPolicy = (_, operation, surface) =>
-  operation.expose.includes(surface) && (surface !== "mcp" || operation.effect === "read")
+/** The local terminal accepts only explicitly exposed built-ins. Plugins cannot expand its scope. */
+export const localPolicy: OperationPolicy = (id, operation, surface) =>
+  operation.expose.includes(surface)
+  && (surface !== "tui" || (Object.hasOwn(operations, id) && operations[id as OperationName] === operation))
+  && (surface !== "mcp" || operation.effect === "read")
 
 function group<const Owner extends "core" | "plugin">(
   owner: Owner,
@@ -153,55 +165,128 @@ function group<const Owner extends "core" | "plugin">(
 
 const query = group("core", "read", "web", "cli")
 const write = group("core", "write", "web", "cli")
+const libraryQuery = group("core", "read", "web", "tui")
 const webWrite = group("core", "write", "web")
-const shared = group("core", "read", "web", "cli", "mcp")
+const published = group("core", "read", "web", "cli", "mcp", "tui")
+const conversation = group("core", "read", "web", "cli", "tui")
+const roomWrite = group("core", "write", "web", "cli", "tui")
+const terminalRead = group("core", "read", "tui")
+const roomOutput = { tui: RoomSchema.omit({ layout: true }) }
+const providerVersion = ProviderVersionSchema.omit({ installedBy: true })
+const providerRow = ProviderSchema.pick({ id: true, name: true, models: true, driver: true, custom: true }).extend({
+  status: ProviderSchema.shape.status.pick({ state: true }).transform(({ state }) => ({ state, line: "" })),
+  version: providerVersion.optional(),
+})
+const roomScope = z.object({ roomId: RoomSchema.shape.id.optional() })
+const routine = roomScope.extend({ duckId: DuckSpecSchema.shape.id, routineId: z.string().min(1) })
+const replay = roomScope.extend({
+  duckId: DuckSpecSchema.shape.id, changeId: z.string().min(1), spec: DuckSpecSchema.optional(),
+})
+const memory = DuckMemorySchema.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() })
+const action = SurfaceActionSchema.extend(roomScope.shape)
+const comment = SurfaceCommentSchema.extend(roomScope.shape)
+const post = z.object({
+  roomId: z.string().min(1),
+  text: z.string(),
+  threadRoot: z.string().min(1).optional(),
+  refs: z.array(MessageRefSchema).optional(),
+  sendId: z.uuid().optional(),
+  logEpoch: LogEpochSchema.optional(),
+  contextId: z.string().min(1).optional(),
+  ticket: z.string().min(1).optional(),
+})
+const libraryRoom = roomScope.required().strict()
+const libraryRead = libraryRoom.extend({ id: LibraryFileSchema.shape.id })
+const libraryEdit = libraryRead.extend({ expectedVersion: LibraryFileSchema.shape.version })
+const workspaceScope = roomScope
+const workspaceOpen = workspaceScope.extend({ path: z.string().min(1), kind: WorkspaceEntrySchema.shape.kind.optional() })
+const workspaceBrowse = workspaceScope.extend({
+  path: z.string().min(1),
+  offset: z.number().int().nonnegative().optional(),
+  hidden: z.boolean().optional(),
+  picker: WorkspaceEntrySchema.shape.kind.optional(),
+})
+const publicSettings = z.strictObject({
+  revision: z.string().min(1),
+  defaultModel: ModelRefSchema.strict().optional(),
+  capabilityDefaults: SettingsSchema.shape.capabilityDefaults,
+})
+const surfaceRef = z.object({ surfaceId: z.string().min(1), roomId: z.string().min(1).optional() })
+const surfaceRead = surfaceRef.extend({ version: z.number().int().nonnegative().optional() })
+
+// Unknown panels disclose their public label only. Only a Markdown tab publishes its body here.
+const tabLabel = TabSchema.pick({ id: true, roomId: true, duckId: true, type: true, title: true })
+const publicTab: z.ZodType<Tab> = z.union([
+  tabLabel.extend({ type: z.literal(MARKDOWN_TAB_TYPE), text: TabSchema.shape.text }),
+  tabLabel,
+])
+const pageLabel = tabLabel.extend({
+  pinned: TabSchema.shape.pinned, surfaceId: TabSchema.shape.surfaceId, version: PageUpdateSchema.shape.expectedVersion,
+})
 const interactive = group("core", "interactive", "web")
 const pluginQuery = group("plugin", "read", "web", "cli")
 const pluginWrite = group("plugin", "write", "web", "cli")
 
 /** Public names, validation and client types all come from these entries. */
 export const operations = {
-  "room.list": shared(
-    "List rooms and their duck rosters",
-    z.object({}),
-    z.object({ rooms: z.array(RoomSchema) }),
-  ),
-  "duck.list": shared(
+  "room.list": {
+    ...published("List rooms and their duck rosters", z.object({}), z.object({ rooms: z.array(RoomSchema) })),
+    outputBySurface: { tui: z.object({ rooms: z.array(roomOutput.tui) }) },
+  },
+  "duck.list": published(
     "List duck IDs and names",
     z.object({}),
     z.object({ ducks: z.array(DuckSpecSchema.pick({ id: true, name: true })) }),
   ),
-  "message.list": query(
-    "Read messages following an optional cursor",
+  "message.list": conversation(
+    "Read messages following a cursor or the latest page in post order",
     z.object({
       roomId: z.string().min(1),
       after: z.string().optional(),
+      before: z.string().min(1).optional(),
+      tail: z.boolean().optional(),
       limit: z.number().int().positive().max(500).optional(),
+    }).refine(({ tail, after, before }) => tail ? after === undefined && before === undefined : !before || after === undefined),
+    z.object({
+      messages: z.array(MessageSchema),
+      logEpoch: LogEpochSchema.optional(),
+      /** Current room activity for a polling terminal, independent of the requested history page. */
+      activity: z.array(z.strictObject({
+        duckId: DuckSpecSchema.shape.id,
+        state: DebugQueueSchema.exclude(["idle"]),
+      })).optional(),
     }),
-    z.object({ messages: z.array(MessageSchema) }),
     ["roomId"],
   ),
-  "room.create": write(
-    "Create a room with optional duck IDs",
-    z.object({
-      name: z.string().min(1),
-      duckIds: z.array(z.string().min(1)).optional(),
-    }),
-    RoomSchema,
-    ["name"],
-  ),
+  "room.create": {
+    ...roomWrite(
+      "Create a room with optional duck IDs",
+      z.object({
+        name: z.string().min(1),
+        duckIds: z.array(z.string().min(1)).optional(),
+      }),
+      RoomSchema,
+      ["name"],
+    ),
+    outputBySurface: roomOutput,
+  },
   "room.open": interactive(
     "Open a room and mark it read",
     z.object({ roomId: z.string().min(1) }),
     z.null(),
   ),
-  "room.read": write("Mark a room as read", z.object({ roomId: z.string().min(1) }), z.null()),
-  "room.delete": write(
-    "Delete a room and its chat data",
-    z.object({ roomId: z.string().min(1) }),
-    z.null(),
-  ),
-  "room.clear": write(
+  "room.read": roomWrite("Mark a room as read", roomScope.required(), z.null()),
+  "room.delete": {
+    ...roomWrite(
+      "Delete a room, preserving files unless their current versions are explicitly selected",
+      roomScope.required().extend({
+        deleteFiles: z.array(LibraryFileSchema.pick({ id: true, version: true })).optional(),
+      }),
+      z.null(),
+    ),
+    inputBySurface: { tui: roomScope.required().strict() },
+  },
+  "room.clear": roomWrite(
     "Clear messages and reset conversations",
     z.object({ roomId: z.string().min(1) }),
     z.null(),
@@ -211,54 +296,115 @@ export const operations = {
     RoomLayoutUpdateSchema,
     z.object({ revision: z.number().int().positive() }),
   ),
-  "room.roster.add": write(
-    "Add a duck to a room",
-    z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
-    RoomSchema,
-  ),
-  "room.roster.remove": write(
-    "Remove a duck from a room",
-    z.object({ roomId: z.string().min(1), duckId: z.string().min(1) }),
-    RoomSchema,
-  ),
-  "message.post": { execution: { key: "roomId" }, ...write(
-    "Post a message and wake matching ducks",
-    z.object({
-      roomId: z.string().min(1),
+  "room.settings.set": {
+    ...roomWrite(
+      "Change a room's description, how many ducks run at once, and its channel agent",
+      RoomSettingsUpdateSchema,
+      RoomSchema,
+    ),
+    outputBySurface: roomOutput,
+  },
+  "room.roster.add": {
+    ...roomWrite("Add a duck to a room", roomScope.required().extend({ duckId: DuckSpecSchema.shape.id }), RoomSchema),
+    outputBySurface: roomOutput,
+  },
+  "room.roster.remove": {
+    ...roomWrite("Remove a duck from a room", roomScope.required().extend({ duckId: DuckSpecSchema.shape.id }), RoomSchema),
+    outputBySurface: roomOutput,
+  },
+  "message.post": {
+    execution: { key: "roomId" },
+    ...roomWrite(
+      "Post a message and wake matching ducks",
+      post.refine(({ sendId, logEpoch, contextId, ticket }) =>
+        (sendId === undefined) === (logEpoch === undefined)
+        && (contextId === undefined || sendId !== undefined)
+        && (ticket === undefined || contextId !== undefined)),
+      z.strictObject({ messageId: z.string().min(1), logEpoch: LogEpochSchema }).nullable(),
+      ["roomId", "text"],
+    ),
+    inputBySurface: {
+      tui: post.omit({ ticket: true, contextId: true }).required({ sendId: true, logEpoch: true })
+        .extend({ refs: z.array(ComposerRefSchema.strict()).optional() }).strict(),
+    },
+  },
+  "surface.action": {
+    ...roomWrite("Run a surface action", action, SurfaceActionOutcomeSchema),
+    inputBySurface: { tui: action.required().strict() },
+    outputBySurface: { tui: SurfaceActionOutcomeSchema.transform(outcome => {
+      if (outcome.kind === "answer") return { kind: outcome.kind, value: null }
+      if (outcome.kind === "wake") return { ...outcome, input: "" }
+      return outcome
+    }) },
+  },
+  "surface.comment": {
+    ...roomWrite("Comment on a surface", comment, z.null()),
+    inputBySurface: { tui: comment.required().strict() },
+  },
+  "tab.list": {
+    ...terminalRead(
+      "List standalone room tabs and editable page labels",
+      roomScope.required(),
+      z.object({ tabs: z.array(publicTab), pages: z.array(pageLabel).optional() }),
+    ),
+    execution: "parallel",
+  },
+  "surface.list": {
+    ...published(
+      "List published surfaces in a room",
+      z.object({ roomId: z.string().min(1) }),
+      z.object({ surfaces: z.array(SurfaceSchema) }),
+    ),
+    execution: "parallel",
+  },
+  "surface.read": {
+    ...published("Read a surface by id and version", surfaceRead, SurfaceReadReplySchema),
+    inputBySurface: { tui: surfaceRead.required() },
+    execution: "parallel",
+  },
+  "surface.versions": {
+    ...published("List published surface versions", surfaceRef, z.object({ versions: z.array(SurfaceSchema) })),
+    inputBySurface: { tui: surfaceRef.required() },
+    execution: "parallel",
+  },
+  "library.list": {
+    ...libraryQuery("List files independently of channel membership", z.strictObject({}), z.object({
+      files: z.array(LibraryFileSchema),
+    })),
+    execution: "parallel",
+  },
+  "library.create": {
+    ...webWrite("Create a database file in a channel", libraryRoom.extend({
+      name: LibraryFileSchema.shape.name,
+    }), LibraryFileSchema),
+    execution: "parallel",
+  },
+  "library.read": {
+    ...libraryQuery("Read a file linked to this channel", libraryRead, LibraryFileSchema.extend({ text: z.string() })),
+    execution: { key: "id" },
+  },
+  "library.write": {
+    ...webWrite("Autosave a file without notifying the channel", libraryEdit.extend({
       text: z.string(),
-      threadRoot: z.string().min(1).optional(),
-      refs: z.array(MessageRefSchema).optional(),
-      sendId: z.uuid().optional(),
-      logEpoch: LogEpochSchema.optional(),
-      contextId: z.string().min(1).optional(),
-      ticket: z.string().min(1).optional(),
-    }).refine(({ sendId, logEpoch, contextId, ticket }) =>
-      (sendId === undefined) === (logEpoch === undefined)
-      && (contextId === undefined || sendId !== undefined)
-      && (ticket === undefined || contextId !== undefined)),
-    z.strictObject({ messageId: z.string().min(1), logEpoch: LogEpochSchema }).nullable(),
-    ["roomId", "text"],
-  ) },
-  "surface.action": write("Run a surface action", SurfaceActionSchema, SurfaceActionOutcomeSchema),
-  "surface.comment": write("Comment on a surface", SurfaceCommentSchema, z.null()),
-  "surface.list": shared(
-    "List published surfaces in a room",
-    z.object({ roomId: z.string().min(1) }),
-    z.object({ surfaces: z.array(SurfaceSchema) }),
-  ),
-  "surface.read": shared(
-    "Read a surface by id and optional version",
-    z.object({
-      surfaceId: z.string().min(1),
-      version: z.number().int().nonnegative().optional(),
-    }),
-    SurfaceReadReplySchema,
-  ),
-  "surface.versions": shared(
-    "List published surface versions",
-    z.object({ surfaceId: z.string().min(1) }),
-    z.object({ versions: z.array(SurfaceSchema) }),
-  ),
+    }), LibraryFileSchema),
+    execution: { key: "id" },
+  },
+  "library.link": {
+    ...group("core", "write", "web", "tui")("Connect or disconnect a file and a channel", libraryEdit.extend({
+      attached: z.boolean(),
+    }), LibraryFileSchema),
+    execution: { key: "id" },
+  },
+  "library.delete": {
+    ...webWrite("Delete a file from the library and all its channels", libraryEdit.omit({ roomId: true }), z.null()),
+    execution: { key: "id" },
+  },
+  "library.saveAs": {
+    ...webWrite("Move a draft to a new local file", libraryEdit.extend({
+      path: z.string().min(1),
+    }), FileWriteReplySchema),
+    execution: { key: "id" },
+  },
   "files.complete": query(
     "Complete a filesystem path",
     z.object({ prefix: z.string() }),
@@ -269,28 +415,22 @@ export const operations = {
     z.object({ roomId: z.string().min(1) }),
     z.object({ paths: z.array(z.string()) }),
   ),
-  "workspace.list": query("List local workspaces and connected channels", z.object({}), WorkspaceLibrarySchema),
-  "workspace.open": write(
-    "Connect a saved folder or an individual file to a channel",
-    z.object({
-      path: z.string().min(1),
-      kind: WorkspaceEntrySchema.shape.kind.optional(),
-      roomId: z.string().min(1).optional(),
-    }),
-    WorkspaceSchema,
-  ),
-  "workspace.change": write("Update a workspace or channel subscription", WorkspaceChangeSchema, z.null()),
-  "workspace.browse": query(
-    "List one directory in a workspace or the local picker",
-    z.object({
-      path: z.string().min(1),
-      roomId: z.string().min(1).optional(),
-      offset: z.number().int().nonnegative().optional(),
-      hidden: z.boolean().optional(),
-      picker: WorkspaceEntrySchema.shape.kind.optional(),
-    }),
-    WorkspaceDirectorySchema,
-  ),
+  "workspace.list": {
+    ...conversation("List local workspaces and connected channels", workspaceScope, WorkspaceLibrarySchema),
+    inputBySurface: { tui: workspaceScope.required().strict() },
+  },
+  "workspace.open": {
+    ...roomWrite("Connect a saved folder or an individual file to a channel", workspaceOpen, WorkspaceSchema),
+    inputBySurface: { tui: workspaceOpen.required().strict() },
+  },
+  "workspace.change": {
+    ...roomWrite("Update a workspace or channel subscription", WorkspaceChangeSchema, z.null()),
+    inputBySurface: { tui: WorkspaceLinkChangeSchema },
+  },
+  "workspace.browse": {
+    ...conversation("List one directory in a workspace or the local picker", workspaceBrowse, WorkspaceDirectorySchema),
+    inputBySurface: { tui: workspaceBrowse.omit({ picker: true }).required({ roomId: true }).strict() },
+  },
   "workspace.mkdir": write(
     "Create a folder in a connected workspace",
     z.object({ roomId: z.string().min(1), path: z.string().min(1) }),
@@ -306,7 +446,7 @@ export const operations = {
     z.object({ roomId: z.string().min(1), path: z.string().min(1) }),
     z.null(),
   ),
-  "file.read": query(
+  "file.read": conversation(
     "Read a file in this channel",
     z.object({ roomId: z.string().min(1), path: z.string().min(1) }),
     FileReadReplySchema,
@@ -321,18 +461,24 @@ export const operations = {
     }),
     FileWriteReplySchema,
   ),
-  "watch.get": query(
+  "watch.get": conversation(
     "Read the watched file tree",
     z.object({ roomId: z.string().min(1) }),
     WatchTreeSchema,
   ),
-  "page.update": write("Update a page", PageUpdateSchema, z.null()),
-  "watch.set": write(
+  "page.update": roomWrite("Update a page", PageUpdateSchema, z.null()),
+  "watch.set": roomWrite(
     "Replace watched paths",
     z.object({ roomId: z.string().min(1), paths: z.array(z.string().min(1)) }),
     z.null(),
   ),
-  "duck.save": write(
+  "duck.get": conversation(
+    "Read a duck definition and the version to use for a safe update",
+    z.strictObject({ duckId: DuckSpecSchema.shape.id }),
+    z.object({ spec: DuckSpecSchema, version: z.number().int().positive() }).nullable(),
+    ["duckId"],
+  ),
+  "duck.save": roomWrite(
     "Create or update a duck",
     z.object({
       duckId: z.string().min(1),
@@ -341,12 +487,12 @@ export const operations = {
     }),
     z.null(),
   ),
-  "duck.versions": shared(
+  "duck.versions": published(
     "List saved versions of a duck",
     z.object({ duckId: z.string().min(1) }),
     z.object({ versions: z.array(z.number()) }),
   ),
-  "duck.rollback": write(
+  "duck.rollback": roomWrite(
     "Restore a previous duck version",
     z.object({
       duckId: z.string().min(1),
@@ -355,11 +501,15 @@ export const operations = {
     }),
     z.object({ spec: DuckSpecSchema, version: z.number().int().positive() }),
   ),
-  "duck.memory.set": write(
-    "Replace duck memories",
-    z.object({ duckId: z.string().min(1), entries: z.array(MemoryEntrySchema) }),
-    z.null(),
+  "duck.memory.get": terminalRead(
+    "Read a duck's saved memories and revision",
+    DuckMemorySchema.pick({ duckId: true }).strict(),
+    DuckMemorySchema.extend({ version: ExpectedDuckVersionSchema }),
   ),
+  "duck.memory.set": {
+    ...roomWrite("Replace duck memories", memory, z.null()),
+    inputBySurface: { tui: memory.required().strict() },
+  },
   "duck.export": pluginQuery(
     "Export a duck definition",
     z.object({ duckId: z.string().min(1) }),
@@ -371,17 +521,24 @@ export const operations = {
     z.object({ name: z.string().min(1), description: z.string() }),
     InstalledSkillSchema,
   ),
-  "skill.list": pluginQuery(
-    "List installed skills",
-    z.object({}),
-    z.object({ skills: z.array(InstalledSkillSchema) }),
-  ),
-  "market.list": query(
-    "Search marketplace entries",
-    MarketQuerySchema,
-    z.object({ entries: z.array(MarketEntrySchema) }),
-  ),
-  "market.inspect": query("Inspect an entry or link", MarketTargetSchema, MarketInspectionSchema),
+  "skill.list": {
+    ...group("plugin", "read", "web", "cli", "tui")(
+      "List installed skills", z.object({}), z.object({ skills: z.array(InstalledSkillSchema) }),
+    ),
+    outputBySurface: { tui: z.object({ skills: z.array(InstalledSkillSchema.omit({ source: true, path: true })
+      .transform(skill => ({ ...skill, path: `/skills/${skill.name}` }))) }) },
+  },
+  "market.list": {
+    ...conversation("Search marketplace entries", MarketQuerySchema, z.object({ entries: z.array(MarketEntrySchema) })),
+    // Source URLs may contain credentials. Inspection resolves the entry on the host by ID.
+    outputBySurface: { tui: z.object({ entries: z.array(MarketEntrySchema.transform(({ starterDuck: _duck, source, ...entry }) =>
+      ({ ...entry, source: { git: "redacted", ref: source.ref } }))) }) },
+  },
+  "market.inspect": {
+    ...conversation("Inspect an entry or link", MarketTargetSchema, MarketInspectionSchema),
+    inputBySurface: { tui: MarketTargetSchema.options[0].pick({ entryId: true }) },
+    outputBySurface: { tui: MarketInspectionSchema.transform(({ spec: _spec, ...entry }) => entry) },
+  },
   "market.install": write("Install a marketplace entry", MarketTargetSchema, InstallReportSchema),
   "market.uninstall": write(
     "Uninstall a marketplace entry",
@@ -393,7 +550,7 @@ export const operations = {
     z.object({ entryId: z.string().min(1), expectedVersion: ExpectedDuckVersionSchema.optional() }),
     InstallReportSchema,
   ),
-  "prompt.resolve": query(
+  "prompt.resolve": conversation(
     "Resolve a duck prompt",
     z.object({
       duckId: z.string().min(1),
@@ -401,21 +558,18 @@ export const operations = {
     }),
     ResolvedPromptSchema,
   ),
-  "replay.list": query(
-    "List recorded changes",
-    z.object({ roomId: z.string().min(1) }),
-    z.object({ changes: z.array(ChangeRecordSchema) }),
-  ),
-  "replay.run": write(
-    "Replay a change in isolation",
-    z.object({
-      duckId: z.string().min(1),
-      changeId: z.string().min(1),
-      spec: DuckSpecSchema.optional(),
-    }),
-    ReplayResultSchema,
-  ),
-  "reactions.list": query(
+  "replay.list": {
+    ...conversation("List recorded changes", roomScope.required(), z.object({ changes: z.array(ChangeRecordSchema) })),
+    outputBySurface: { tui: z.object({ changes: z.array(ChangeRecordSchema.omit({ diff: true })) }) },
+  },
+  "replay.run": {
+    ...roomWrite("Replay a change in isolation", replay, ReplayResultSchema),
+    inputBySurface: { tui: replay.omit({ spec: true }).required().strict() },
+    outputBySurface: { tui: ReplayResultSchema.transform(result => ({
+      ...result, parts: result.parts.filter(part => part.type === "text"),
+    })) },
+  },
+  "reactions.list": conversation(
     "List duck reactions",
     z.object({
       roomId: z.string().min(1),
@@ -429,24 +583,41 @@ export const operations = {
     z.object({ steps: z.array(TurnStepSchema) }),
   ),
   "debug.snapshot": query("Inspect live agent state", z.object({}), DebugSnapshotSchema),
-  "routine.run": write(
-    "Run a duck routine",
-    z.object({ duckId: z.string().min(1), routineId: z.string().min(1) }),
-    z.null(),
+  "routine.run": {
+    ...roomWrite("Run a duck routine", routine, z.null()),
+    inputBySurface: { tui: routine.required().strict() },
+  },
+  "settings.public": group("core", "read", "tui")(
+    "Read public defaults and editable capability fields",
+    z.strictObject({}),
+    publicSettings.extend({
+      models: z.array(ModelRefSchema),
+      capabilities: z.array(CapabilityContributionsSchema.pick({ groups: true }).extend({
+        id: z.string().min(1), description: z.string(), configSchema: z.record(z.string(), z.unknown()),
+      })),
+    }),
   ),
+  "settings.update": group("core", "write", "tui")("Save public defaults at a known revision", publicSettings, z.null()),
   "settings.get": group("core", "read", "web")("Read settings", z.object({}), SettingsSchema),
   "settings.set": group("core", "write", "web")(
     "Replace settings and optionally update a key",
     SettingsWriteSchema,
     z.null(),
   ),
-  "providers.list": query("List providers and models", z.object({}), ProviderCatalogSchema),
-  "providers.scan": query(
-    "Scan for local providers",
-    z.object({}),
-    z.object({ providers: z.array(FoundProviderSchema) }),
-  ),
-  "providers.registry.search": query(
+  "providers.key.set": {
+    ...webWrite("Save, replace or remove a provider API key", SettingsKeyWriteSchema, z.null()),
+    browserOnly: true,
+  },
+  "providers.list": {
+    ...conversation("List providers and models", z.object({}), ProviderCatalogSchema),
+    outputBySurface: { tui: ProviderCatalogSchema.extend({ providers: z.array(providerRow) }) },
+  },
+  "providers.scan": {
+    ...conversation("Scan for local providers", z.object({}), z.object({ providers: z.array(FoundProviderSchema) })),
+    outputBySurface: { tui: z.object({ providers: z.array(FoundProviderSchema.omit({ line: true })
+      .transform(found => ({ ...found, line: "" }))) }) },
+  },
+  "providers.registry.search": conversation(
     "Find provider packages",
     z.object({ query: z.string() }),
     z.object({ entries: z.array(RegistryEntrySchema) }),
@@ -466,12 +637,11 @@ export const operations = {
     z.object({ providerId: z.string().min(1).optional() }),
     z.null(),
   ),
-  "providers.checkUpdate": query(
-    "Check for a provider update",
-    z.object({ providerId: z.string().min(1) }),
-    ProviderVersionSchema,
-  ),
-  "save.targets": shared("List available save targets", z.object({}), SaveTargetsReplySchema),
+  "providers.checkUpdate": {
+    ...conversation("Check for a provider update", z.object({ providerId: z.string().min(1) }), ProviderVersionSchema),
+    outputBySurface: { tui: providerVersion },
+  },
+  "save.targets": published("List available save targets", z.object({}), SaveTargetsReplySchema),
   "save.run": write("Save a message or surface", SaveRunSchema, SaveRunReplySchema),
 } satisfies Record<string, OperationDefinition & { owner: "core" | "plugin" }>
 
@@ -479,9 +649,16 @@ export type OperationName = keyof typeof operations
 export type PluginCommandName = {
   [K in OperationName]: (typeof operations)[K]["owner"] extends "plugin" ? K : never
 }[OperationName]
+/** Protocol support advertised in snapshots and requested by clients without an event stream. */
+export const SessionFeaturesSchema = z.object({
+  operations: z.boolean().optional(),
+  cancellation: z.boolean().optional(),
+})
+export type SessionFeatures = z.infer<typeof SessionFeaturesSchema>
 export const AuthSchema = z.object({
   token: z.string().min(1),
   surface: SurfaceClientSchema.optional(),
+  features: z.boolean().optional(),
 })
 export const COMMAND_PAYLOAD_SCHEMAS = {
   auth: AuthSchema,
@@ -498,7 +675,7 @@ export const CORE_COMMAND_NAMES = COMMAND_NAMES.filter(
 )
 export const CoreCommandNameSchema = z.enum(CORE_COMMAND_NAMES)
 export type CommandPayloads = { [K in CommandName]: z.infer<(typeof COMMAND_PAYLOAD_SCHEMAS)[K]> }
-export type CommandReplies = { auth: null } & {
+export type CommandReplies = { auth: SessionFeatures | null } & {
   [K in OperationName]: z.infer<(typeof operations)[K]["output"]>
 }
 

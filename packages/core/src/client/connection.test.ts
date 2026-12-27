@@ -144,6 +144,34 @@ describe("client connection", () => {
     expect(ran).toEqual(["a", "b", "a"])
   })
 
+  test("the terminal requires a pipe, has no browser identity and cannot opt in to plugin operations", async () => {
+    const commands = createCommandTable()
+    commands.on("room.list", (_, client) => {
+      expect(client.sender).toBeUndefined()
+      return { rooms: [] }
+    })
+    commands.define("plugin.read", operations["room.list"], () => ({ rooms: [] }))
+    const hub = hubWith([], undefined, commands)
+    const auth = JSON.stringify({ v: 1, type: "auth", id: "auth", payload: { token: TOKEN, surface: "tui", features: true } })
+    const browser = testSocket()
+    hub.attach(browser, { transport: "web", appOrigin: true }).receive(auth)
+    const pipe = testSocket()
+    const session = hub.attach(pipe, { transport: "pipe", token: TOKEN })
+    session.receive(auth)
+    await waitFor(() => session.authed && browser.closes.length === 1, "pipe handshake")
+    expect(browser.frames).toEqual([])
+    hub.publish([{ kind: "settings", id: "settings", version: 1, body: {} }])
+    for (const type of ["room.list", "room.open", "plugin.read"]) {
+      session.receive(JSON.stringify({ v: 1, id: type, type, payload: {} }))
+    }
+    await waitFor(() => pipe.frames.length === 4, "read and refusals")
+    expect(pipe.frames).toMatchObject([
+      { id: "auth", ok: true, payload: { operations: true, cancellation: true } }, { id: "room.list", ok: true },
+      { id: "room.open", ok: false, error: { code: "refused" } },
+      { id: "plugin.read", ok: false, error: { code: "refused" } },
+    ])
+  })
+
   test("an MCP credential cannot open a UI session or receive the document stream", async () => {
     const hub = hubWith([], "limited")
     const denied = testSocket()

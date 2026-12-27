@@ -1,3 +1,4 @@
+import { commandChoices } from "@duck/client/commands"
 import type { WorkspaceCommand, WorkspaceController } from "@duck/contracts"
 import {
   type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState,
@@ -71,22 +72,14 @@ export function CommandPalette({ searchItems = [], commands = empty, openCommand
     return () => window.removeEventListener("keydown", handle, true)
   }, [commands, onSearch])
 
-  const query = term.trim().toLowerCase()
-  const choices: WorkspaceCommand[] = open ? [
+  const { choices, active, move } = commandChoices(open ? [
     ...entries(),
     ...searchItems.map(({ name, kind, open }) => ({ title: name, detail: kind, run: open })),
-  ].filter((item) => (item.title + " " + item.detail).toLowerCase().includes(query)) : []
-  const active = choices[selected] && !choices[selected]?.disabled ? selected : choices.findIndex((item) => !item.disabled)
+  ] : [], term, selected)
   useLayoutEffect(() => {
     if (open && active >= 0) document.getElementById(id + "-" + active)?.scrollIntoView({ block: "nearest" })
   }, [id, active, open, term])
 
-  function move(by: number) {
-    for (let distance = 1; distance <= choices.length; distance++) {
-      const next = (active + by * distance + choices.length) % choices.length
-      if (!choices[next]?.disabled) return select(next)
-    }
-  }
   function choose(item?: WorkspaceCommand) {
     if (!item || item.disabled) return
     dialog.current?.close()
@@ -119,7 +112,7 @@ export function CommandPalette({ searchItems = [], commands = empty, openCommand
               if (event.nativeEvent.isComposing) return
               if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault()
-                move(event.key === "ArrowDown" ? 1 : -1)
+                select(move(event.key === "ArrowDown" ? 1 : -1))
               } else if (event.key === "Enter") {
                 event.preventDefault()
                 choose(choices[active])

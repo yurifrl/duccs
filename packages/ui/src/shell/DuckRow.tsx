@@ -6,7 +6,17 @@ import { Avatar, type Tint } from "./Avatar"
 import { NAME, NOTE } from "./page-parts"
 import { pressable, switchable } from "./pressable"
 
-export type DuckRowItem = { id: string; name: string; title: string; tint: Tint }
+export type DuckRowItem = { id: string; name: string; title: string; tint: Tint; bundled?: true }
+
+export type LibraryDuck = DuckRowItem & { description: string }
+
+/** The sidebar and the library offer the same two groups in the same order. */
+export function libraryGroups<T extends LibraryDuck>(ducks: readonly T[]) {
+  return {
+    builtIn: ducks.filter((duck) => duck.bundled),
+    personal: ducks.filter((duck) => !duck.bundled),
+  }
+}
 
 /**
  * One duck as a list row: avatar, name and title, and a switch when the row has one.

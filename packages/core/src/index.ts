@@ -1,4 +1,4 @@
-export { type Core, type CoreOptions, createCore } from "./core"
+export { type Core, type CoreOptions, type ProductionCoreOptions, createCore } from "./core"
 
 export {
   createLogger,
@@ -39,6 +39,7 @@ export {
   type PluginFailure,
   type PluginHost,
   type PluginHostOptions,
+  type BundledPlugin,
   type PluginOrigin,
 } from "./plugins/host"
 export { createTableSet, type RegistrationIds, type RegistrationTables } from "./plugins/registrations"

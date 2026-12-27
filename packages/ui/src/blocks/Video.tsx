@@ -1,3 +1,4 @@
+import { videoClock } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
@@ -6,9 +7,6 @@ import type { VideoProps } from "./types"
 
 /** A video stand-in: the poster is never fetched, so the frame carries the clock. */
 export function VideoBlock({ provider, title, duration }: VideoProps) {
-  const minutes = Math.floor(duration / 60)
-  const seconds = Math.floor(duration % 60)
-  const clock = `${minutes}:${String(seconds).padStart(2, "0")}`
   return (
     <Block kind={`video · ${provider}`} note={title}>
       <View
@@ -50,7 +48,7 @@ export function VideoBlock({ provider, title, duration }: VideoProps) {
             fontWeight="600"
             color={palette.ink}
           >
-            {clock}
+            {videoClock(duration)}
           </Text>
         </View>
       </View>

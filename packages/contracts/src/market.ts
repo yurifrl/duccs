@@ -1,6 +1,8 @@
 import { z } from "zod"
 
-import { type DuckSpec, DuckSpecSchema } from "./duck"
+import {
+  DuckDefinitionSchema, duckFromDefinition, DuckInstallIdSchema, DuckInstallSpecSchema, type DuckSpec, DuckSpecSchema,
+} from "./duck"
 
 /** The three kinds a catalog lists (§9). */
 export const MARKET_ENTRY_KINDS = ["skill", "duck", "plugin"] as const
@@ -225,6 +227,44 @@ export const DuckExportSchema = z.object({
   entry: DuckEntryDraftSchema,
 })
 export type DuckExport = z.infer<typeof DuckExportSchema>
+
+/** Optional card fields shared by native definition files and the folder catalog. */
+export const MarketBlockSchema = DuckEntryDraftSchema.pick({
+  tagline: true, author: true, license: true, tags: true,
+}).partial().strict()
+
+export const DuckFileSchema = DuckDefinitionSchema.extend({
+  kind: z.literal("duck").optional(),
+  market: MarketBlockSchema.nullish(),
+  addOnFirstStart: z.boolean().optional(),
+})
+
+/** Both editors and the CLI import a personal copy. Only the host can install a bundled duck. */
+export function duckForImport(input: unknown, fallbackId = ""): DuckSpec {
+  if (typeof input === "object" && input !== null && ("spec" in input || "origin" in input)) {
+    const spec = "spec" in input ? DuckExportSchema.parse(input).spec : DuckSpecSchema.strict().parse(input)
+    const { bundled: _bundled, ...personal } = spec
+    return DuckInstallSpecSchema.parse({ ...personal, origin: "custom" })
+  }
+  const { kind, market, addOnFirstStart, ...definition } = DuckFileSchema.parse(input)
+  const id = DuckInstallIdSchema.parse(definition.id ?? fallbackId)
+  return DuckInstallSpecSchema.parse(duckFromDefinition(definition, id, "custom"))
+}
+
+/**
+ * Both forms of `get duck` carry the version that a later CLI apply must check.
+ * A browser import uses only the validated personal definition to start a new draft.
+ */
+export function readDuckDefinition(input: unknown, fallbackId = ""): { spec: DuckSpec; version?: number } {
+  const body = typeof input === "object" && input !== null && "ok" in input && input.ok === true && "payload" in input
+    ? input.payload
+    : input
+  if (typeof body === "object" && body !== null && "version" in body && "spec" in body) {
+    return { spec: duckForImport(body.spec), version: ExpectedDuckVersionSchema.parse(body.version) }
+  }
+  // Both clients pass the file stem. reviewer.duck.yaml and reviewer.yaml share an ID.
+  return { spec: duckForImport(body, fallbackId.replace(/\.duck$/i, "")) }
+}
 
 export interface MarketSource {
   /** The source's id: the key the host registers it under (§2, §9). */

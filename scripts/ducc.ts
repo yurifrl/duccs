@@ -1,8 +1,13 @@
 #!/usr/bin/env bun
-/** The executable wires the CLI and MCP server together without cross-imports between apps. */
+/** Load only the requested client. A normal CLI command needs no terminal renderer. */
+const sessions = new Map([
+  ["mcp", async () => (await import("@duck/mcp")).main()],
+  ["tui", async () => (await import("@duck/tui")).main()],
+])
 const args = process.argv.slice(2)
 try {
-  if (args.length === 1 && args[0] === "mcp") await (await import("@duck/mcp")).main()
+  const session = args.length === 1 && sessions.get(args[0])
+  if (session) await session()
   else process.exitCode = await (await import("@duck/cli")).main(args)
 } catch (error) {
   console.error(error instanceof Error ? error.message : "DUCC could not start")

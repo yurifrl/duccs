@@ -229,9 +229,8 @@ export type WorkspaceDirectory = z.infer<typeof WorkspaceDirectorySchema>
 
 const folder = WorkspaceSchema.pick({ id: true })
 const channel = folder.extend({ roomId: WorkspaceChannelSchema.shape.roomId })
-export const WorkspaceChangeSchema = z.discriminatedUnion("kind", [
+export const WorkspaceLinkChangeSchema = z.discriminatedUnion("kind", [
   folder.extend({ kind: z.literal("rename"), name: WorkspaceSchema.shape.name }),
-  folder.extend({ kind: z.literal("forget") }),
   channel.extend({ kind: z.literal("link"), attached: z.boolean() }),
   channel.extend({ kind: z.literal("grant"), grant: WorkspaceGrantSchema }),
   channel.extend({
@@ -240,6 +239,10 @@ export const WorkspaceChangeSchema = z.discriminatedUnion("kind", [
     /** Clear this explicit choice to restore inheritance, even after deletion. */
     enabled: WorkspaceWatchSchema.shape.enabled.nullable(),
   }),
+])
+export const WorkspaceChangeSchema = z.discriminatedUnion("kind", [
+  ...WorkspaceLinkChangeSchema.options,
+  folder.extend({ kind: z.literal("forget") }),
 ])
 export type WorkspaceChange = z.infer<typeof WorkspaceChangeSchema>
 
@@ -254,4 +257,50 @@ export function markedGrant(folders: readonly ChannelWorkspace[], path: string, 
   const folder = workspaceForPath(folders, path)
   if (!folder) return undefined
   return watchedIn(folder, path) ? workspaceGrant(folder, duckId) : null
+}
+
+/** A database file has one stable identity, even after its last channel is removed. */
+export const LibraryFileBodySchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(255)
+    .regex(/^[^/\\:\x00-\x1f\x7f]+$/u)
+    .refine((value) => value !== "." && value !== ".." && value.isWellFormed()),
+  roomIds: z.array(z.string().min(1)),
+})
+export const LibraryFileSchema = LibraryFileBodySchema.extend({ version: z.number().int().positive() })
+export type LibraryFile = z.infer<typeof LibraryFileSchema>
+
+/** Editor and mention keys are disjoint from host paths. Only the last component reaches tools. */
+const LIBRARY_PREFIX = "ducc:"
+
+export function libraryWorkspaceFileId(workspaceId: string): string | undefined {
+  if (!workspaceId.startsWith(LIBRARY_PREFIX)) return
+  const id = workspaceId.slice(LIBRARY_PREFIX.length)
+  if (LibraryFileSchema.shape.id.safeParse(id).success) return id
+}
+
+export function isLibraryWorkspaceId(workspaceId: string): boolean {
+  return libraryWorkspaceFileId(workspaceId) !== undefined
+}
+
+export function libraryPath(file: Pick<LibraryFile, "id" | "name">): string {
+  return LIBRARY_PREFIX + file.id + "/" + file.name
+}
+
+export function libraryFileId(path: string): string | undefined {
+  const slash = path.indexOf("/")
+  if (slash < 0) return
+  const id = libraryWorkspaceFileId(path.slice(0, slash))
+  if (id === undefined) return
+  const name = path.slice(slash + 1)
+  const result = LibraryFileSchema.shape.name.safeParse(name)
+  return result.success && result.data === name ? id : undefined
+}
+
+/** One explicit editor target. A database link never grants filesystem access or a watch. */
+export function libraryWorkspace(file: LibraryFile, roomId: string): ChannelWorkspace {
+  return {
+    id: LIBRARY_PREFIX + file.id, name: file.name, kind: "file", root: libraryPath(file),
+    roomId, watches: [], grants: [],
+  }
 }

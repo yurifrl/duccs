@@ -1,20 +1,16 @@
 import {
-  SurfaceSchema,
-  catalogPartType,
   isCatalogLayout,
   type CatalogComponentName,
   type CatalogLayoutName,
-  type DocumentEnvelope,
-  type MessagePart,
   type PluginView,
   type Surface,
 } from "@duck/contracts"
-import { PartView, Text, palette } from "@duck/ui"
+import { PartView, Text, palette, useCanvas } from "@duck/ui"
 import type { ComponentRenderProps } from "@openuidev/lang-core"
 import { Renderer } from "@openuidev/react-lang"
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
-import { catalogName, openuiLibrary } from "./library"
+import { catalogName, openuiLibrary, openuiPart } from "./library"
 
 /**
  * The view half of the OpenUI canvas (§6): it asks the core for the surface its
@@ -42,17 +38,13 @@ const TONE: Record<string, CSSProperties> = {
 /** What the OpenUI runtime hands one element's component: its props, and how it draws a child. */
 type ElementProps = ComponentRenderProps<Record<string, unknown>, ReactNode>
 
-/** The part a catalog leaf leaves as; only prose is its own part type (§6). */
-function partOf(name: CatalogComponentName, props: Record<string, unknown>): MessagePart {
-  const type = catalogPartType(name)
-  return (
-    type === "text" ? { type: "text", text: String(props.text) } : { type, data: props }
-  ) as MessagePart
-}
-
 /** One catalog leaf, drawn by the component the app already has for it (§6). */
 function Leaf({ name, props }: { name: CatalogComponentName; props: Record<string, unknown> }) {
-  return <PartView part={partOf(name, props)} />
+  try {
+    return <PartView part={openuiPart(name, props)} />
+  } catch {
+    return <Note line={`${name} unavailable`} />
+  }
 }
 
 /**
@@ -179,7 +171,7 @@ type ElementFunction = (props: ElementProps) => ReactNode
 
 const library = openuiLibrary<ElementFunction>((element) => {
   const name = catalogName(element)
-  if (name === undefined) return () => null
+  if (name === undefined) return () => <Note line="Element unavailable" />
   if (isCatalogLayout(name)) {
     const layout = name
     return (props: ElementProps) => <Container layout={layout} {...props} />
@@ -187,105 +179,6 @@ const library = openuiLibrary<ElementFunction>((element) => {
   const leaf = name as CatalogComponentName
   return (props: ElementProps) => <Leaf name={leaf} props={props.props} />
 })
-
-/** The one canvas tab a surface draws: the duck's own, in this room, placed on the tab (§6). */
-function canvasSurfaceOf(surfaces: readonly Surface[], view: PluginView): Surface | undefined {
-  // A surface the host names is drawn as it is, wherever it is placed: an inline one in a message.
-  if (view.surfaceId !== undefined) {
-    return surfaces
-      .filter((surface) => surface.id === view.surfaceId)
-      .sort((a, b) => a.version - b.version)
-      .at(-1)
-  }
-  return surfaces
-    .filter(
-      (surface) =>
-        surface.roomId === view.room.id &&
-        surface.renderer === "openui" &&
-        surface.placement === "tab" &&
-        surface.ownerDuckId === view.tab.duckId,
-    )
-    .sort((a, b) => a.version - b.version)
-    .at(-1)
-}
-
-/** The surfaces the wire has shipped so far, newest body per surface id (§11). */
-function useSurfaces(view: PluginView): Surface[] {
-  const [byId, setById] = useState<Record<string, Surface>>({})
-
-  useEffect(() => {
-    const absorb = (documents: readonly DocumentEnvelope[]): void => {
-      const next: Record<string, Surface> = {}
-      for (const document of documents) {
-        if (document.kind !== "surface") continue
-        const parsed = SurfaceSchema.safeParse(document.body)
-        if (parsed.success) next[parsed.data.id] = parsed.data
-      }
-      if (Object.keys(next).length === 0) return
-      setById((current) => ({ ...current, ...next }))
-    }
-    const offSnapshot = view.subscribe("snapshot", (payload) => absorb(payload.documents))
-    const offPatch = view.subscribe("patch", (payload) => absorb(payload.changes))
-    return () => {
-      offSnapshot()
-      offPatch()
-    }
-  }, [view])
-
-  return useMemo(() => Object.values(byId), [byId])
-}
-
-/** One answer from `surface.read`: the program, the version it belongs to, and whether it is a draft. */
-interface Read {
-  surfaceId: string
-  source?: string
-  version: number
-  draft: boolean
-  error?: string
-}
-
-/**
- * The program one surface currently holds: read once per state it reaches, so a
- * draft a progress commit wrote is drawn as soon as its mark arrives (§6).
- */
-function useRead(view: PluginView, surface: Surface | undefined): Read | undefined {
-  const [read, setRead] = useState<Read>()
-  const surfaceId = surface?.id
-  const stamp =
-    surface === undefined
-      ? ""
-      : `${surface.id}@${surface.version}:${surface.draft?.sourceHash ?? "-"}`
-
-  useEffect(() => {
-    if (surfaceId === undefined) return
-    let live = true
-    view
-      .send("surface.read", { surfaceId })
-      .then((reply) => {
-        if (!live) return
-        setRead({
-          surfaceId,
-          source: typeof reply.source === "string" ? reply.source : undefined,
-          version: reply.surface.version,
-          draft: reply.surface.draft !== undefined,
-        })
-      })
-      .catch((cause: unknown) => {
-        if (!live) return
-        setRead({
-          surfaceId,
-          version: 0,
-          draft: false,
-          error: cause instanceof Error ? cause.message : String(cause),
-        })
-      })
-    return () => {
-      live = false
-    }
-  }, [view, surfaceId, stamp])
-
-  return read
-}
 
 /** One line the canvas says in place of drawing anything. */
 function Note({ line }: { line: string }) {
@@ -319,11 +212,11 @@ function Note({ line }: { line: string }) {
 }
 
 /** One canvas, drawn: its title and version, then the program itself. */
-function Sheet({ surface, read }: { surface: Surface; read: Read }) {
+function Sheet({ surface, source }: { surface: Surface; source: string }) {
   return (
     <div
       data-canvas={surface.id}
-      data-version={read.version}
+      data-version={surface.version}
       style={{ display: "flex", flexDirection: "column", gap: 10, padding: 13 }}
     >
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -340,10 +233,10 @@ function Sheet({ surface, read }: { surface: Surface; read: Read }) {
           {surface.title}
         </Text>
         <Text fontFamily="mono" fontSize={9.5} color={palette.faint}>
-          {`v${read.version}${read.draft ? " · draft" : ""}`}
+          {`v${surface.version}${surface.draft ? " · draft" : ""}`}
         </Text>
       </div>
-      <Renderer response={read.source ?? null} library={library} />
+      <Renderer response={source} library={library} />
     </div>
   )
 }
@@ -355,17 +248,8 @@ export default function mount(view: PluginView): ReactNode {
 }
 
 function CanvasTab({ view }: { view: PluginView }): ReactNode {
-  const surfaces = useSurfaces(view)
-  const surface = canvasSurfaceOf(surfaces, view)
-  const read = useRead(view, surface)
-  const duck = view.ducks.find((candidate) => candidate.id === view.tab.duckId)
-
-  if (surface === undefined) {
-    return <Note line={`${duck?.name ?? "This duck"} has not drawn a canvas yet.`} />
-  }
-
-  const current = read?.surfaceId === surface.id ? read : undefined
-  if (current?.error !== undefined) return <Note line={current.error} />
-  if (current?.source === undefined) return <Note line="Reading the canvas…" />
-  return <Sheet surface={surface} read={current} />
+  const { reply, error } = useCanvas(view, "openui")
+  if (!reply) return <Note line={error ?? "Reading the canvas…"} />
+  if (typeof reply.source !== "string") return <Note line="Canvas unavailable" />
+  return <Sheet surface={reply.surface} source={reply.source} />
 }

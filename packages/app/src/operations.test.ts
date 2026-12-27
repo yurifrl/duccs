@@ -2,13 +2,17 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { connect } from "@duck/client"
-import { codingOperations, localPolicy, memorySecrets, operations, SurfaceClientSchema } from "@duck/contracts"
+import { connect, connectLink } from "@duck/client"
+import {
+  codingOperations, DuckDefinitionSchema, duckFromDefinition, localPolicy, DEFAULT_PARALLEL_TURNS_PER_ROOM,
+  memorySecrets, operations, SurfaceClientSchema,
+} from "@duck/contracts"
 import { emptySettings, writeSettingsFile } from "@duck/contracts/settings-file"
-import { createLogger } from "@duck/core"
+import { createLogger, readLockOwner, resolvePaths } from "@duck/core"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
-import { start } from "./compose"
+import { openApplication, start } from "./compose"
+import { dial, localSocket } from "./pipe"
 
 const root = resolve(import.meta.dir, "../../..")
 const entry = (app: string) => join(root, "apps", app, "src/index.ts")
@@ -27,6 +31,64 @@ async function cli(url: string, ...args: string[]) {
   expect(diagnostic).toBe("")
   return { code, result: JSON.parse(output) }
 }
+
+test("a terminal question shows running and queued ducks only in its room until they settle", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "ducc-activity-"))
+  const app = await openApplication({
+    dataDir, secrets: memorySecrets(), settings: { ...emptySettings(), localDetection: false },
+    log: createLogger({ sink() {} }),
+  }, "session")
+  const release = Promise.withResolvers<void>()
+  try {
+    // Hold every worker slot at the wake hook. Dropping here avoids any model calls.
+    app.core.hooks.register({ hook: "duck.wake", async handler() {
+      await release.promise
+      return { drop: true }
+    } }, "activity-test")
+    const duckIds = Array.from({ length: DEFAULT_PARALLEL_TURNS_PER_ROOM + 1 }, (_, i) => `reader-${i}`)
+    await Promise.all(duckIds.map(id => app.core.registry.save(duckFromDefinition(
+      DuckDefinitionSchema.parse({ name: id, instructions: "Private instructions" }), id, "custom",
+    ))))
+    const [room, other] = await Promise.all(["Reading", "Elsewhere"].map(name => app.core.rooms.create({ name, duckIds })))
+    const channel = readLockOwner(resolvePaths(dataDir).lock)?.channel
+    if (!channel) throw new Error("Missing test channel")
+    const socket = await dial(channel)
+    const client = await connectLink({ url: "local", token: channel, socket: () => localSocket(socket), reconnect: false }, "tui")
+    try {
+      const post = await client.invoke("message.post", { roomId: room.id, text: "What happens?", sendId: crypto.randomUUID(), logEpoch: 0 })
+      if (!post.ok) throw new Error(post.error.message)
+      const receipt = operations["message.post"].output.parse(post.payload)
+      if (!receipt) throw new Error("Missing test receipt")
+      const activity = async (roomId: string, after?: string) => {
+        const reply = await client.invoke("message.list", { roomId, after })
+        if (!reply.ok) throw new Error(reply.error.message)
+        return operations["message.list"].output.parse(reply.payload).activity
+      }
+      // Poll past the question so no delivery information is available on the requested page.
+      const deadline = Date.now() + 2000
+      let active = await activity(room.id, receipt.messageId)
+      while (active?.length !== duckIds.length && Date.now() < deadline) {
+        await Bun.sleep(5)
+        active = await activity(room.id, receipt.messageId)
+      }
+      expect(active?.map(item => item.duckId)).toEqual(duckIds)
+      expect(active?.filter(item => item.state === "running")).toHaveLength(DEFAULT_PARALLEL_TURNS_PER_ROOM)
+      expect(active?.filter(item => item.state === "queued")).toHaveLength(1)
+      expect(await activity(other.id)).toEqual([])
+      const cli = await app.core.commands.direct("cli").invoke("message.list", { roomId: room.id, after: receipt.messageId })
+      expect(cli).toEqual({ ok: true, payload: { messages: [] } })
+      release.resolve()
+      await app.core.idle()
+      expect(await activity(room.id)).toEqual([])
+    } finally {
+      await client.close()
+    }
+  } finally {
+    release.resolve()
+    await app.stop()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+}, 30_000)
 
 test("a single registration reaches real CLI help and MCP discovery and dispatch", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "ducc-clients-"))

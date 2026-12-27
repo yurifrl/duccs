@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto"
-import { forEachAsset, RELEASES, runtimeType, type Release } from "../packages/contracts/src/release"
+import type { StorageMode } from "../packages/contracts/src/wire"
+import { forEachAsset, releaseBase, RELEASES, runtimeType, type Release } from "../packages/contracts/src/release"
 
-export async function verifyAssets(origin: string, web: Release) {
+export async function verifyAssets(origin: string, web: Release, mode?: StorageMode) {
   const prefix = `/${RELEASES}/${web.id}/`
   let bytes = 0
   await forEachAsset(web.files, async file => {
@@ -15,7 +16,7 @@ export async function verifyAssets(origin: string, web: Release) {
     const digest = createHash("sha256")
     if (entry) {
       const html = await response.text()
-      const base = `<base href="${prefix}">`
+      const base = releaseBase(web.id, mode)
       if (!html.includes(base)) throw new Error("The window selected a different release")
       digest.update(html.replace(base, ""))
     } else {

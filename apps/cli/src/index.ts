@@ -7,21 +7,37 @@ import {
   type OperationResult,
 } from "@duck/contracts"
 import { parseArgs } from "node:util"
+import { duckCommands } from "./ducks"
 
 const cli = process.env.npm_lifecycle_event === "cli" ? "bun run cli" : "ducc"
 const usage = `${cli} <group> <action> [arguments] [--json '<object>' | --json -] [--format json]
+${duckCommands.map(({ words, usage }) => cli + " " + words.join(" ") + usage).join("\n")}
 ${cli} [group [action]] --help
 ${cli} mcp    Start the MCP server over stdio
 
-Commands run locally and share a running DUCC session automatically.
-Use --local to ignore DUCC_URL or --connect to require a running session.
+Apply reads one YAML or JSON duck. Both reviewer.yaml and reviewer.duck.yaml
+default to the ID reviewer. Set id when using stdin. Keep the version from
+get duck to protect your edits against a newer save.
+
+Commands use the local session by default. For production, set DUCC_URL to
+the server origin and supply DUCC_TOKEN separately in the client environment.
+Use HTTPS beyond loopback. Use --local to ignore DUCC_URL or --connect to
+require a running session.
 Examples
+  ${cli} get ducks --format json
+  ${cli} describe duck cpp
+  ${cli} apply -f examples/ducks/reviewer.yaml
   ${cli} room list --format json
   ${cli} room create "Review"
   ${cli} message post ROOM "Hello"`
 
 function help(entries: OperationInfo[], path: string, json: boolean) {
-  const matches = entries.filter(({ id }) => !path || id === path || id.startsWith(path + "."))
+  const shortcuts = duckCommands.filter(({ words }) =>
+    words.join(".") === path || words.join(".").startsWith(path + "."),
+  )
+  const matches = entries.filter(({ id }) =>
+    !path || id === path || id.startsWith(path + ".") || shortcuts.some(cmd => cmd.operation === id),
+  )
   if (!matches.length)
     throw new UsageError("Unknown command. Use --help to list available commands.")
   if (json) return output({ ok: true, payload: matches }, true)
@@ -36,10 +52,10 @@ function help(entries: OperationInfo[], path: string, json: boolean) {
   return 0
 }
 
-function output(result: OperationResult, json: boolean): number {
+function output(result: OperationResult, json: boolean, text?: string): number {
   if (json) console.log(JSON.stringify(result))
   else if (result.ok)
-    console.log(result.payload === null ? "Done" : JSON.stringify(result.payload, null, 2))
+    console.log(text ?? (result.payload === null ? "Done" : JSON.stringify(result.payload, null, 2)))
   else console.error(result.error.message)
   if (result.ok) return 0
   if (result.error.code === "usage") return 2
@@ -79,18 +95,27 @@ export async function main(args: string[]) {
         connect: { type: "boolean" },
         json: { type: "string" },
         format: { type: "string" },
+        filename: { type: "string", short: "f", multiple: true },
       },
     })
     json = values.format === "json"
     if (values.format && !json && values.format !== "text")
       throw new Error("Expected --format json or text")
     if (values.local && values.connect) throw new Error("Select --local or --connect")
-    const id = positionals.join(".")
+    const shortcut = duckCommands.find(cmd => cmd.words.every((word, i) => positionals[i] === word))
+    if (values.filename && (shortcut?.operation !== "duck.save" || values.filename.length !== 1))
+      throw new Error("Supply one file with apply -f <file>.")
+    if (shortcut && values.json !== undefined)
+      throw new Error("Use --format json for output. Use apply -f - for input.")
+    const id = (shortcut?.words ?? positionals).join(".")
     const listing = values.help || !id
     if (!args.length) {
       console.log(usage + "\n\nRun " + cli + " --help for all commands.")
       return 0
     }
+    const run = shortcut && !listing
+      ? await shortcut.prepare(positionals.slice(shortcut.words.length), values.filename?.[0])
+      : undefined
     const { openClient, hasLocalSession } = await import("@duck/app/runtime")
     if (
       listing &&
@@ -112,8 +137,12 @@ export async function main(args: string[]) {
       throw new Error("Invalid JSON input")
     }
     try {
-      const client = await openClient("cli", { ...values, connect: listing || values.connect })
+      const client = await openClient("cli", { local: values.local, connect: listing || values.connect })
       try {
+        if (run) {
+          const { result, text } = await run(client)
+          return output(result, json, text)
+        }
         const entries = await client.describe()
         if (listing) return help(entries, id, json)
         const requested = command(entries, positionals, input)

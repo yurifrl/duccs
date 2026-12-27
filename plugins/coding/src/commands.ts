@@ -115,6 +115,6 @@ export function codingCommands(session: CodingSession) {
 
 export function paletteCommands(session: CodingSession): WorkspaceCommand[] {
   const actions = codingCommands(session)
-  if (session.project) return Object.values(actions)
+  if (session.project) return Object.values(actions).filter((action) => action !== actions.comment || !!session.project?.pins)
   return session.view.editor.selection() ? [actions.project, actions.complete, actions.reference] : []
 }

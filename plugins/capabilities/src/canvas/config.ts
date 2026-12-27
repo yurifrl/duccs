@@ -2,10 +2,9 @@ import { CANVAS_RENDERERS, CanvasCapabilityConfigSchema, tabTypeOf } from "@duck
 import { z } from "zod"
 
 export const CanvasConfigSchema = CanvasCapabilityConfigSchema.extend({
-  titles: z.object({
-    "json-render": z.string().trim().optional(),
-    openui: z.string().trim().optional(),
-  }).optional(),
+  titles: z.object(
+    Object.fromEntries(CANVAS_RENDERERS.map((renderer) => [renderer, z.string().trim().optional()])),
+  ).optional(),
 })
 
 export function canvasTitlePath(renderer: string) {

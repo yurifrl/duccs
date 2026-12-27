@@ -20,24 +20,29 @@
     "dev": "bun scripts/build-web.ts --development && NODE_ENV=development bun run packages/app/src/index.ts",
     "dev:web": "bun run --cwd apps/web dev",
     "build:web": "bun scripts/build-web.ts",
+    "build:production": "bun scripts/build-production.ts",
+    "production": "./dist/ducc-production",
+    "check:production": "bun scripts/check-production.ts",
     "rollback:web": "bun scripts/build-web.ts --rollback",
     "dev:desktop": "bun run --cwd apps/desktop dev",
     "build:desktop": "bun scripts/build-core.ts --desktop",
     "rollback:core": "bun scripts/build-core.ts --rollback",
-    "test": "bun test",
+    "test": "bun test --isolate",
     "typecheck": "bun run --workspaces --if-present typecheck",
     "cli": "bun scripts/ducc.ts",
     "mcp": "bun scripts/ducc.ts mcp",
+    "tui": "bun scripts/ducc.ts tui",
     "operations:manifest": "bun packages/app/scripts/operations.ts",
     "toolchains": "bun plugins/coding/scripts/toolchains.ts",
     "check:coding:web": "bun packages/app/scripts/drive-coding.ts",
     "check:release": "bun scripts/check-release.ts",
-    "check:capabilities": "bun test packages/contracts/test packages/core/src/plugins packages/core/src/ducks packages/ui/src/shell packages/core/src/rooms/surfaces.test.ts plugins/market/src/definitions",
-    "check:operations": "bun run check:capabilities && bun test packages/core/src/client packages/app/src/operations.test.ts packages/app/src/local.test.ts packages/core/src/storage/lock.test.ts packages/app/src/manifests.test.ts packages/app/src/coding.test.ts apps/web/src/connection"
+    "check:capabilities": "bun test packages/contracts/test packages/core/src/plugins packages/core/src/ducks packages/ui/src/shell packages/core/src/rooms/surfaces.test.ts plugins/market/src/definitions plugins/capabilities/src plugins/render-json-render/src plugins/render-openui/src plugins/render-html/src packages/ui/src/blocks packages/app/src/canvas.test.ts packages/app/src/alternatives.test.ts apps/web/src/App.test.tsx apps/tui/src",
+    "check:operations": "bun run check:capabilities && bun test packages/client/src packages/core/src/client packages/core/src/core.test.ts packages/core/src/rooms/log.test.ts packages/app/src/operations.test.ts packages/app/src/local.test.ts packages/core/src/storage/lock.test.ts packages/app/src/manifests.test.ts packages/app/src/coding.test.ts apps/web/src/connection"
   },
   "devDependencies": {
     "@duck/cli": "0.0.0",
     "@duck/mcp": "0.0.0",
+    "@duck/tui": "0.0.0",
     "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }

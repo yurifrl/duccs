@@ -193,3 +193,45 @@
   .files-pane .file-new, .files-pane .file-open { padding: 4px; }
   .file-actions > span { display: none; }
 }
+
+.file-views {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding-bottom: 8px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--duck-line);
+}
+.file-views button[aria-pressed=true] {
+  color: var(--duck-accentDark);
+  background: var(--duck-accentSoft);
+}
+.file-views small, .file-library small {
+  margin-inline: 3px;
+  font: 500 11px/15px var(--duck-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--duck-muted);
+}
+.file-library {
+  margin-bottom: 10px;
+  font: 13px/1.5 var(--duck-font-sans);
+  color: var(--duck-ink);
+}
+.file-library .file-tip { color: var(--duck-muted); padding: 4px 6px; }
+.file-library .entry-actions button {
+  cursor: pointer;
+  background: transparent;
+  border-radius: 5px;
+  border: 0;
+  padding: 4px 6px;
+  color: var(--duck-muted);
+}
+.file-library .entry-actions button:hover { background: var(--duck-hoverRow); }
+.file-library .entry-actions button.file-link {
+  width: auto;
+  font-size: 12px;
+  color: var(--duck-accentDark);
+  background: var(--duck-accentSoft);
+}
+.files-pane .file-library [role="treeitem"] button.entry-menu { visibility: visible; }

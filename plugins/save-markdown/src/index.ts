@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import type {
-  CoreServices,
-  PluginRegistrations,
-  ProjectPaths,
-  SaveEntry,
-  SaveTarget,
+import {
+  type CoreServices,
+  type PluginRegistrations,
+  type ProjectPaths,
+  requireLocalPaths,
+  type SaveEntry,
+  type SaveTarget,
 } from "@duck/contracts"
 
 import { copyPage } from "./copy-page"
@@ -56,7 +57,7 @@ export function markdownTarget(options: MarkdownTargetOptions): SaveTarget {
 /** The module the host calls (§2): the target, and nothing else. */
 export default function register(services: CoreServices): PluginRegistrations {
   return {
-    saveTargets: [markdownTarget({ paths: services.paths })],
+    saveTargets: [markdownTarget({ paths: requireLocalPaths(services) })],
   }
 }
 

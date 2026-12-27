@@ -14,6 +14,7 @@ export const htmlCapability: Capability = {
   id: "html",
   description: "Publish named HTML pages or show inline previews.",
   configSchema: PageConfigSchema,
+  publicSettings: ["pageTitle"],
   pageTitles: [pageTitleRule(HTML_TAB_TYPE)],
   tabTypes: [HTML_TAB_TYPE],
   tools: [publish, writePage],

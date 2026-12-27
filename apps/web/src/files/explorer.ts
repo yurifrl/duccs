@@ -2,7 +2,9 @@ import { containsPath, watchedIn, type ChannelWorkspace, type WatchEntry, type W
 import type { TreeRow } from "@duck/ui"
 
 export type Directory = { page?: WorkspaceDirectory; error?: string }
-export type FileAction = { kind: "file" | "folder" | "move" | "remove"; path: string }
+export type FileAction =
+  | { kind: "file"; path?: string }
+  | { kind: "saveAs" | "folder" | "move" | "remove"; path: string }
 
 /** A closed directory costs no listing. The Watching filter starts from explicit marks. */
 export function explorerRows(

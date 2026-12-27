@@ -1,4 +1,4 @@
-import type { Capability } from "@duck/contracts"
+import { type Capability, HOME_MOUNT, WORK_MOUNT } from "@duck/contracts"
 import { z } from "zod"
 
 import { edit } from "./edit"
@@ -29,6 +29,7 @@ export const workspaceCapability: Capability = {
   description: "Your own folders: read, write, edit, list and search files.",
   configSchema: z.object({}),
   tools: [read, write, edit, list, search],
+  mounts: [WORK_MOUNT, HOME_MOUNT],
   promptSection: WORKSPACE_PROMPT,
   replay: "real",
 }

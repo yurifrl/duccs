@@ -1,0 +1,32 @@
+{{- if .Values.virtualService.enabled -}}
+{{- $gateways := .Values.virtualService.gateways -}}
+{{- if not $gateways }}{{ fail "Set virtualService.gateways to at least one private namespace/gateway" }}{{ end -}}
+{{- $namespaces := list .Release.Namespace -}}
+{{- range $gateways -}}
+{{- $namespaces = append $namespaces (first (splitList "/" .)) -}}
+{{- end -}}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "duccs.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "duccs.labels" . | nindent 4 }}
+spec:
+  hosts:
+    - {{ first (splitList ":" (trimPrefix "https://" (include "duccs.origin" .))) | quote }}
+  gateways:
+    {{- toYaml $gateways | nindent 4 }}
+  exportTo:
+    {{- toYaml (uniq $namespaces) | nindent 4 }}
+  http:
+    - name: duccs
+      # Omit timeout for long-lived WebSockets. Do not retry writes or login callbacks.
+      retries:
+        attempts: 0
+      route:
+        - destination:
+            host: {{ printf "%s.%s.svc.%s" (include "duccs.name" .) .Release.Namespace .Values.clusterDomain | quote }}
+            port:
+              number: {{ include "duccs.port" . }}
+{{- end }}

@@ -4,6 +4,7 @@ import {
   MAX_TOOL_LIST_ENTRIES,
   MAX_TOOL_READ_BYTES,
   MAX_TOOL_SEARCH_MATCHES,
+  requireLocalPaths,
   type Tool,
   type ToolContext,
 } from "@duck/contracts"
@@ -20,12 +21,14 @@ function codeOf(error: unknown): string | undefined {
 
 /** The tool reads its room and its live grants once, even when searching many files. */
 async function watched(ctx: ToolContext) {
+  const { dataDir } = requireLocalPaths(ctx.services)
   const [lists, folders] = await Promise.all([
     ctx.services.watch.lists(),
     ctx.services.workspaces?.forDuck(ctx.roomId, ctx.duckId),
   ])
   const paths = lists.find((entry) => entry.roomId === ctx.roomId)?.watch.paths ?? []
   return {
+    dataDir,
     paths: [...paths, ...(folders ?? []).map(({ root }) => root)],
     access: fileAccess(paths, folders ?? []),
     // A grant covers the attached item. Keep its name literal, even if it contains glob syntax.
@@ -44,11 +47,8 @@ async function watchable(
   ctx: ToolContext,
   path: string,
 ): Promise<{ absolute: string } | { error: string }> {
-  const opened = await watchedPath(
-    (await watched(ctx)).access,
-    ctx.services.paths.dataDir,
-    path,
-  )
+  const { access, dataDir } = await watched(ctx)
+  const opened = await watchedPath(access, dataDir, path)
   return "refusal" in opened ? { error: opened.refusal } : opened
 }
 
@@ -131,22 +131,18 @@ export const searchFiles: Tool = {
       return { output: `\`${pattern}\` is not a valid regular expression: ${reason}.` }
     }
 
-    const { paths: watchedPaths, access, searchRules } = await watched(ctx)
+    const { paths: watchedPaths, access, searchRules, dataDir } = await watched(ctx)
     if (watchedPaths.length === 0) {
       return { output: "This room watches no files, so there is nothing to search." }
     }
 
-    const files = await scanFiles(
-      searchRules(),
-      ctx.services.paths.dataDir,
-      MAX_SEARCH_SCAN_FILES,
-    )
+    const files = await scanFiles(searchRules(), dataDir, MAX_SEARCH_SCAN_FILES)
     const matches: string[] = []
     let searched = 0
     for (const path of files) {
       // A watched path may name a file a save will create, or one this build cannot read:
       // it is skipped rather than failing the whole search.
-      if ("refusal" in await watchedPath(access, ctx.services.paths.dataDir, path)) continue
+      if ("refusal" in await watchedPath(access, dataDir, path)) continue
       let text: string
       try {
         text = await readText(path, "utf8")

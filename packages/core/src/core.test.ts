@@ -18,7 +18,9 @@ import {
   EVENT_PAYLOAD_SCHEMAS,
   type EventName,
   type EventPayloads,
-  MAX_PARALLEL_TURNS_PER_ROOM,
+  type HostDatabase,
+  DEFAULT_PARALLEL_TURNS_PER_ROOM,
+  operations,
   type Message,
   type Provider,
   type ProviderSource,
@@ -107,6 +109,8 @@ interface CoreForOptions {
   secrets?: SecretStore
   /** The core's log, for a test that reads back every line it wrote (§2). */
   log?: Logger
+  /** The database a test keeps, so a second core opens what the first one left (§12). */
+  host?: HostDatabase
 }
 
 /** The version this checkout calls its own (§2): the bundled plugins name a range of it. */
@@ -155,7 +159,7 @@ async function coreFor(folder: TempProject, options: CoreForOptions = {}) {
   // The data folder is a subfolder, as it is for a real install: a watch list inside the
   // project is then a watch list outside the app's own folder, which no list may name (§12).
   const paths = resolvePaths(join(folder.root, ".data"))
-  const host = testHost()
+  const host = options.host ?? testHost()
   const core = await createCore({
     storage: { host },
     engine: options.engine ?? scriptedEngine(),
@@ -1262,7 +1266,7 @@ describe("core", () => {
 
     await core.wake({ kind: "message", id: "wake_p", roomId: room.id, message })
 
-    expect(most).toBe(MAX_PARALLEL_TURNS_PER_ROOM)
+    expect(most).toBe(DEFAULT_PARALLEL_TURNS_PER_ROOM)
     // Every answer is in the room, none written over by one that landed beside it.
     const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
     expect(authors[0]).toBe("you")
@@ -1538,32 +1542,122 @@ describe("core", () => {
   })
 
   describe("commands", () => {
-    test("surface.read returns a surface, its source and element ids", async () => {
-      const core = await coreFor(project())
-      const spec = await core.registry.save(duckSpec({ id: "sr", name: "Surface Duck" }))
-      const room = await core.rooms.create({ name: "SR", duckIds: [spec.spec.id] })
-      const stored = await core.surfaces.create({
-        roomId: room.id,
-        duckId: spec.spec.id,
-        renderer: "markdown" as const,
-        placement: "inline" as const,
-        source: { content: "hello", id: "elem_1" },
-      })
+    test("surface.read uses the live renderer's addresses and ignores IDs nested in props", async () => {
+      const core = await coreFor(project(), { bundled: true })
+      const { id: roomId } = await core.rooms.create({ name: "Canvas" })
+      const examples = [
+        { renderer: "openui" as const, source: 'root = Section("About", [intro])\nintro = Text("Hello")',
+          ids: ["root", "intro"] },
+        { renderer: "json-render" as const, source: { root: "chart", elements: {
+          chart: { type: "diagram", props: {
+            kind: "flow", nodes: [{ id: "inner", label: "Hello" }], edges: [], svg: "<svg/>" },
+          },
+        } }, ids: ["chart"] },
+      ]
+      const reads = await Promise.all(examples.map(async ({ renderer, source, ids }) => {
+        const { surface } = await core.surfaces.create({ roomId, duckId: "sr", renderer, placement: "tab", source })
+        const read = () => core.commands.handle("surface.read", { surfaceId: surface.id }, STUB_CLIENT)
+        expect((await read()).payload).toMatchObject({ surface, source, elementIds: [] })
+        return async () => {
+          expect(core.services.renderers.get(renderer)?.validate(source)).toEqual([])
+          expect((await read()).payload).toMatchObject({ surface, source, elementIds: ids })
+        }
+      }))
+      await core.load()
+      await Promise.all(reads.map((check) => check()))
+    })
 
-      const answer = await core.commands.handle(
-        "surface.read",
-        { surfaceId: stored.surface.id },
-        STUB_CLIENT,
-      )
-      expect(answer.handled).toBe(true)
-      const result = answer.payload as {
-        surface: { id: string; version: number }
-        source: unknown
-        elementIds: string[]
+    test("tab.list serves Markdown and panel labels only from the selected room, with no duplicate surfaces", async () => {
+      const core = await coreFor(project())
+      const { id: roomId } = await core.rooms.create({ name: "Pages" })
+      const note = { id: "note", roomId, type: "markdown", duckId: "sr", title: "Notes", text: "# Read me" }
+      const [panel] = await Promise.all([
+        core.rooms.openChannelTab({ roomId, type: "panel", title: "Panel" }),
+        core.documents.write([{ kind: "tab", id: note.id, body: note }]),
+        core.rooms.createTab({ roomId: "elsewhere", type: "panel", title: "Private" }),
+        core.surfaces.create({ roomId, duckId: "sr", renderer: "html", placement: "tab", source: {} }),
+      ])
+      await core.documents.write([{ kind: "tab", id: panel.id, body: { ...panel, text: "private panel data" } }])
+      const list = (surface: "web" | "cli" | "mcp" | "tui") =>
+        core.commands.invoke("tab.list", { roomId }, { ...STUB_CLIENT, surface })
+      const result = await list("tui")
+      if (!result.ok) throw new Error(result.error.message)
+      const { tabs, pages } = result.payload as { tabs: unknown[]; pages: { id: string; roomId: string; version: number }[] }
+      expect(tabs).toEqual([panel, note])
+      expect(pages).toHaveLength(2)
+      expect(pages.every(page => page.roomId === roomId && page.version === 1 && !("text" in page))).toBe(true)
+      expect(pages.find(page => page.id === note.id)).toMatchObject({ title: "Notes" })
+      expect(JSON.stringify(result)).not.toContain("private panel data")
+      const denied = await Promise.all([list("web"), list("cli"), list("mcp")])
+      for (const reply of denied) expect(reply.ok).toBe(false)
+    })
+
+    test("typed and enveloped terminal reads share the same room checks without document events", async () => {
+      const core = await coreFor(project())
+      const socket = testSocket()
+      const token = "local-session"
+      const peer = core.clients.attach(socket, { transport: "pipe", token })
+      const send = (id: string, type: string, payload: unknown) =>
+        peer.receive(JSON.stringify({ v: 1, id, type, payload }))
+      send("auth", "auth", { token, surface: "tui" })
+      await waitFor(() => peer.authed, "terminal authentication")
+      const { id: roomId } = await core.rooms.create({ name: "Pages" })
+      const { surface: { id: surfaceId } } = await core.surfaces.create({
+        roomId, duckId: "sr", renderer: "markdown", placement: "inline", source: "unrequested body",
+      })
+      await core.rooms.createTab({ roomId, type: "panel", title: "Panel" })
+      send("tabs", "tab.list", { roomId })
+      send("unscoped", "surface.read", { surfaceId, version: 1 })
+      send("draft", "operation.invoke", { id: "surface.read", input: { surfaceId, roomId } })
+      send("foreign", "operation.invoke", { id: "surface.versions", input: { surfaceId, roomId: "other" } })
+      send("open", "operation.invoke", { id: "room.open", input: { roomId } })
+      const post = { roomId, text: "draft", logEpoch: 0, sendId: crypto.randomUUID() }
+      send("context", "message.post", { ...post, contextId: "pin", ticket: "private" })
+      send("receipt", "message.post", { roomId, text: "missing id" })
+      send("reference", "operation.invoke", { id: "message.post", input: { ...post, refs: [{ kind: "surface", id: surfaceId }] } })
+      send("settings", "settings.get", {})
+      send("secret", "operation.invoke", { id: "settings.update", input: { revision: "x", capabilityDefaults: {}, key: {} } })
+      send("picker", "workspace.browse", { path: "/", picker: "file" })
+      send("library", "workspace.list", {})
+      send("forget", "workspace.change", { id: "sample", kind: "forget" })
+      const denied = ["unscoped", "draft", "foreign", "open", "context", "receipt", "reference", "settings", "secret", "picker", "library", "forget"]
+      await waitFor(() => socket.frames.length >= denied.length + 2, "terminal replies")
+      expect(socket.frames.every((frame) => frame.type === "reply")).toBe(true)
+      expect(socket.frames.find((frame) => frame.id === "tabs")).toMatchObject({
+        ok: true, payload: { tabs: [{ roomId, title: "Panel" }] },
+      })
+      expect(await core.roomLog.messages(roomId)).toEqual([])
+      for (const id of denied) {
+        expect(socket.frames.find((frame) => frame.id === id)).toMatchObject({ ok: false, error: { code: "refused" } })
       }
-      expect(result.surface).toMatchObject({ id: stored.surface.id, version: 1 })
-      expect(result.source).toEqual({ content: "hello", id: "elem_1" })
-      expect(result.elementIds).toEqual(["elem_1"])
+      expect(JSON.stringify(socket.frames)).not.toContain("unrequested body")
+      peer.closed()
+    })
+
+    test("the terminal can read only published versions in the selected room", async () => {
+      const core = await coreFor(project())
+      const { id: roomId } = await core.rooms.create({ name: "History" })
+      const { surface: { id: surfaceId } } = await core.surfaces.create({
+        roomId, duckId: "sr", renderer: "markdown", placement: "inline", source: "v1",
+      })
+      await core.surfaces.write(surfaceId, { source: "v2" })
+      await core.surfaces.draft("conversation", surfaceId, { source: "private draft" })
+      const client = { ...STUB_CLIENT, surface: "tui" as const }
+      const read = (input: object) => core.commands.invoke("surface.read", input, client)
+      const history = (input: object) => core.commands.invoke("surface.versions", input, client)
+      expect(await read({ surfaceId, roomId, version: 1 })).toMatchObject({
+        ok: true, payload: { source: "v1", surface: { id: surfaceId, roomId, version: 1 }, elementIds: [] },
+      })
+      expect(await history({ surfaceId, roomId })).toMatchObject({
+        ok: true, payload: { versions: [{ version: 1 }, { version: 2 }] },
+      })
+      const denied = await Promise.all([
+        read({ surfaceId, roomId }), read({ surfaceId, version: 1 }), read({ surfaceId, roomId, version: 3 }),
+        read({ surfaceId, roomId: "elsewhere", version: 1 }), history({ surfaceId }),
+        history({ surfaceId, roomId: "elsewhere" }),
+      ])
+      for (const reply of denied) expect(reply.ok).toBe(false)
+      expect(JSON.stringify(denied)).not.toContain("private draft")
     })
 
     test("surface.versions lists all versions of a surface", async () => {
@@ -1688,28 +1782,281 @@ describe("core", () => {
       expect(typeof result.costUsd).toBe("number")
     })
 
+    test("a wake writes its delivery before the turn and ends it with the turn", async () => {
+      const engine = scriptedEngine()
+      const core = await coreFor(project(), { engine })
+      await core.registry.save(duckSpec({ id: "loop", name: "Loop Duck" }))
+      const room = await core.rooms.create({ name: "Hall", duckIds: ["loop"] })
+      // What the store holds at the moment the model is called.
+      const submit = engine.submit.bind(engine)
+      let during: string[] = []
+      engine.submit = async (...args) => {
+        during = (await core.deliveries.open()).map((item) => `${item.duckId}:${item.state}`)
+        await submit(...args)
+      }
+      engine.say(conversationFor(room.id, "loop"), "Which file?")
+      const message = await core.roomLog.append({
+        roomId: room.id, author: "you", parts: [{ type: "text", text: "where?" }], unreadTabs: [],
+      })
+
+      await core.wake({ kind: "message", id: message.id, roomId: room.id, message })
+
+      expect(during).toEqual(["loop:running"])
+      expect(await core.deliveries.open()).toEqual([])
+      expect(await core.deliveries.list(room.id)).toMatchObject([
+        { duckId: "loop", event: { kind: "message", id: message.id }, cause: "person", lane: "manual", state: "ok" },
+      ])
+    })
+
+    for (const ending of ["dies", "is closed"] as const) {
+      test(`a message still waiting when the app ${ending} is answered after the restart`, async () => {
+        const folder = project()
+        const engine = scriptedEngine()
+        const host = testHost()
+        const ducks = ["one", "two", "three"]
+        // The first run never gets an answer from the model, so the third duck never starts.
+        const submit = engine.submit.bind(engine)
+        engine.submit = () => new Promise<void>(() => {})
+        const first = await coreFor(folder, { engine, host })
+        await first.load()
+        for (const id of ducks) await first.registry.save(duckSpec({ id, name: `${id} duck` }))
+        const room = await first.rooms.create({ name: "Hall", duckIds: ducks })
+        const message = await first.roomLog.append({
+          roomId: room.id, author: "you", parts: [{ type: "text", text: "what do you think?" }], unreadTabs: [],
+        })
+        void first.wake({ kind: "message", id: message.id, roomId: room.id, message }).catch(() => {})
+        const states = async (core: typeof first) =>
+          Object.fromEntries((await core.deliveries.list(room.id)).map((item) => [item.duckId, item.state]))
+        while (Object.values(await states(first)).filter((state) => state === "running").length < DEFAULT_PARALLEL_TURNS_PER_ROOM) {
+          await new Promise((resolve) => setTimeout(resolve, 5))
+        }
+        expect(await states(first)).toEqual({ one: "running", two: "running", three: "queued" })
+        if (ending === "is closed") {
+          first.close()
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          expect((await states(first)).three).toBe("queued")
+        }
+
+        engine.submit = submit
+        engine.say(conversationFor(room.id, "three"), "Here is my view.")
+        // A process that died still holds its folder's lock in this one, so the restart is given a
+        // folder of its own; what it restarts from is the database and the engine, which it shares.
+        const second = await coreFor(ending === "dies" ? project() : folder, { engine, host })
+        // The turns that were running ended with the process; the one that never began is still to do.
+        expect(await states(second)).toEqual({ one: "interrupted", two: "interrupted", three: "queued" })
+        await second.load()
+        await second.idle()
+
+        expect(await states(second)).toEqual({ one: "interrupted", two: "interrupted", three: "ok" })
+        const authors = (await second.roomLog.messages(room.id)).map((posted) => posted.author)
+        expect(authors).toEqual(["you", "three"])
+      })
+    }
+
+    test("room.settings.set writes what it names, keeps the rest, and refuses a limit out of bounds", async () => {
+      const core = await coreFor(project())
+      const room = await core.rooms.create({ name: "Hall", duckIds: [] })
+      const set = (settings: object) =>
+        core.commands.handle("room.settings.set", { roomId: room.id, settings }, STUB_CLIENT)
+
+      await set({ description: "C++ exercises", parallelLimit: 5 })
+      const agent = { enabled: true, rules: ["tests go to duck"], certainty: 0.7 }
+      const changed = (await set({ agent })).payload
+
+      expect(changed).toMatchObject({ name: "Hall", description: "C++ exercises", parallelLimit: 5, agent })
+      expect(await core.rooms.get(room.id)).toMatchObject({ description: "C++ exercises", parallelLimit: 5, agent })
+      await expect(set({ parallelLimit: 0 })).rejects.toThrow()
+      await expect(set({ parallelLimit: 9 })).rejects.toThrow()
+      await expect(set({ agent: { ...agent, certainty: 2 } })).rejects.toThrow()
+    })
+
+    test("raising a room's ducks at once starts the duck that was waiting", async () => {
+      const engine = scriptedEngine()
+      const submit = engine.submit.bind(engine)
+      const gates: (() => void)[] = []
+      engine.submit = async (...args) => {
+        await new Promise<void>((resolve) => gates.push(resolve))
+        await submit(...args)
+      }
+      const core = await coreFor(project(), { engine })
+      const ducks = ["one", "two", "three"]
+      for (const id of ducks) await core.registry.save(duckSpec({ id, name: `${id} duck` }))
+      const room = await core.rooms.create({ name: "Hall", duckIds: ducks })
+      const message = await core.roomLog.append({
+        roomId: room.id, author: "you", parts: [{ type: "text", text: "all of you?" }], unreadTabs: [],
+      })
+      const woken = core.wake({ kind: "message", id: message.id, roomId: room.id, message })
+      const waitFor = async (count: number) => {
+        while (gates.length < count) await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      await waitFor(DEFAULT_PARALLEL_TURNS_PER_ROOM)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(gates).toHaveLength(DEFAULT_PARALLEL_TURNS_PER_ROOM)
+
+      await core.commands.handle("room.settings.set", { roomId: room.id, settings: { parallelLimit: 3 } }, STUB_CLIENT)
+      await waitFor(3)
+
+      for (const open of gates) open()
+      await woken
+    })
+
+    describe("a channel with its own agent", () => {
+      /** A core with the repo's plugins, two ducks in a channel whose agent is on, and Jev answering `scores`. */
+      async function channelWith(scores: Record<string, number> | "down") {
+        const engine = scriptedEngine()
+        const core = await coreFor(project(), {
+          engine, bundled: true, secrets: memorySecrets({ openrouter: "test-key" }),
+        })
+        await core.load()
+        for (const id of ["one", "two"]) {
+          await core.registry.save(duckSpec({ id, name: `${id} duck`, description: `Covers ${id}.` }))
+        }
+        const room = await core.rooms.create({ name: "Hall", duckIds: ["one", "two"] })
+        await core.commands.handle("room.settings.set", {
+          roomId: room.id, settings: { agent: { enabled: true, rules: [], certainty: 0.6 } },
+        }, STUB_CLIENT)
+        const asked: unknown[] = []
+        const post = async (text: string) => {
+          const message = await core.roomLog.append({
+            roomId: room.id, author: "you", parts: [{ type: "text", text }], unreadTabs: [],
+          })
+          const real = globalThis.fetch
+          globalThis.fetch = (async (_url: string, init: RequestInit) => {
+            asked.push(JSON.parse(String(init.body)))
+            if (scores === "down") throw new Error("network down")
+            const answers = Object.fromEntries(Object.entries(scores).map(([id, noul]) => [id, { type: "noul", noul }]))
+            return new Response(JSON.stringify({ answers }), { status: 200 })
+          }) as never
+          try {
+            await core.wake({ kind: "message", id: message.id, roomId: room.id, message })
+            await core.idle()
+          } finally {
+            globalThis.fetch = real
+          }
+          return message
+        }
+        const authors = async () => (await core.roomLog.messages(room.id)).map((posted) => posted.author)
+        return { core, engine, room, asked, post, authors }
+      }
+
+      test("the check picks a duck: it answers, the others and the model are not asked", async () => {
+        const { core, engine, room, asked, post, authors } = await channelWith({ one: 0.93, two: 0.05, channel: 0.3 })
+        engine.say(conversationFor(room.id, "one"), "That one is mine.")
+
+        await post("a question for one")
+
+        expect(asked).toHaveLength(1)
+        expect(await authors()).toEqual(["you", "one"])
+        // Only the picked duck reached the model; the channel's own turn made no model call.
+        expect(engine.turns.map((turn) => turn.conversation)).toEqual([conversationFor(room.id, "one")])
+        const rows = (await core.deliveries.list(room.id)).reverse()
+        expect(rows.map((row) => [row.duckId, row.cause, row.state])).toEqual([
+          ["channel", "person", "ok"],
+          ["one", "channel", "ok"],
+        ])
+        expect(rows[1]?.causedBy).toBe(rows[0]?.id)
+      })
+
+      test("the check says the channel should answer: it answers with the model, under its own name", async () => {
+        const { engine, room, post, authors } = await channelWith({ one: 0.2, two: 0.1, channel: 0.9 })
+        engine.say(conversationFor(room.id, "channel"), "This channel is for exercises.")
+
+        await post("hey, what is this channel for?")
+
+        expect(await authors()).toEqual(["you", "channel"])
+        expect(engine.turns.map((turn) => turn.conversation)).toEqual([conversationFor(room.id, "channel")])
+        // It is told who the ducks are, and it holds the tool that hands a message to them.
+        const config = engine.configs.find((item) => item.conversation === conversationFor(room.id, "channel"))?.config
+        expect(config?.system).toContain("one duck (id one")
+        expect(config?.tools.map((tool) => tool.name)).toContain("hand_off")
+      })
+
+      test("the channel's model hands the message off with its tool, and the duck answers", async () => {
+        const { core, engine, room, post, authors } = await channelWith({ one: 0.2, two: 0.1, channel: 0.9 })
+        engine.park({
+          conversationId: conversationFor(room.id, "channel"), callId: "call_h", name: "hand_off", args: { duckIds: ["two"] },
+        })
+        engine.say(conversationFor(room.id, "two"), "Mine.")
+
+        await post("something only the model can place")
+
+        expect(await authors()).toContain("two")
+        const rows = await core.deliveries.list(room.id)
+        expect(rows.find((row) => row.duckId === "two")).toMatchObject({ cause: "channel", state: "ok" })
+      })
+
+      test("the check cannot answer: the model decides, and the message is not lost", async () => {
+        const { engine, room, post, authors } = await channelWith("down")
+        engine.say(conversationFor(room.id, "channel"), "Let me see.")
+
+        await post("anything")
+
+        expect(await authors()).toEqual(["you", "channel"])
+      })
+
+      test("a message that opens by naming a duck goes to it with no check at all", async () => {
+        const { engine, room, asked, post, authors } = await channelWith({ one: 0.9, two: 0.9, channel: 0.1 })
+        engine.say(conversationFor(room.id, "two"), "Here.")
+
+        await post("@two duck look at this")
+
+        expect(asked).toEqual([])
+        expect(await authors()).toEqual(["you", "two"])
+      })
+
+      test("only the channel's running turn hands a message off", async () => {
+        const { core, room } = await channelWith({ one: 0.9 })
+
+        expect(await core.services.ducks.handOff({
+          roomId: room.id, conversationId: conversationFor(room.id, "one"), duckIds: ["two"],
+        })).toMatchObject({ kind: "refused" })
+        // The channel itself, with no turn running, has nothing to hand off either.
+        expect(await core.services.ducks.handOff({
+          roomId: room.id, conversationId: conversationFor(room.id, "channel"), duckIds: ["two"],
+        })).toMatchObject({ kind: "refused" })
+      })
+    })
+
     test("reactions.list returns reaction records", async () => {
       const core = await coreFor(project())
       const spec = await core.registry.save(duckSpec({ id: "rx", name: "Reaction Duck" }))
       const room = await core.rooms.create({ name: "RX", duckIds: [spec.spec.id] })
 
-      await core.reactions.record({
+      // The reaction record is the deliveries that ended: one still waiting is not in it.
+      const ended = await core.deliveries.enqueue({
         roomId: room.id,
         duckId: spec.spec.id,
+        event: { kind: "message", id: "msg_rx" },
+        cause: "person",
         why: "test why",
+        lane: "manual",
+        resumable: true,
         queue: "idle",
+      })
+      await core.deliveries.settle(ended.id, {
+        state: "ok",
         hook: { drop: false, wake: [] },
-        status: "ok",
         tokens: 42,
         costUsd: 0.01,
         timings: { firstToken: 100, settled: 200 },
+      })
+      await core.deliveries.enqueue({
+        roomId: room.id,
+        duckId: spec.spec.id,
+        event: { kind: "message", id: "msg_waiting" },
+        cause: "person",
+        why: "still waiting",
+        lane: "manual",
+        resumable: true,
+        queue: "queued",
       })
 
       const answer = await core.commands.handle("reactions.list", { roomId: room.id }, STUB_CLIENT)
       expect(answer.handled).toBe(true)
       const result = answer.payload as { records: unknown[] }
-      expect(result.records.length).toBeGreaterThanOrEqual(1)
+      expect(result.records).toHaveLength(1)
       expect(result.records[0]).toMatchObject({
+        eventId: "msg_rx",
         duckId: spec.spec.id,
         why: "test why",
         queue: "idle",
@@ -1717,6 +2064,46 @@ describe("core", () => {
         tokens: 42,
         costUsd: 0.01,
       })
+    })
+
+    test("terminal settings preserve private values and refuse fields outside the registered form", async () => {
+      const core = await coreFor(project(), { bundled: true })
+      await core.load()
+      const client = { ...STUB_CLIENT, surface: "tui" as const }
+      const secret = "never-on-the-terminal-wire"
+      const settings = {
+        ...SETTINGS,
+        providers: { faux: { env: { TOKEN: secret }, config: { token: secret } } },
+        saveFolders: { markdown: secret },
+        capabilityDefaults: {
+          canvas: { renderer: "json-render", titles: { openui: "Book", extra: secret }, hidden: secret },
+          private: { command: secret },
+        },
+      }
+      await core.commands.handle("settings.set", { settings }, STUB_CLIENT)
+      const visible = await core.commands.invoke("settings.public", {}, client)
+      if (!visible.ok) throw new Error(visible.error.message)
+      const { revision, defaultModel, capabilityDefaults } = operations["settings.public"].output.parse(visible.payload)
+      expect(JSON.stringify(visible)).not.toContain(secret)
+      expect(capabilityDefaults).toEqual({ canvas: { renderer: "json-render", titles: { openui: "Book" } } })
+      const save = (patch: object) => core.commands.invoke("settings.update", { revision, defaultModel, capabilityDefaults, ...patch }, client)
+      const denied = await Promise.all([
+        save({ providers: {} }), save({ mcp: { servers: {} } }), save({ customAgents: [] }), save({ key: {} }),
+        save({ defaultModel: { provider: "not-listed", model: "no" } }),
+        save({ capabilityDefaults: { private: {} } }),
+        save({ capabilityDefaults: { canvas: { renderer: "invalid" } } }),
+        save({ capabilityDefaults: { canvas: { renderer: "openui", titles: { extra: "override" } } } }),
+        core.commands.invoke("settings.set", { settings: SETTINGS }, client),
+        core.commands.invoke("settings.public", {}, { ...client, surface: "cli" }),
+      ])
+      for (const result of denied) expect(result.ok).toBe(false)
+      expect(JSON.stringify(denied)).not.toContain(secret)
+      expect(await save({ capabilityDefaults: { canvas: { renderer: "openui" } } })).toEqual({ ok: true, payload: null })
+      expect(await save({})).toMatchObject({ ok: false, error: { code: "conflict" } })
+      const stored = await core.commands.handle("settings.get", {}, STUB_CLIENT)
+      expect(stored.payload).toEqual({ ...settings, capabilityDefaults: {
+        canvas: { renderer: "openui", titles: { extra: secret }, hidden: secret }, private: { command: secret },
+      } })
     })
 
     test("settings.set writes and settings.get reads app settings", async () => {
@@ -1809,7 +2196,7 @@ describe("core", () => {
           { settings: SETTINGS, key: { provider: "faux", value: "sk-x" } },
           STUB_CLIENT,
         ),
-      ).rejects.toThrow(/keychain unavailable/)
+      ).rejects.toThrow(/secret store is unavailable/)
     })
 
     test("a key the store refuses is a refused command, and the settings are written (§11)", async () => {
@@ -1833,7 +2220,7 @@ describe("core", () => {
 
       expect(refused).toBeInstanceOf(CommandRefusedError)
       if (!(refused instanceof CommandRefusedError)) throw refused
-      expect(refused.message).toContain("keychain unavailable")
+      expect(refused.message).toContain("secret store is unavailable")
       // The settings land first and the key is the last thing written, so the refusal takes the key
       // away and leaves the document the person saved (§11).
       const after = await core.commands.handle("settings.get", {}, STUB_CLIENT)

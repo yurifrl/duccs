@@ -59,7 +59,8 @@ export async function hostFixture() {
     subscribe: () => () => {},
   }
   const messages: MessageContextPort = { async logEpoch() { return state.epoch }, register: () => () => {} }
-  const { requests, contexts, attachments, workers } = createCodingHost(access, messages, { async run() { return [] } })
+  const { attachments, workers, sharing } = createCodingHost(access, messages, { async run() { return [] } })
+  const { requests, contexts } = sharing!
   const connect: CodingConnect = {
     roomId: "r", workspaceId: "ws", version: CODING_VERSION, actions: codingActions,
     target: { language: "cpp", entry: "main.cpp", platform: "wasm32-wasi" },

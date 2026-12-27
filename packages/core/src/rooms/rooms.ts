@@ -5,6 +5,7 @@ import {
   type Room,
   RoomSchema,
   type RoomLayoutUpdate,
+  type RoomSettingsUpdate,
   type StoredRoomLayout,
   updatedRoomLayout,
   type Tab,
@@ -54,6 +55,8 @@ export interface RoomStore {
   get(roomId: string): Promise<Room | undefined>
   list(): Promise<Room[]>
   setLayout(update: RoomLayoutUpdate): Promise<StoredRoomLayout>
+  /** Writes the settings named and leaves the rest as they are. */
+  setSettings(update: RoomSettingsUpdate): Promise<Room>
   addDuck(roomId: string, duckId: string): Promise<Room>
   removeDuck(roomId: string, duckId: string): Promise<Room>
   createTab(input: CreateTabInput): Promise<Tab>
@@ -63,6 +66,13 @@ export interface RoomStore {
   unread(roomId: string): Promise<Unread[]>
   /** Moves every tab's cursor of one room to now. */
   markRead(roomId: string, tabId?: string): Promise<Unread[]>
+}
+
+/** A label and its edit revision must come from the same document read. */
+export async function roomTabs(documents: Pick<DocumentStore, "list">, roomId: string) {
+  const stored = await documents.list("tab")
+  return tabsInOrder(stored.map(({ body, version }) => ({ ...TabSchema.parse(body), version }))
+    .filter(tab => tab.roomId === roomId))
 }
 
 export function openRoomStore(options: RoomStoreOptions): RoomStore {
@@ -86,12 +96,7 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
     return unread
   }
   async function tabsOf(roomId: string): Promise<Tab[]> {
-    const stored = await documents.list("tab")
-    return tabsInOrder(
-      stored
-        .map((document) => TabSchema.parse(document.body))
-        .filter((tab) => tab.roomId === roomId),
-    )
+    return (await roomTabs(documents, roomId)).map(({ version: _version, ...tab }) => tab)
   }
 
   return {
@@ -124,6 +129,10 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
         ...room, layout: updatedRoomLayout(room, input),
       }))
       return next.layout
+    },
+
+    setSettings({ roomId, settings }) {
+      return update(roomId, (room) => ({ ...room, ...settings }))
     },
 
     addDuck(roomId, duckId) {

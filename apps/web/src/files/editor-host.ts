@@ -2,10 +2,11 @@ import { startCompletion } from "@codemirror/autocomplete"
 import type { EditorView } from "@codemirror/view"
 import {
   type ChannelWorkspace, type EditorAccess, type EditorBuffer, type EditorSelection,
-  type PluginView, workspaceForPath,
+  libraryFileId, type PluginView, workspaceForPath,
 } from "@duck/contracts"
 
-import { changed, contents, type Files } from "./use-files"
+import { changed, contents, librarySnapshot } from "./file-buffers"
+import type { Files } from "./use-files"
 
 interface EditorOptions {
   files: Pick<Files, "tabs" | "current" | "open">
@@ -35,7 +36,9 @@ export function editorHost(roomId: string, initial: EditorOptions) {
     return {
       fileId: file.fileId, revision: file.revision ?? 0, dirty: changed(file),
       text: file.editor?.doc.toString() ?? contents(file).replace(/\r\n?/g, "\n"),
-      base: file.base, conflict: file.truncated || !!file.error || file.incoming !== undefined || !!file.saving,
+      base: file.base,
+      // A versioned autosave leaves the linked identity and editor revision intact.
+      conflict: file.truncated || !!file.error || !!file.incoming || (!!file.saving && !file.libraryVersion),
     }
   }
 
@@ -99,10 +102,16 @@ export function editorHost(roomId: string, initial: EditorOptions) {
     },
     async readFile(path) {
       linked(path)
-      return options.send("file.read", { roomId, path })
+      const id = libraryFileId(path)
+      if (!id) return options.send("file.read", { roomId, path })
+      const result = librarySnapshot(await options.send("library.read", { roomId, id }), roomId)
+      linked(path)
+      if (result.path !== path) throw new Error("The linked file changed.")
+      return result
     },
     async browse(path, offset) {
       linked(path)
+      if (libraryFileId(path)) throw new Error("A library file has no directory.")
       return options.send("workspace.browse", { roomId, path, offset })
     },
     reveal(input) {

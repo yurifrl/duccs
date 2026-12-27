@@ -1,5 +1,8 @@
 import {
   DOCUMENT_BODY_SCHEMAS,
+  libraryFile,
+  type StorageMode,
+  type LibraryFile,
   type DocumentEnvelope,
   type DocumentKind,
   type DuckSpec,
@@ -21,6 +24,20 @@ import {
   WatchListSchema,
 } from "@duck/contracts"
 import type { z } from "zod"
+
+/** Only file metadata travels in snapshots. Opening a file requires its channel. */
+export function libraryFiles(store: Store): LibraryFile[] {
+  const files: LibraryFile[] = []
+  for (const document of store.documents.values()) {
+    if (document.kind !== "library-file") continue
+    try {
+      files.push(libraryFile(document))
+    } catch {
+      reportInvalid(store, document)
+    }
+  }
+  return files
+}
 
 /** Saved folders arrive through the same snapshot and patches as channels. */
 export function workspaces(store: Store) {
@@ -66,6 +83,7 @@ export type SnapshotHeader = {
    * The core's home folder, so a path reads as `~/…` here: the page cannot know
    * it, and every path the app shows is absolute (§7, §11).
    */
+  readonly storageMode?: StorageMode
   readonly home?: string
   /** The person's own folder of definition files, as the core names it (§9). */
   readonly definitionFolder?: string
@@ -120,6 +138,7 @@ export function applySnapshot(
     capabilities?: readonly RegisteredCapability[]
     tabTypes?: readonly RegisteredTabType[]
     renderers?: readonly string[]
+    storageMode?: StorageMode
     home?: string
     definitionFolder?: string
   },
@@ -142,6 +161,7 @@ export function applySnapshot(
           capabilities: snapshot.capabilities ?? [],
           tabTypes: snapshot.tabTypes ?? [],
           renderers: snapshot.renderers ?? [],
+          storageMode: snapshot.storageMode,
           home: snapshot.home,
           definitionFolder: snapshot.definitionFolder,
         }
@@ -196,16 +216,17 @@ function bodiesOfIn<K extends DocumentKind>(
       bodies.push(parsed.data)
       continue
     }
-    // A row the contract will not read is left off the screen, so the log is the one place that
-    // can say a document arrived and was dropped. What it names is the key the report is kept
-    // under, so two refusals of one document read apart by their version (§11); a selector runs
-    // on every render, so one version is named once rather than once per read.
-    const version = `${document.kind}/${document.id}@${document.version}`
-    if (store.reported.has(version)) continue
-    store.reported.add(version)
-    console.warn(`dropped a ${document.kind} the contract will not read: ${version}`)
+    reportInvalid(store, document)
   }
   return bodies
+}
+
+/** Skip a malformed document and report its identity only once per version. */
+function reportInvalid(store: Store, document: DocumentEnvelope) {
+  const version = `${document.kind}/${document.id}@${document.version}`
+  if (store.reported.has(version)) return
+  store.reported.add(version)
+  console.warn(`dropped a ${document.kind} the contract will not read: ${version}`)
 }
 
 function bodiesOf<K extends DocumentKind>(

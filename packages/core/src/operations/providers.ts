@@ -1,35 +1,65 @@
-import type { Capability } from "@duck/contracts"
+import { CommandError, type Capability, type Settings } from "@duck/contracts"
+import { publicSettings } from "./public-settings"
 import { validateConfig } from "../ducks/grants"
-import { readSettingsFile, writeSettingsFile } from "@duck/contracts/settings-file"
+import type { SettingsStore } from "../storage/settings"
 import type { Providers } from "../providers/dispatch"
 import type { Core } from "../core"
 
-type Ports = Pick<Core, "commands" | "paths" | "documents"> & {
+type Ports = Pick<Core, "commands"> & {
+  settings: SettingsStore
+  local: boolean
   providers: Providers
+  refreshDefaultModel(): Promise<void>
   capabilities: Readonly<Record<string, Capability>>
 }
 
-export function registerProviders({ commands, providers, paths, documents, capabilities }: Ports): void {
-  commands.on("settings.get", async () => readSettingsFile(paths.settingsFile))
+export function registerProviders({ commands, providers, settings, local, capabilities, refreshDefaultModel }: Ports): void {
+  commands.on("settings.get", settings.read)
 
-  commands.on("settings.set", async (payload) => {
-    const previous = readSettingsFile(paths.settingsFile).capabilityDefaults
-    for (const [id, config] of Object.entries(payload.settings.capabilityDefaults)) {
-      validateConfig(capabilities[id], config, previous[id])
+  function validate(next: Settings, previous: Settings) {
+    for (const [id, config] of Object.entries(next.capabilityDefaults)) {
+      validateConfig(capabilities[id], config, previous.capabilityDefaults[id])
     }
-    // A key travels beside the document and lands in the store, so the file, the document and
-    // every read of either hold settings only (§11). It is the last thing written, so a settings
-    // write that fails leaves the store as it was; a store that refuses is reported instead.
-    writeSettingsFile(paths.settingsFile, payload.settings)
-    await documents.write([
-      { kind: "settings", id: "settings", body: readSettingsFile(paths.settingsFile) },
-    ])
-    if (payload.key !== undefined) await providers.writeKey(payload.key)
+    return next
+  }
+
+  commands.on("settings.set", async payload => {
+    if (payload.key && !local) {
+      throw new CommandError("forbidden", "Use the provider API key control to change a saved key.")
+    }
+    await settings.update(previous => validate(payload.settings, previous))
+    if (payload.key) await providers.writeKey(payload.key)
+    await refreshDefaultModel()
+    return null
+  })
+  commands.on("settings.public", async () => {
+    const [catalog, current] = await Promise.all([providers.catalog(), settings.read()])
+    return publicSettings(current, catalog.providers, capabilities).snapshot
+  })
+  commands.on("settings.update", async input => {
+    const catalog = await providers.catalog()
+    await settings.update(previous => {
+      const next = publicSettings(previous, catalog.providers, capabilities).apply(input)
+      try {
+        return validate(next, previous)
+      } catch (error) {
+        // A plugin's full-schema validation error can name fields outside the public projection.
+        if (error instanceof CommandError) throw new CommandError("invalid-settings", "Could not save these defaults.")
+        throw error
+      }
+    })
+    await refreshDefaultModel()
     return null
   })
 
+  commands.on("providers.key.set", async write => {
+    await providers.writeKey(write)
+    await refreshDefaultModel()
+    return null
+  })
   commands.on("providers.list", () => providers.catalog())
 
+  if (!local) return
   commands.on("providers.scan", async () => ({ providers: await providers.scan() }))
 
   commands.on("providers.registry.search", async (payload) => ({

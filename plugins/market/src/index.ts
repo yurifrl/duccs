@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import type { CoreServices, PluginRegistrations } from "@duck/contracts"
+import { type CoreServices, type PluginRegistrations, requireLocalPaths } from "@duck/contracts"
 import { definitionFolders } from "@duck/contracts/settings-file"
 
 import { registerMarketCommands } from "./commands"
@@ -29,8 +29,9 @@ const SHIPPED_DEFINITIONS = join(import.meta.dir, "..", "definitions")
  * what is missing rather than a document written behind its back.
  */
 export default async function register(services: CoreServices): Promise<PluginRegistrations> {
+  const paths = requireLocalPaths(services)
   const host: InstallHost = {
-    paths: services.paths,
+    paths,
     state: services.state,
     ducks: services.ducks,
     skills: services.skills,
@@ -41,13 +42,13 @@ export default async function register(services: CoreServices): Promise<PluginRe
   const shipped = createFolderSource({ id: "shipped", folders: () => [SHIPPED_DEFINITIONS], host })
   const folders = createFolderSource({
     id: "folders",
-    folders: () => definitionFolders(services.paths),
+    folders: () => definitionFolders(paths),
     host,
   })
   const catalog = createCatalogSource({
     host,
     entries: readShippedCatalog(),
-    marketDir: services.paths.market,
+    marketDir: paths.market,
   })
   // Starter ducks must be ready before the first command, even in a one-shot runtime.
   const definitions = [folders, shipped]

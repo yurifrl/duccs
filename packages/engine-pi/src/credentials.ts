@@ -21,12 +21,11 @@ export function credentialStore(secrets: SecretStore, log?: LogPort): Credential
   const saved = async (providerId: string): Promise<string | undefined> => {
     try {
       return await secrets.get(providerId)
-    } catch (error) {
+    } catch {
       if (!told.has(providerId)) {
         told.add(providerId)
         log?.warn("the key store could not be read; the environment answers instead", {
           providerId,
-          error: error instanceof Error ? error.message : String(error),
         })
       }
       return undefined

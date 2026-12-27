@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { type Settings } from "@duck/contracts"
+import { isOpen, type Settings } from "@duck/contracts"
 import { type DuckCatalog, resolveDuck } from "../ducks/resolve"
 import type { Core } from "../core"
 import { CommandRefusedError } from "../client/commands"
@@ -7,8 +7,8 @@ import { watchPermissions } from "../rooms/watch"
 
 type Ports = Pick<
   Core,
-  "commands" | "registry" | "paths" | "watch" | "rooms" | "session" | "reactions"
-> & { catalog: DuckCatalog } & { settings: Settings | undefined }
+  "commands" | "registry" | "watch" | "rooms" | "session" | "deliveries"
+> & { catalog: DuckCatalog; settings?: Settings; paths?: Core["paths"] }
 
 export function registerWorkshop({
   commands,
@@ -19,9 +19,9 @@ export function registerWorkshop({
   watch,
   rooms,
   session,
-  reactions,
+  deliveries,
 }: Ports): void {
-  commands.on("prompt.resolve", async (payload) => {
+  commands.on("prompt.resolve", async (payload, client) => {
     const spec = await registry.get(payload.duckId)
     if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
     const defaultModel = settings?.defaultModel
@@ -29,20 +29,20 @@ export function registerWorkshop({
       roomId: payload.roomId ?? "",
       catalog,
       defaultModel,
-      paths: {
-        rooms: paths.rooms,
-        ducks: paths.ducks,
-        skills: paths.skills,
-      },
+      paths,
     })
+    // Capability prompts and hook text can interpolate private plugin configuration.
+    const terminal = client.surface === "tui"
+    const sections = terminal ? resolved.sections.filter(({ source }) =>
+      source === "base" || source === "instructions" || source === "reply-style") : resolved.sections
     return {
       duckId: payload.duckId,
       roomId: payload.roomId,
-      system: resolved.system,
-      sections: resolved.sections,
+      system: terminal ? sections.map(section => section.text).join("\n\n") : resolved.system,
+      sections,
       tools: resolved.tools.map((t) => ({
         name: t.name,
-        description: t.description,
+        description: terminal ? "" : t.description,
         source: resolved.toolSources[t.name] ?? "",
       })),
       input: { instruction: "", digest: "", blind: false },
@@ -60,7 +60,9 @@ export function registerWorkshop({
     const spec = payload.spec ?? (await registry.get(payload.duckId))
     if (spec === undefined) throw new Error(`duck "${payload.duckId}" not found`)
     const change = await watch.change(payload.changeId)
-    if (!change) throw new CommandRefusedError("This recorded change is no longer available.")
+    if (!change || (payload.roomId && payload.roomId !== change.roomId)) {
+      throw new CommandRefusedError("This recorded change is no longer available.")
+    }
     const [room, scope] = await Promise.all([rooms.get(change.roomId), watch.scope(change.roomId)])
     if (!room?.duckIds.includes(payload.duckId) || !watchPermissions(scope, payload.duckId)(change.path)?.context) {
       throw new CommandRefusedError("This duck cannot replay that file with its current permissions.")
@@ -86,26 +88,17 @@ export function registerWorkshop({
     }
   })
 
+  // The reaction record (§8) is the deliveries that ended: who was woken, why, and how it went.
   commands.on("reactions.list", async (payload) => {
-    const records = await reactions.list(payload.roomId)
-    const filtered =
-      payload.eventId === undefined
-        ? records
-        : records.filter((r) => r.changeId === payload.eventId)
-    const mapped = filtered.map((r) => ({
-      id: r.id,
-      roomId: r.roomId,
-      eventId: r.changeId,
-      duckId: r.duckId,
-      why: r.why,
-      queue: r.queue,
-      hook: r.hook,
-      status: r.status,
-      tokens: r.tokens,
-      costUsd: r.costUsd,
-      timings: r.timings,
-      at: r.at,
-    }))
-    return { records: mapped }
+    const ended = (await deliveries.list(payload.roomId)).flatMap((delivery) =>
+      isOpen(delivery.state) ? [] : [{ ...delivery, status: delivery.state }])
+    const records = ended
+      .filter((delivery) => payload.eventId === undefined || delivery.event.id === payload.eventId)
+      .map(({ id, roomId, event, duckId, why, queue, hook, status, tokens, costUsd, timings, at }) => ({
+        id, roomId, eventId: event.id, duckId, why, queue,
+        hook: hook ?? { drop: false, wake: [] },
+        status, tokens, costUsd, timings, at,
+      }))
+    return { records }
   })
 }

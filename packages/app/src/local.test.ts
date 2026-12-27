@@ -102,6 +102,109 @@ test("an invalid explicit URL never redirects a write and explains how to run lo
   }
 }, 30000)
 
+test("a real terminal pipe can post, inspect linked files and save only published defaults", async () => {
+  const app = install()
+  const folder = mkdtempSync(join(tmpdir(), "ducc-terminal-files-"))
+  writeFileSync(join(folder, "book.txt"), "Dune")
+  try {
+    const child = app.launch("-e", `
+      import { openClient } from "./packages/app/src/runtime.ts"
+      const client = await openClient("tui")
+      try {
+        async function call(id, input = {}) {
+          const result = await client.invoke(id, input)
+          if (!result.ok) throw new Error(id + ": " + result.error.message)
+          return result.payload
+        }
+        const operations = await client.describe()
+        const { ducks } = await call("duck.list")
+        const { id: roomId } = await call("room.create", { name: "Reading", duckIds: [] })
+        const { id: other } = await call("room.create", { name: "Notes", duckIds: [ducks[0].id] })
+        const { logEpoch } = await call("message.list", { roomId, tail: true })
+        const input = { roomId, logEpoch, text: "Dune", sendId: crypto.randomUUID() }
+        const posted = await call("message.post", input)
+        const retry = await call("message.post", input)
+        const history = await call("message.list", { roomId, tail: true })
+        const path = ${JSON.stringify(folder)}
+        const opened = await call("workspace.open", { roomId, path, kind: "dir" })
+        const { id, root } = opened
+        const file = root + "/book.txt"
+        await call("workspace.change", { kind: "watch", id, roomId, path: file, enabled: true, quiet: true })
+        const beforeLink = await client.invoke("file.read", { roomId: other, path: file })
+        const loose = await call("workspace.open", { roomId: other, path: file, kind: "file" })
+        const isolated = await call("workspace.list", { roomId })
+        await call("workspace.change", { kind: "link", id: loose.id, roomId: other, attached: false })
+        const linked = await call("workspace.open", { roomId: other, path, kind: "dir" })
+        const grant = { duckId: ducks[0].id, access: "read", context: false, wake: false }
+        await call("workspace.change", { kind: "grant", id, roomId: other, grant })
+        const first = await call("workspace.list", { roomId })
+        const second = await call("workspace.list", { roomId: other })
+        const read = await call("file.read", { roomId, path: file })
+        const denied = await client.invoke("file.write", { roomId, path: file, text: "wrong" })
+        await call("workspace.change", { kind: "link", id, roomId, attached: false })
+        const detached = await client.invoke("file.read", { roomId, path: file })
+        const settings = await call("settings.public")
+        const update = { revision: settings.revision, defaultModel: settings.defaultModel,
+          capabilityDefaults: { ...settings.capabilityDefaults, canvas: { renderer: "openui" } } }
+        await call("settings.update", update)
+        const saved = await call("settings.public")
+        const conflict = await client.invoke("settings.update", update)
+        console.log(JSON.stringify({ operations, posted, retry, history, first, second, linked, grant, beforeLink, isolated,
+          read, denied, detached, saved, conflict, roomId, other }))
+      } finally {
+        await client.close()
+      }
+    `)
+    child.stdin.end()
+    const [status, stdout, stderr] = await Promise.all([
+      child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+    ])
+    expect(status, stderr).toBe(0)
+    const { operations, posted, retry, history, first, second, linked, grant, beforeLink, isolated,
+      read, denied, detached, saved, conflict, roomId, other } = JSON.parse(stdout)
+    expect(operations.map(({ id }: { id: string }) => id)).toEqual([
+      "duck.get", "duck.list", "duck.memory.get", "duck.memory.set", "duck.rollback", "duck.save", "duck.versions",
+      "file.read", "library.link", "library.list", "library.read", "market.inspect", "market.list", "message.list",
+      "message.post", "page.update", "prompt.resolve", "providers.checkUpdate", "providers.list",
+      "providers.registry.search", "providers.scan", "reactions.list", "replay.list", "replay.run", "room.clear",
+      "room.create", "room.delete", "room.list", "room.read", "room.roster.add", "room.roster.remove", "room.settings.set",
+      "routine.run", "save.targets", "settings.public", "settings.update", "skill.list", "surface.action",
+      "surface.comment", "surface.list", "surface.read", "surface.versions", "tab.list", "watch.get", "watch.set",
+      "workspace.browse", "workspace.change", "workspace.list", "workspace.open",
+    ])
+    const schema = (name: string) => operations.find(({ id }: { id: string }) => id === name).inputSchema
+    expect(schema("surface.read").required.sort()).toEqual(["roomId", "surfaceId", "version"])
+    expect(schema("surface.versions").required.sort()).toEqual(["roomId", "surfaceId"])
+    expect(schema("message.post").required.sort()).toEqual(["logEpoch", "roomId", "sendId", "text"])
+    expect(schema("message.post").properties).not.toHaveProperty("ticket")
+    expect(schema("room.delete").properties).not.toHaveProperty("deleteFiles")
+    expect(schema("market.inspect").properties).not.toHaveProperty("source")
+    expect(schema("replay.run").properties).not.toHaveProperty("spec")
+    expect(schema("duck.memory.set").required).toContain("expectedVersion")
+    for (const name of ["routine.run", "replay.run", "surface.action", "surface.comment"]) {
+      expect(schema(name).required).toContain("roomId")
+    }
+    expect(retry).toEqual(posted)
+    expect(history.logEpoch).toBe(0)
+    expect(history.messages).toHaveLength(1)
+    expect(history.messages[0].id).toBe(posted.messageId)
+    expect(isolated.folders.map(({ kind }: { kind: string }) => kind)).toEqual(["dir"])
+    expect(linked.channels).toEqual([{ roomId: other, grants: [], watches: [] }])
+    expect(first.folders[0].channels).toEqual([{ roomId, grants: [], watches: [
+      { path: "book.txt", kind: "file", enabled: true, quiet: true },
+    ] }])
+    expect(second.folders[0].channels).toEqual([{ roomId: other, grants: [grant], watches: [] }])
+    expect(read.text).toBe("Dune")
+    for (const response of [beforeLink, denied, detached]) expect(response.ok).toBe(false)
+    expect(saved.capabilityDefaults.canvas).toEqual({ renderer: "openui" })
+    expect(conflict).toMatchObject({ ok: false, error: { code: "conflict" } })
+    expect(existsSync(join(app.dir, "last-open"))).toBe(false)
+  } finally {
+    await app.dispose()
+    rmSync(folder, { recursive: true, force: true })
+  }
+}, 30000)
+
 test("MCP starts a headless core shared with the CLI and a later web window", async () => {
   const app = install()
   const mcp = new Client({ name: "ducc-test", version: "1" })

@@ -23,6 +23,16 @@ describe("document store", () => {
     expect(await store.read("room", "r1")).toMatchObject({ body: ROOM })
   })
 
+  test("a mutation returns the revision from its own commit before a queued edit", async () => {
+    const documents = openDocumentStore({ engine: scriptedEngine() })
+    const key = { kind: "room" as const, id: ROOM.id }
+    const write = () => documents.mutate([key], () => ({
+      unit: { documents: [{ ...key, body: ROOM }] },
+      committed: ([doc]) => doc?.version,
+    }))
+    expect(await Promise.all([write(), write()])).toEqual([1, 2])
+  })
+
   test("a write refuses a body its kind's schema rejects", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })

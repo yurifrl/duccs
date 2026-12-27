@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs"
-import { join } from "node:path"
 
 import type { InstallReport, MarketInspection, MarketSource, MarketTarget } from "@duck/contracts"
 
@@ -7,7 +6,7 @@ import { filterCatalog } from "../catalog"
 import type { InstallHost } from "../install"
 import { uninstallEntry } from "../install"
 import { createRecords } from "../records"
-import { DEFINITION_GLOB, type Definition, readDefinition } from "./reader"
+import { definitionFiles, type Definition, readDefinition } from "./reader"
 
 /**
  * A marketplace that is a set of folders (§9): every definition file in them is a row. Adding
@@ -41,10 +40,9 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
     const found = new Map<string, Definition>()
     for (const folder of options.folders()) {
       if (!existsSync(folder)) continue
-      const files = [...new Bun.Glob(DEFINITION_GLOB).scanSync({ cwd: folder })].sort()
-      for (const file of files) {
+      for (const file of definitionFiles(folder)) {
         try {
-          const definition = readDefinition(join(folder, file))
+          const definition = readDefinition(file)
           if (!found.has(definition.entry.id)) found.set(definition.entry.id, definition)
         } catch (error) {
           report(error instanceof Error ? error.message : String(error))

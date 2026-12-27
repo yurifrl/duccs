@@ -25,7 +25,7 @@ function sidebar(kind: MarketListKind, counts: Record<MarketListKind, number>): 
         onOpenRoom={NOOP}
         onCreateRoom={NOOP}
         onOpenDuck={NOOP}
-        onCreateDuck={NOOP}
+        onCreateDuck={NOOP} onImportDuck={async () => undefined}
         onToggleDuck={NOOP}
         marketKind={kind}
         marketCounts={counts}
@@ -80,7 +80,7 @@ test("a collapsed sidebar exposes named channel icons and restores the previous 
         { id: "two", name: "Two", count: 1, preview: "world", unread: true },
       ]} ducks={[]} activeRoomId="one" marketCounts={{ duck: 0, skill: 0 }} marketKind="duck"
         onOpenRoom={(id) => opened.push(id)} onCreateRoom={NOOP} onOpenDuck={NOOP}
-        onCreateDuck={NOOP} onToggleDuck={NOOP} onMarketKind={NOOP} />
+        onCreateDuck={NOOP} onImportDuck={async () => undefined} onToggleDuck={NOOP} onMarketKind={NOOP} />
     </UiProvider>
   }
   const find = (name: string) => container.querySelector<HTMLElement>(`[aria-label="${name}"]`)!

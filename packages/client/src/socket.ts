@@ -11,6 +11,8 @@ import {
   type OperationClient,
   type OperationResult,
   type SurfaceClient,
+  type SessionFeatures,
+  SessionFeaturesSchema,
   EVENT_PAYLOAD_SCHEMAS,
   ReplyFrameSchema,
   WIRE_CLOSE_POLICY_VIOLATION,
@@ -191,8 +193,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
   let closed = false
   let cancelRetry: (() => void) | undefined
   let authed = false
-  let supportsInvoke = false
-  let supportsCancel = false
+  let features: SessionFeatures = {}
   // One link's own log once per kind: a producer that streams refusals is named by the
   // connection it broke, and a fresh link starts its own account of what it has said (§11).
   const refuse = refusals()
@@ -221,15 +222,17 @@ export function openLink(options: LinkOptions): Link & OperationClient {
     const next = makeSocket(options.url)
     socket = next
     next.onopen = () => {
-      supportsInvoke = false
-      supportsCancel = false
+      features = {}
       authed = true
       next.send(
         JSON.stringify({
           v: WIRE_VERSION,
           type: "auth",
           id: "auth",
-          payload: { token: options.token, surface: options.surface },
+          payload: {
+            token: options.token, surface: options.surface,
+            ...(options.surface && options.surface !== "web" ? { features: true } : {}),
+          },
         }),
       )
       options.onState("live")
@@ -242,8 +245,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
       if (inbound.kind === "event") {
         if (inbound.event.type === "snapshot") {
           attempt = 0
-          supportsInvoke = !!inbound.event.payload.operations
-          supportsCancel = !!inbound.event.payload.cancellation
+          features = SessionFeaturesSchema.parse(inbound.event.payload)
           options.onReady?.()
         }
         options.onEvent(inbound.event)
@@ -251,6 +253,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
       }
       if (inbound.id === "auth" && !inbound.error) {
         attempt = 0
+        features = SessionFeaturesSchema.safeParse(inbound.payload).data ?? {}
         options.onReady?.()
         return
       }
@@ -290,7 +293,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
     const cancel = (error: ReplyError) => {
       if (!pending.has(id)) return
       pending.get(id)?.({ error })
-      if (sent && supportsCancel && socket === session) {
+      if (sent && features.cancellation && socket === session) {
         try {
           session.send(JSON.stringify({ v: WIRE_VERSION, type: CANCEL, payload: { id } }))
         } catch {
@@ -338,7 +341,7 @@ export function openLink(options: LinkOptions): Link & OperationClient {
           error: { code: "invalid", message: `${command} carries a payload the contract rejects` },
         })
       }
-      const reply = supportsInvoke
+      const reply = features.operations
         ? call(INVOKE, { id: command, input: payload })
         : call(command, payload)
       return reply as Promise<Reply<K>>

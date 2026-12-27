@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
-import { Harness, createRegistry, defineExtension } from "@earendil-works/pi-durable"
+import { Harness, MemoryStorage, createRegistry, defineExtension } from "@earendil-works/pi-durable"
 import type {
   Conversation,
   ConversationId as EngineConversationId,
@@ -25,7 +25,7 @@ import type {
   WaitRef,
 } from "@duck/contracts"
 
-import { openEngineStorage, tablesOf, type EngineStorageOptions } from "./database"
+import { openEngineStorage, tablesOf, type EngineStorageOptions, type EngineTables } from "./database"
 import { conversationLinks, listDocuments, readConversationLink, readDocument } from "./documents"
 import { createModelCatalog, type EngineModels } from "./model"
 import { applyUnit } from "./transactions"
@@ -44,7 +44,7 @@ export interface EngineReport {
 
 /** What the engine needs to open: the one database, a model catalog, and what the core wants to hear about (§5). */
 export interface EngineInit {
-  /** The handle `openEngineStorage` returned: one connection, the core's way in, and the engine's tables in it (§12). */
+  /** The shared storage handle: one connection, the core's way in, and the engine's tables in it (§12). */
   readonly storage: EngineStorage
   readonly transient?: Engine["transient"]
   /** The model catalog the core built; an empty one is fine for a process that only replays transcripts. */
@@ -64,10 +64,23 @@ export interface EngineHandle extends Engine {
  * for is created here, linked by a durable row so a duck's history survives a restart.
  */
 export async function createEngine(init: EngineInit): Promise<EngineHandle> {
+  return openHarness(init, tablesOf(init.storage), init.storage)
+}
+
+/** Private turns have the same harness as persistent turns, without a host database. */
+export async function openTransientEngine(models: EngineModels): Promise<EngineHandle> {
+  return openHarness({ models }, { storage: new MemoryStorage() })
+}
+
+async function openHarness(
+  init: Omit<EngineInit, "storage">,
+  { storage, invalidated }: EngineTables,
+  handle?: EngineStorage,
+): Promise<EngineHandle> {
   const context = BACKGROUND_CONTEXT
   const registry = createRegistry()
   const harness = await Harness.open(
-    tablesOf(init.storage),
+    storage,
     {
       models: init.models ?? createModelCatalog(),
       registry,
@@ -84,19 +97,17 @@ export async function createEngine(init: EngineInit): Promise<EngineHandle> {
     },
     context,
   )
-  const engine = new PiEngine(harness, tablesOf(init.storage), context, registry, init.storage)
-  return init.transient ? Object.assign(engine, { transient: init.transient }) : engine
-}
-
-/** The regular engine on a fresh SQLite connection, without durable storage or report forwarding. */
-export async function openTransientEngine(models: EngineModels): Promise<EngineHandle> {
-  const storage = await openEngineStorage(":memory:")
-  try {
-    return await createEngine({ storage, models })
-  } catch (error) {
-    await storage.host.close()
-    throw error
+  // Closing seals Pi's cache synchronously. Never wait on its asynchronous drain from
+  // inside a database transaction, since the drain itself may need that connection.
+  if (invalidated?.aborted) {
+    await harness.close(context)
+    invalidated.throwIfAborted()
   }
+  invalidated?.addEventListener("abort", () => {
+    void harness.close(context).catch((error) => init.report?.({ kind: "storage_failed", error }))
+  }, { once: true })
+  const engine = new PiEngine(harness, storage, context, registry, handle)
+  return init.transient ? Object.assign(engine, { transient: init.transient }) : engine
 }
 
 /** One `Engine` over one harness (§5): the only place in the product that knows pi-durable exists. */
@@ -107,7 +118,7 @@ class PiEngine implements EngineHandle {
   readonly #storage: Storage
   readonly #context: Context
   readonly #registry: Registry
-  readonly #handle: EngineStorage
+  readonly #handle?: EngineStorage
   readonly #links = new Map<string, Promise<Conversation>>()
   readonly #watchers = new Map<string, Set<() => void>>()
 
@@ -116,7 +127,7 @@ class PiEngine implements EngineHandle {
     storage: Storage,
     context: Context,
     registry: Registry,
-    handle: EngineStorage,
+    handle?: EngineStorage,
   ) {
     this.#harness = harness
     this.#storage = storage
@@ -274,9 +285,13 @@ class PiEngine implements EngineHandle {
     }
     // The engine stores signals as JSON, so a part the caller left out is absent rather than set to `undefined`.
     const payload = answer.data.part === undefined ? { output: answer.data.output } : answer.data
-    // The port names the call's task, so the id is handed over as it came; the engine brands it for its own records.
+    // The wire carries text. Pi keys its task records by numeric ID on every backend.
+    const taskId = Number(ref.taskId)
+    if (!Number.isSafeInteger(taskId) || taskId < 1 || String(taskId) !== ref.taskId) {
+      throw new TypeError("engine: invalid task ID")
+    }
     const result = await this.#harness.signal(
-      ref.taskId as unknown as TaskId,
+      taskId as TaskId,
       Answer,
       ref.key,
       payload,
@@ -330,9 +345,15 @@ class PiEngine implements EngineHandle {
 
   async close(): Promise<void> {
     // The engine's tables go first so their claims are released; the connection is the root's and closes last (§12).
-    await this.#harness.close(this.#context)
-    await this.#storage.close(this.#context)
-    await this.#handle.host.close()
+    try {
+      await this.#harness.close(this.#context)
+    } finally {
+      try {
+        await this.#storage.close(this.#context)
+      } finally {
+        await this.#handle?.host.close()
+      }
+    }
   }
 
   /** Attach the synchronous observer that feeds readers and watch listeners (§5). */

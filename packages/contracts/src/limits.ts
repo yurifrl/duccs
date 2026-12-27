@@ -59,10 +59,17 @@ export const PROVIDER_RETRIES = 2
 export const PROVIDER_RETRY_PAUSE_MS = 400
 
 /**
- * Ducks that run a turn in one room at the same time; the next one starts when a place frees (§4).
- * A duck runs one turn at a time in a room, so this is also how many ducks answer at once.
+ * Ducks that run a turn in one room at the same time, unless the room says otherwise; the next one
+ * starts when a place frees (§4). A duck runs one turn at a time in a room, so this is also how many
+ * ducks answer at once.
  */
-export const MAX_PARALLEL_TURNS_PER_ROOM = 2
+export const DEFAULT_PARALLEL_TURNS_PER_ROOM = 2
+
+/** The most a room may set its turns at once to (§4). */
+export const MAX_PARALLEL_TURNS_PER_ROOM = 8
+
+/** How sure the channel agent's quick check must be before a duck wakes, unless the room says otherwise (§4). */
+export const DEFAULT_CHANNEL_CERTAINTY = 0.6
 
 /** Pending questions per conversation, in addition to the currently running turn. */
 export const MAX_PENDING_MANUAL_TURNS = 16

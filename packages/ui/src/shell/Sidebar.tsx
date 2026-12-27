@@ -1,9 +1,10 @@
+import type { StorageMode } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { palette, marks } from "../theme"
-import type { Tint } from "./Avatar"
+import { DuckActions, type DuckActionsProps } from "./DuckActions"
 import { NAME, NOTE as PREVIEW } from "./page-parts"
-import { DuckRow } from "./DuckRow"
+import { DuckRow, libraryGroups, type LibraryDuck } from "./DuckRow"
 import { MARKET_LIST_KINDS, type MarketListKind } from "./market"
 import { pressable } from "./pressable"
 import type { RailSection } from "./Rail"
@@ -20,11 +21,7 @@ export type SidebarRoom = {
 }
 
 /** A duck as the library lists it: name, title, family tint, and whether it is switched on (§3). */
-export type SidebarDuck = {
-  id: string
-  name: string
-  title: string
-  tint: Tint
+export type SidebarDuck = LibraryDuck & {
   /** Whether the duck joins a new channel by itself; a channel's own ducks are managed in the channel. */
   enabled: boolean
 }
@@ -179,67 +176,54 @@ function Library({
   ducks,
   onOpenDuck,
   onCreateDuck,
+  onImportDuck,
   onToggleDuck,
-}: {
+}: DuckActionsProps & {
   ducks: readonly SidebarDuck[]
   onOpenDuck: (duckId: string) => void
-  onCreateDuck: () => void
   onToggleDuck: (duckId: string) => void
 }) {
+  const { builtIn, personal } = libraryGroups(ducks)
+
+  const row = (duck: SidebarDuck) => (
+    <DuckRow
+      key={duck.id}
+      duck={duck}
+      onPress={() => onOpenDuck(duck.id)}
+      pressLabel={`open ${duck.name} settings`}
+      toggle={duck.bundled ? undefined : {
+        on: duck.enabled,
+        label: duck.enabled
+          ? `${duck.name} is on: it joins new channels. Switch it off`
+          : `${duck.name} is off: it does not join new channels. Switch it on`,
+        onToggle: () => onToggleDuck(duck.id),
+      }}
+    />
+  )
+
   return (
     <View flexDirection="column" {...FILL}>
-      <View
-        flexDirection="row"
-        alignItems="center"
-        justifyContent="space-between"
-        gap={8}
-        paddingHorizontal={8}
-        paddingBottom={6}
-      >
-        <PanelKicker>ducks</PanelKicker>
-        <View
-          width={22}
-          height={22}
-          borderRadius={6}
-          borderWidth={1}
-          borderColor={palette.line2}
-          backgroundColor={palette.card}
-          alignItems="center"
-          justifyContent="center"
-          {...pressable(onCreateDuck, "create a duck")}
-        >
-          <Text fontFamily="sans" fontSize={13} lineHeight="13px" fontWeight="600" color={palette.muted}>
-            +
+      <DuckActions onCreateDuck={onCreateDuck} onImportDuck={onImportDuck} />
+      <View {...ACROSS} gap={12}>
+        {builtIn.length > 0 && (
+          <View gap={4}>
+            <View paddingHorizontal={8}><PanelKicker>Built-in</PanelKicker></View>
+            <View role="list" aria-label="built-in ducks" {...ACROSS}>
+              {builtIn.map(row)}
+            </View>
+          </View>
+        )}
+        <View gap={4}>
+          <View paddingHorizontal={8}><PanelKicker>My ducks</PanelKicker></View>
+          <View role="list" aria-label="your ducks" {...ACROSS}>
+            {personal.map(row)}
+          </View>
+          <Text {...PREVIEW} {...NOTE} marginHorizontal={8}>
+            {personal.length
+              ? "Switch a duck on to include it in new channels."
+              : "Create a duck, import JSON or YAML, or customize a built-in duck."}
           </Text>
         </View>
-      </View>
-      <Text
-        {...NOTE}
-        marginHorizontal={8}
-        marginBottom={8}
-        fontSize={11}
-        lineHeight="15px"
-        color={palette.faint}
-      >
-        Your ducks. A duck that is on joins each new channel; a channel's own ducks are added and removed in
-        the channel. Open a row to edit it.
-      </Text>
-      <View role="list" aria-label="your ducks" {...ACROSS}>
-        {ducks.map((duck) => (
-          <DuckRow
-            key={duck.id}
-            duck={duck}
-            onPress={() => onOpenDuck(duck.id)}
-            pressLabel={`open ${duck.name} settings`}
-            toggle={{
-              on: duck.enabled,
-              label: duck.enabled
-                ? `${duck.name} is on: it joins new channels. Switch it off`
-                : `${duck.name} is off: it does not join new channels. Switch it on`,
-              onToggle: () => onToggleDuck(duck.id),
-            }}
-          />
-        ))}
       </View>
     </View>
   )
@@ -316,9 +300,10 @@ function Market({
   )
 }
 
-/** The sidebar: brand, the view the rail picked, then the local foot. */
+/** The sidebar: brand, the view the rail picked, then the storage mode. */
 export function Sidebar({
   collapsed = false,
+  storageMode = "local",
   section,
   rooms,
   ducks,
@@ -327,12 +312,14 @@ export function Sidebar({
   onCreateRoom,
   onOpenDuck,
   onCreateDuck,
+  onImportDuck,
   onToggleDuck,
   marketKind,
   marketCounts,
   onMarketKind,
-}: {
+}: DuckActionsProps & {
   collapsed?: boolean
+  storageMode?: StorageMode
   section: RailSection
   rooms: readonly SidebarRoom[]
   ducks: readonly SidebarDuck[]
@@ -340,7 +327,6 @@ export function Sidebar({
   onOpenRoom: (roomId: string) => void
   onCreateRoom: () => void
   onOpenDuck: (duckId: string) => void
-  onCreateDuck: () => void
   onToggleDuck: (duckId: string) => void
   marketKind: MarketListKind
   marketCounts: Record<MarketListKind, number>
@@ -400,6 +386,7 @@ export function Sidebar({
             ducks={ducks}
             onOpenDuck={onOpenDuck}
             onCreateDuck={onCreateDuck}
+            onImportDuck={onImportDuck}
             onToggleDuck={onToggleDuck}
           />
         ) : section === "market" ? (
@@ -430,7 +417,7 @@ export function Sidebar({
             letterSpacing={0.38}
             color={palette.faint}
           >
-            Local workspace
+            {storageMode === "production" ? "Production · PostgreSQL" : "Local workspace · SQLite"}
           </Text>
         </View>
       </View>

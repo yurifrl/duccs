@@ -4,6 +4,7 @@ import {
   CancellationSchema,
   type BrowserSender,
   type SocketSource,
+  type SessionFeatures,
   PRIVATE_EVENT,
   PrivateEventSchema,
   MAX_PRIVATE_REQUEST_BYTES,
@@ -88,6 +89,8 @@ export interface ClientHub {
   closeAll(code?: number, reason?: string): void
 }
 
+export const SESSION_FEATURES: SessionFeatures = { operations: true, cancellation: true }
+
 type Phase = "auth" | "open" | "closed"
 
 export function createClientHub(options: ClientHubOptions): ClientHub {
@@ -104,7 +107,8 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
 
   return {
     attach(socket, source) {
-      const localToken = source?.transport === "pipe" ? source.token : undefined
+      const binding = source?.transport === "web" ? source.authentication : undefined
+      const expectedToken = source?.transport === "pipe" ? source.token : binding?.token ?? options.token
       let sender: BrowserSender | undefined
       let surface: SurfaceClient = "web"
       const lifetime = new AbortController()
@@ -217,8 +221,10 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
           const auth = COMMAND_PAYLOAD_SCHEMAS.auth.safeParse(frame.data.payload)
           if (!auth.success) return refuse("auth refused")
           surface = auth.data.surface ?? "web"
-          const restricted = options.mcpToken && auth.data.token === options.mcpToken
-          if (restricted ? surface !== "mcp" : auth.data.token !== (localToken ?? options.token))
+          if (surface === "tui" && source?.transport !== "pipe") return refuse("auth refused")
+          if (binding && surface !== binding.surface) return refuse("auth refused")
+          const restricted = !binding && options.mcpToken && auth.data.token === options.mcpToken
+          if (restricted ? surface !== "mcp" : auth.data.token !== expectedToken)
             return refuse("auth refused")
           phase = "open"
           const events = surface === "web"
@@ -240,7 +246,7 @@ export function createClientHub(options: ClientHubOptions): ClientHub {
             }
           }
           if (events) await sendSnapshot()
-          else reply(frame.data.id, null)
+          else reply(frame.data.id, auth.data.features ? SESSION_FEATURES : null)
           return
         }
 

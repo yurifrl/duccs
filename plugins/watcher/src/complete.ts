@@ -3,6 +3,7 @@ import {
   type HookHandler,
   MAX_PATH_CHOICES,
   type PathChoice,
+  requireLocalPaths,
 } from "@duck/contracts"
 import { directoryEntries, isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
 
@@ -19,10 +20,11 @@ export type CompleteHook = { hook: "files.complete"; handler: HookHandler<"files
  * A relative prefix names nothing on this computer, so it offers nothing.
  */
 export function filesCompleteHook(services: CompleteServices): CompleteHook {
+  const { dataDir } = requireLocalPaths(services)
   return {
     hook: "files.complete",
     async handler({ prefix }) {
-      return { choices: await choicesFor(prefix, services.paths.dataDir) }
+      return { choices: await choicesFor(prefix, dataDir) }
     },
   }
 }

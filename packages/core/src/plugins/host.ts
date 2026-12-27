@@ -83,7 +83,15 @@ export interface LoadReport {
   failures: PluginFailure[]
 }
 
+/** A built-in arrives at the same registration gate as a discovered plugin. */
+export interface BundledPlugin {
+  manifest: PluginManifest
+  register: NonNullable<PluginModule["default"]>
+}
+
 export interface PluginHostOptions {
+  /** A sealed build supplies registrations directly and disables folder loading. */
+  bundled?: readonly BundledPlugin[]
   onRegistrationsChanged?: () => void
   /** One-shot commands load registrations without arming long-lived plugin tasks. */
   runTasks?: boolean
@@ -106,7 +114,7 @@ export interface PluginHostOptions {
   /** The data folder's `plugins/`, read first. */
   installedDir?: string
   /** A plugin's module, relative to its folder, in the order tried. */
-  moduleFiles?: string[]
+  moduleFiles?: readonly string[]
   /**
    * The table set the host fills. The core builds it first, so it reads what a
    * plugin registers through the very objects that load mutates (§2).
@@ -253,7 +261,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
   /** Finds a folder in the bundled root, so `plugins.load` may name a bundled plugin (§2). */
   function bundledFolder(id: string): string | undefined {
-    if (options.bundledDir === undefined) return undefined
+    if (options.bundled || options.bundledDir === undefined) return undefined
     return listPluginFolders(options.bundledDir).find((dir) => {
       try {
         return readPluginManifest(dir).id === id
@@ -267,6 +275,9 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     dir: string,
     origin: PluginOrigin,
   ): Promise<{ failure?: PluginFailure; plugin?: LoadedPlugin }> {
+    if (options.bundled) {
+      return { failure: { dir, origin, stage: "manifest", reason: "This host does not load plugins from disk." } }
+    }
     let manifest: PluginManifest
     try {
       manifest = readPluginManifest(dir)
@@ -274,6 +285,21 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       return { failure: { dir, origin, stage: "manifest", reason: describeError(error) } }
     }
 
+    return activate(manifest, dir, origin, async () => {
+      const file = findPluginModule(dir, moduleFiles)
+      if (!file) throw new Error(`no module at ${moduleFiles.join(", ")}`)
+      // A reinstalled module gets a fresh URL even if the folder name was reused.
+      const href = `${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`
+      return ((await import(href)) as PluginModule).default
+    })
+  }
+
+  async function activate(
+    manifest: PluginManifest,
+    dir: string,
+    origin: PluginOrigin,
+    load: () => Promise<PluginModule["default"]>,
+  ): Promise<{ failure?: PluginFailure; plugin?: LoadedPlugin }> {
     const pluginId = manifest.id
     if (loadedPlugins.some((plugin) => plugin.id === pluginId)) {
       log.info("plugins", "a plugin with this id already loaded; this folder is skipped", {
@@ -294,30 +320,14 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       }
     }
 
-    const moduleFile = findPluginModule(dir, moduleFiles)
-    if (!moduleFile) {
-      return {
-        failure: {
-          dir,
-          origin,
-          pluginId,
-          stage: "module",
-          reason: `no module at ${moduleFiles.join(", ")}`,
-        },
-      }
-    }
-
     const registers = emptyIds()
     const releases: (() => void)[] = []
     let unload: () => void = () => {}
     let registrations: PluginRegistrations
     let services: CoreServices
     try {
-      // Loading from a runtime registry: the folder is data, not a build-time
-      // specifier. The mtime keeps a reinstalled plugin out of the module cache.
-      const href = `${pathToFileURL(moduleFile).href}?v=${statSync(moduleFile).mtimeMs}`
-      const module = (await import(href)) as PluginModule
-      if (typeof module.default !== "function") {
+      const register = await load()
+      if (typeof register !== "function") {
         return {
           failure: {
             dir,
@@ -351,7 +361,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         plugins: pluginsPort(),
         unload: () => unload(),
       }
-      registrations = await module.default(services)
+      registrations = await register(services)
     } catch (error) {
       // A plugin that claimed commands and then threw leaves nothing behind (§2).
       for (const release of releases.splice(0)) release()
@@ -485,16 +495,23 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     async load() {
       for (const plugin of [...loadedPlugins]) plugin.unload()
       const failures: PluginFailure[] = []
-      const scan = async (root: string | undefined, origin: PluginOrigin) => {
-        for (const dir of listPluginFolders(root)) {
-          const loaded = await loadFolder(dir, origin)
-          if (loaded.failure === undefined) continue
-          failures.push(loaded.failure)
-          log.error("plugins", "plugin refused", { ...loaded.failure })
-        }
+      // Registration order matters. Later capabilities can depend on the earlier registries.
+      const refused = (failure?: PluginFailure) => {
+        if (!failure) return
+        failures.push(failure)
+        log.error("plugins", "plugin refused", { ...failure })
       }
-      await scan(options.installedDir, "installed")
-      await scan(options.bundledDir, "bundled")
+      if (options.bundled) {
+        for (const { manifest, register } of options.bundled) {
+          refused((await activate(manifest, manifest.id, "bundled", async () => register)).failure)
+        }
+      } else {
+        const scan = async (root: string | undefined, origin: PluginOrigin) => {
+          for (const dir of listPluginFolders(root)) refused((await loadFolder(dir, origin)).failure)
+        }
+        await scan(options.installedDir, "installed")
+        await scan(options.bundledDir, "bundled")
+      }
       report = { plugins: loadedPlugins.slice(), failures }
       return report
     },

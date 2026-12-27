@@ -1,6 +1,5 @@
 import { z } from "zod"
 import { newPageTitle } from "../page-title"
-import { titleOf } from "./work"
 import {
   MessagePartSchema,
   PageNamingSchema,
@@ -98,6 +97,14 @@ export const publicationFields = {
   placement: z.enum(["inline", "tab"]).optional(),
   title: z.string().trim().min(1).optional().describe("Name a new page or use the grant’s default"),
   surfaceId: z.string().min(1).optional().describe("Existing page to update in this chat"),
+}
+
+/** The page's own title, when the caller names none: its `<title>`, else the entry's name. */
+function titleOf(files: Readonly<Record<string, string>>): string {
+  const entry = files[PAGE_ENTRY] ?? ""
+  const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(entry)
+  const title = match?.[1]?.trim() ?? ""
+  return title.length > 0 ? title : "Page"
 }
 
 export function publishFiles(

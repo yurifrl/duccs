@@ -1,6 +1,9 @@
-import { type Capability, type DuckSpec, DuckSpecSchema } from "@duck/contracts"
+import {
+  type Capability, CommandError, DuckInstallSpecSchema, type DuckSpec, DuckSpecSchema, isTriggerAvailable, type StorageMode,
+} from "@duck/contracts"
 
 import type { DocumentStore } from "../storage/documents"
+import { bundledUpdates } from "./bundled"
 import { automaticPage, normalizedSpec, renamedPage, validatedSpec } from "./grants"
 
 /**
@@ -34,9 +37,14 @@ export interface VersionedDuck {
 export interface DuckRegistryOptions {
   documents: DocumentStore
   capabilities?: Readonly<Record<string, Capability>>
+  storageMode?: StorageMode
+  bundledDucks?: readonly DuckSpec[]
 }
 
 export interface DuckRegistry {
+  /** Reconcile the host's own definitions once the capability catalog is available. */
+  installBundled(): Promise<void>
+  getVersioned(duckId: string): Promise<VersionedDuck | undefined>
   /** An absent base creates a duck. Editing requires the live document's version. */
   save(spec: DuckSpec, expectedVersion?: number): Promise<VersionedDuck>
   get(duckId: string): Promise<DuckSpec | undefined>
@@ -57,6 +65,14 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
     return spec && normalizedSpec(spec, capabilities)
   }
 
+  async function getVersioned(duckId: string): Promise<VersionedDuck | undefined> {
+    if (duckId.includes("@")) return
+    const document = await documents.read(SPEC_KIND, duckId)
+    if (!document) return
+    const spec = currentSpec(document.body)
+    if (spec?.id === duckId) return { spec, version: document.version }
+  }
+
   async function versions(duckId: string): Promise<number[]> {
     const stored = await documents.list(SPEC_KIND)
     const prefix = versionDocumentId(duckId, 0).slice(0, -1)
@@ -72,9 +88,25 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
     return document === undefined ? undefined : currentSpec(document.body)
   }
 
+  function protectedDuck() {
+    return new CommandError("forbidden", "Bundled ducks are read-only. Save a personal copy under a different ID.")
+  }
+
+  function checkTriggers(spec: DuckSpec) {
+    if (spec.routines.some(({ on }) => !isTriggerAvailable(on.kind, options.storageMode))) {
+      throw new CommandError("invalid-settings", "File changes can only wake a local duck. Choose another trigger or remove the routine.")
+    }
+  }
+
   async function save(spec: DuckSpec, expectedVersion = 0): Promise<VersionedDuck> {
-    const parsed = DuckSpecSchema.parse(spec)
-    if (parsed.id.includes("@")) throw new Error("A duck id cannot contain the version separator @")
+    const parsed = DuckInstallSpecSchema.safeParse(spec)
+    if (!parsed.success) throw new CommandError("invalid-settings", parsed.error.issues[0]!.message)
+    if (parsed.data.bundled) throw protectedDuck()
+    checkTriggers(parsed.data)
+    return write(parsed.data, expectedVersion)
+  }
+
+  async function write(parsed: DuckSpec, expectedVersion: number): Promise<VersionedDuck> {
     const version = expectedVersion + 1
     const live = { kind: SPEC_KIND, id: parsed.id }
     const history = { kind: SPEC_KIND, id: versionDocumentId(parsed.id, version) }
@@ -86,7 +118,9 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
     return documents.mutate(
       [{ ...live, expectedVersion }, { ...history, expectedVersion: 0 }, ...pages],
       ([current, , ...tabs]) => {
-        const next = validatedSpec(parsed, currentSpec(current?.body), capabilities)
+        const previous = currentSpec(current?.body)
+        if (previous?.bundled && !parsed.bundled) throw protectedDuck()
+        const next = validatedSpec(parsed, previous, capabilities)
         const updates = tabs.flatMap((doc) => {
           const tab = automaticPage(doc, parsed.id)
           const body = tab && renamedPage(tab, next.capabilities, capabilities)
@@ -101,11 +135,18 @@ export function openDuckRegistry(options: DuckRegistryOptions): DuckRegistry {
   }
 
   return {
+    async installBundled() {
+      if (!options.bundledDucks?.length) return
+      const updates = bundledUpdates(options.bundledDucks, await documents.list(SPEC_KIND), capabilities)
+      for (const { spec } of updates) checkTriggers(spec)
+      await Promise.all(updates.map(({ spec, expectedVersion }) => write(spec, expectedVersion)))
+    },
+
     save,
+    getVersioned,
 
     async get(duckId) {
-      const document = await documents.read(SPEC_KIND, duckId)
-      return document === undefined ? undefined : currentSpec(document.body)
+      return (await getVersioned(duckId))?.spec
     },
 
     async list() {

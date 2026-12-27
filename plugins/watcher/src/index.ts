@@ -1,8 +1,9 @@
-import { type CoreServices, FILES_TAB_TYPE, type PluginRegistrations } from "@duck/contracts"
+import type { CoreServices, PluginRegistrations } from "@duck/contracts"
 
 import { filesWatch, watchTools } from "./capability"
 import { filesCompleteHook } from "./complete"
 import { filesPickHook } from "./pick"
+import registerFiles from "./production"
 import { createWatcherTask } from "./task"
 
 /**
@@ -16,11 +17,10 @@ import { createWatcherTask } from "./task"
  */
 export default function register(services: CoreServices): PluginRegistrations {
   return {
+    ...registerFiles(),
     tasks: [createWatcherTask()],
     capabilities: [filesWatch],
     tools: watchTools,
-    // The channel's own tab: every channel has one, and no duck is behind it (§6).
-    tabTypes: [{ id: FILES_TAB_TYPE, title: "files", channel: true }],
     hooks: [filesCompleteHook(services), filesPickHook(services)],
   }
 }

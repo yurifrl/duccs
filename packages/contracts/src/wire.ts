@@ -3,7 +3,7 @@ import { CapabilityContributionsSchema } from "./duck"
 import { DocumentEnvelopeSchema, DocumentRetireSchema } from "./documents"
 import { WIRE_VERSION } from "./limits"
 import { MessagePartSchema } from "./message"
-import type { CommandName, CommandPayloads, CommandReplies } from "./operation"
+import { type CommandName, type CommandPayloads, type CommandReplies, type SessionFeatures, SessionFeaturesSchema } from "./operation"
 import { type TurnOutcome, TurnOutcomeSchema } from "./room"
 import { SurfaceRendererSchema } from "./surface"
 import { PluginViewRefSchema } from "./view"
@@ -16,6 +16,15 @@ export * from "./operation"
  * `ws://127.0.0.1:<port>/ws`.
  */
 export const WIRE_SOCKET_PATH = "/ws"
+
+/** CLI and server exchange workspace credentials only over TLS or loopback.
+ * A configured address is an origin. Never accept embedded credentials or a path. */
+export function deploymentOrigin(value: string): URL | undefined {
+  const url = URL.parse(value)
+  if (!url || url.href !== url.origin + "/") return
+  if (url.protocol === "https:") return url
+  if (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return url
+}
 
 /**
  * The query parameter carrying the session token (§11). The core prints the app
@@ -113,18 +122,21 @@ export const RegistrationHeaderSchema = z.object({
 })
 export type RegistrationHeader = z.infer<typeof RegistrationHeaderSchema>
 
+/** Older hosts are local. Production exposes no home folder. */
+export const StorageModeSchema = z.enum(["local", "production"])
+export type StorageMode = z.infer<typeof StorageModeSchema>
+
 /** What each event carries: a full snapshot, a document patch, a live part, or a turn's edges (§11). */
 export interface EventPayloads {
-  snapshot: RegistrationHeader & {
+  snapshot: RegistrationHeader & SessionFeatures & {
     roomId?: string
-    operations?: boolean
-    cancellation?: boolean
     documents: z.infer<typeof DocumentEnvelopeSchema>[]
+    storageMode?: StorageMode
     /**
      * The home folder, so the client shows a path as `~/…` without asking the
      * page where it runs (§7, §11).
      */
-    home: string
+    home?: string
     /**
      * The person's own folder of definition files, in the config folder (§9, §11): the settings
      * page names it, so a person knows where a file goes without being told a path by hand.
@@ -164,10 +176,10 @@ export interface EventPayloads {
 export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[K]> } = {
   snapshot: RegistrationHeaderSchema.extend({
     roomId: z.string().optional(),
-    operations: z.boolean().optional(),
-    cancellation: z.boolean().optional(),
+    ...SessionFeaturesSchema.shape,
     documents: z.array(DocumentEnvelopeSchema),
-    home: z.string().min(1),
+    storageMode: StorageModeSchema.optional(),
+    home: z.string().min(1).optional(),
     definitionFolder: z.string().min(1).optional(),
   }),
   patch: z.object({ changes: z.array(DocumentEnvelopeSchema), retires: z.array(DocumentRetireSchema).optional(), registrations: RegistrationHeaderSchema.optional() }),

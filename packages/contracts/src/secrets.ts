@@ -1,8 +1,7 @@
 /**
  * A provider key the app keeps outside the settings document (§11): one secret per provider id, in
- * the operating system's secret store, never in a file the page can read. A store answers
- * `available` because a computer without one (a bare Linux server) must say so instead of looking
- * like a machine whose keys were all never typed.
+ * the OS keychain locally or encrypted in PostgreSQL in production. A store answers
+ * `available` so a page can distinguish an empty store from one that cannot save keys.
  *
  * A store that cannot answer says so by rejecting, and it is the caller that decides what a
  * rejection means: a reader that wants the environment to still answer reads it as nothing saved,
@@ -10,7 +9,7 @@
  * whose keys were never typed, which is the one thing a person would not believe.
  */
 export interface SecretStore {
-  /** Whether this computer's store can be read and written at all. */
+  /** Whether this deployment can read and save keys. */
   available(): Promise<boolean>
   /** Whether a key is saved for this provider. */
   has(providerId: string): Promise<boolean>

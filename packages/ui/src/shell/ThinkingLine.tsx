@@ -1,23 +1,10 @@
+import { thinkingText } from "@duck/client/composer"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
 import { Avatar, type Tint } from "./Avatar"
 
-/** How many ducks the line names before it counts the rest. */
-const NAMED = 2
-
-/**
- * Who is thinking, in one sentence however many they are: one duck by name, two or three by
- * name, and past that the first two and a count, so the line stays one line.
- */
-export function thinkingText(names: readonly string[]): string {
-  const [first, second, third] = names
-  if (first === undefined) return ""
-  if (second === undefined) return `${first} is thinking…`
-  if (third === undefined) return `${first} and ${second} are thinking…`
-  if (names.length === 3) return `${first}, ${second} and ${third} are thinking…`
-  return `${first}, ${second} and ${names.length - NAMED} others are thinking…`
-}
+export { thinkingText }
 
 /**
  * The line in the composer's `status` slot that says which ducks have read the message and not answered yet:

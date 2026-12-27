@@ -4,6 +4,7 @@ import { dirname, sep } from "node:path"
 import {
   CATCH_UP_FILES_PER_ROOM,
   MAX_WATCH_READS,
+  requireLocalPaths,
   type ChangeRecord,
   type CoreServices,
   type RecordedFile,
@@ -74,7 +75,7 @@ export function createWatcherTask(): TaskDefinition {
 
 function startWatcher(services: CoreServices, _state: StatePort): () => void {
   const port = services.watch
-  const { dataDir } = services.paths
+  const { dataDir } = requireLocalPaths(services)
   const runtime = new Map<string, RoomRuntime>()
   const chains = new Map<string, Promise<void>>()
   const running = new Map<string, Promise<string>>()

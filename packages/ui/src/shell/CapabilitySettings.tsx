@@ -8,7 +8,7 @@ import {
 } from "@duck/contracts"
 import { useMemo, useState } from "react"
 import { Text, View } from "tamagui"
-import { z } from "zod"
+import { fieldErrors, resetFields } from "@duck/client/capability-settings"
 
 import { palette } from "../theme"
 import { MONO, NOTE, Toggle, Verb } from "./page-parts"
@@ -31,30 +31,6 @@ export type CapabilitySettingsProps = {
       onChange(grants: GrantedCapability[], legacy: DuckTabs): void
     }
 )
-
-/** The wire schema gives immediate hints. The server validates against the original module. */
-export function fieldErrors(schema: Config, value: unknown): Record<string, string> {
-  try {
-    const parsed = z.fromJSONSchema(schema).safeParse(value ?? {})
-    if (parsed.success) return {}
-    return Object.fromEntries(parsed.error.issues.map(({ path, message }) => [path.join("."), message]))
-  } catch {
-    // Some custom schemas can be read only by the registering module.
-    return {}
-  }
-}
-
-/** Reset the fields the module declares, retaining opaque keys even inside a group. */
-export function resetFields(schema: Config, value: unknown, defaults: unknown): unknown {
-  const properties = schema.properties
-  if (!properties || typeof properties !== "object") return defaults
-  let next = value
-  for (const [key, child] of Object.entries(properties)) {
-    const reset = resetFields(child, settingAt(value, [key]), settingAt(defaults, [key]))
-    if (reset !== undefined || settingAt(value, [key]) !== undefined) next = withSetting(next, [key], reset)
-  }
-  return next && typeof next === "object" && !Object.keys(next).length ? defaults : next
-}
 
 function CustomSettings({ capability, input }: { capability: RegisteredCapability; input: SettingsView }) {
   const { url, module, error } = usePluginModule(capability.pluginId)

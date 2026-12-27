@@ -60,7 +60,7 @@ export function Toolbar({ session }: { session: CodingSession }) {
       <button type="button" aria-label="Command palette" title="Command palette · Ctrl+K or ⌘K"
         aria-haspopup="dialog" onClick={view.openCommands}><Icon name="keyboard" /></button>
       {project && <>
-        <Action command={actions.comment} icon="comment" />
+        {project.pins && <Action command={actions.comment} icon="comment" />}
         <Action command={actions.showTests} icon="showTests" />
       </>}
       <button type="button" className="coding-project-button" onClick={actions.project.run}

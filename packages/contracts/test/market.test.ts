@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  duckForImport,
   InstallReportSchema,
   MARKET_ENTRY_KINDS,
   MarketEntrySchema,
   MarketInspectionSchema,
   PreviewSchema,
+  readDuckDefinition,
 } from "../src/market"
 
 const entry = {
@@ -45,6 +47,44 @@ const spec = {
     compaction: { reserveTokens: 1, keepRecentTokens: 1 },
   },
 }
+
+describe("personal duck imports", () => {
+  test("compact definitions preserve explicit IDs and use a filename only when needed", () => {
+    const input = { name: "Reader", instructions: "Read", capabilities: ["ask"] }
+    const duck = duckForImport({ ...input, kind: "duck", addOnFirstStart: true, market: { tags: ["web"] } }, "reader")
+    expect(duck).toMatchObject({ id: "reader", origin: "custom", capabilities: [{ id: "ask", config: {} }] })
+    expect(duck).not.toHaveProperty("addOnFirstStart")
+    expect(duckForImport({ ...input, id: "Other" }, "reader").id).toBe("Other")
+    expect(() => duckForImport(input)).toThrow("A duck needs an ID")
+    expect(() => duckForImport({ ...input, id: "reader@1" })).toThrow()
+    expect(() => duckForImport(input, "../private")).toThrow()
+    expect(() => duckForImport(input, "reader#other")).toThrow()
+    expect(() => duckForImport({ ...input, skills: ["../elsewhere"] }, "reader")).toThrow()
+    expect(() => duckForImport({ ...spec, skills: ["/folder"] })).toThrow()
+    expect(() => duckForImport({ ...input, kind: "plugin" }, "reader")).toThrow()
+    expect(() => duckForImport({ ...input, market: { tags: "invalid" } }, "reader")).toThrow()
+    expect(() => duckForImport({ ...input, bundled: true }, "reader")).toThrow()
+  })
+
+  test("get exports preserve the observed version without carrying bundled ownership", () => {
+    const payload = { version: 7, spec: { ...spec, bundled: true } }
+    for (const input of [payload, { ok: true, payload }]) {
+      expect(readDuckDefinition(input)).toEqual({ version: 7, spec: { ...spec, origin: "custom" } })
+    }
+    for (const version of [null, "7", -1, 0.5]) {
+      expect(() => readDuckDefinition({ ...payload, version })).toThrow()
+    }
+    expect(() => readDuckDefinition({ ok: false, payload })).toThrow()
+    expect(readDuckDefinition({ name: "New", instructions: "Read" }, "new")).not.toHaveProperty("version")
+  })
+
+  test("a full spec or exported duck imports as a personal copy without ownership flags", () => {
+    const bundled = { ...spec, bundled: true }
+    for (const input of [bundled, { spec: bundled, entry }]) {
+      expect(duckForImport(input)).toEqual({ ...spec, origin: "custom" })
+    }
+  })
+})
 
 describe("MarketEntrySchema", () => {
   test("an entry points at its source, pinned to a commit (§9)", () => {

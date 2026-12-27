@@ -4,13 +4,14 @@ import {
   pageUrl,
   SURFACE_FRAME_SANDBOX,
   SurfaceBridgeMessageSchema,
-  SurfaceSchema,
-  type DocumentEnvelope,
   type PluginView,
   type Surface,
   type SurfaceBridgeMessage,
   type SurfaceFrame,
 } from "@duck/contracts"
+import { usePluginSurface } from "@duck/ui"
+
+import { siteOrigin } from "./site"
 
 /**
  * The `html` renderer's view half (§6): the frame a published page is drawn in,
@@ -227,15 +228,7 @@ export function pageFrame(
  */
 export function siteFrameOf(surface: Surface): SurfaceFrame | undefined {
   const site = surface.frame
-  if (site === undefined) return undefined
-  let url: URL
-  try {
-    url = new URL(site.url)
-  } catch {
-    return undefined
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
-  if (url.origin !== site.allow) return undefined
+  if (!site || !siteOrigin(site)) return undefined
   return { kind: "site", url: site.url }
 }
 
@@ -280,60 +273,12 @@ export function acceptFrameMessage(
     : undefined
 }
 
-/** The newest html surface this tab draws: the duck's own, in this room, on the tab (§6). */
-function htmlSurfaceOf(surfaces: readonly Surface[], view: PluginView): Surface | undefined {
-  // A surface the host names is drawn as it is, wherever it is placed: an inline one in a message.
-  if (view.surfaceId !== undefined) {
-    return surfaces
-      .filter((surface) => surface.id === view.surfaceId)
-      .sort((a, b) => a.version - b.version)
-      .at(-1)
-  }
-  return surfaces
-    .filter(
-      (surface) =>
-        surface.roomId === view.room.id &&
-        surface.renderer === "html" &&
-        surface.placement === "tab" &&
-        surface.ownerDuckId === view.tab.duckId,
-    )
-    .sort((a, b) => a.version - b.version)
-    .at(-1)
-}
-
-/** The surfaces the wire has shipped so far, newest body per surface id. */
-function useSurfaces(view: PluginView): Surface[] {
-  const [byId, setById] = useState<Record<string, Surface>>({})
-
-  useEffect(() => {
-    const absorb = (documents: readonly DocumentEnvelope[]): void => {
-      const next: Record<string, Surface> = {}
-      for (const document of documents) {
-        if (document.kind !== "surface") continue
-        const parsed = SurfaceSchema.safeParse(document.body)
-        if (parsed.success) next[parsed.data.id] = parsed.data
-      }
-      if (Object.keys(next).length === 0) return
-      setById((current) => ({ ...current, ...next }))
-    }
-    const offSnapshot = view.subscribe("snapshot", (payload) => absorb(payload.documents))
-    const offPatch = view.subscribe("patch", (payload) => absorb(payload.changes))
-    return () => {
-      offSnapshot()
-      offPatch()
-    }
-  }, [view])
-
-  return useMemo(() => Object.values(byId), [byId])
-}
-
 /**
  * One html tab: the duck's newest published page in a sandboxed frame, with the
  * comments it posts landing in the room as `surface.comment` (§6).
  */
 export default function HtmlTabView(view: PluginView): ReactElement {
-  const surfaces = useSurfaces(view)
-  const surface = htmlSurfaceOf(surfaces, view)
+  const surface = usePluginSurface(view, "html")
   const duck = view.ducks.find((candidate) => candidate.id === view.tab.duckId)
 
   const frame = useMemo(
@@ -374,8 +319,9 @@ export default function HtmlTabView(view: PluginView): ReactElement {
     )
   }
 
+  const Frame = view.inline ? InlineHtmlSurface : HtmlFrame
   return (
-    <HtmlFrame
+    <Frame
       frame={frame}
       surfaceId={surface.id}
       title={surface.title.length > 0 ? surface.title : (duck?.name ?? "HTML page")}

@@ -10,7 +10,7 @@ import { Markdown } from "../marks"
 import { Avatar, TINT_COLORS, type Tint, tintOf } from "./Avatar"
 import { SaveMenu } from "./SaveMenu"
 import { StepsMenu } from "./StepsMenu"
-import { tailOfPath } from "./short-path"
+import { shortPath, tailOfPath } from "./short-path"
 import { clock } from "./clock"
 import { pressable } from "./pressable"
 
@@ -181,7 +181,7 @@ function Refs({ refs }: { refs: readonly MessageRef[] }) {
               fontWeight="500"
               color={duck ? palette.syn : palette.slate}
             >
-              {ref.id}
+              {ref.kind === "file" ? shortPath(ref.id, undefined) : ref.id}
             </Text>
           </View>
         )
@@ -309,7 +309,7 @@ export function Message({
   /** Reports the chosen target's id; the message itself writes nothing. */
   onSave?: (targetId: string) => void
   /** Draws a `data-surface` part in place; without it the part is its chip (§6). */
-  renderSurface?: (surfaceId: string, version?: number) => ReactNode
+  renderSurface?: (surfaceId: string, version: number) => ReactNode
   /** Reads what the duck thought and called to write this message; with it the row has its "…" (§8). */
   loadSteps?: () => Promise<readonly TurnStep[]>
   live?: boolean

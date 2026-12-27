@@ -33,7 +33,7 @@ export function Problems({ controller }: CodingPanel) {
   const { check } = codingCommands(session)
   return (
     <Panel session={session}>
-      {preview ? <SharePreview key={[preview.anchor.fileId, preview.anchor.inputId, preview.anchor.from, preview.anchor.to, preview.intent].join(":")} session={session} preview={preview} />
+      {project?.pins && preview ? <SharePreview key={[preview.anchor.fileId, preview.anchor.inputId, preview.anchor.from, preview.anchor.to, preview.intent].join(":")} session={session} preview={preview} />
         : draft ? <ProjectPicker key={draft.workspaceId} session={session} initial={draft} />
         : project && <>
           <div className="coding-row">
@@ -59,7 +59,7 @@ export function Problems({ controller }: CodingPanel) {
             ))}
           </>}
           {live && <Issues session={session} input={live.input} issues={live.issues} />}
-          {view.reviews.length > 0 && <>
+          {project.pins && view.reviews.length > 0 && <>
             <h4>Review threads</h4>
             {view.reviews.map((root) => (
               <div className="coding-row" key={root.rootId}>
@@ -69,7 +69,7 @@ export function Problems({ controller }: CodingPanel) {
               </div>
             ))}
           </>}
-          <Suggestions session={session} />
+          {project.pins && <Suggestions session={session} />}
           <p>Project files · {project.selection.paths.join(", ")}</p>
         </>}
     </Panel>

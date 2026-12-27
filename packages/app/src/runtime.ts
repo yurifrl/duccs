@@ -1,14 +1,25 @@
 import { spawn } from "node:child_process"
 import { join } from "node:path"
-import { connect, connectLink } from "@duck/client"
-import type { OperationClient } from "@duck/contracts"
+import { connect, connectLink, deploymentTransport } from "@duck/client"
+import type { OperationClient, SurfaceClient } from "@duck/contracts"
 import { createLogger, liveLockOwner, resolvePaths, StorageLockError } from "@duck/core"
 import { resolveConfigDir, resolveDataDir } from "./data-dir"
 import { dial, localSocket, requestWeb } from "./pipe"
 
 export const WORKER = "--shared-core"
 
+export async function loadAlternatives() {
+  return (await import("./alternatives")).alternatives
+}
+
+function localMode() {
+  return !process.env.DUCC_MODE || process.env.DUCC_MODE === "local"
+}
+
 export function localOptions() {
+  if (!localMode()) {
+    throw new Error("This launcher uses local storage. Run ducc-production for PostgreSQL or connect with DUCC_URL.")
+  }
   return {
     dataDir: resolveDataDir(),
     configDir: resolveConfigDir(),
@@ -37,6 +48,7 @@ type Mode = "command" | "session" | "attach"
 
 /** Help can use live plugin definitions without opening storage when no core is running. */
 export function hasLocalSession(): boolean {
+  if (!localMode()) return false
   const { lock } = resolvePaths(resolveDataDir())
   const channel = liveLockOwner(lock)?.channel
   return !!channel && channel !== "command"
@@ -93,20 +105,25 @@ async function resolveLocal(mode: Mode) {
 interface ClientOptions {
   local?: boolean
   connect?: boolean
+  onDisconnect?: () => void
 }
 
 export async function openClient(
-  surface: "cli" | "mcp",
+  surface: Exclude<SurfaceClient, "web">,
   options: ClientOptions = {},
 ): Promise<OperationClient> {
   const url = process.env.DUCC_URL
   if (url && !options.local) {
+    if (surface === "tui") throw new Error("The terminal requires a local session. Unset DUCC_URL to continue.")
     try {
-      return await connect(url, surface)
+      if (process.env.DUCC_TOKEN && !url.includes("?")) {
+        return await connectLink(deploymentTransport(url, process.env.DUCC_TOKEN), surface, undefined, options.onDisconnect)
+      }
+      return await connect(url, surface, undefined, options.onDisconnect)
     } catch (cause) {
       // Never redirect a command aimed at an explicit session to a different data folder.
       throw new Error(
-        "Could not connect using DUCC_URL. Unset DUCC_URL for automatic local startup.",
+        "Could not connect using DUCC_URL. Check the address and DUCC_TOKEN. Unset DUCC_URL for automatic local startup.",
         {
           cause,
         },
@@ -135,6 +152,8 @@ export async function openClient(
       reconnect: false,
     },
     surface,
+    undefined,
+    options.onDisconnect,
   )
 }
 

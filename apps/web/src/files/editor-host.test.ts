@@ -3,11 +3,11 @@ import { autocompletion, selectedCompletion } from "@codemirror/autocomplete"
 import { indentUnit } from "@codemirror/language"
 import { EditorState } from "@codemirror/state"
 import { EditorView, runScopeHandlers } from "@codemirror/view"
-import type { ChannelWorkspace } from "@duck/contracts"
+import { libraryWorkspace, type ChannelWorkspace, type PluginView } from "@duck/contracts"
 
 import { codeState, editorContributions } from "./code"
 import { editorHost } from "./editor-host"
-import type { BufferState } from "./use-files"
+import type { BufferState } from "./file-buffers"
 
 const linked: ChannelWorkspace = {
   id: "project", name: "Records", root: "/records", kind: "dir", roomId: "room", watches: [], grants: [],
@@ -162,4 +162,25 @@ test("a deferred reveal ignores an invalid range or a selection superseded befor
   host.attach(main.path, view)
   await host.access.open(main.path, { from: 4, to: 5 })
   expect(focused).toBe(1)
+})
+
+test("the coding host reads a single database attachment without directory or disk access", async () => {
+  const file = { id: crypto.randomUUID(), roomIds: ["room"], name: "main.c", version: 7, text: main.base }
+  const item = libraryWorkspace(file, "room")
+  const seen: unknown[] = []
+  const send = async (name: string, payload: object) => {
+    seen.push([name, payload])
+    return file
+  }
+  const { host, options } = windowFor([{ ...main, path: item.root, fileId: item.id, libraryVersion: file.version, saving: true }])
+  host.update({ ...options, linked: [item], send: send as PluginView["send"] })
+  const opened = await host.access.readFile(item.root)
+  expect(opened).toMatchObject({ path: item.root, fileId: item.id, text: file.text, truncated: false })
+  expect(host.access.buffer(item.root)).toMatchObject({ fileId: item.id, conflict: false })
+  await expect(host.access.browse(item.root, 0)).rejects.toThrow("no directory")
+  await expect(host.access.readFile(item.root + "/another.c")).rejects.toThrow("outside")
+  const late = host.access.readFile(item.root)
+  host.update({ ...options, linked: [] })
+  await expect(late).rejects.toThrow("outside")
+  expect(seen).toEqual(Array(2).fill(["library.read", { roomId: "room", id: file.id }]))
 })

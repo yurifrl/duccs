@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react"
-import { type PanelView } from "@duck/contracts"
+import { isLibraryWorkspaceId, type PanelView } from "@duck/contracts"
 import { targetOf } from "./profiles"
 import type { CodingSession } from "./session"
 
@@ -22,10 +22,11 @@ export function Panel({ session, children }: { session: CodingSession; children:
       {project?.runs.error && <p className="issue" role="alert">{project.runs.error}</p>}
       {project || session.draft || session.preview ? children : !pending && (
         <div className="coding-start">
-          <strong>{folders.length ? "Choose a project" : "Open a workspace in Files"}</strong>
-          <span>Choose the files to use in this window. No watch is required.</span>
+          <strong>{folders.length ? "Choose a project" : "Create a file or link one from the library"}</strong>
+          <span>{folders.length ? "Choose the files to use with browser tools in this window."
+            : "Open Files to get started with browser tools."}</span>
           <div className="coding-row">{folders.map((folder) => (
-            <button key={folder.id} title={folder.root} onClick={() => session.selectProject(folder.id)}>
+            <button key={folder.id} title={isLibraryWorkspaceId(folder.id) ? folder.name : folder.root} onClick={() => session.selectProject(folder.id)}>
               {folder.name}
             </button>
           ))}</div>

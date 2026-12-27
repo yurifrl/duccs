@@ -7,9 +7,10 @@ import type {
   RegisteredCapability,
   DuckTabs,
   Routine,
+  StorageMode,
   Trigger,
 } from "@duck/contracts"
-import { MODEL_DRIVER_ID } from "@duck/contracts"
+import { isTriggerAvailable, MODEL_DRIVER_ID } from "@duck/contracts"
 import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
@@ -32,6 +33,8 @@ export type DuckDraft = {
   description: string
   color: string
   origin: "installed" | "custom"
+  /** Separate from channel membership. Saving edits preserves the library switch. */
+  enabled?: boolean
   /**
    * Set only on a duck that is code, and shown but not edited: a model duck's driver follows the
    * provider its model names, so it carries none (§3).
@@ -53,34 +56,28 @@ export type DuckDraft = {
   limits: DuckLimits
 }
 
-/**
- * What a sheet does with the duck it shows (§3, §9): edit it, where every field is writable and
- * the footer saves a version, or look at one the marketplace offers, where the fields show the
- * document as it stands and the footer adds it. One component holds both because both are one
- * document; the union is what keeps an edit callback out of a sheet that must not take one.
- */
+/** Memories are stored separately and remain editable for a built-in duck. */
+type DuckMemories = {
+  memories: readonly MemoryEntry[]
+  onMemories: (entries: MemoryEntry[]) => void
+}
+
+/** A read-only definition can be added from the market or copied from a built-in duck. */
 type SheetMode =
-  | {
+  | (DuckMemories & {
       readOnly?: false
-      /** The saved versions of this duck, newest first, for a rollback (§8). */
       versions: readonly number[]
-      /** What the duck remembers, from its own document (§3). */
-      memories: readonly MemoryEntry[]
-      /** Replaces the duck's memories: it is saved at once, apart from the draft. */
-      onMemories: (entries: MemoryEntry[]) => void
       onChange: (patch: Partial<DuckDraft>) => void
       onSave: () => void
       onExport: () => void
       onRollback: (version: number) => void
-    }
-  | {
-      readOnly: true
-      /** Adds the duck being looked at, in the marketplace's own word for it (§9). */
-      onAdd: () => void
-    }
+    })
+  | (DuckMemories & { readOnly: true; onCustomize: () => void })
+  | { readOnly: true; onAdd: () => void }
 
 export type DuckSheetProps = {
   draft: DuckDraft
+  storageMode?: StorageMode
   /** The capabilities the host registered; the sheet hardcodes none of them (§3). */
   capabilities: readonly RegisteredCapability[]
   /** Every skill the project installed, offered beside the duck's own (§7). */
@@ -418,7 +415,8 @@ function TriggerParam({
       }}
       disabled={disabled}
       placeholder={
-        key === "pattern" ? "src/**/*.ts" : key === "every" ? "every 15m, or a cron line" : "a surface id, or any of them"
+        data.kind === "message" ? "a message pattern, or any message"
+          : key === "pattern" ? "src/**/*.ts" : key === "every" ? "every 15m, or a cron line" : "a surface id, or any of them"
       }
       rows={1}
       {...FIELD}
@@ -428,17 +426,19 @@ function TriggerParam({
 
 function RoutineCard({
   routine,
+  triggerKinds,
   disabled,
   onChange,
   onRemove,
 }: {
   routine: Routine
+  triggerKinds: readonly string[]
   disabled: boolean
   onChange: (next: Routine) => void
   onRemove: () => void
 }) {
-  const kind = triggerData(routine.on).kind
-  const kinds = KNOWN_KINDS.has(kind) ? [...TRIGGER_KINDS] : [...TRIGGER_KINDS, kind]
+  const kind = routine.on.kind
+  const kinds = KNOWN_KINDS.has(kind) ? triggerKinds : [...triggerKinds, kind]
 
   return (
     <View
@@ -494,11 +494,15 @@ function RoutineCard({
           ))}
         </View>
         <View marginTop={7}>
-          <TriggerParam
-            trigger={routine.on}
-            disabled={disabled}
-            onChange={(next) => onChange({ ...routine, on: next })}
-          />
+          {kinds.includes(kind) ? (
+            <TriggerParam
+              trigger={routine.on}
+              disabled={disabled}
+              onChange={(next) => onChange({ ...routine, on: next })}
+            />
+          ) : (
+            <Text {...NOTE}>File changes can only wake a local duck. Choose another trigger or remove this routine.</Text>
+          )}
         </View>
       </View>
     </View>
@@ -774,14 +778,9 @@ export function DuckSheet(props: DuckSheetProps) {
   /** Whether the model picker under the Model row is open. */
   const [picking, setPicking] = useState(false)
 
-  /**
-   * One document, read two ways (§3, §9): a look shows it before anything is added and offers an
-   * add; an edit takes the caller's handlers and writes through them. Named apart so neither mode
-   * can reach the handlers it does not have.
-   */
-  const looking = props.readOnly === true ? props : undefined
-  const editing = props.readOnly === true ? undefined : props
-  /** Where a field's edit leaves (§3). A look has no edit to take, so the one guard lives here. */
+  const builtIn = "onCustomize" in props
+  const editing = props.readOnly ? undefined : props
+  const saved = "memories" in props && draft.id.length > 0 ? props : undefined
   const onChange = (patch: Partial<DuckDraft>): void => {
     editing?.onChange(patch)
   }
@@ -789,18 +788,15 @@ export function DuckSheet(props: DuckSheetProps) {
   const tint = TINTS.find((value) => value === draft.color) ?? "duck"
   const colors = TINT_COLORS[tint]
   const wordCount = draft.instructions.split(/\s+/).filter(Boolean).length
-  const canSave = !saving && draft.name.trim().length > 0
-  /**
-   * Whether the controls refuse input. A look takes none, so it holds them the way a save in
-   * flight already does; the footer's own buttons go by `saving` alone, so a look can be left.
-   */
-  const busy = saving || looking !== undefined
+  const local = props.storageMode !== "production"
+  const triggerKinds = TRIGGER_KINDS.filter((kind) => isTriggerAvailable(kind, props.storageMode))
+  const fileTriggers = triggerKinds.includes("file")
+  const unavailable = draft.routines.some(({ on }) => !isTriggerAvailable(on.kind, props.storageMode))
+  const canSave = !saving && !unavailable && draft.name.trim().length > 0
+  const busy = saving || !editing
   /** What runs the duck, as the header says it: a code duck's driver, or the engine for a model duck (§3). */
   const runsOn = draft.driver ?? MODEL_DRIVER_ID
-  /** A duck that was never saved has no document of its own, so nothing to remember into. */
-  const saved = draft.id.length > 0
-  /** What the duck remembers; a look shows none of it, because nothing was added to remember (§9). */
-  const memories = editing?.memories ?? []
+  const memories = saved?.memories ?? []
 
   const knownSkills = new Set<string>(skills)
   const extraSkills = draft.skills.filter((skill) => !knownSkills.has(skill))
@@ -927,7 +923,7 @@ export function DuckSheet(props: DuckSheetProps) {
         </>
       ),
     },
-    ...(editing !== undefined && saved
+    ...(saved !== undefined
       ? [
           {
             id: "memories",
@@ -1126,33 +1122,37 @@ export function DuckSheet(props: DuckSheetProps) {
         </>
       ),
     },
-    {
-      id: "skills",
-      body: (
-        <>
-          {skills.length === 0 && draft.skills.length === 0 ? (
-            <Text {...NOTE}>no skill is installed yet</Text>
-          ) : (
-            <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="duck skills">
-              {[...skills, ...extraSkills].map((skill) => {
-                const on = draft.skills.includes(skill)
-                return (
-                  <Chip
-                    key={skill}
-                    label={skill}
-                    name={`skill ${skill}`}
-                    selected={on}
-                    disabled={busy}
-                    onPress={() => onChange({ skills: toggleInList(draft.skills, skill, !on) })}
-                  />
-                )
-              })}
-            </View>
-          )}
-          <Text {...NOTE}>a skill adds its own instructions; it grants no tool by itself</Text>
-        </>
-      ),
-    },
+    ...(local
+      ? [
+          {
+            id: "skills",
+            body: (
+              <>
+                {skills.length === 0 && draft.skills.length === 0 ? (
+                  <Text {...NOTE}>no skill is installed yet</Text>
+                ) : (
+                  <View flexDirection="row" flexWrap="wrap" gap={5} role="group" aria-label="duck skills">
+                    {[...skills, ...extraSkills].map((skill) => {
+                      const on = draft.skills.includes(skill)
+                      return (
+                        <Chip
+                          key={skill}
+                          label={skill}
+                          name={`skill ${skill}`}
+                          selected={on}
+                          disabled={busy}
+                          onPress={() => onChange({ skills: toggleInList(draft.skills, skill, !on) })}
+                        />
+                      )
+                    })}
+                  </View>
+                )}
+                <Text {...NOTE}>a skill adds its own instructions; it grants no tool by itself</Text>
+              </>
+            ),
+          },
+        ]
+      : []),
     {
       id: "capabilities",
       body: (
@@ -1186,7 +1186,7 @@ export function DuckSheet(props: DuckSheetProps) {
             disabled={busy}
             onToggle={() => onChange({ wakesDucks: draft.wakesDucks !== true })}
           />
-          {draft.wakesOnDucks === true ? (
+          {fileTriggers && draft.wakesOnDucks === true ? (
             <Field label="only these file types" hint="for saved files: extensions, separated by spaces or commas — leave empty for every type">
               <TextArea
                 aria-label="file types this duck reacts to"
@@ -1210,6 +1210,7 @@ export function DuckSheet(props: DuckSheetProps) {
                 <RoutineCard
                   key={routine.id}
                   routine={routine}
+                  triggerKinds={triggerKinds}
                   disabled={busy}
                   onChange={(next) =>
                     onChange({
@@ -1231,7 +1232,7 @@ export function DuckSheet(props: DuckSheetProps) {
                   onChange({
                     routines: [
                       ...draft.routines,
-                      { id: newRoutineId(), name: "", instruction: "", on: { kind: "file", pattern: "" } },
+                      { id: newRoutineId(), name: "", instruction: "", on: retrigger(fileTriggers ? "file" : "message") },
                     ],
                   })
                 }
@@ -1309,7 +1310,7 @@ export function DuckSheet(props: DuckSheetProps) {
         </>
       ),
     },
-    // A look has nothing saved to restore and no file to export, so it shows no versions (§9).
+    // Only editable definitions can be rolled back.
     ...(editing === undefined
       ? []
       : [
@@ -1334,9 +1335,11 @@ export function DuckSheet(props: DuckSheetProps) {
                   </View>
                 )}
                 <Text {...NOTE}>a rollback saves the older text as a new version; nothing is lost</Text>
-                <View>
-                  <Button label="export duck" disabled={busy} onPress={editing.onExport} />
-                </View>
+                {local && saved ? (
+                  <View>
+                    <Button label="export duck" disabled={busy} onPress={editing.onExport} />
+                  </View>
+                ) : null}
               </>
             ),
           },
@@ -1401,13 +1404,13 @@ export function DuckSheet(props: DuckSheetProps) {
         role={dialog ? "dialog" : "region"}
         aria-label={`duck sheet for ${draft.name || "a new duck"}`}
       >
-        {editing !== undefined && saved && view === "memories" ? (
+        {saved !== undefined && view === "memories" ? (
           <MemoriesView
             duckName={draft.name}
             tint={colors.color}
             memories={memories}
             page={page}
-            onChange={editing.onMemories}
+            onChange={saved.onMemories}
             onBack={() => setView("definition")}
           />
         ) : (
@@ -1422,8 +1425,9 @@ export function DuckSheet(props: DuckSheetProps) {
         >
           <View flexDirection="row" alignItems="center" gap={8}>
             <Text flex={1} {...KICKER}>
-              {looking !== undefined
-                ? runsOn
+              {builtIn
+                ? `built-in duck · ${runsOn}`
+                : props.readOnly ? runsOn
                 : `${draft.origin === "installed" ? "installed duck" : "your duck"} · ${runsOn}`}
             </Text>
             <CloseButton
@@ -1502,16 +1506,19 @@ export function DuckSheet(props: DuckSheetProps) {
           borderTopWidth={1}
           borderTopColor={palette.line}
         >
-          {props.readOnly === true ? (
-            <Button label="add" primary disabled={saving} onPress={props.onAdd} />
+          {builtIn ? (
+            <Button label="Customize a copy" primary disabled={saving} onPress={props.onCustomize} />
+          ) : props.readOnly ? (
+            <Button label="add" primary disabled={saving || unavailable} onPress={props.onAdd} />
           ) : (
             <Button label="save duck" primary disabled={!canSave} onPress={props.onSave} />
           )}
-          <Button label="cancel" disabled={saving} onPress={onCancel} />
+          <Button label={builtIn ? "close" : "cancel"} disabled={saving} onPress={onCancel} />
           <View flex={1} />
           {props.readOnly === true ? null : (
             <Text {...NOTE}>
-              {saving ? "saving…" : canSave ? "save writes a new version" : "a duck needs a name"}
+              {saving ? "saving…" : unavailable ? "change or remove the unavailable trigger"
+                : canSave ? "save writes a new version" : "a duck needs a name"}
             </Text>
           )}
         </View>

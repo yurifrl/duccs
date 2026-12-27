@@ -1,3 +1,5 @@
+import { applyChoice, composerKey, composerMenu, hasMessage, type MentionDuck, type MenuItem } from "@duck/client/composer"
+import type { ComposerRef } from "@duck/contracts"
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Text, TextArea, View, type TamaguiElement } from "tamagui"
 
@@ -5,30 +7,7 @@ import { palette } from "../theme"
 import { pressable } from "./pressable"
 import { shortPath } from "./short-path"
 
-/** A duck the composer may mention (§6). */
-export type MentionDuck = { id: string; name: string; role: string }
-
-/** What a message carries besides its text: a file it points at, or a duck (§6). */
-export type ComposerRef = { kind: "file" | "duck"; id: string }
-
-type MenuItem = {
-  kind: "duck" | "file" | "cmd"
-  id: string
-  label: string
-  desc: string
-}
-
-type Menu = {
-  mode: "mention" | "cmd"
-  title: string
-  /** How many characters before the caret the menu replaces. */
-  tokenLength: number
-  items: MenuItem[]
-}
-
-const FILES_COMMANDS: MenuItem[] = [
-  { kind: "cmd", id: "files", label: "/files", desc: "open the files tab — add, remove" },
-]
+export type { MentionDuck, ComposerRef }
 
 /** How tall the field grows with its text before the rest scrolls inside it. */
 const MAX_FIELD_HEIGHT = 150
@@ -89,7 +68,7 @@ export function Composer({
   const box = () => area.current as HTMLTextAreaElement | null
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
-  const canSend = !disabled && (value.trim().length > 0 || refs.length > 0)
+  const canSend = !disabled && hasMessage(value, refs)
 
   useLayoutEffect(() => {
     const field = box()
@@ -111,53 +90,9 @@ export function Composer({
     return () => observer.disconnect()
   }, [])
 
-  const menu = useMemo<Menu | undefined>(() => {
-    if (disabled || dismissed) return undefined
-    const before = value.slice(0, caret)
-    const mention = /(?:^|\s)@([\w-]*)$/.exec(before)
-    if (mention) {
-      const query = mention[1].toLowerCase()
-      const items: MenuItem[] = ducks
-        .filter((duck) => !query || `${duck.name} ${duck.role}`.toLowerCase().includes(query))
-        .slice(0, 7)
-        .map((duck) => ({
-          kind: "duck",
-          id: duck.id,
-          label: duck.name,
-          desc: duck.role,
-        }))
-      return {
-        mode: "mention",
-        title: query ? "ducks matching" : "mention a duck",
-        tokenLength: mention[0].length,
-        items,
-      }
-    }
-
-    const command = /^\/(\w*)\s*(.*)$/.exec(before.split("\n")[0])
-    if (!command) return undefined
-    const name = command[1].toLowerCase()
-    const argument = command[2].toLowerCase()
-    if (!"files".startsWith(name)) return undefined
-    const items: MenuItem[] = argument ? [] : [...FILES_COMMANDS]
-    files
-      .filter((file) => file.toLowerCase().includes(argument))
-      .slice(0, 7)
-      .forEach((file) => {
-        items.push({
-          kind: "file",
-          id: file,
-          label: shortPath(file, home),
-          desc: "attach to this message",
-        })
-      })
-    return {
-      mode: "cmd",
-      title: argument ? "files matching" : "pick a file",
-      tokenLength: command[0].length,
-      items,
-    }
-  }, [value, caret, ducks, files, disabled, dismissed, home])
+  const menu = useMemo(() => disabled || dismissed ? undefined
+    : composerMenu(value, caret, ducks, files, path => shortPath(path, home)),
+  [value, caret, ducks, files, disabled, dismissed, home])
 
   const shown = menu && menu.items.length > 0 ? menu : undefined
   const at = shown ? Math.min(active, shown.items.length - 1) : 0
@@ -169,39 +104,19 @@ export function Composer({
     setDismissed(false)
   }
 
-  function addRef(next: ComposerRef) {
-    if (!onRefsChange) return
-    if (refs.some((ref) => ref.kind === next.kind && ref.id === next.id)) return
-    onRefsChange([...refs, next])
-  }
-
   function pick(item: MenuItem) {
-    const element = box()
+    if (!shown) return
+    const next = applyChoice(value, refs, shown, item)
     setDismissed(true)
-    if (item.kind === "duck") {
-      const before = value.slice(0, caret).replace(/@[\w-]*$/, "")
-      const after = value.slice(caret)
-      const inserted = `@${item.label} `
-      onChange(before + inserted + after)
-      const next = before.length + inserted.length
-      requestAnimationFrame(() => {
-        element?.focus()
-        element?.setSelectionRange(next, next)
-        setCaret(next)
-      })
-      addRef({ kind: "duck", id: item.id })
-      return
-    }
-    if (item.kind === "file") {
-      onChange("")
-      setCaret(0)
-      addRef({ kind: "file", id: item.id })
+    onChange(next.text)
+    setCaret(next.caret)
+    if ("refs" in next) onRefsChange?.(next.refs)
+    if (next.openFiles) return onOpenFiles?.()
+    const element = box()
+    requestAnimationFrame(() => {
       element?.focus()
-      return
-    }
-    onChange("")
-    setCaret(0)
-    onOpenFiles?.()
+      element?.setSelectionRange(next.caret, next.caret)
+    })
   }
 
   function dropRef(index: number) {
@@ -320,31 +235,13 @@ export function Composer({
             maxHeight={MAX_FIELD_HEIGHT}
             style={{ resize: "none", outline: "none" }}
             onKeyDown={(event: { key: string; shiftKey: boolean; preventDefault: () => void }) => {
-              if (shown) {
-                if (event.key === "ArrowDown") {
-                  event.preventDefault()
-                  setActive((at + 1) % shown.items.length)
-                  return
-                }
-                if (event.key === "ArrowUp") {
-                  event.preventDefault()
-                  setActive((at - 1 + shown.items.length) % shown.items.length)
-                  return
-                }
-                if (event.key === "Escape") {
-                  event.preventDefault()
-                  setDismissed(true)
-                  return
-                }
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault()
-                  pick(shown.items[at])
-                  return
-                }
-              }
-              if (event.key !== "Enter" || event.shiftKey) return
+              const action = composerKey(event.key, event.shiftKey, at, shown?.items.length ?? 0)
+              if (!action) return
               event.preventDefault()
-              if (canSend) onSend()
+              if (typeof action === "object") setActive(action.move)
+              else if (action === "dismiss") setDismissed(true)
+              else if (action === "pick" && shown) pick(shown.items[at])
+              else if (action === "send" && canSend) onSend()
             }}
           />
 

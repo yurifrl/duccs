@@ -22,6 +22,8 @@ export interface TurnQueue {
   /** A declined or displaced offer always receives one terminal reason. */
   offer(turn: QueuedTurn, run: (signal: AbortSignal) => Promise<void>, onDropped?: (reason: DropReason) => void): boolean
   cancel(conversationId: string): void
+  /** Sets how many turns one room runs at once, and starts what a raised limit lets in. */
+  limit(roomId: string, turns: number): void
   close(): void
   idle(conversationId?: string): Promise<void>
   running(): number
@@ -57,7 +59,22 @@ export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
   const slots = new Map<string, Slot>()
   const waiting = new Map<string, Set<string>>()
   const running = new Map<string, number>()
+  /** The rooms that set a limit of their own. */
+  const limits = new Map<string, number>()
   let closed = false
+
+  /** Starts the turns waiting in one room, oldest first, while the room has a place. */
+  function fill(roomId: string): void {
+    const line = waiting.get(roomId)
+    if (closed || !line) return
+    for (const next of line) {
+      if ((running.get(roomId) ?? 0) >= (limits.get(roomId) ?? roomLimit)) return
+      line.delete(next)
+      const ready = slots.get(next)
+      if (ready) void start(next, ready)
+    }
+    if (!line.size) waiting.delete(roomId)
+  }
 
   function slotFor(turn: QueuedTurn): Slot {
     const existing = slots.get(turn.conversationId)
@@ -80,14 +97,7 @@ export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
       slots.delete(id)
       slot.settle()
     }
-    if (closed) return
-    for (const next of line) {
-      if ((running.get(slot.roomId) ?? 0) >= roomLimit) return
-      line.delete(next)
-      const ready = slots.get(next)
-      if (ready) void start(next, ready)
-    }
-    if (!line.size) waiting.delete(slot.roomId)
+    fill(slot.roomId)
   }
 
   async function start(id: string, slot: Slot): Promise<void> {
@@ -170,6 +180,11 @@ export function createTurnQueue(options: TurnQueueOptions): TurnQueue {
     },
 
     cancel,
+    limit(roomId, turns) {
+      if (limits.get(roomId) === turns) return
+      limits.set(roomId, turns)
+      fill(roomId)
+    },
     close() {
       closed = true
       for (const id of [...slots.keys()]) cancel(id)

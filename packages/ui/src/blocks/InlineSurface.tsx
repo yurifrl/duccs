@@ -22,7 +22,7 @@ export function InlineSurface({
   /** Every version of this surface, newest first, for the frame's picker. */
   versions: readonly Surface[]
   /** Opens the surface's own tab, which is the one way out of the log (§6). */
-  onOpen: (surfaceId: string, version?: number) => void
+  onOpen?: (surfaceId: string, version?: number) => void
   height?: number
   /** The surface as its renderer draws it; without it the frame says nothing drew it. */
   children?: ReactNode
@@ -51,31 +51,33 @@ export function InlineSurface({
         >
           {surface.id}
         </Text>
-        <View
-          {...pressable(() => onOpen(surface.id, surface.version), "open in tab")}
-          backgroundColor={palette.canSoft}
-          borderRadius={5}
-          paddingVertical={3}
-          paddingHorizontal={6}
-        >
-          <Text
-            fontFamily="mono"
-            fontSize={8.5}
-            lineHeight="8.5px"
-            fontWeight="600"
-            letterSpacing={0.85}
-            textTransform="uppercase"
-            color={palette.can}
+        {onOpen && (
+          <View
+            {...pressable(() => onOpen(surface.id, surface.version), "open in tab")}
+            backgroundColor={palette.canSoft}
+            borderRadius={5}
+            paddingVertical={3}
+            paddingHorizontal={6}
           >
-            open in tab
-          </Text>
-        </View>
+            <Text
+              fontFamily="mono"
+              fontSize={8.5}
+              lineHeight="8.5px"
+              fontWeight="600"
+              letterSpacing={0.85}
+              textTransform="uppercase"
+              color={palette.can}
+            >
+              open in tab
+            </Text>
+          </View>
+        )}
       </View>
-      <View maxHeight={height} overflow="hidden" borderRadius={9} borderWidth={1} borderColor={palette.line}>
+      <View maxHeight={height} overflow="scroll" borderRadius={9} borderWidth={1} borderColor={palette.line}>
         <SurfaceFrame
           surface={surface}
-          versions={versions}
-          onPickVersion={(version) => onOpen(surface.id, version)}
+          versions={onOpen ? versions : []}
+          onPickVersion={(version) => onOpen?.(surface.id, version)}
         >
           {children}
         </SurfaceFrame>

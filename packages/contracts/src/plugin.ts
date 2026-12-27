@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { CatalogDrawableName } from "./catalog"
+import { CommandError } from "./command-error"
 import type { Capability, DuckDriver, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
@@ -19,11 +20,12 @@ import type {
   StatePort,
   SurfacePort,
   HarnessPort,
+  KeyPort,
   LogPort,
   TurnPort,
 } from "./services"
 import type { ProjectPaths } from "./settings"
-import type { SurfaceRenderer } from "./surface"
+import type { DeclaredSurfaceAction, SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
 import type { ChannelWorkspace } from "./workspace"
@@ -83,6 +85,8 @@ export const PluginManifestSchema = z.object({
     .string()
     .min(1)
     .refine(isVersionRange, "appVersion must be a semver range, such as >=0.1.0"),
+  /** Opt in to the compiled server with a registration module that works without local paths. */
+  production: z.string().min(1).optional(),
   /** The one prebuilt browser ES module the client loads with `import()` (§6). */
   view: z.string().min(1).optional(),
 })
@@ -234,6 +238,8 @@ export interface Renderer {
   patch(source: unknown, patch: unknown): RendererPatch
   /** Every element id the source declares, so an action or comment can name one. */
   elementIds(source: unknown): string[]
+  /** Public actions reachable in a published source. No declaration means no terminal actions. */
+  actions?(source: unknown): DeclaredSurfaceAction[]
 }
 
 /** What a tab may show, and optionally which renderer draws it (§6). */
@@ -301,8 +307,8 @@ export interface CoreServices {
    * the same shape a load report carries (§2).
    */
   ids: PluginRegistrationIds
-  /** The project's data layout, already resolved, so no plugin rebuilds it (§7, §9). */
-  paths: ProjectPaths
+  /** Only local hosts expose a data folder. */
+  paths?: ProjectPaths
   engine: Engine
   /** The watch tables behind the watcher (§4, §12). */
   watch: WatchPort
@@ -323,6 +329,8 @@ export interface CoreServices {
   log: LogPort
   /** Registers a wire command no core handler answers (§11). */
   commands: Commands
+  /** Provider keys, for a plugin that calls a provider itself (§11). Older hosts have none. */
+  keys?: KeyPort
   access?: AccessPort
   messageContext?: MessageContextPort
   reviews?: ReviewPort
@@ -344,4 +352,10 @@ export interface CoreServices {
    * replaced or uninstalled, so a second call must do nothing (§2).
    */
   unload: () => void
+}
+
+/** Check the host grant before any local plugin touches a path or starts a process. */
+export function requireLocalPaths(services: Pick<CoreServices, "paths">): ProjectPaths {
+  if (!services.paths) throw new CommandError("unavailable", "This feature requires local filesystem access.")
+  return services.paths
 }

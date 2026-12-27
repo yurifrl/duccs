@@ -30,6 +30,51 @@ export interface Migration {
 const VERSION_TABLE = "schema_version"
 const DEFAULT_KEEP_BACKUPS = 3
 
+const DOCUMENT_TABLES = `
+      CREATE TABLE IF NOT EXISTS document_kinds (
+        kind TEXT PRIMARY KEY,
+        version INTEGER NOT NULL CHECK (version >= 1)
+      );
+      CREATE TABLE IF NOT EXISTS surface_body (
+        hash TEXT PRIMARY KEY,
+        body TEXT NOT NULL
+      );
+`
+
+/** Insertion order breaks ties for deliveries admitted in the same millisecond.
+ * SQLite supplies rowid. PostgreSQL needs an explicit identity column. */
+function deliveryTables(orderColumn: string) {
+  return `
+      CREATE TABLE IF NOT EXISTS delivery (
+        id TEXT PRIMARY KEY,${orderColumn}
+        room_id TEXT NOT NULL,
+        duck_id TEXT NOT NULL,
+        event_kind TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        cause TEXT NOT NULL,
+        caused_by TEXT,
+        why TEXT NOT NULL,
+        lane TEXT NOT NULL,
+        resumable INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        queue TEXT NOT NULL,
+        hook TEXT,
+        tokens INTEGER NOT NULL,
+        cost_usd DOUBLE PRECISION NOT NULL,
+        timings TEXT NOT NULL,
+        at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS delivery_room_at ON delivery (room_id, at);
+      CREATE INDEX IF NOT EXISTS delivery_state ON delivery (state);
+  `
+}
+
+/** A deployed core has no host watches or local change journal. */
+export const POSTGRES_MIGRATIONS: readonly Migration[] = [{
+  version: 1,
+  up: DOCUMENT_TABLES + deliveryTables(" rowid BIGINT GENERATED ALWAYS AS IDENTITY,"),
+}]
+
 /** The version each document kind's body carries; a newer one than this is refused. */
 export const DOCUMENT_KIND_VERSIONS: Readonly<Record<string, number>> = Object.fromEntries(
   DOCUMENT_KINDS.map((kind) => [kind, 1]),
@@ -46,14 +91,7 @@ export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
     up: `
-      CREATE TABLE IF NOT EXISTS document_kinds (
-        kind TEXT PRIMARY KEY,
-        version INTEGER NOT NULL CHECK (version >= 1)
-      );
-      CREATE TABLE IF NOT EXISTS surface_body (
-        hash TEXT PRIMARY KEY,
-        body TEXT NOT NULL
-      );
+      ${DOCUMENT_TABLES}
       CREATE TABLE IF NOT EXISTS room_watch (
         room_id TEXT PRIMARY KEY,
         paths TEXT NOT NULL,
@@ -128,6 +166,15 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS watch_change_room_at ON watch_change (room_id, at);
     `,
   },
+  {
+    version: 5,
+    up: `
+      -- One row per event handed to one duck, written before its turn (§4, §8). It took the
+      -- reaction record's place: the same row now also says what is still to do.
+      DROP TABLE IF EXISTS reaction;
+      ${deliveryTables("")}
+    `,
+  },
 ]
 
 /** The file was written by a build that knows more than this one (§12). */
@@ -173,38 +220,38 @@ export interface MigrationResult {
 export async function migrate(options: MigrationOptions): Promise<MigrationResult> {
   const steps = [...(options.migrations ?? MIGRATIONS)].sort((a, b) => a.version - b.version)
   const target = SCHEMA_VERSION
-  const from = await readVersion(options.host)
-
-  if (from > target) throw new SchemaVersionError(from, target)
-
-  const pending = steps.filter((step) => step.version > from)
-  if (from < target && pending.every((step) => step.version !== target)) {
-    throw new Error(`no migration brings this database from ${from} to ${target}`)
+  // A SQLite backup must run outside the transaction. A server has no
+  // database file and never issues SQLite catalog queries or VACUUM INTO.
+  const { file, host } = options
+  let backup: string | undefined
+  if (file !== undefined && await tablesExist(host)) {
+    const from = await tableExists(host, VERSION_TABLE) ? await readVersion(host) : 0
+    if (from > target) throw new SchemaVersionError(from, target)
+    if (steps.some(step => step.version > from)) {
+      backup = await writeBackup(host, file, options.keepBackups ?? DEFAULT_KEEP_BACKUPS)
+      options.log.info("migrations", "copied the database before migrating", { file: backup })
+    }
   }
 
-  const file = options.file
-  const backup =
-    pending.length === 0 || file === undefined || !(await tablesExist(options.host))
-      ? undefined
-      : await writeBackup(options.host, file, options.keepBackups ?? DEFAULT_KEEP_BACKUPS)
-
-  if (backup !== undefined) {
-    options.log.info("migrations", "copied the database before migrating", { file: backup })
-  }
-
-  await options.host.transaction(async (tx) => {
+  const { from, applied } = await host.transaction(async (tx) => {
     await tx.exec(
       `CREATE TABLE IF NOT EXISTS ${VERSION_TABLE} (version INTEGER NOT NULL CHECK (version >= 0))`,
     )
+    const from = await readVersion(tx)
+    if (from > target) throw new SchemaVersionError(from, target)
+    const pending = steps.filter(step => step.version > from)
+    if (from < target && pending.every(step => step.version !== target)) {
+      throw new Error(`no migration brings this database from ${from} to ${target}`)
+    }
+    // Every step consumes the schema produced by its predecessor.
     for (const step of pending) await tx.exec(step.up)
     await tx.run(`DELETE FROM ${VERSION_TABLE}`)
     await tx.run(`INSERT INTO ${VERSION_TABLE} (version) VALUES (?)`, target)
     await assertDocumentKinds(tx, DOCUMENT_KIND_VERSIONS)
+    return { from, applied: pending.length }
   })
 
-  if (pending.length > 0) {
-    options.log.info("migrations", "schema moved", { from, to: target, steps: pending.length })
-  }
+  if (applied) options.log.info("migrations", "schema moved", { from, to: target, steps: applied })
   return { from, to: target, ...(backup === undefined ? {} : { backup }) }
 }
 
@@ -216,24 +263,25 @@ export async function assertDocumentKinds(
   tx: HostExecutor,
   versions: Readonly<Record<string, number>>,
 ): Promise<void> {
-  for (const [kind, version] of Object.entries(versions)) {
-    const stored = await tx.get<{ version: number }>(
-      "SELECT version FROM document_kinds WHERE kind = ?",
-      kind,
-    )
-    if (stored !== undefined && stored.version > version) {
-      throw new DocumentKindError(kind, stored.version, version)
-    }
+  const entries = Object.entries(versions)
+  if (!entries.length) return
+  const rows = await tx.all<{ kind: string; version: number }>("SELECT kind, version FROM document_kinds")
+  const current = new Map(rows.map(row => [row.kind, row.version]))
+  const updates = entries.filter(([kind, version]) => {
+    const stored = current.get(kind)
+    if (stored !== undefined && stored > version) throw new DocumentKindError(kind, stored, version)
+    return stored !== version
+  })
+  if (updates.length) {
     await tx.run(
-      "INSERT INTO document_kinds (kind, version) VALUES (?, ?) ON CONFLICT(kind) DO UPDATE SET version = excluded.version",
-      kind,
-      version,
+      `INSERT INTO document_kinds (kind, version) VALUES ${updates.map(() => "(?, ?)").join(", ")}
+       ON CONFLICT(kind) DO UPDATE SET version = excluded.version`,
+      ...updates.flat(),
     )
   }
 }
 
 async function readVersion(host: HostExecutor): Promise<number> {
-  if (!(await tableExists(host, VERSION_TABLE))) return 0
   const rows = await host.all<{ version: number }>(`SELECT version FROM ${VERSION_TABLE}`)
   const row = rows.at(-1)
   if (row === undefined) return 0

@@ -1,8 +1,9 @@
 import {
-  CommandError, isEnabled, stepsOf, type DuckSpec, type Message, type MessageContextProvider,
-  type MessageReservation, type Room, type WakeEvent,
+  CommandError, isEnabled, parallelLimitOf, stepsOf, type DuckSpec, type Message, type MessageContextProvider,
+  type CommandPayloads, type MessageRef, type MessageReservation, type Room, type WakeEvent,
 } from "@duck/contracts"
-import { routeEvent, type RoutedWake } from "../ducks/router"
+import type { TurnQueue } from "../ducks/queue"
+import { routeEvent, type RoutedWake, threadDucks } from "../ducks/router"
 import { conversationFor } from "../ducks/resolve"
 import type { Core } from "../core"
 
@@ -23,8 +24,9 @@ type Ports = Pick<
   roster(roomId: string): Promise<DuckSpec[]>
   provider(): MessageContextProvider | undefined
   deliver(post: PostedMessage): void
-  cancel(conversationId: string): void
-  deleteRoom(roomId: string): Promise<void>
+  queue: Pick<TurnQueue, "cancel" | "state" | "limit">
+  prepareRefs(roomId: string, refs: MessageRef[]): Promise<MessageRef[]>
+  deleteRoom(roomId: string, deleteFiles?: CommandPayloads["room.delete"]["deleteFiles"]): Promise<void>
 }
 
 export function registerRooms({
@@ -38,14 +40,25 @@ export function registerRooms({
   roster,
   provider,
   deliver,
-  cancel,
+  queue,
   deleteRoom,
+  prepareRefs,
 }: Ports): void {
   commands.on("room.list", async () => ({ rooms: await rooms.list() }))
 
-  commands.on("message.list", async ({ roomId, after, limit = 50 }) => ({
-    messages: await roomLog.messages(roomId, { after, limit }),
-  }))
+  commands.on("message.list", async ({ roomId, limit = 50, ...cursor }, client) => {
+    const terminal = client.surface === "tui"
+    const [page, room] = await Promise.all([
+      roomLog.page(roomId, { ...cursor, limit }),
+      terminal ? rooms.get(roomId) : undefined,
+    ])
+    if (!terminal) return { messages: page.messages }
+    const activity = (room?.duckIds ?? []).flatMap(duckId => {
+      const state = queue.state(conversationFor(roomId, duckId))
+      return state === "idle" ? [] : [{ duckId, state }]
+    })
+    return { ...page, activity }
+  })
 
   commands.on("room.create", async (payload) => {
     // A new channel starts with the ducks that are enabled, unless the caller names its own.
@@ -67,15 +80,15 @@ export function registerRooms({
     return null
   })
 
-  commands.on("room.delete", async ({ roomId }) => {
-    await deleteRoom(roomId)
+  commands.on("room.delete", async ({ roomId, deleteFiles }) => {
+    await deleteRoom(roomId, deleteFiles)
     return null
   })
 
   commands.on("room.clear", async (payload) => {
     const room = await rooms.get(payload.roomId)
     if (room === undefined) throw new Error(`no room "${payload.roomId}"`)
-    for (const duckId of room.duckIds) cancel(conversationFor(room.id, duckId))
+    for (const duckId of room.duckIds) queue.cancel(conversationFor(room.id, duckId))
     // The log and each duck's conversation are independent, so they go at once. A duck that
     // kept its context would answer the next message from a chat nobody can see (§4, §5).
     await Promise.all([
@@ -90,6 +103,13 @@ export function registerRooms({
     return { revision }
   })
 
+  commands.on("room.settings.set", async (payload) => {
+    const room = await rooms.setSettings(payload)
+    // A raised limit starts the ducks that were waiting for a place.
+    queue.limit(room.id, parallelLimitOf(room))
+    return room
+  })
+
   commands.on("room.roster.add", async (payload) => {
     const room = await rooms.addDuck(payload.roomId, payload.duckId)
     return room
@@ -97,7 +117,7 @@ export function registerRooms({
 
   commands.on("room.roster.remove", async (payload) => {
     await revoke(payload.roomId, payload.duckId)
-    cancel(conversationFor(payload.roomId, payload.duckId))
+    queue.cancel(conversationFor(payload.roomId, payload.duckId))
     return rooms.removeDuck(payload.roomId, payload.duckId)
   })
 
@@ -107,11 +127,14 @@ export function registerRooms({
     const source = (message: Message) => ({
       kind: "message" as const, id: message.id, roomId: room.id, message,
     })
+    // A reply in a thread goes to the ducks already in it, which is read from the log before the post.
+    const thread = threadDucks(payload.threadRoot ? await roomLog.messages(room.id) : [], payload.threadRoot)
     const select = (message: Message) =>
-      routeEvent({ room, specs, event: source(message), fanOutPerSave: room.fanOutPerSave })
+      routeEvent({ room, specs, event: source(message), fanOutPerSave: room.fanOutPerSave, thread })
     let selected: RoutedWake[] | undefined
     const { message, fresh, reservation } = await roomLog.post({
       payload,
+      prepareRefs,
       recipients(draft) {
         selected = select(draft)
         return selected.map((item) => item.duckId)

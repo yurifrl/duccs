@@ -7,6 +7,11 @@ import { MAX_ROOM_LINE_CHARS } from "./limits"
 import { type MessageRef, MessageRefSchema } from "./part"
 
 export { type MessagePart, MessagePartSchema } from "./catalog"
+
+/** A composer can attach files and address ducks. Published pages are referenced by their producers. */
+export const ComposerRefSchema = MessageRefSchema.extend({ kind: MessageRefSchema.shape.kind.extract(["file", "duck"]) })
+export type ComposerRef = z.infer<typeof ComposerRefSchema>
+
 export {
   type MessageRef,
   MessageRefSchema,
@@ -103,7 +108,8 @@ export const MessageSchema = z.object({
   at: z.number().int().nonnegative(),
   parts: z.array(MessagePartSchema),
   threadRoot: z.string().min(1).optional(),
-  refs: z.array(MessageRefSchema).optional(),
+  /** Only the server pins a file revision, on first admission. */
+  refs: z.array(MessageRefSchema.extend({ version: z.number().int().positive().optional() })).optional(),
   receipt: ReceiptSchema.optional(),
   review: ReviewActionSchema.optional(),
   deliveries: z.array(z.strictObject({

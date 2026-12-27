@@ -6,7 +6,7 @@ import { parseArgs } from "node:util"
 
 import { type CodingLanguage, CodingLanguageSchema } from "@duck/contracts"
 import { repoRoot } from "../src/compose"
-import { beforeLanguage, checkWatches, openCodingFixture, type CodingFixture } from "./coding-fixture"
+import { beforeLanguage, checkWatches, openCodingFixture, request, type CodingFixture } from "./coding-fixture"
 import { action, ask, button, checkbox, editor, evaluate, loaded, openFile, readLocals, selectMember, visible } from "./coding-scenario"
 
 interface Input {
@@ -195,21 +195,46 @@ async function debug(fixture: CodingFixture, input: Input, language: CodingLangu
 }
 
 /** All disk writes target one new file in the fixture's disposable linked directory. */
-async function checkEditing({ browser, project }: CodingFixture, { entry, files }: Input, dir: string) {
+async function checkEditing({ browser, project, client, roomId }: CodingFixture, { entry, files }: Input, dir: string) {
   const name = "roundtrip" + extname(entry)
   const path = join(project, name)
   const source = files[entry]
   assert.ok(source)
-  const saved = ["wait", ".file-actions .file-saved"]
+  const status = (value: string) =>
+    ["wait", "--fn", `document.querySelector('.file-saved-state')?.textContent === ${JSON.stringify(value)}`]
+  const saved = status("On disk")
+  const fileName = 'input[aria-label="File name"]'
+  const relative = 'input[aria-label="Relative path"]'
+  const draftRow = `.file-library [role="treeitem"][aria-label=${JSON.stringify(name)}]`
   await browser(
-    button("New file"), ["wait", 'input[aria-label="Relative path"]'],
-    ["select", 'select[aria-label="Workspace"]', project],
-    ["fill", 'input[aria-label="Relative path"]', name], button("Create"),
-    ["wait", `button[aria-label=${JSON.stringify("Close " + path)}]`],
-    ["wait", "--fn", `document.querySelector('${editor}')?.innerText.trim() === ""`],
-    ["click", editor], ["keyboard", "inserttext", source], loaded("row.len + 5"), button("Save"), saved,
+    button("New file"), ["wait", fileName], ["fill", fileName, name], button("Create"),
+    status("In library"), ["wait", "--fn", `document.querySelector('${editor}')?.innerText.trim() === ""`],
+    ["click", editor], ["keyboard", "inserttext", source], loaded("row.len + 5"), status("In library"),
+    ["wait", "--fn", `(() => {
+      const tabs = document.querySelector(".file-tabs")
+      const active = tabs.querySelector(".active").getBoundingClientRect()
+      return active.left >= tabs.querySelector("nav").getBoundingClientRect().right - 1 &&
+        active.right <= tabs.getBoundingClientRect().right + 1
+    })()`], screenshot(dir, "draft"),
+  )
+  const { files: library } = await request(client, "library.list", {})
+  const file = library.find((item) => item.name === name && item.roomIds.includes(roomId))
+  assert.ok(file, "Expected the draft in the channel library")
+  assert.equal((await request(client, "library.read", { roomId, id: file.id })).text, source)
+  assert.equal(await Bun.file(path).exists(), false, "Autosave created a file on disk")
+
+  await browser(
+    button("Close " + name), ["wait", draftRow], ["click", draftRow], status("In library"), loaded("row.len + 5"),
+    ["click", editor], ["press", meta + "+s"], ["wait", relative], button("Cancel"), status("In library"),
+  )
+  assert.equal(await Bun.file(path).exists(), false, "Cancelling Save As created a file on disk")
+  await browser(
+    button("Save as…"), ["wait", relative], ["select", 'select[aria-label="Workspace"]', project],
+    ["fill", relative, name], screenshot(dir, "save-as"), button("Save to disk"),
+    ["wait", `button[aria-label=${JSON.stringify("Close " + path)}]`], saved,
   )
   assert.equal(await Bun.file(path).text(), source)
+  assert.ok(!(await request(client, "library.list", {})).files.some((item) => item.id === file.id))
 
   const changed = "// External change\n" + source
   const draft = "// Local draft\n" + source

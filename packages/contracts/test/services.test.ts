@@ -35,6 +35,7 @@ describe("DuckPort", () => {
     const seen: unknown[] = []
     const port: DuckPort = {
       roster: async () => [SPEC],
+      handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
       call: async (request) => {
         seen.push(request)
         return { kind: "started", conversationId: "conv-1/dana", name: "Dana" }
@@ -59,6 +60,7 @@ describe("DuckPort", () => {
   test("a refusal is one line, never a started call (§5)", async () => {
     const port: DuckPort = {
       roster: async () => [],
+      handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
       call: async () => ({ kind: "refused", reason: "dana is already in this chain." }),
       get: async () => undefined,
       save: async () => {},
@@ -77,6 +79,7 @@ describe("DuckPort", () => {
     const saved = new Map<string, DuckSpec>()
     const port: DuckPort = {
       roster: async () => [...saved.values()],
+      handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
       call: async () => ({ kind: "refused", reason: "unused" }),
       get: async (id) => saved.get(id),
       save: async (spec) => {

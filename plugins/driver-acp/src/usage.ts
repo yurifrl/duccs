@@ -1,5 +1,5 @@
 import { methods } from "@agentclientprotocol/sdk"
-import type { CustomAgent, ProjectPaths, TaskDefinition } from "@duck/contracts"
+import { type CustomAgent, type ProjectPaths, requireLocalPaths, type TaskDefinition } from "@duck/contracts"
 
 import { configuredAgents, rememberAgent } from "./agents"
 import { askOnce, onText, openRuntime } from "./runtime"
@@ -19,10 +19,11 @@ export function createUsageTask(): TaskDefinition {
   return {
     id: "acp-usage",
     start(services, state) {
+      const paths = requireLocalPaths(services)
       const sweep = async (): Promise<void> => {
-        for (const agent of configuredAgents(services.paths)) {
+        for (const agent of configuredAgents(paths)) {
           if (agent.usageCommand === undefined) continue
-          const answer = await asked(agent, agent.usageCommand, services.paths.ducks).catch(() => "")
+          const answer = await asked(agent, agent.usageCommand, paths.ducks).catch(() => "")
           if (answer !== "") await rememberAgent(state, agent.id, { usage: answer })
         }
       }

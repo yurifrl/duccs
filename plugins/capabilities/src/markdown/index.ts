@@ -13,6 +13,7 @@ export const markdownCapability: Capability = {
   id: "markdown",
   description: "Create and edit named markdown pages in this chat.",
   configSchema: PageConfigSchema,
+  publicSettings: ["pageTitle"],
   pageTitles: [pageTitleRule(MARKDOWN_TAB_TYPE)],
   tabTypes: [MARKDOWN_TAB_TYPE],
   tools: [explainWrite],

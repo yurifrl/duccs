@@ -86,7 +86,7 @@ export function PartView({
    * A `data-surface` part drawn in place (§6). The app supplies it from the
    * room's own surfaces; without it the part is the chip that names the surface.
    */
-  renderSurface?: (surfaceId: string, version?: number) => ReactNode
+  renderSurface?: (surfaceId: string, version: number) => ReactNode
 }) {
   if ("state" in part) return <ToolLine part={part} />
 

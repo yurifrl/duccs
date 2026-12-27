@@ -41,6 +41,7 @@ export function turnInput(
     watch?: WatchList
     change?: ChangeContext
     files?: readonly WatchedFile[]
+    mentions?: readonly WatchedFile[]
     publicInput?: string
     omitPath?: string
   } = {},
@@ -55,7 +56,7 @@ export function turnInput(
     case "message":
       return [
         context.publicInput ?? event.message.parts.map(partText).join("\n"),
-        ...watchedInput((context.files ?? []).filter(({ path }) => path !== context.omitPath)),
+        ...watchedInput((context.files ?? []).filter(({ path }) => path !== context.omitPath), context.mentions),
       ].join("\n\n")
     case "comment":
       return `A comment on surface ${event.comment.surfaceId}, element ${event.comment.elementId}: ${event.comment.text}`
@@ -105,9 +106,16 @@ export function changeInput(change: ChangeContext, watch: WatchList | undefined)
  * answered by a duck that has the code in front of it, as a save's turn is. Each file is whole
  * until the room's share is spent; the rest are named, for the duck's tools to read.
  */
-function watchedInput(files: readonly WatchedFile[]): string[] {
-  if (files.length === 0) return []
+function watchedInput(files: readonly WatchedFile[], mentions: readonly WatchedFile[] = []): string[] {
   let left = MAX_WATCHED_INPUT_BYTES
+  const explicit = mentions.map(({ path, content = "" }) => {
+    const name = path.split("/").at(-1)!
+    const bytes = Buffer.from(content)
+    const text = bytes.subarray(0, left).toString("utf8")
+    const cut = bytes.length > left ? "\n[The file was cut at the message limit.]" : ""
+    left = Math.max(0, left - bytes.length)
+    return `${name}:\n${fence(languageOf(name), text)}${cut}`
+  })
   const shown: string[] = []
   const named: string[] = []
   for (const file of files) {
@@ -120,6 +128,7 @@ function watchedInput(files: readonly WatchedFile[]): string[] {
     shown.push(`${file.path}:\n${fence(languageOf(file.path), file.content)}`)
   }
   return [
+    ...(explicit.length ? ["Files attached to this message:", ...explicit] : []),
     ...(shown.length === 0 ? [] : ["The files this room watches, as they are now:", ...shown]),
     ...(named.length === 0
       ? []

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  CLIENT_DOCUMENT_KINDS,
   DOCUMENT_BODY_SCHEMAS,
   DOCUMENT_KINDS,
   DocumentEnvelopeSchema,
   DocumentWriteSchema,
   documentBodySchema,
+  isClientDocument,
+  libraryFile,
   SchemaVersionRowSchema,
 } from "../src/documents"
 
@@ -50,6 +53,19 @@ describe("DocumentWriteSchema", () => {
 })
 
 describe("DOCUMENT_KINDS", () => {
+  test("database text is private even when no room filter applies", () => {
+    expect(DOCUMENT_KINDS).toContain("library-content")
+    expect(CLIENT_DOCUMENT_KINDS).toContain("library-file")
+    expect(CLIENT_DOCUMENT_KINDS).not.toContain("library-content")
+    expect(isClientDocument({ kind: "library-content" })).toBe(false)
+    expect(isClientDocument({ kind: "library-file" })).toBe(true)
+    const body = { id: crypto.randomUUID(), name: "echo.c", roomIds: [] }
+    const doc = { id: body.id, kind: "library-file" as const, body, version: 3 }
+    expect(libraryFile(doc)).toEqual({ ...body, version: 3 })
+    expect(() => libraryFile({ ...doc, id: crypto.randomUUID() })).toThrow()
+    expect(() => libraryFile({ ...doc, body: { ...body, text: "private" } })).toThrow()
+  })
+
   test("every kind §12 names is present (§12)", () => {
     expect([...DOCUMENT_KINDS]).toContain("room-log-segment")
     expect([...DOCUMENT_KINDS]).toContain("duck-budget")

@@ -2,7 +2,10 @@ import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
 import {
+  HOME_MOUNT,
   MODEL_DRIVER_ID,
+  skillMount,
+  WORK_MOUNT,
   type Capability,
   type DuckDriver,
   type DuckMemory,
@@ -62,7 +65,7 @@ export interface ResolveOptions {
   /** Adds the `prompt.build` hook's sections before the text is joined (§2). */
   addSections?: (sections: PromptSection[]) => Promise<PromptSection[]>
   /** The project's folders, so a duck's mounts resolve inside them (§7). */
-  paths: Pick<ProjectPaths, "rooms" | "ducks" | "skills">
+  paths?: Pick<ProjectPaths, "rooms" | "ducks" | "skills">
 }
 
 /** One conversation per duck per room, named so the engine and the core agree (§5). */
@@ -77,14 +80,14 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
     spec,
     memories: options.memories?.entries.map((entry) => entry.text) ?? [],
     capabilities: grants,
-    skills: readSkillIndex(spec.skills, options.paths.skills),
+    skills: options.paths ? readSkillIndex(spec.skills, options.paths.skills) : [],
   })
   const finalSections =
     options.addSections === undefined ? sections : await options.addSections(sections)
 
   const model = modelFor(spec.model, options.defaultModel)
 
-  const mounts = mountsFor(spec, options)
+  const mounts = mountsFor(spec, grants, options)
   ensureMountDirs(mounts)
 
   return {
@@ -187,22 +190,18 @@ function registered(owner: string, driverId: string, catalog: DuckCatalog): "mod
   return driver
 }
 
-/**
- * What a duck can reach (§7): `workspace` grants `/work` and `/home`, and an
- * attached skill adds `/skills/<name>`. A mount a duck did not earn is absent
- * from its context.
- */
+/** Resolve only the host's supported roots requested by the same grants as the tools (§7). */
 export function mountsFor(
-  spec: DuckSpec,
-  options: { roomId: string; paths: Pick<ProjectPaths, "rooms" | "ducks" | "skills"> },
+  spec: Pick<DuckSpec, "id" | "skills">,
+  grants: readonly DuckGrant[],
+  { paths, roomId }: Pick<ResolveOptions, "roomId" | "paths">,
 ): Record<string, string> {
   const mounts: Record<string, string> = {}
-  const capabilityIds = spec.capabilities.map((grant) => grant.id)
-  if (capabilityIds.includes("workspace")) {
-    mounts["/work"] = join(options.paths.rooms, options.roomId, "work")
-    mounts["/home"] = join(options.paths.ducks, spec.id, "home")
-  }
-  for (const skill of spec.skills) mounts[`/skills/${skill}`] = join(options.paths.skills, skill)
+  if (!paths) return mounts
+  const requested = new Set(grants.flatMap(({ capability }) => capability.mounts ?? []))
+  if (requested.has(WORK_MOUNT)) mounts[WORK_MOUNT] = join(paths.rooms, roomId, "work")
+  if (requested.has(HOME_MOUNT)) mounts[HOME_MOUNT] = join(paths.ducks, spec.id, "home")
+  for (const skill of spec.skills) mounts[skillMount(skill)] = join(paths.skills, skill)
   return mounts
 }
 
@@ -213,7 +212,7 @@ export function mountsFor(
  * duck is told there is no such folder rather than handed an empty one.
  */
 function ensureMountDirs(mounts: Record<string, string>): void {
-  for (const mount of ["/work", "/home"]) {
+  for (const mount of [WORK_MOUNT, HOME_MOUNT]) {
     const dir = mounts[mount]
     if (dir !== undefined) mkdirSync(dir, { recursive: true })
   }

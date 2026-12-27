@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
+import { DuckActions, type DuckActionsProps } from "./DuckActions"
 import { DuckRow, type DuckRowItem } from "./DuckRow"
 import { CloseButton, NAME, NOTE } from "./page-parts"
 
@@ -14,7 +15,9 @@ export function ChannelDucks({
   onAdd,
   onRemove,
   onOpen,
-}: {
+  onCreateDuck,
+  onImportDuck,
+}: DuckActionsProps & {
   members: readonly ChannelDuck[]
   available: readonly ChannelDuck[]
   onAdd: (duckId: string) => void
@@ -74,18 +77,25 @@ export function ChannelDucks({
             {adding ? "Done" : "+ Add duck"}
           </button>
         </View>
+        {adding && (
+          <DuckActions
+            onCreateDuck={onCreateDuck}
+            onImportDuck={onImportDuck}
+            onOpened={() => panel.current?.hidePopover()}
+          />
+        )}
         <View role="list" aria-label={adding ? "ducks you can add" : "ducks in this channel"} gap={3}>
           {rows.length === 0 && (
             <Text {...NOTE} padding={8}>
               {adding
-                ? "All your ducks are here. Add more in the library."
+                ? "All your ducks are in this channel."
                 : "Add a duck to get answers in this channel."}
             </Text>
           )}
           {rows.map((duck) => (
             <DuckRow
               key={duck.id}
-              duck={duck}
+              duck={duck.bundled ? { ...duck, title: ["Built-in", duck.title].filter(Boolean).join(" · ") } : duck}
               pressLabel={adding ? `add ${duck.name} to this channel` : `open ${duck.name} settings`}
               onPress={() => {
                 if (adding) onAdd(duck.id)

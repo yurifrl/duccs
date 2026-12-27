@@ -17,7 +17,8 @@ afterAll(async () => unregister())
 
 test("a lost receipt keeps the draft, retries once, and a late reply preserves new text", async () => {
   const { createRoot } = await import("react-dom/client")
-  const root = createRoot(document.createElement("div"))
+  const element = document.createElement("div")
+  const root = createRoot(element)
   const mock = openMock(() => {}, () => {})
   const sent: CommandPayloads["message.post"][] = []
   const gate = Promise.withResolvers<void>()
@@ -39,12 +40,16 @@ test("a lost receipt keeps the draft, retries once, and a late reply preserves n
   let drafts!: ReturnType<typeof useMessageDrafts>
   function Window() {
     drafts = useMessageDrafts("one-pass", request)
-    return null
+    return <output>{drafts.draftFor().text}</output>
   }
   try {
     await act(async () => root.render(<Window />))
     const refs = [{ kind: "file" as const, id: "src/lib.ts" }]
-    await act(async () => drafts.updateDraft({ text: "read this", refs }))
+    await act(async () => {
+      drafts.updateDraft({ text: "read this" })
+      drafts.updateDraft({ refs })
+    })
+    expect(element.textContent).toBe("read this")
     await act(async () => { expect((await drafts.post(0))?.ok).toBe(false) })
     const messageId = acceptedId
     if (!messageId) throw new Error("No committed message id")
@@ -77,6 +82,7 @@ test("a lost receipt keeps the draft, retries once, and a late reply preserves n
     expect(sent.at(-1)?.text).toBe("another thought")
     expect(sent.at(-1)?.contextId).toBeUndefined()
     expect(drafts.draftFor().text).toBe("")
+    expect(element.textContent).toBe("")
     expect(sent.at(-1)?.sendId).not.toBe(sent[0]?.sendId)
     expect(sent.at(-1)?.ticket).toBeUndefined()
   } finally {
@@ -124,5 +130,39 @@ test("the preview refuses conflicting content, stale epochs, missing roots, and 
     expect(await mock.invoke("coding.capture", {})).toMatchObject({ ok: false, error: { code: "unavailable" } })
   } finally {
     mock.close()
+  }
+})
+
+test("posting a file waits for its save and preserves the composer on conflict", async () => {
+  const { createRoot } = await import("react-dom/client")
+  const root = createRoot(document.createElement("div"))
+  const mock = openMock(() => {}, () => {})
+  const sent: string[] = []
+  const saved = Promise.withResolvers<boolean>()
+  let drafts!: ReturnType<typeof useMessageDrafts>
+  function Window() {
+    drafts = useMessageDrafts("one-pass", (op, input) => {
+      sent.push(op)
+      return mock.request(op, input)
+    }, paths => {
+      expect(paths).toEqual(["example.ts"])
+      return saved.promise
+    })
+    return null
+  }
+  try {
+    await act(async () => root.render(<Window />))
+    const refs = [{ kind: "file" as const, id: "example.ts" }]
+    await act(async () => drafts.updateDraft({ text: "Review", refs }))
+    const pending = drafts.post(0)
+    expect(sent).toEqual([])
+    saved.resolve(false)
+    expect(await pending).toMatchObject({ ok: false, error: { code: "stale" } })
+    expect(sent).toEqual([])
+    expect(drafts.draftFor()).toEqual({ text: "Review", refs })
+  } finally {
+    saved.resolve(false)
+    mock.close()
+    await act(async () => root.unmount())
   }
 })

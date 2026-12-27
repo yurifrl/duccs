@@ -124,7 +124,7 @@ describe("a key store that cannot be read", () => {
   test("warns once per provider, naming the provider and never the key", async () => {
     onlyKeys("OPENROUTER_API_KEY")
     const { log, lines } = warnings()
-    const catalog = createModelCatalog(lockedSecrets("the keychain is locked"), log)
+    const catalog = createModelCatalog(lockedSecrets("sensitive provider error: sk-secret"), log)
 
     await catalog.getAuth("openrouter")
     await catalog.getAuth("openrouter")
@@ -133,6 +133,7 @@ describe("a key store that cannot be read", () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]?.data).toMatchObject({ providerId: "openrouter" })
     expect(JSON.stringify(lines)).not.toContain("from-the-environment")
+    expect(JSON.stringify(lines)).not.toContain("sk-secret")
   })
 
   test("says nothing at all when every provider reads, so a healthy store is quiet", async () => {

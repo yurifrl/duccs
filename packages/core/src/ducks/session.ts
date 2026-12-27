@@ -23,6 +23,7 @@ import {
   type ModelRef,
   type ProjectPaths,
   MODEL_DRIVER_ID,
+  PASS_TO_MODEL,
   type PromptSection,
   partsOf,
   type TurnOutcome,
@@ -72,6 +73,8 @@ export interface TurnRequest {
   ref: string
   /** Set when the turn answers a message (§6). */
   threadRoot?: string
+  /** The spec, for a duck the library does not hold: the channel's own agent, derived from its channel. */
+  spec?: () => Promise<DuckSpec | undefined>
   /**
    * Set by a workshop replay (§8): the spec under test, resolved instead of the
    * saved one, and the scratch conversation it runs in. A scratch turn posts
@@ -114,7 +117,7 @@ export interface SessionOptions {
   roomLog: RoomLog
   catalog: DuckCatalog
   waits: WaitTable
-  paths: Pick<ProjectPaths, "dataDir" | "rooms" | "ducks" | "skills">
+  paths?: Pick<ProjectPaths, "dataDir" | "rooms" | "ducks" | "skills">
   /** One room's tab ids, so a duck's message raises their unread marks (§1, §4). */
   tabIds: (roomId: string) => Promise<string[]>
   /** The app's default model, used by a duck that names none (§3, §11). */
@@ -202,12 +205,12 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         let transient: TransientEngine | undefined
         let privateDriver: DuckDriver | undefined
         try {
-          const spec = request.scratch?.spec ?? await options.registry.get(duckId)
+          const spec = request.scratch?.spec ?? await (request.spec ?? (() => options.registry.get(duckId)))()
           if (!spec) throw new CommandError("revoked", "The duck is no longer available.")
           const active = AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(spec.limits.turnTimeoutMs)])
           const authorize = async () => {
             active.throwIfAborted()
-            const live = request.scratch?.spec ?? await options.registry.get(duckId)
+            const live = request.scratch?.spec ?? await (request.spec ?? (() => options.registry.get(duckId)))()
             if (!live || !isDeepStrictEqual(live, spec)) {
               throw new CommandError("revoked", "This duck changed during its turn.")
             }
@@ -317,9 +320,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     try {
       if (!scratch) options.trace?.note(resolved.conversationId, "core", "turn started")
       edge("started")
-      const written = resolved.driver === MODEL_DRIVER_ID
+      const answered = resolved.driver === MODEL_DRIVER_ID
         ? await runModelTurn(request, resolved, turn)
         : await runDriver(request, spec, resolved, turn)
+      // A code driver that decided the turn needs a model hands it on (§3).
+      const written = answered === PASS_TO_MODEL ? await runModelTurn(request, resolved, turn) : answered
       await turn.authorize?.()
       // A duck that read the message and chose to stay silent posts nothing, and that is not
       // a turn that failed to answer: the room is told nothing either way.
@@ -519,7 +524,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     spec: DuckSpec,
     resolved: ResolvedDuck,
     turn: TurnRef,
-  ): Promise<MessagePart[]> {
+  ): Promise<MessagePart[] | typeof PASS_TO_MODEL> {
     if (resolved.driver === MODEL_DRIVER_ID) throw new Error("a model duck has no code driver")
     const held = { turn, slot: 0 }
     driverTurns.set(resolved.conversationId, held)
@@ -557,6 +562,8 @@ export function createDuckSession(options: SessionOptions): DuckSession {
           return driver.run(content)
         })
         const parts = await Promise.race([run, interrupted.promise])
+        // A private turn stays with the driver that isolates it: it cannot be handed to the model.
+        if (parts === PASS_TO_MODEL) throw new Error("A private turn cannot be handed to the model.")
         return parts.flatMap((part) => TextPartSchema.safeParse(part).data ?? [])
       } finally {
         signal.removeEventListener("abort", cancel)

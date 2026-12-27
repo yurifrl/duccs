@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs"
-import { basename, extname } from "node:path"
+import { basename, extname, join } from "node:path"
 
-import type { DuckSpec, MarketEntry, MarketEntryKind } from "@duck/contracts"
-import { z } from "zod"
+import { type DuckSpec, MarketBlockSchema, type MarketEntry, type MarketEntryKind } from "@duck/contracts"
 
 import type { InstallHost } from "../install"
 import { duckReader } from "./duck"
@@ -62,19 +61,22 @@ export const READERS: Readonly<Record<string, DefinitionReader>> = {
 /** The kind a file is when it states none. */
 const DEFAULT_KIND = duckReader.kind
 
-/** What a file's `market` block may say about its card; all of it optional. */
-const MarketBlockSchema = z
-  .object({
-    tagline: z.string(),
-    author: z.string(),
-    license: z.string(),
-    tags: z.array(z.string()),
-  })
-  .partial()
-  .strict()
-
 /** The extensions a definition file may have. */
 export const DEFINITION_GLOB = "**/*.{yaml,yml}"
+
+/** Keep the installation and marketplace in the same deterministic file order. */
+export function definitionFiles(folder: string) {
+  return [...new Bun.Glob(DEFINITION_GLOB).scanSync({ cwd: folder })].sort().map(file => join(folder, file))
+}
+
+/** Only the release's own first-start definitions belong to the installation. */
+export function bundledDucks(pluginsRoot: string): DuckSpec[] {
+  const folder = join(pluginsRoot, "market", "definitions")
+  return definitionFiles(folder).flatMap(file => {
+    const definition = readDefinition(file)
+    return definition.addOnFirstStart && definition.spec ? [definition.spec] : []
+  })
+}
 
 /** Reads one definition file, or throws the one line that says what is wrong with it. */
 export function readDefinition(path: string): Definition {

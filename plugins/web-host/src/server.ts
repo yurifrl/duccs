@@ -13,15 +13,15 @@ import {
   pageHost,
   type PageServer,
   type PluginOrigin,
-  type SocketSource,
   pageUrl,
   PLUGIN_FILE_PATH,
   PREVIEW_PREFIX,
   previewUrl,
   SURFACE_PAGE_PATH,
-  WIRE_SOCKET_PATH,
-  WIRE_TOKEN_PARAM,
 } from "@duck/contracts"
+import { appDocument, indexDocument, serveApp, type HostMount } from "./app-server"
+
+export type { HostMount, HostSocket, HostConnection } from "./app-server"
 
 /**
  * The product's HTTP servers (§11), and there are three of them: the app's, on a
@@ -64,24 +64,6 @@ export type PagesBind = (
   port: number,
   fetch: (request: Request) => Response,
 ) => HostListener
-
-/** What a socket must offer the client connection: Bun's `ServerWebSocket` fits as is. */
-export interface HostSocket {
-  send(text: string): void
-  close(code?: number, reason?: string): void
-}
-
-/** One upgraded socket, as the core's client hub hands it back. */
-export interface HostConnection {
-  receive(text: string): void
-  /** The socket went away; the hub stops pushing to it (§11). */
-  closed(): void
-}
-
-/** The core's client hub, as far as the server needs it (§11). */
-export interface HostMount {
-  attach(socket: HostSocket, source: SocketSource): HostConnection
-}
 
 /** One plugin folder, so its prebuilt view module can be served by id (§2, §6). */
 export interface PluginFolder {
@@ -206,19 +188,6 @@ function fileAt(target: string | undefined): Response | undefined {
   return new Response(Bun.file(target, { type: runtimeType(target) }))
 }
 
-/**
- * The app's own documents, marked so that no page may frame them (§6, §11): the app
- * runs in a window at the top level and never inside a page, so a page that framed it
- * would be a page drawing the app's controls. The build's scripts and the plugin
- * modules are not documents and keep their answers as they are; this is the app's
- * only policy.
- */
-function appDocument(served: Response): Response {
-  if (!(served.headers.get("content-type") ?? "").startsWith("text/html")) return served
-  served.headers.set("content-security-policy", "frame-ancestors 'none'")
-  return served
-}
-
 const NOT_BUILT = `<!doctype html>
 <meta charset="utf-8">
 <title>DUCC</title>
@@ -234,10 +203,6 @@ const LOOPBACK_V6 = "::1"
 
 export function createWebHost(options: WebHostOptions): WebHost {
   const { appDist, log } = options
-  let mount: HostMount | undefined
-  /** The app's origin, read by a page's policy: the one frame a page may be drawn in (§6). */
-  let origin = ""
-
   const releases = new Map<string, Release>()
 
   function selected(id?: string) {
@@ -274,11 +239,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     const file = release.resolve(path)
     if (!file) return undefined
     if (path !== PAGE_ENTRY) return fileAt(file)
-    const base = `<base href="/${RELEASES}/${release.id}/">`
-    const html = readFileSync(file, "utf8").replace("<head>", "<head>" + base)
-    return new Response(html, { headers: {
-      "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
-    } })
+    return indexDocument(readFileSync(file, "utf8"), release.id)
   }
 
   /**
@@ -358,44 +319,10 @@ export function createWebHost(options: WebHostOptions): WebHost {
     return new Response("not found", { status: 404 })
   }
 
-  const connections = new WeakMap<object, HostConnection>()
-  const server = Bun.serve<{ appOrigin: boolean }>({
-    hostname: LOOPBACK_V4,
-    port: 0,
-    fetch(request, bun) {
-      if (new URL(request.url).pathname === WIRE_SOCKET_PATH) {
-        // The token the client echoes in its `auth` frame comes from its own page URL (§11).
-        if (mount === undefined) return new Response("the core is not attached", { status: 503 })
-        const from = request.headers.get("origin")
-        const appOrigin = from === origin || (
-          from !== null && from !== "null" && from === options.developmentOrigin
-        )
-        return bun.upgrade(request, { data: { appOrigin } })
-          ? undefined
-          : new Response("this endpoint speaks WebSocket", { status: 400 })
-      }
-      return respond(request)
-    },
-    websocket: {
-      open(ws) {
-        if (mount === undefined) {
-          ws.close(1011, "the core is not attached")
-          return
-        }
-        connections.set(ws, mount.attach(ws, { transport: "web", appOrigin: ws.data.appOrigin }))
-      },
-      message(ws, message) {
-        connections.get(ws)?.receive(typeof message === "string" ? message : message.toString())
-      },
-      close(ws) {
-        connections.get(ws)?.closed()
-        connections.delete(ws)
-      },
-    },
+  const server = serveApp({
+    hostname: LOOPBACK_V4, port: 0, respond, developmentOrigin: options.developmentOrigin,
   })
-
-  const port = server.port ?? 0
-  origin = `http://${LOOPBACK_V4}:${port}`
+  const { port, origin } = server
 
   /**
    * Two servers on one port, one per loopback family: a browser resolves
@@ -436,17 +363,13 @@ export function createWebHost(options: WebHostOptions): WebHost {
     pagesOrigin,
     pages: createPageStore(options.pubDir, () => ({ origin, pagesOrigin })),
     appUrl(token) {
-      const url = new URL(origin)
-      url.searchParams.set(WIRE_TOKEN_PARAM, token)
+      const url = new URL(server.appUrl(token))
       url.searchParams.set(PAGES_ORIGIN_PARAM, pagesOrigin)
       return url.toString()
     },
-    listen(next) {
-      mount = next
-    },
+    listen: server.listen,
     close() {
-      mount = undefined
-      server.stop(true)
+      server.close()
       pagesV4.stop(true)
       pagesV6?.stop(true)
     },

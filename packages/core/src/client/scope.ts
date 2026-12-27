@@ -1,4 +1,4 @@
-import type { DocumentEnvelope } from "@duck/contracts"
+import { isClientDocument, type DocumentEnvelope } from "@duck/contracts"
 
 /**
  * The kinds whose body names no room because they belong to none (§9, §11): the app's settings,
@@ -11,6 +11,7 @@ const ROOMLESS_KINDS: Partial<Record<DocumentEnvelope["kind"], true>> = {
   "duck-budget": true,
   settings: true,
   workspaces: true,
+  "library-file": true,
   skill: true,
   plugin: true,
   "market-catalog": true,
@@ -38,6 +39,7 @@ const SHELL_WIDE_KINDS: Partial<Record<DocumentEnvelope["kind"], true>> = {
  * own snapshot would not have carried.
  */
 export function inRoom(document: DocumentEnvelope, roomId: string | undefined): boolean {
+  if (!isClientDocument(document)) return false
   if (roomId === undefined) return true
   if (ROOMLESS_KINDS[document.kind] === true) return true
   if (SHELL_WIDE_KINDS[document.kind] === true) return true

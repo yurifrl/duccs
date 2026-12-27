@@ -42,6 +42,39 @@ function logFor(tabIds: readonly string[] = []): {
 }
 
 describe("room log", () => {
+  test("the latest page and both exclusive cursors keep post order across segment boundaries", async () => {
+    const { log } = logFor()
+    const all = await Promise.all(Array.from({ length: SEGMENT_MAX_MESSAGES + 2 }, (_, i) =>
+      log.append({ roomId: ROOM, author: "you", parts: [text(String(i))] })))
+    const before = all.at(-1)!.id
+    const after = all.at(-5)!.id
+    const [tail, previous, next] = await Promise.all([
+      log.page(ROOM, { tail: true, limit: 3 }),
+      log.page(ROOM, { before, limit: 3 }),
+      log.page(ROOM, { after, limit: 3 }),
+    ])
+    expect(tail).toEqual({ messages: all.slice(-3), logEpoch: 0 })
+    expect(previous.messages).toEqual(all.slice(-4, -1))
+    expect(next).toEqual(previous)
+    expect((await log.page(ROOM, { before: all[0].id, limit: 3 })).messages).toEqual([])
+    await log.clear(ROOM)
+    await expect(log.page(ROOM, { before, limit: 3 })).rejects.toMatchObject({ code: "conflict" })
+    expect(await log.page(ROOM, { tail: true, limit: 3 })).toEqual({ messages: [], logEpoch: 1 })
+  })
+
+  test("a cleared cursor cannot join old messages to a new history", async () => {
+    const { log } = logFor()
+    const append = () => log.append({ roomId: ROOM, author: "you", parts: [text("message")] })
+    const { id: after } = await append()
+    const next = await append()
+    expect(await log.messages(ROOM, { after, limit: 1 })).toEqual([next])
+    expect(await log.messages(ROOM, { after: next.id })).toEqual([])
+    await log.clear(ROOM)
+    const replacement = await append()
+    await expect(log.messages(ROOM, { after })).rejects.toMatchObject({ code: "conflict" })
+    expect(await log.messages(ROOM)).toEqual([replacement])
+  })
+
   test("one review log serializes competing edits, replies and retries across clear and restart", async () => {
     const { log, documents } = logFor(["tab"])
     const anchor = {

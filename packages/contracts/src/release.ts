@@ -3,11 +3,20 @@ import { createReadStream, existsSync, readFileSync, realpathSync, statSync } fr
 import { readdir } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 import { z } from "zod"
+import type { StorageMode } from "./wire"
 
 /** A release has a single, replaceable pointer and an immutable file inventory. */
 export const POINTER = "current.json"
 export const INVENTORY = "release.json"
 export const RELEASES = "releases"
+
+/** Pin asset imports and identify a deployment before the browser has a socket.
+ * A bare server address must never open a disconnected sample workspace. */
+export function releaseBase(id: string, mode: StorageMode = "local", auth?: "setup" | "google") {
+  const marker = mode === "production" ? ' data-storage="production"' : ""
+  const access = auth ? ` data-auth="${auth}"` : ""
+  return `<base href="/${RELEASES}/${id}/"${marker}${access}>`
+}
 
 /** Workers decode compressed tool bytes themselves, including in development. */
 export function runtimeType(path: string): string | undefined {

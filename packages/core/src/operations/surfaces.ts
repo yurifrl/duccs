@@ -1,15 +1,42 @@
-import { YOU_AUTHOR } from "@duck/contracts"
+import { isDeepStrictEqual } from "node:util"
+import { CommandError, type CoreServices, type StoredSurface, type Surface, YOU_AUTHOR } from "@duck/contracts"
 import type { SurfaceStore } from "../rooms/surfaces"
 import type { Core } from "../core"
 
 type Ports = Pick<Core, "commands" | "hooks" | "roomLog" | "wake"> & {
   surfaces: Pick<SurfaceStore, "published" | "read" | "versions">
+  renderers: CoreServices["renderers"]
 }
 
-export function registerSurfaces({ commands, surfaces, hooks, roomLog, wake }: Ports): void {
+/** A scoped reference can only resolve to a published version of the named page in its room. */
+function checkReference(ref: { roomId?: string; surfaceId: string; version?: number }, surface: Surface): void {
+  if (ref.roomId === undefined) return
+  if (surface.roomId !== ref.roomId || surface.id !== ref.surfaceId || surface.draft
+    || (ref.version !== undefined && surface.version !== ref.version)) {
+    throw new CommandError("refused", "Surface version unavailable in this room.")
+  }
+}
+
+export function registerSurfaces({ commands, surfaces, renderers, hooks, roomLog, wake }: Ports): void {
+  function checkElement(ref: { roomId?: string; surfaceId: string; version: number; elementId: string }, stored?: StoredSurface) {
+    if (!ref.roomId) return
+    if (!stored) throw new CommandError("refused", "Surface unavailable.")
+    checkReference(ref, stored.surface)
+    const ids = renderers.get(stored.surface.renderer)?.elementIds(stored.source)
+    if (!ids?.includes(ref.elementId)) throw new CommandError("refused", "Unknown surface element.")
+  }
+
   commands.on("surface.action", async (action) => {
     const stored = await surfaces.read(action.surfaceId)
+    checkElement(action, stored)
     if (stored === undefined) throw new Error(`no surface "${action.surfaceId}"`)
+    if (action.roomId) {
+      const actions = renderers.get(stored.surface.renderer)?.actions?.(stored.source)
+      if (!actions?.some(({ elementId, name, params }) => elementId === action.elementId
+        && name === action.name && isDeepStrictEqual(params, action.params))) {
+        throw new CommandError("refused", "This action is unavailable on the current page.")
+      }
+    }
     const raised = await hooks.emit("surface.action", {
       surfaceId: action.surfaceId,
       version: action.version,
@@ -39,10 +66,12 @@ export function registerSurfaces({ commands, surfaces, hooks, roomLog, wake }: P
     return outcome
   })
 
-  commands.on("surface.comment", async (comment) => {
-    const draft = await hooks.emit("surface.comment", { comment })
-    const stored = await surfaces.read(comment.surfaceId)
+  commands.on("surface.comment", async (payload) => {
+    const stored = await surfaces.read(payload.surfaceId)
+    checkElement(payload, stored)
     if (stored === undefined) return null
+    const { roomId: _scope, ...comment } = payload
+    const draft = await hooks.emit("surface.comment", { comment })
     // A comment is a room message that points at the surface it is written on,
     // and the wake that follows is the `comment` trigger's, not a call (§6).
     await roomLog.append({
@@ -67,40 +96,22 @@ export function registerSurfaces({ commands, surfaces, hooks, roomLog, wake }: P
     surfaces: await surfaces.published(roomId),
   }))
 
-  commands.on("surface.read", async (payload) => {
+  commands.on("surface.read", async (payload, client) => {
     const stored = await surfaces.read(payload.surfaceId, payload.version)
     if (stored === undefined) throw new Error(`surface "${payload.surfaceId}" not found`)
-    const elementIds = extractElementIds(stored.source)
-    return { surface: stored.surface, source: stored.source, elementIds }
+    const { surface, source } = stored
+    checkReference(payload, surface)
+    const renderer = renderers.get(surface.renderer)
+    const elementIds = renderer?.elementIds(source) ?? []
+    const actions = client.surface === "tui" ? renderer?.actions?.(source) : undefined
+    return { surface, source, elementIds, ...(actions?.length ? { actions } : {}) }
   })
 
   commands.on("surface.versions", async (payload) => {
     const versions = await surfaces.versions(payload.surfaceId)
+    for (const surface of versions) checkReference(payload, surface)
     return { versions }
   })
-}
-
-/** Recursively scans source for `id` string properties (§6). */
-function extractElementIds(source: unknown): string[] {
-  const ids: string[] = []
-  function walk(value: unknown): void {
-    if (value === null || value === undefined || typeof value !== "object") return
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item)
-    } else {
-      for (const val of Object.values(value)) {
-        walk(val)
-      }
-      if (
-        "id" in (value as Record<string, unknown>) &&
-        typeof (value as Record<string, unknown>).id === "string"
-      ) {
-        ids.push((value as Record<string, unknown>).id as string)
-      }
-    }
-  }
-  walk(source)
-  return ids
 }
 
 /**

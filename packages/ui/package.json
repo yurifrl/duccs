@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@duck/client": "0.0.0",
     "@duck/contracts": "0.0.0",
     "marked": "18.3.0",
     "mermaid": "12.4.0",

@@ -46,6 +46,25 @@ describe("module-owned settings", () => {
     expect(reset.spec.capabilities).toEqual(spec.capabilities)
   })
 
+  test("the same shipped page title in a legacy tab adopts the original ID once", async () => {
+    const { documents, capabilities, spec } = setup()
+    const legacy = {
+      ...spec, origin: "installed" as const,
+      tabs: { names: { html: "sketch" } },
+      capabilities: [{ id: "html", config: {} }],
+    }
+    await openDuckRegistry({ documents }).save(legacy)
+    const current = {
+      ...legacy, tabs: { names: {} },
+      capabilities: [{ id: "html", config: { pageTitle: "sketch" } }],
+    }
+    const registry = openDuckRegistry({ documents, capabilities, bundledDucks: [current] })
+    await registry.installBundled()
+    await registry.installBundled()
+    expect(await registry.list()).toEqual([{ ...current, bundled: true }])
+    expect(await registry.versions(spec.id)).toEqual([1, 2])
+  })
+
   test("unavailable and ambiguous producers never steal a name, conflicts keep both values", () => {
     const { capabilities, spec } = setup()
     const both = { ...spec, capabilities: [...spec.capabilities, { id: "website", config: {} }] }

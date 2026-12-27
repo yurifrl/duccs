@@ -250,6 +250,14 @@ describe("a provider's key", () => {
     key: { saved: false },
   }
 
+  test("the provider row shows one model count and the source of the active key", () => {
+    const provider = { ...OPENROUTER, key: { saved: false, source: "OPENROUTER_API_KEY" } }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog)} />)
+    expect(html.match(/2 models/g)).toHaveLength(1)
+    expect(html).toContain("Environment key")
+  })
+
   test("says a saved key is saved and offers to remove it", () => {
     const provider = { ...OPENROUTER, key: { saved: true } }
     const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
@@ -257,7 +265,7 @@ describe("a provider's key", () => {
 
     expect(html).toContain("Key saved")
     expect(html).toContain("remove key")
-    expect(html).toContain("save key")
+    expect(html).toContain("replace key")
   })
 
   test("names the variable a key came from and still lets one be saved over it", () => {
@@ -268,6 +276,21 @@ describe("a provider's key", () => {
     expect(html).toContain("Using OPENROUTER_API_KEY")
     expect(html).toContain("save key")
     expect(html).not.toContain("remove key")
+  })
+
+  test("production provides a masked paste box and file picker without a plaintext environment editor", () => {
+    const catalog = catalogOf([OPENROUTER], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const options = { open: "openrouter", storageMode: "production" as const }
+    const html = render(<ProvidersPane {...paneProps(catalog, options)} />)
+    expect(html).toContain("Encrypted in PostgreSQL")
+    expect(html).toContain("Configured")
+    expect(html).toContain('type="password"')
+    expect(html).toContain('type="file"')
+    expect(html).not.toContain("add variable")
+    const locked = render(<ProvidersPane {...paneProps({ ...catalog, keyStoreAvailable: false }, options)} />)
+    expect(locked).toContain("DUCC_SECRETS_KEY")
+    expect(locked).not.toContain("save key")
+    expect(locked).not.toContain("keychain unavailable")
   })
 
   test("says the keychain is unavailable instead of drawing an input that cannot work", () => {
@@ -302,7 +325,7 @@ describe("a provider's key", () => {
     const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
     const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
 
-    const key = html.indexOf("A key saved here wins over the environment")
+    const key = html.indexOf("Stored in your system keychain")
     const runtime = html.indexOf("1.0.0")
     const models = html.indexOf("models show in the model picker")
 

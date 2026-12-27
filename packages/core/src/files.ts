@@ -182,6 +182,18 @@ async function release(handle: FileHandle, staged?: string) {
   }
 }
 
+/** Both disk saves and database drafts must round-trip through the same text editor. */
+export function checkedEditorBytes(text: string, path: string): number {
+  if (text.includes("\0") || !text.isWellFormed()) throw invalidText()
+  const bytes = Buffer.byteLength(text, "utf8")
+  if (bytes > MAX_EDIT_FILE_BYTES) {
+    throw new CommandRefusedError(
+      `"${path}" is ${bytes} bytes; a save carries at most ${MAX_EDIT_FILE_BYTES}`,
+    )
+  }
+  return bytes
+}
+
 /** One writer per core. All rooms share it, even if they reach a file by different names. */
 export function openFileWriter(dataDir: string, inTurn = createWriteOrder(), openFile = open) {
   return async function writeWatchedFile(
@@ -191,13 +203,7 @@ export function openFileWriter(dataDir: string, inTurn = createWriteOrder(), ope
     expected?: string | null,
     recheck?: () => Promise<AbortSignal>,
   ): Promise<FileWriteReply> {
-    if (text.includes("\0") || !text.isWellFormed()) throw invalidText()
-    const bytes = Buffer.byteLength(text, "utf8")
-    if (bytes > MAX_EDIT_FILE_BYTES) {
-      throw new CommandRefusedError(
-        `"${path}" is ${bytes} bytes; a save carries at most ${MAX_EDIT_FILE_BYTES}`,
-      )
-    }
+    const bytes = checkedEditorBytes(text, path)
 
     // Drop stale reservations before retrying. A continuously replaced file is a conflict.
     for (let attempt = 0; attempt < 3; attempt++) {

@@ -1,6 +1,6 @@
 import { homedir } from "node:os"
 
-import { type CoreServices, type HookHandler, PICK_DEADLINE_MS } from "@duck/contracts"
+import { type CoreServices, type HookHandler, PICK_DEADLINE_MS, requireLocalPaths } from "@duck/contracts"
 import { isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
 
 /**
@@ -177,6 +177,7 @@ export type PickHook = { hook: "files.pick"; handler: HookHandler<"files.pick"> 
 
 /** The `files.pick` hook: one dialog at a time, and what the person chose as absolute paths (§2, §7). */
 export function filesPickHook(services: PickServices, options: PickOptions = {}): PickHook {
+  const { dataDir } = requireLocalPaths(services)
   const spawner = options.spawner ?? spawnDialog
   const platform = options.platform ?? process.platform
   const deadlineMs = options.deadlineMs ?? PICK_DEADLINE_MS
@@ -204,7 +205,7 @@ export function filesPickHook(services: PickServices, options: PickOptions = {})
             ? { paths: [] }
             : { error: `the file dialog failed: ${firstLine(complaint)}` }
         }
-        return { paths: picked(said.stdout, services.paths.dataDir) }
+        return { paths: picked(said.stdout, dataDir) }
       } finally {
         open = false
       }

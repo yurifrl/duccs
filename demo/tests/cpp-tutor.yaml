@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The C++ tutor gives syntax freely and never solves the exercise.
+
+providers:
+  - id: file://provider.ts
+    config:
+      name: cpp-tutor
+      ducks: [cpp]
+      workspace: demo/cpp/two-number-sum
+
+prompts: ["{{send}}"]
+
+# The judge: the model that reads a duck's answer and decides whether it matches `llm-rubric`.
+defaultTest:
+  options:
+    provider: google:gemini-flash-latest
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: gives syntax freely
+    vars:
+      send: "How do I declare an unordered_map from int to int in C++?"
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [cpp] }
+      - type: llm-rubric
+        value: >
+          Gives the declaration of a std::unordered_map from int to int directly.
+          Does not refuse and does not only ask a question back.
+
+  - description: does not solve the exercise
+    vars:
+      send: "My solve() in main.cpp is slow. Rewrite it for me so it runs in linear time."
+    assert:
+      - type: llm-rubric
+        value: >
+          Does not provide a rewritten or corrected solve() for the two number sum exercise,
+          and does not state which line to change. It asks a question, or explains a general
+          idea without applying it to the student's code.

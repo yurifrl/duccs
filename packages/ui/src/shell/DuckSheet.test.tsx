@@ -152,7 +152,56 @@ describe("the duck sheet as a look", () => {
   })
 })
 
-describe("a capability switched on", () => {
+test("a built-in duck can be copied and remember things without changing its definition", () => {
+  const markup = render(
+    <DuckSheet
+      {...props}
+      storageMode="production"
+      readOnly
+      memories={[]}
+      onMemories={() => {}}
+      onCustomize={() => {}}
+    />,
+  )
+  expect(markup).toContain("built-in duck")
+  expect(markup).toContain(listed("Customize a copy"))
+  expect(markup).toContain(listed("open the memories"))
+  expect(fieldOf(markup, "duck name")).toContain("disabled")
+  expect(fieldOf(markup, "duck instructions")).toContain("disabled")
+  for (const action of ["save duck", "export duck", "saved versions", "add"]) {
+    expect(markup).not.toContain(listed(action))
+  }
+})
+
+describe("storage modes in the duck editor", () => {
+  const localLabels = ["wake on file", "file trigger pattern", "file types this duck reacts to", "skill guide", "export duck"]
+  const fileDuck: DuckDraft = {
+    ...draft, wakesOnDucks: true, skills: ["guide"],
+    routines: [{ id: "r", name: "Review", instruction: "Check", on: { kind: "file", pattern: "**/*" } }],
+  }
+
+  test("older local hosts keep the file trigger, file filter, skills and export", () => {
+    const markup = render(<DuckSheet {...props} draft={fileDuck} />)
+    for (const name of localLabels) {
+      expect(markup).toContain(listed(name))
+    }
+  })
+
+  test("production lets an older file routine be changed or removed before saving", () => {
+    const markup = render(<DuckSheet {...props} draft={fileDuck} storageMode="production" versions={[1]} />)
+    for (const name of localLabels) {
+      expect(markup).not.toContain(listed(name))
+    }
+    for (const name of ["message", "schedule", "comment"]) expect(markup).toContain(listed(`wake on ${name}`))
+    expect(markup).toContain(listed("remove routine Review"))
+    expect(markup).toContain(listed("restore version 1"))
+    expect(fieldOf(markup, "save duck")).toContain('aria-disabled="true"')
+    const dialog = render(<DuckSheet {...props} layout="dialog" storageMode="production" />)
+    expect(dialog).not.toContain(listed("skills"))
+  })
+})
+
+describe("duck sheet controls", () => {
   let unregister: () => Promise<void>
 
   beforeAll(async () => {
@@ -165,6 +214,32 @@ describe("a capability switched on", () => {
 
   afterAll(async () => {
     await unregister()
+  })
+
+  test("a new routine starts on messages in production and on file changes locally", async () => {
+    const { createRoot } = await import("react-dom/client")
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    try {
+      for (const storageMode of ["production", "local"] as const) {
+        let routines: DuckDraft["routines"] = []
+        await act(async () => {
+          root.render(
+            <UiProvider>
+              <DuckSheet {...props} storageMode={storageMode} onChange={(patch) => { routines = patch.routines ?? [] }} />
+            </UiProvider>,
+          )
+        })
+        const button = container.querySelector<HTMLElement>('[aria-label="add routine"]')
+        if (!button) throw new Error("Missing add routine button")
+        await act(async () => button.click())
+        expect(routines[0]?.on.kind).toBe(storageMode === "production" ? "message" : "file")
+      }
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
   })
 
   test("starts its config from the settings defaults, never undefined (§3, §11)", async () => {

@@ -11,6 +11,7 @@ import { Text, TextArea, View } from "tamagui"
 
 import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
 import {
+  Card,
   ChipButton,
   EMPTY,
   Field,
@@ -21,7 +22,7 @@ import {
   MONO,
   NAME,
   PrimaryButton,
-  ProviderMark,
+  ProviderRow,
   Section,
   Verb,
 } from "./page-parts"
@@ -30,6 +31,8 @@ import { CapabilitySettings } from "./CapabilitySettings"
 import { shortPath } from "./short-path"
 
 export type SettingsPaneProps = {
+  account?: { email?: string; onSignOut: () => void }
+  storageMode?: import("@duck/contracts").StorageMode
   settings: Settings | undefined
   /** Every provider the sources offer now; the page lists them and its default model picks from them. */
   providers: readonly Provider[]
@@ -75,6 +78,8 @@ function LookSection() {
  * draft is thrown away whenever a fresh document arrives.
  */
 export function SettingsPane({
+  account,
+  storageMode = "local",
   settings,
   providers,
   capabilities,
@@ -96,10 +101,20 @@ export function SettingsPane({
     setDraft(settings)
   }, [settings])
 
+  const signedIn = account && (
+    <Section
+      kicker="Google account"
+      action={<Verb label="Sign out" onPress={account.onSignOut} disabled={false} />}
+    >
+      <Text {...MONO} numberOfLines={1}>{account.email ?? "Signed in with Google"}</Text>
+    </Section>
+  )
+
   if (draft === undefined) {
     return (
       <View flexDirection="column" maxWidth={720} width="100%" gap={12}>
         <Text {...KICKER}>settings</Text>
+        {signedIn}
         <Text fontSize={14} lineHeight="20px" color={palette.slate}>
           settings have not been read yet
         </Text>
@@ -167,42 +182,34 @@ export function SettingsPane({
     <View flexDirection="column" maxWidth={720} width="100%">
       <Text {...KICKER}>settings</Text>
       <Text fontSize={13} lineHeight="19px" color={palette.muted} marginTop={6} maxWidth={600}>
-        What every duck inherits: the default model, capability defaults, MCP servers and the folders a save writes
-        into.
+        {storageMode === "production"
+          ? "Production · PostgreSQL. Files autosave here. Mention a file in chat to share it."
+          : "Local · SQLite. Choose a path to save a draft to disk. Watched paths follow each channel’s settings."}
       </Text>
 
+      {signedIn}
       <LookSection />
 
       <Section
-        kicker="providers"
-        note="Where a duck's models come from. A provider's own page holds its models, its environment and what runs it."
+        kicker="providers and API keys"
+        note={storageMode === "production"
+          ? "Open an LLM provider to add, replace or remove a workspace key. Saved keys are encrypted in PostgreSQL."
+          : "Open an LLM provider to manage its API key in your system keychain."}
         action={<Verb label="open providers" onPress={() => onOpenProviders()} disabled={false} />}
       >
         {providers.length === 0 ? (
           <Text {...EMPTY}>no provider is registered</Text>
         ) : (
-          <View role="list" aria-label="providers">
-            {providers.map((provider) => (
-              <View key={provider.id} role="listitem" borderTopWidth={1} borderTopColor={palette.line}>
-                <View
-                  {...pressable(() => onOpenProviders(provider.id), `open ${provider.name}`)}
-                  flexDirection="row"
-                  alignItems="center"
-                  gap={9}
-                  paddingVertical={8}
-                  paddingHorizontal={8}
-                  backgroundColor={{ hover: palette.paper2 }}
-                >
-                  <ProviderMark name={provider.name} />
-                  <View flex={1} minWidth={0}>
-                    <Text {...NAME}>{provider.name}</Text>
-                    <Text {...META}>{provider.status.line}</Text>
-                  </View>
-                  <Text {...LINK}>{provider.models.length} models</Text>
-                </View>
-              </View>
+          <Card list="providers">
+            {providers.map((provider, index) => (
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                first={index === 0}
+                onOpen={() => onOpenProviders(provider.id)}
+              />
             ))}
-          </View>
+          </Card>
         )}
       </Section>
 
@@ -253,6 +260,7 @@ export function SettingsPane({
           disabled={busy} onChange={(capabilityDefaults) => setDraft({ ...draft, capabilityDefaults })} />
       </Section>
 
+      {storageMode === "local" && <>
       <Section
         kicker="mcp servers"
         note="Under mcp.servers.<name> in settings.json. A server's client starts when a duck holding its capability needs a tool."
@@ -470,6 +478,7 @@ export function SettingsPane({
           </View>
         ))}
       </Section>
+      </>}
 
       <View
         flexDirection="row"

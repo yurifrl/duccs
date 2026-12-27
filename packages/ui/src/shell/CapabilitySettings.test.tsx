@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test"
 import type { RegisteredCapability, SettingsView } from "@duck/contracts"
 import { act, useState } from "react"
 import { UiProvider } from "../provider"
-import { CapabilitySettings, fieldErrors, resetFields } from "./CapabilitySettings"
+import { CapabilitySettings } from "./CapabilitySettings"
 import { PluginViews, viewModuleUrl } from "./PluginTab"
 
 const schema = {
@@ -29,12 +29,6 @@ beforeAll(async () => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
 })
 afterAll(async () => { await unregister() })
-
-test("the schema reports nested paths and Reset spares unknown keys", () => {
-  expect(fieldErrors(schema, { titles: { first: "x" } })["titles.first"]).toBeTruthy()
-  expect(resetFields(schema, current, defaults.sample)).toEqual({ ...current, titles: { first: "book", future: 2 } })
-  expect(current.titles.first).toBe("notes")
-})
 
 function Form({ scope, custom, available }: { scope: "grant" | "defaults"; custom: boolean; available: boolean }) {
   const [value, setValue] = useState<unknown>(current)
@@ -80,8 +74,11 @@ test("both scopes share groups and a custom editor, preserving a dirty draft acr
       await click("configure")
       expect(container.textContent).toContain("Naming")
       expect(container.textContent).toContain("peek")
+      await click("enabled")
+      expect(JSON.parse(container.querySelector("output")!.textContent!).value).toEqual({ ...current, enabled: true })
       await click("reset")
       const reset = JSON.parse(container.querySelector("output")!.textContent!)
+      expect(reset.value.enabled).toBeUndefined()
       expect(reset.value.titles.future).toBe(2)
       expect(reset.value.titles.first).toBe(scope === "grant" ? "book" : undefined)
       if (scope === "grant") expect(reset.legacy.names.html).toBeUndefined()

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CODING_LIMITS, type ChannelWorkspace, type CodingConsent, type DuckSpec, codingGrant, workspaceGrant } from "@duck/contracts"
+import { CODING_LIMITS, type ChannelWorkspace, type CodingConsent, type DuckSpec, codingGrant, isLibraryWorkspaceId, workspaceGrant } from "@duck/contracts"
 
 import { actionEnabled, selectionLimit, suggestionRead } from "../permissions"
 import { languageOf, profiles, type ProjectDraft, targetOf } from "../profiles"
@@ -11,6 +11,7 @@ export function ProjectPicker({ session, initial }: { session: CodingSession; in
   const [paths, include] = useState(initial.paths)
   const language = languageOf(entry)!
   const workspace = session.view.editor.workspace(initial.workspaceId)
+  const library = isLibraryWorkspaceId(initial.workspaceId)
   return (
     <form className="coding-project" onSubmit={(event) => {
       event.preventDefault()
@@ -27,8 +28,10 @@ export function ProjectPicker({ session, initial }: { session: CodingSession; in
         </select></label>
         <small>{targetOf(language)}</small>
       </div>
-      <p>Only checked files enter the browser tools. Include required headers and dependencies.
-        {language === "rust" && " This Rust release accepts a single source file."}
+      <p>{library ? "Browser tools use the current text of this library file." : <>
+          Only checked files enter the browser tools. Include required headers and dependencies.
+          {language === "rust" && " This Rust release accepts a single source file."}
+        </>}
         {" "}{profiles[language].debugNotice}</p>
       <div className="coding-inputs">
         {initial.candidates.map((path) => (
@@ -45,7 +48,7 @@ export function ProjectPicker({ session, initial }: { session: CodingSession; in
       <div className="coding-row">
         <button className="accent" type="submit" disabled={!!session.pending || !workspace}>Attach project</button>
         <button type="button" onClick={() => session.cancelPicker()}>Cancel</button>
-        <small>{paths.length} selected · watches unchanged</small>
+        <small>{paths.length} selected{!library && " · watches unchanged"}</small>
       </div>
     </form>
   )

@@ -24,8 +24,8 @@ export interface PluginTabProps {
    * drawn — never the app's own origin.
    */
   pagesOrigin?: string
-  /** Names the one surface to draw: set for a surface placed inline in a message (§6). */
   surfaceId?: string
+  inline?: PluginView["inline"]
   send<K extends CommandName>(type: K, payload: CommandPayloads[K]): Promise<CommandReplies[K]>
   subscribe<K extends EventName>(event: K, handler: (payload: EventPayloads[K]) => void): () => void
 }
@@ -117,6 +117,7 @@ export function PluginTab({
   ducks,
   pagesOrigin,
   surfaceId,
+  inline,
   send,
   subscribe,
 }: PluginTabProps) {
@@ -130,17 +131,17 @@ export function PluginTab({
       tab,
       ducks,
       pagesOrigin,
-      ...(surfaceId === undefined ? {} : { surfaceId }),
+      ...(inline ? { surfaceId: inline.surface.id, inline } : { surfaceId }),
       send,
       subscribe,
     }),
-    [view.pluginId, room, tab, ducks, pagesOrigin, surfaceId, send, subscribe],
+    [view.pluginId, room, tab, ducks, pagesOrigin, surfaceId, inline, send, subscribe],
   )
 
   if (error !== undefined) return <Note title="this view could not be drawn" line={error} />
-  if (entry === undefined) return null
+  if (entry === undefined) return <Text>{module ? "View unavailable" : "Loading view…"}</Text>
   return (
-    <View flex={1} minHeight={0}>
+    <View flex={inline ? undefined : 1} minHeight={0}>
       <ViewBoundary key={url}>
         <Drawn entry={entry} input={input} />
       </ViewBoundary>

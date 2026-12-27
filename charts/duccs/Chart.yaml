@@ -1,0 +1,8 @@
+apiVersion: v2
+name: duccs
+description: DUCCS workspace server with PostgreSQL storage
+type: application
+version: 0.1.0
+home: https://github.com/yurifrl/duccs
+sources:
+  - https://github.com/yurifrl/duccs

@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./definitions": "./src/definitions/reader.ts"
+  },
   "files": ["catalog.json", "catalog", "definitions"],
   "dependencies": {
     "@duck/contracts": "0.0.0",

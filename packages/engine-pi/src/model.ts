@@ -1,6 +1,7 @@
 import {
   createModels,
   createProvider,
+  defaultProviderAuthContext,
   envApiKeyAuth,
   type Model,
   type MutableModels,
@@ -156,9 +157,15 @@ export async function availableModels(catalog: EngineModels): Promise<readonly A
  * per provider in `log`, and the environment answers for it (§11).
  */
 export function createModelCatalog(secrets?: SecretStore, log?: LogPort): EngineModels {
-  const catalog = createModels(
-    secrets === undefined ? {} : { credentials: credentialStore(secrets, log) },
-  )
+  const catalog = createModels({
+    credentials: secrets === undefined ? undefined : credentialStore(secrets, log),
+    // Only the injected store and environment may supply credentials. Even a new provider
+    // asking Pi to discover a profile cannot inspect the deployment host's home directory.
+    authContext: {
+      env: defaultProviderAuthContext().env,
+      async fileExists() { return false },
+    },
+  })
   for (const provider of [
     openaiProvider(),
     openrouterProvider(),

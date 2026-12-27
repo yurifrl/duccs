@@ -17,7 +17,6 @@ import {
   MAX_PARALLEL_TURNS_PER_ROOM,
   MAX_PATH_CHOICES,
   MAX_TREE_FILES,
-  memorySecrets,
   type Message,
   MessageSchema,
   messageDigest,
@@ -154,8 +153,12 @@ export function openMock(
   // providers page changes what the next read answers instead of doing nothing (§3, §11).
   let stored = MOCK_SETTINGS
   const installed = new Set<string>()
-  // Where a key the page saves goes, so the next `providers.list` answers with it saved (§11).
-  const secrets = memorySecrets()
+  // Preview only needs to know whether a control was used. Discard the typed value.
+  const keyIds = new Set<string>()
+  const recordKey = ({ provider, value }: { provider: string; value: string | null }) => {
+    if (value === null) keyIds.delete(provider)
+    else keyIds.add(provider)
+  }
   /** The variable a sample engine provider would fall back to, as the core's own rows name it (§3, §11). */
   const sampleKeyEnv: Record<string, string> = {
     openrouter: "OPENROUTER_API_KEY",
@@ -164,7 +167,7 @@ export function openMock(
 
   /** Where a sample provider's key stands: saved by the person, in the environment, or nowhere (§11). */
   const sampleKey = async (providerId: string): Promise<ProviderKey> => {
-    if (await secrets.has(providerId)) return { saved: true }
+    if (keyIds.has(providerId)) return { saved: true }
     const source = sampleKeyEnv[providerId]
     return source === undefined ? { saved: false } : { saved: false, source }
   }
@@ -718,6 +721,11 @@ export function openMock(
       if (post.threadRoot === undefined) simulateRead(room.id)
       return { ok: true, payload: receipt ? { messageId: posted.id, logEpoch: receipt.logEpoch } : null }
     },
+    "duck.get": ({ duckId }) => {
+      const doc = held("duck-spec", duckId)
+      const spec = ducks().find(duck => duck.id === duckId)
+      return { ok: true, payload: doc && spec ? { spec, version: doc.version } : null }
+    },
     "duck.save": (save) => {
       const spec = DuckSpecSchema.safeParse(save.spec)
       if (!spec.success) {
@@ -940,11 +948,12 @@ export function openMock(
     "message.steps": () => ({ ok: true, payload: { steps: [] } }),
     "debug.snapshot": () => ({ ok: true, payload: debugSnapshot() }),
     "settings.get": () => ({ ok: true, payload: stored }),
+    "providers.key.set": key => {
+      recordKey(key)
+      return { ok: true, payload: null }
+    },
     "settings.set": async ({ settings, key }) => {
-      if (key !== undefined) {
-        if (key.value === null) await secrets.delete(key.provider)
-        else await secrets.set(key.provider, key.value)
-      }
+      if (key !== undefined) recordKey(key)
       stored = settings
       return { ok: true, payload: null }
     },

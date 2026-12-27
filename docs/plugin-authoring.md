@@ -93,6 +93,12 @@ show field errors from `errors` and pass the complete next value to `onChange`, 
 unrelated fields. The host owns the save. If the module is unavailable, the saved grant can
 still be revoked.
 
+If a capability needs the duck's own folders, declare the logical roots on the capability.
+The [workspace grant](../plugins/capabilities/src/workspace/index.ts) uses
+`mounts: [WORK_MOUNT, HOME_MOUNT]`. The host resolves the active grants, chooses the physical
+paths and supplies the resulting mounts to the tool. A saved grant for a missing plugin earns
+no mount. Reading a message that the duck posted earlier requires none of its grants.
+
 ## Tools
 
 ```ts
@@ -309,6 +315,94 @@ The app imports the built module on first use. A view receives the room, the duc
 same socket the app uses. Load assets relative to the module URL so they follow the current
 plugin release.
 
+### Inline surfaces and live tabs
+
+A `data-surface` part names a published `{ surfaceId, version }`. The browser host checks
+that the surface belongs to this room and passes that version's read as `view.inline`.
+Use `useCanvas(view, "json-render")` or `useCanvas(view, "openui")` from `@duck/ui` for
+canvas content. For metadata alone, use `usePluginSurface(view, renderer)`. The same hooks
+follow room updates in a live tab. Opening an old message must keep showing v1 while the
+duck drafts or publishes v2. Show an unavailable state if that version cannot be read.
+
+## Terminal alternatives
+
+The [OpenTUI client](../README.md#terminal-chat) can post public messages, create rooms,
+manage workspace links, watches and duck access, and save public defaults. The host checks
+each operation against its [terminal input schema](../packages/contracts/src/operation.ts).
+A display function receives none of those permissions. Opening a reference cannot run a
+surface action, post a message, start a watch or grant a duck access to a file.
+
+Keep the block or surface the duck wrote. The terminal reads that same content. For example,
+a diagram carries nodes, labeled edges and SVG. The text view can show `seen? · yes → skip`
+and `seen? · no → shelve`. If the edges are missing, list the nodes. Joining them in array
+order would turn a choice into a sequence.
+
+For a catalog block, add a function to
+[`blockAlternatives`](../plugins/capabilities/src/blocks/alternatives.ts). It receives one
+validated block and returns a `TextPart`. Key the entry by the wire type that `catalogPartType`
+assigns to the component. A diff uses `data-edit` and an attachment uses `file`.
+
+The terminal tries its native view first. A table that exceeds the available width, for
+example, falls back to labeled rows. The client draws the resulting text directly or shows
+an unavailable line for that element. The client owns folding and navigation. A closed
+`data-hidden` strip must never consult its children or start a surface read.
+
+Register a canvas renderer through `renderers` and its tabs through `tabTypes` in the plugin
+module. Export a `SurfaceAlternative` separately through the package's `/alternatives` entry.
+A simpler format such as Markdown can supply text directly.
+
+```ts
+import type { SurfaceAlternative } from "@duck/contracts"
+
+export const markdownView: SurfaceAlternative = {
+  renderer: "markdown",
+  visit(source, visitor) {
+    if (typeof source !== "string") return visitor.unavailable("markdown")
+    visitor.leaf("markdown", { type: "text", text: source })
+  },
+}
+```
+
+For a canvas, start at the root. Pass each container's ID, catalog name, checked props and
+a callback to `visitor.layout`. Visit children in source order only when the callback runs.
+Use `catalogPart(name, props)` for each leaf and pass its original ID to `visitor.leaf`.
+Keep language-specific decoding in the renderer, as in
+[OpenUI](../plugins/render-openui/src/alternatives.ts). Use `visitor.unavailable(id)` for
+an incompatible element and keep its siblings. `Renderer.elementIds` lists addresses,
+including unattached elements. It cannot tell you what to draw or authorize an action.
+
+The [application](../packages/app/src/alternatives.ts) selects bundled alternatives and
+supplies them through `@duck/app/runtime`. Each renderer has one owner. A duplicate fails
+composition. Installing a plugin or naming a browser `view` in its manifest does not load
+terminal code. A new wire type still needs a contract change.
+
+Keep these exports free of tools, peer plugins, React and OpenTUI. They receive no socket,
+private turn context or grant configuration. Never fetch a URL, run markup, dispatch an
+action or include raw payloads and parser errors in a description. The HTML alternative
+shows page status or a checked external origin. Only the client handles a reader's request
+to inspect another published version.
+
+### Public defaults in the terminal
+
+On the `Capability`, list the top-level `configSchema` fields that a local terminal may
+read and change in `publicSettings`. Omit the list to keep every field private to the
+regular settings flow. For example, [Canvas](../plugins/capabilities/src/canvas/index.ts)
+declares `publicSettings: ["renderer", "titles"]`. The form follows the selected fields
+and their `groups`. A custom browser editor never runs in the terminal.
+
+Choose only fields whose entire value, defaults, choices and descriptions are safe to
+share. Keep credentials, private paths and arbitrary user data out of this list. Publishing
+an object includes its declared children. The [core](../packages/core/src/operations/public-settings.ts)
+accepts strings, numbers, booleans, enums and fixed objects of those fields, including
+optional and defaulted values. A free-form record has no publishable field boundary.
+
+`settings.public` supplies available model IDs, the default model, the selected schemas,
+visible defaults and a revision. `settings.update` submits the full public draft with that
+revision. The host rejects stale revisions and undeclared fields, merges changes with the
+saved private fields and validates the result. Existing grants keep their configuration.
+Test both a successful round trip and refusal of a stale save. Include a private sibling
+and verify that it survives the update without appearing in either terminal reply.
+
 ## Published pages
 
 `services.pages.publish(surfaceId, version, files)` writes a version's folder under the project's
@@ -360,6 +454,14 @@ For a plugin that talks to real core ports, `@duck/core`'s testing module has `f
 conversation you can park calls in, `testHost()` for a real in-memory SQLite host, and `testSocket()`
 for the wire. `fakeServices()` returns a full `CoreServices`, so a host-side test can pass it
 straight to your `register()`.
+
+Test the capability with an injected renderer. Keep tests that combine real plugins in the
+[application suite](../packages/app/src/canvas.test.ts). It checks the catalog in both canvas
+languages, including nested layouts, unreachable leaves and malformed siblings. For a new
+alternative, test a missing description, a narrow pane and a folded block containing a
+surface reference. Verify the closed block causes no read and a pinned browser view ignores
+later drafts. Run `bun run check:capabilities` for the renderer and client suites and
+`bun run check:operations` to include the session and package boundary checks.
 
 Test the parts a call produces, the commit it makes, the wake it raises and the refusal it
 gives. For end-to-end examples, [the message tests](../packages/core/src/core.test.ts)

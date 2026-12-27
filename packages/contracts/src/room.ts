@@ -2,7 +2,8 @@ import { z } from "zod"
 
 import { checkVersion } from "./command-error"
 import type { ChannelWorkspace } from "./workspace"
-import { MAX_FANOUT_PER_SAVE } from "./limits"
+import { ModelRefSchema } from "./duck"
+import { DEFAULT_PARALLEL_TURNS_PER_ROOM, MAX_FANOUT_PER_SAVE, MAX_PARALLEL_TURNS_PER_ROOM } from "./limits"
 import type { Message, MessagePart } from "./message"
 import { PageNamingSchema, type SurfaceAction, type SurfaceComment, SurfaceRendererSchema } from "./surface"
 
@@ -44,8 +45,42 @@ export const RoomLayoutUpdateSchema = z.strictObject({
 })
 export type RoomLayoutUpdate = z.infer<typeof RoomLayoutUpdateSchema>
 
+/**
+ * The channel's own agent (§4): what decides which ducks a message goes to. It is not a duck in the
+ * library; a channel has it, and these are its settings. Off, every duck in the channel reads every
+ * message, as a channel without one does.
+ */
+export const ChannelAgentSchema = z.strictObject({
+  enabled: z.boolean(),
+  /** Lines the person adds, in plain words; the agent reads them beside the description. */
+  rules: z.array(z.string().trim().min(1)),
+  /** How sure the quick check must be before a duck wakes, from 0 to 1. */
+  certainty: z.number().min(0).max(1),
+  /** The model it answers with when the quick check hands the message to it; the app's own when absent. */
+  model: ModelRefSchema.optional(),
+})
+export type ChannelAgent = z.infer<typeof ChannelAgentSchema>
+
+/** What a person sets on a channel besides its name, its ducks and its layout (§4). */
+export const RoomSettingsSchema = z.strictObject({
+  /** What the channel is for. The channel agent reads it as its instructions. */
+  description: z.string(),
+  /** How many ducks run a turn here at the same time. */
+  parallelLimit: z.number().int().min(1).max(MAX_PARALLEL_TURNS_PER_ROOM),
+  agent: ChannelAgentSchema,
+})
+export type RoomSettings = z.infer<typeof RoomSettingsSchema>
+
+/** One change to a channel's settings: only what is named is written. */
+export const RoomSettingsUpdateSchema = z.strictObject({
+  roomId: z.string().min(1),
+  settings: RoomSettingsSchema.partial(),
+})
+export type RoomSettingsUpdate = z.infer<typeof RoomSettingsUpdateSchema>
+
 /** One room's identity and settings (§1, §4). */
 export const RoomSchema = z.object({
+  ...RoomSettingsSchema.partial().shape,
   id: z.string().min(1),
   name: z.string().min(1),
   /** Retain even unreadable layout data until the user explicitly resets it. */
@@ -56,6 +91,11 @@ export const RoomSchema = z.object({
   fanOutPerSave: z.number().int().positive().max(MAX_FANOUT_PER_SAVE),
 })
 export type Room = z.infer<typeof RoomSchema>
+
+/** How many ducks run a turn in this room at once: its own setting, or the app's (§4). */
+export function parallelLimitOf(room: Pick<Room, "parallelLimit">): number {
+  return room.parallelLimit ?? DEFAULT_PARALLEL_TURNS_PER_ROOM
+}
 
 /** No layout yet is distinct from a damaged or newer layout. */
 export function readRoomLayout(room: Room): StoredRoomLayout | undefined | null {

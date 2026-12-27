@@ -4,13 +4,10 @@ import { dirname, join, resolve } from "node:path"
 
 import {
   type ChangeCursor,
-  MAX_PARALLEL_REQUESTS,
-  MAX_PROCESS_REQUESTS,
   ChangeCursorSchema,
   type SecretStore,
   type Settings,
 } from "@duck/contracts"
-import { readSettingsFile } from "@duck/contracts/settings-file"
 import {
   acquireLock,
   ensurePaths,
@@ -19,20 +16,12 @@ import {
   createLogger,
   type Logger,
   resolvePaths,
-  scopedLog,
 } from "@duck/core"
-import {
-  createEngine,
-  createModelCatalog,
-  type EngineHandle,
-  type EngineModels,
-  engineProviders,
-  openEngineStorage,
-  openTransientEngine,
-  reactionModel,
-} from "@duck/engine-pi"
+import { type EngineHandle, type EngineModels, openEngineStorage } from "@duck/engine-pi"
+import { bundledDucks } from "@duck/plugin-market/definitions"
 import { createPageStore, createWebHost, type WebHost } from "@duck/plugin-web-host"
 
+import { boot } from "./boot"
 import { serveLocal } from "./pipe"
 import { keychainSecrets } from "./keychain"
 
@@ -71,8 +60,7 @@ function versionAt(root: string): string {
   return version
 }
 
-/** How hard the default model thinks when neither the settings nor the duck say (§3). */
-export const DEFAULT_THINKING = "medium" as const
+export { DEFAULT_THINKING, defaultModel } from "./boot"
 
 /**
  * Settings written before the config folder existed sat in the data folder. They move once, the
@@ -84,29 +72,6 @@ function adoptOldSettings(dataDir: string, settingsFile: string): void {
   if (old === settingsFile || existsSync(settingsFile) || !existsSync(old)) return
   mkdirSync(dirname(settingsFile), { recursive: true })
   renameSync(old, settingsFile)
-}
-
-/**
- * The default duck model (§11): the settings' one when they name it, else the
- * first model of the engine's reaction chain whose provider has a key here.
- * Both carry a thinking level, so a duck that names a model without one still
- * runs at a level the app chose instead of the provider's default (§3).
- */
-export async function defaultModel(
-  models: EngineModels,
-  settings: Settings,
-): Promise<Settings["defaultModel"]> {
-  const named = settings.defaultModel
-  if (named !== undefined) {
-    return named.thinking === undefined ? { ...named, thinking: DEFAULT_THINKING } : named
-  }
-  try {
-    return await reactionModel(models)
-  } catch {
-    // No provider has a key: the duck sheet says so, and a turn that needs a
-    // model refuses with its own line instead of the app dying at start (§11).
-    return undefined
-  }
 }
 
 export interface StartOptions {
@@ -189,42 +154,25 @@ export async function openApplication(
 
   try {
     adoptOldSettings(paths.dataDir, paths.settingsFile)
-    const settings = options.settings ?? readSettingsFile(paths.settingsFile)
     const secrets = options.secrets ?? keychainSecrets()
-    const models = options.models ?? createModelCatalog(secrets, scopedLog(log, "engine"))
     const token = randomBytes(24).toString("hex")
-    const storage = await openEngineStorage(paths.database)
-    try {
-      engine = await createEngine({
-        storage,
-        models,
-        transient: () => openTransientEngine(models),
-        report: ({ kind, error }) =>
-          log.warn("engine", "engine report", {
-            kind,
-            error: error instanceof Error ? (error.stack ?? error.message) : error,
-          }),
-      })
-    } catch (error) {
-      await storage.host.close()
-      throw error
-    }
+    const runtime = await boot({
+      storage: await openEngineStorage(paths.database), models: options.models, secrets, log,
+    })
+    engine = runtime.engine
+    const bundledPluginsDir = join(repoRoot(), "plugins")
     core = await createCore({
-      storage,
-      engine,
+      ...runtime,
       paths,
       lock,
       token,
       runTasks: session,
-      requestLimits: { perConnection: MAX_PARALLEL_REQUESTS, process: MAX_PROCESS_REQUESTS },
       mcpToken: options.mcpToken,
       pages: createPageStore(paths.pub, () => host),
-      secrets,
       appVersion: APP_VERSION,
-      settings: { ...settings, defaultModel: await defaultModel(models, settings) },
-      bundledPluginsDir: join(repoRoot(), "plugins"),
-      providers: [engineProviders(models)],
-      log,
+      settings: options.settings,
+      bundledPluginsDir,
+      bundledDucks: bundledDucks(bundledPluginsDir),
     })
     const running = core
     const report = await running.load()

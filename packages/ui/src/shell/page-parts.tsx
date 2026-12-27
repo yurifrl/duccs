@@ -1,3 +1,4 @@
+import type { Provider } from "@duck/contracts"
 import { useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
@@ -11,6 +12,12 @@ import { pressable, switchable } from "./pressable"
  */
 
 export const KICKER = marks.kicker
+
+export const LINE = {
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+} as const
 export const LABEL = {
   fontFamily: "sans",
   fontSize: 12,
@@ -665,5 +672,37 @@ export function ProviderMark({ name, size = 22 }: { name: string; size?: number 
         {(name.trim()[0] ?? "?").toUpperCase()}
       </Text>
     </View>
+  )
+}
+
+/** A provider opens the same detail page from Settings and the full catalog. */
+export function ProviderRow({
+  provider,
+  first,
+  onOpen,
+}: {
+  provider: Provider
+  first: boolean
+  onOpen: () => void
+}) {
+  return (
+    <CardRow first={first} press={{ run: onOpen, label: `open ${provider.name}` }}>
+      <ProviderMark name={provider.name} />
+      <View flex={1} minWidth={0}>
+        <Text {...NAME} {...LINE}>
+          {provider.name}
+        </Text>
+        <Text {...META} {...LINE} marginTop={3}>
+          {provider.status.line}
+        </Text>
+      </View>
+      {provider.key && (
+        <Text {...LINK}>{provider.key.saved ? "Key saved" : provider.key.source ? "Environment key" : "Add API key"}</Text>
+      )}
+      {provider.version?.available === undefined ? null : (
+        <Pill label="Update available" tone="accent" />
+      )}
+      <Chevron />
+    </CardRow>
   )
 }

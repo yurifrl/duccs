@@ -10,6 +10,7 @@ import {
   DuckMemorySchema,
   type DuckSpec,
   DuckSpecSchema,
+  isTriggerAvailable,
   PromptSectionSchema,
   RoutineSchema,
   TriggerSchema,
@@ -62,6 +63,15 @@ describe("DuckSpec", () => {
 })
 
 describe("Trigger", () => {
+  test("production keeps message, comment, schedule and plugin triggers without file watches", () => {
+    expect(isTriggerAvailable("file")).toBe(true)
+    expect(isTriggerAvailable("file", "local")).toBe(true)
+    expect(isTriggerAvailable("file", "production")).toBe(false)
+    for (const kind of ["message", "comment", "schedule", "calendar"]) {
+      expect(isTriggerAvailable(kind, "production")).toBe(true)
+    }
+  })
+
   test("parses each named kind", () => {
     expect(TriggerSchema.parse({ kind: "file", pattern: "*.md" })).toEqual({
       kind: "file",

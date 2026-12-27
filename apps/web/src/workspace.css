@@ -966,3 +966,143 @@
     gap: 4px;
   }
 }
+
+.delete-chat-files {
+  max-height: 9rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 8px 0 16px;
+  padding-inline-start: 28px;
+  color: var(--duck-muted);
+}
+.empty-channels {
+  max-width: 36rem;
+  margin: 8vh auto;
+  font: 14px/1.5 var(--duck-font-sans);
+  color: var(--duck-ink);
+}
+.empty-channels > p { color: var(--duck-muted); }
+.empty-channels > button {
+  padding: 7px 14px;
+  margin-bottom: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--duck-accentSoft);
+  color: var(--duck-accentDark);
+  cursor: pointer;
+}
+
+.server-access {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  background: var(--duck-paper);
+}
+.server-access > form,
+.server-access > .google-access {
+  display: grid;
+  gap: 12px;
+  width: min(25rem, 92vw);
+  padding: 28px;
+  color: var(--duck-ink);
+  background: var(--duck-card);
+  border: 1px solid var(--duck-line);
+  border-radius: 12px;
+}
+.server-access small { color: var(--duck-muted); }
+.server-access h1 { margin: 0 0 10px; font-size: 22px; }
+.server-access input, .server-access button,
+.google-access textarea, .google-signin {
+  border: 1px solid var(--duck-line);
+  border-radius: 6px;
+  background: var(--duck-paper);
+  color: var(--duck-ink);
+  padding: 10px 12px;
+  font: inherit;
+}
+.server-access input:focus { outline: 2px solid var(--duck-accent); }
+.server-access button, .google-signin { color: white; background: var(--duck-accent); cursor: pointer; }
+.server-access [role=alert] { margin: 0; color: var(--duck-dangerFg); }
+
+.server-access > .google-access {
+  margin-block: 24px;
+  width: min(27rem, calc(100vw - 32px));
+  gap: 14px;
+}
+.server-access > .google-setup { width: min(32rem, calc(100vw - 32px)); }
+.google-access > small {
+  font-weight: 600;
+  color: var(--duck-accentDark);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+}
+.google-access h1 { margin: 0; line-height: 1.25; }
+.google-access p { margin: 0; line-height: 1.55; color: var(--duck-muted); }
+.google-access fieldset, .google-access label, .oauth-redirect {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.google-access fieldset { gap: 12px; }
+.google-access label { font-weight: 600; }
+.google-access input, .google-access textarea {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+  border-color: var(--duck-line2);
+}
+.google-access textarea { resize: vertical; min-height: 4rem; }
+.google-access small { font-size: 12px; }
+.google-access fieldset > small { margin-top: -6px; }
+.oauth-redirect > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.google-access .oauth-redirect button {
+  margin: 0;
+  padding: 5px 10px;
+  color: var(--duck-accentDark);
+  background: var(--duck-accentSoft);
+  border-color: var(--duck-accentLine);
+  font-size: 12px;
+}
+.oauth-redirect output {
+  display: block;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid;
+  border-radius: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
+  font: 13px/1.5 var(--duck-font-mono, monospace);
+  color: var(--duck-accentDark);
+  background: var(--duck-accentSoft);
+  border-color: var(--duck-accentLine);
+}
+.oauth-redirect {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--duck-line);
+}
+.google-access button, .google-signin {
+  margin-top: 4px;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: center;
+}
+.google-access button:disabled { opacity: 0.65; cursor: wait; }
+.google-access :is(input, textarea, a, button, output):focus-visible {
+  outline: 2px solid var(--duck-accentDark);
+  outline-offset: 2px;
+}
+.google-access :is(a, button:enabled):hover { filter: brightness(1.12); }
+@media (max-width: 480px) {
+  .server-access > .google-access { padding: 20px; margin-block: 16px; }
+}

@@ -15,13 +15,22 @@ live under `plugins/`, clients under `apps/`.
 ```sh
 bun install
 bun run dev            # rebuild the UI with locally available tools and start the core
+bun run tui            # chat, inspect files and pages, and change public defaults
 bun run build:web      # install and verify the full browser toolchain
 bun run check:operations  # check the capability SDK, grant migration and command surfaces
 bun test               # every package's tests
 bunx tsc --noEmit -p packages/core   # any package typechecks the same way
 ```
 
-The app keeps its data in one folder per user: `~/Library/Application Support/DUCC` on macOS,
+## Storage modes
+
+**Local** is the default. Pi Durable and DUCC share SQLite in `duck.db`. Drafts autosave in
+the database until you choose **Save as…** and pick a path. **Production** uses PostgreSQL
+for Pi Durable, settings, messages and library files. It runs without workspace mounts and
+shares files in chat only through explicit mentions. See [Storage and Files](docs/storage.md)
+for Compose setup, server access and how to keep files when deleting a channel.
+
+Local app data lives under `~/Library/Application Support/DUCC` on macOS,
 `%APPDATA%/DUCC` on Windows, and `$XDG_DATA_HOME/ducc` (else `~/.local/share/ducc`)
 elsewhere. `DUCK_DATA_DIR` names a different folder, which is what a test or a second install does.
 Link folders or individual files in **Files**. Each chat has its own watches and duck access.
@@ -31,16 +40,38 @@ See [duck files and grant settings](docs/duck-files.md), [plugin authoring](docs
 and [desktop packaging](apps/desktop/README.md). The [designs](docs/designs/) describe the
 contracts and release criteria.
 
+## Ducks
+
+Open **Duck library** to browse the eight built-ins, **Customize a copy**, **Create duck**
+or **Import** one YAML or JSON file. Use **Channel ducks** to choose who joins a channel.
+The CLI can manage the same library. See [duck files](docs/duck-files.md) for an example
+definition, versioned updates and how to ship additional built-ins.
+
+```sh
+bun run cli get ducks
+bun run cli describe duck cpp
+bun run cli apply -f examples/ducks/reviewer.yaml
+```
+
+## Self-host DUCC
+
+Use the [deployment guide](docs/deployment.md) for the production image, the
+[Helm chart](charts/duccs/README.md), private ingress and first-run Google login.
+A keyed installation opens **Set up Google sign-in**. Only the operator can configure it.
+Google users share one workspace. Keep the separate CLI token private.
+
 ## Provider keys
 
-A provider gets its key one of two ways. Open Providers, pick the provider, and paste the key into its
-**key** section: it is kept in the operating system's secret store (macOS Keychain, Windows Credential
-Manager, libsecret through `secret-tool` on Linux), never in a file the app writes, and a key saved
-there wins over an environment variable of the same provider. Otherwise start the app with the variable
-the provider reads (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, …); the key section names the one in use,
-and a computer with no secret store says so and runs on environment keys alone.
+Open **Settings → Providers and API keys**, choose a provider and paste a key or use
+**Load file** with a plain text file containing one key. Click **Save key**. The entry
+clears on success. You can replace or remove the saved key on the same screen.
 
-## One core for web, desktop, CLI and MCP
+Local mode uses the operating system's secret store. Production uses encrypted
+PostgreSQL storage when the server is configured with a separate `DUCC_SECRETS_KEY`.
+Saved keys take precedence over the provider's environment variable. See
+[provider key setup and recovery](docs/storage.md#provider-api-keys) before deployment.
+
+## One core for web, desktop, CLI, TUI and MCP
 
 Run any of these commands from the checkout after `bun install`. They work with the app closed.
 
@@ -66,14 +97,72 @@ to stdout. Exit codes are 0 for success, 1 for failure, 2 for usage and 3 for a 
 operation. Help includes loaded plugins when connected and shows bundled commands offline.
 
 A standalone CLI command opens the local core in its own process and closes it after the
-call. The MCP, web and desktop launchers start a shared core on demand. Clients using
+call. The TUI, MCP, web and desktop launchers start a shared core on demand. Clients using
 the same data folder attach automatically over a private local socket. Only a web or
 desktop launcher starts the browser server. The core stops after the last launcher or
 client exits and outstanding work finishes. Keep `duck.lock` private. It holds
 the local connection key. If an older app already owns the folder, restart it once.
 
-`DUCC_URL` is an optional override for a specific authenticated loopback session. The CLI
-accepts `--local` to ignore that override or `--connect` to require a running session.
+For production, set `DUCC_URL` to the server origin and supply `DUCC_TOKEN` separately in
+the client environment. Use HTTPS beyond loopback. The CLI also accepts a private local
+launch URL in `DUCC_URL`, `--local` to ignore the override or `--connect` to require a
+running session.
+
+### Terminal chat
+
+Run `bun run tui` or `ducc tui` in an interactive terminal. The terminal starts the local
+core automatically or connects to it over its private socket. The web API can stay off.
+Unset `DUCC_URL` first and restart any older running core to pick up new activity reporting.
+Posts and saved changes take effect in the same app you use in the browser.
+
+A reply requires a duck in the room and a working model provider. In the new room screen,
+select ducks with `Enter` before choosing **Name and create room**. In an existing room,
+press `Ctrl+X` then `I` and choose **+ Invite** beside a duck’s name. Inviting a duck
+leaves previous messages alone. Send a new message to start a conversation with it.
+The line above the input shows queued or thinking ducks.
+If nobody received a question or a turn ended without an answer, check the note under it.
+
+Press `Ctrl+X`, release it, then press a second key. This first step is the **leader**.
+Use `N` for a new room, `P` for the command palette, `R` to refresh or `H` for keyboard
+help. `[` and `]` switch to the previous and next rooms, keeping each draft. `1` through
+`4` open the views below.
+
+`F1` opens the palette directly. Type to filter, use `↑` and `↓` to move and press `Enter`
+to choose. `Esc` cancels the leader or closes the palette. In the message box, digits and
+`:` type normally. Press `Esc` to navigate. In navigation, `1` through `4` switch views and
+`:` opens the palette without the leader. `i` returns to writing. `Ctrl+C` quits.
+
+| View | Controls |
+| --- | --- |
+| **1 Chat** | `@` mentions a duck. `/files` offers files to attach or opens Files. Use arrows and `Enter` to pick, `Esc` to dismiss and `Ctrl+u` to drop the last reference. `Enter` sends a public message and can wake ducks. `Ctrl+j` adds a line. |
+| **2 Files** | Enter a full path to link a folder or file, or choose a saved workspace. `Enter` opens a folder or previews text. `Space` toggles a watch and `m` mutes or restores a watched file’s change cards. **Manage** changes the shared label, sets duck access for this chat or removes the link. |
+| **3 Pages** | `Enter` opens the selected page or the published version referenced in a message. `[` and `]` browse versions. `e` folds or expands content, `v` toggles a diff and `Esc` goes back. |
+| **4 Settings** | Choose the default model and edit public capability defaults for new grants. Use `Enter` to edit, `←` and `→` to cycle choices, `x` to reset a capability, `s` to save and `r` to discard edits and reload. |
+
+The leader also opens these panels. Press `Ctrl+X` before each letter.
+
+| Key | Panel | What you can do |
+| --- | --- | --- |
+| `I` | Manage room | Invite a duck, remove a member, mark the room read, clear history or delete the room. Edit the description, parallel turns and channel agent, then press `s` to save settings. |
+| `D` | Duck workshop | Create and edit ducks, manage memory, inspect prompts and versions, run routines or replay a change. |
+| `T` | Threads | Search loaded messages, load earlier history or reply in a thread. |
+| `A` | Activity | Review duck reactions, token counts and costs in this room. |
+| `L` | Library | Browse, preview and link library items. |
+| `M` | Marketplace | Inspect entries, installed skills and available export targets. |
+| `V` | Providers | Inspect models, scan locally, search registries and check for updates where supported. |
+| `B` | Manage pages | Manage pages and explicitly submit comments or actions on a published version. |
+
+Removing a member stops its current turn and revokes access in this room. Clearing
+history resets conversations. These actions and deleting a room require typing the
+confirmation word shown. Deleting a room keeps files.
+
+While writing, chat checks for replies automatically. In navigation, use `j` and `k` or
+the arrows to move, `n` for older messages, `r` to refresh and `?` for reader shortcuts.
+
+Linking starts with no watches or duck access. Removing a link leaves files on disk.
+The terminal has no file editor, debugger or provider key controls. Bundled views describe
+images, diagrams and videos. Viewing a message or page never runs HTML or triggers actions.
+See [plugin authoring](docs/plugin-authoring.md#terminal-alternatives) for fallback views.
 
 ### Inbound MCP over stdio
 

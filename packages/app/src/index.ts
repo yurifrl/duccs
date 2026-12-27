@@ -4,10 +4,11 @@ import { localOptions, openWindow, WORKER } from "./runtime"
 
 /** A short-lived child owns the data independently of the first window or terminal. */
 async function serve() {
+  const options = localOptions()
   const { openApplication } = await import("./compose")
   let timer: ReturnType<typeof setTimeout>
   let stopping = false
-  const app = await openApplication(localOptions(), "session", () => check(300))
+  const app = await openApplication(options, "session", () => check(300))
 
   async function stop() {
     if (stopping) return

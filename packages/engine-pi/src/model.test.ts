@@ -25,6 +25,28 @@ function onlyKeys(...present: readonly string[]): void {
   for (const key of present) process.env[key] = "test-key"
 }
 
+test("the model catalog resolves environment keys without exposing credential files", async () => {
+  onlyKeys("AIHUB_API_KEY")
+  const catalog = createModelCatalog()
+  const provider = catalog.getProvider("aihub")!
+  const original = provider.auth.apiKey!
+  let visible: boolean | undefined
+  catalog.setProvider({
+    ...provider,
+    auth: {
+      apiKey: {
+        ...original,
+        async resolve(input) {
+          visible = await input.ctx.fileExists(import.meta.path)
+          return original.resolve(input)
+        },
+      },
+    },
+  })
+  expect(await catalog.getAuth("aihub")).toMatchObject({ auth: { apiKey: "test-key" } })
+  expect(visible).toBe(false)
+})
+
 describe("the reaction model chain", () => {
   test("starts at the default and names each model once", () => {
     expect(REACTION_CHAIN[0]).toEqual(DEFAULT_REACTION_MODEL)

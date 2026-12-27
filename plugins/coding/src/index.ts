@@ -25,59 +25,76 @@ const descriptions: Record<ReturnType<typeof codingGrant>, string> = {
   "coding.heap": "Read measured allocation stacks from a shared report.",
 }
 
-function contributions(contexts: ReturnType<typeof createContexts>): Capability[] {
-  function readTool(action: CodingRead): Tool {
+function contributions(contexts?: ReturnType<typeof createContexts>): Capability[] {
+  function readTool(action: CodingRead, read: ReturnType<typeof createContexts>["read"]): Tool {
     return {
       name: codingTool(action), description: descriptions[codingGrant(action)],
       parameters: codingReads[action].args, afterCrash: "interrupt", protected: true,
       async execute(args, ctx) {
-        return { output: JSON.stringify(await contexts.read(ctx, action, args)) }
+        return { output: JSON.stringify(await read(ctx, action, args)) }
       },
     }
   }
 
   const grants = new Set(codingActions.map(codingGrant))
-  return [...grants].map((id) => {
+  return [...grants].flatMap<Capability>((id) => {
     const context = id === "coding.context"
+    const panels = Object.entries(panelOwners).flatMap(([key, panel], order) =>
+      panel.owner === id ? [{ id: key, title: panel.title, view: key, order }] : [])
+    const studio = { id, panels, ...(context && { editorExtensions: ["studio"] }) }
+    if (!contexts) {
+      // Browser panels use the same owner keys without offering any duck tools or grants.
+      if (!context && !panels.length) return []
+      return {
+        ...studio, description: context ? "Browser editor" : panels.map((panel) => panel.title).join(" and "),
+        configSchema: CodingConfigSchema.pick({}), tools: [], promptSection: "", replay: "refused",
+      }
+    }
     const actions = codingActions.filter((action) => codingGrant(action) === id)
     return {
-      id, description: descriptions[id], actions,
+      ...studio, description: descriptions[id], actions,
       configSchema: context ? ContextConfigSchema : CodingConfigSchema,
-      ...(context && { settingsEditor: "context", editorExtensions: ["studio"] }),
-      panels: Object.entries(panelOwners).flatMap(([key, panel], order) =>
-        panel.owner === id ? [{ id: key, title: panel.title, view: key, order }] : []),
+      ...(context && { settingsEditor: "context" }),
       groups: [{ id: "access", title: "Sharing", fields: context ? ["enabled", "maxCharacters"] : ["enabled"] }],
-      tools: actions.map((action) => action === "review" ? reviewTool(contexts.review) : readTool(action)),
+      tools: actions.map((action) => action === "review" ? reviewTool(contexts.review) : readTool(action, contexts.read)),
       promptSection: descriptions[id] + " Only use the named tools for the current private question. Keep private evidence out of public replies.",
       replay: "refused",
     }
   })
 }
 
-/** The lifetime of the browser-facing state belongs to this one plugin installation. */
-export function createCodingHost(access: AccessPort, messageContext: MessageContextPort, turns: TurnPort) {
+function createSharing(access: AccessPort, messageContext: MessageContextPort, turns: TurnPort) {
   const requests = createRequests()
-  const workers = createWorkerPool()
   const contexts = createContexts(access, messageContext, requests)
   const suggestions = createSuggestions(access, turns, contexts.failure)
+  messageContext.register({ reserve: contexts.reserve })
+  return { requests, contexts, suggestions }
+}
+
+/** Attachment and worker lifetimes are independent of the optional private message channel. */
+export function createCodingHost(access: AccessPort, messageContext: MessageContextPort, turns?: TurnPort) {
+  const sharing = turns && createSharing(access, messageContext, turns)
+  const workers = createWorkerPool()
   const attachments = createAttachments(access, messageContext, (id) => {
     workers.detach(id)
-    contexts.detach(id)
-    suggestions.detach(id)
+    sharing?.contexts.detach(id)
+    sharing?.suggestions.detach(id)
   })
   access.subscribe((change) => {
     if (change.roomId && change.logEpoch !== undefined) attachments.clear(change.roomId, change.logEpoch)
-    contexts.revoke(change)
-    suggestions.revoke(change)
+    sharing?.contexts.revoke(change)
+    sharing?.suggestions.revoke(change)
   })
-  messageContext.register({ reserve: contexts.reserve })
-  return { requests, workers, contexts, suggestions, attachments }
+  return { workers, attachments, sharing }
 }
 
-export default function register(services: CoreServices): PluginRegistrations {
-  const { access, messageContext, reviews, commands, turns } = services
-  if (!access || !messageContext || !reviews) throw new Error("Coding needs a host with private message support.")
-  const { requests, workers, contexts, suggestions, attachments } = createCodingHost(access, messageContext, turns)
+type Services = Pick<CoreServices, "access" | "messageContext" | "commands" | "turns" | "paths" | "reviews">
+
+export default function register(services: Services): PluginRegistrations {
+  const { access, messageContext, reviews, commands, paths } = services
+  if (!access || !messageContext) throw new Error("Coding needs a host with workspace access.")
+  if (paths && !reviews) throw new Error("Local coding needs review support.")
+  const { workers, attachments, sharing } = createCodingHost(access, messageContext, paths && services.turns)
 
   function define<K extends CodingOperation>(name: K, run: (
     sender: BrowserSender, input: CodingInput<K>, signal: AbortSignal,
@@ -91,11 +108,25 @@ export default function register(services: CoreServices): PluginRegistrations {
     })
   }
 
-  define("coding.connect", attachments.connect)
+  define("coding.connect", (sender, input) =>
+    attachments.connect(sender, sharing ? input : { ...input, actions: [] }))
   define("coding.detach", (sender, { attachmentId }) => {
     attachments.owned(sender, attachmentId).link.release()
     return null
   })
+  define("coding.lease", async (sender, { attachmentId, worker }, signal) => {
+    const { link } = attachments.owned(sender, attachmentId)
+    await link.verify()
+    const leaseId = await workers.acquire(sender.id, attachmentId, worker, AbortSignal.any([link.signal, signal]))
+    return { leaseId }
+  })
+  define("coding.releaseWorker", (sender, { leaseId }) => {
+    workers.release(sender.id, leaseId)
+    return null
+  })
+  if (!sharing || !reviews) return { capabilities: contributions() }
+
+  const { requests, contexts, suggestions } = sharing
   define("coding.capture", (sender, input) => contexts.capture(attachments.owned(sender, input.attachmentId), input))
   define("coding.release", (sender, { attachmentId, contextId }) => {
     contexts.release(attachments.owned(sender, attachmentId), contextId)
@@ -121,15 +152,5 @@ export default function register(services: CoreServices): PluginRegistrations {
   })
   define("coding.consent", (sender, input) => suggestions.consent(attachments.owned(sender, input.attachmentId), input))
   define("coding.changed", (sender, input) => suggestions.changed(attachments.owned(sender, input.attachmentId), input))
-  define("coding.lease", async (sender, { attachmentId, worker }, signal) => {
-    const { link } = attachments.owned(sender, attachmentId)
-    await link.verify()
-    const leaseId = await workers.acquire(sender.id, attachmentId, worker, AbortSignal.any([link.signal, signal]))
-    return { leaseId }
-  })
-  define("coding.releaseWorker", (sender, { leaseId }) => {
-    workers.release(sender.id, leaseId)
-    return null
-  })
   return { capabilities: contributions(contexts) }
 }

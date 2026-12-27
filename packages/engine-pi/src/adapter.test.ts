@@ -246,9 +246,7 @@ describe("the one database", () => {
     })
     expect(await engine.reader.document("room", "room-1")).toMatchObject({ body: { title: "kept" } })
 
-    // The engine's commit joins the host's transaction, so its rollback takes the engine's write with it (§12). What
-    // the engine already read into its session is its own copy, so durability is what is checked: reopening the file
-    // is what proves the document is gone rather than merely unread.
+    // A mixed rollback invalidates Pi's in-memory copy. Reopening must also prove durability (§12).
     await expect(
       storage.host.transaction(async (tx) => {
         await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n2", "lost")
@@ -260,6 +258,7 @@ describe("the one database", () => {
       }),
     ).rejects.toThrow("boom")
     expect(await storage.host.get("SELECT body FROM core_note WHERE id = ?", "n2")).toBeUndefined()
+    await expect(engine.reader.document("room", "room-2")).rejects.toThrow(/closed|closing/)
     await engine.close()
 
     const reopened = await createEngine({

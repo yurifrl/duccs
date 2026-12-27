@@ -1,4 +1,6 @@
-import { workspaceGrant, type Capability, type Tool, type ToolContext, type ToolResult, type RoomWatch } from "@duck/contracts"
+import {
+  requireLocalPaths, workspaceGrant, type Capability, type Tool, type ToolContext, type ToolResult, type RoomWatch,
+} from "@duck/contracts"
 import { isInternal, normalizeWatchPath } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 
@@ -31,6 +33,7 @@ export const watchTools: Tool[] = [
     afterCrash: "interrupt",
     async execute(args, ctx): Promise<ToolResult> {
       const { paths } = WatchListArgs.parse(args)
+      const { dataDir } = requireLocalPaths(ctx.services)
       const port = ctx.services.watch
       const current = await listOf(ctx.roomId, ctx)
       const before = current?.watch.paths.length ?? 0
@@ -39,7 +42,7 @@ export const watchTools: Tool[] = [
         // An entry is stored as a place on this computer, so `~/` is expanded and `..` flattened
         // before the app's own data folder is tested against it (§7, §12).
         const path = normalizeWatchPath(entry)
-        if (path === undefined || isInternal(ctx.services.paths.dataDir, path)) continue
+        if (path === undefined || isInternal(dataDir, path)) continue
         next.add(path)
       }
       if (next.size === before) {

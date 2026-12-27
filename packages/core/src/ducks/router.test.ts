@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test"
 
 import { duckSpec } from "../testing"
 import { createTurnQueue } from "./queue"
-import { matches, routeEvent, routeSpoken, routeWakes } from "./router"
+import { matches, routeEvent, routeSpoken, routeWakes, threadDucks } from "./router"
 
 const ROOM: Room = { id: "room_1", name: "Hall", duckIds: [], fanOutPerSave: 4 }
 const WATCH = { roomId: "room_1", paths: ["src/**"] }
@@ -225,6 +225,63 @@ describe("routing an event", () => {
   })
 })
 
+describe("routing a message in a channel that has its own agent", () => {
+  const AGENT_ROOM: Room = { ...ROOM, agent: { enabled: true, rules: [], certainty: 0.6 } }
+  const specs = [
+    duckSpec({ id: "loop", name: "Loop Duck" }),
+    duckSpec({ id: "quack", name: "quack" }),
+  ]
+  const route = (text: string, thread?: string[]) =>
+    routeEvent({
+      event: { kind: "message", id: "e1", roomId: ROOM.id, message: message("you", text) },
+      room: AGENT_ROOM,
+      specs,
+      ...(thread ? { thread } : {}),
+    })
+
+  test("a message that names no duck goes to the channel alone", () => {
+    expect(route("why does this loop twice?")).toEqual([
+      { duckId: "channel", why: "the channel decides who answers" },
+    ])
+    // A name inside the sentence does not address the duck.
+    expect(route("can @quack look?").map((wake) => wake.duckId)).toEqual(["channel"])
+  })
+
+  test("a message that opens by naming ducks goes to exactly those, with no agent", () => {
+    expect(route("@Loop Duck look at this")).toEqual([{ duckId: "loop", why: "the message opens by naming it" }])
+    expect(route("@quack @loop both of you").map((wake) => wake.duckId)).toEqual(["quack", "loop"])
+    expect(route("@everyone thoughts?").map((wake) => wake.duckId)).toEqual(["loop", "quack"])
+  })
+
+  test("a reply in a thread goes to the ducks already in it, and an opening name still wins", () => {
+    expect(route("and why?", ["quack"])).toEqual([{ duckId: "quack", why: "it wrote in this thread" }])
+    expect(route("@loop and you?", ["quack"]).map((wake) => wake.duckId)).toEqual(["loop"])
+    // A duck that left the channel is not woken by its old thread.
+    expect(route("and why?", ["gone"]).map((wake) => wake.duckId)).toEqual(["channel"])
+  })
+
+  test("with the agent off, every duck reads every message, as before", () => {
+    const off = routeEvent({
+      event: { kind: "message", id: "e1", roomId: ROOM.id, message: message("you", "@quack look") },
+      room: { ...ROOM, agent: { enabled: false, rules: [], certainty: 0.6 } },
+      specs,
+    })
+    expect(off.map((wake) => wake.duckId)).toEqual(["loop", "quack"])
+  })
+
+  test("the ducks of a thread are its authors, the first message's included, without you or the system", () => {
+    const say = (id: string, author: string, threadRoot?: string): Message => ({
+      id, roomId: ROOM.id, author, at: 1, parts: [], ...(threadRoot ? { threadRoot } : {}),
+    })
+    const log = [
+      say("m1", "loop"), say("m2", "you", "m1"), say("m3", "quack", "m1"), say("m4", "loop", "m1"),
+      say("m5", "system", "m1"), say("m6", "html"),
+    ]
+    expect(threadDucks(log, "m1")).toEqual(["loop", "quack"])
+    expect(threadDucks(log, undefined)).toEqual([])
+  })
+})
+
 describe("the turn queue", () => {
   test("a second offer takes the one waiting slot instead of queueing behind it", async () => {
     const queue = createTurnQueue({ roomLimit: 2 })
@@ -305,6 +362,44 @@ describe("the turn queue", () => {
 
     expect(done.sort()).toEqual(["c1", "c2"])
     expect(queue.running()).toBe(0)
+  })
+
+  test("a room that sets its own limit runs that many, and raising it starts the turns that waited", async () => {
+    const queue = createTurnQueue({ roomLimit: 2 })
+    const started: string[] = []
+    const release: (() => void)[] = []
+    const turn = (conversationId: string, roomId: string): void => {
+      queue.offer({ conversationId, roomId }, async () => {
+        started.push(conversationId)
+        await new Promise<void>((resolve) => release.push(resolve))
+      })
+    }
+
+    queue.limit("r1", 1)
+    for (const duck of ["a", "b", "c", "d"]) turn(`r1#${duck}`, "r1")
+    // Another room keeps the limit it was made with.
+    turn("r2#a", "r2")
+    turn("r2#b", "r2")
+    expect(started).toEqual(["r1#a", "r2#a", "r2#b"])
+
+    queue.limit("r1", 3)
+    expect(started).toEqual(["r1#a", "r2#a", "r2#b", "r1#b", "r1#c"])
+    expect(queue.state("r1#d")).toBe("queued")
+
+    // Lowering it lets what runs finish, and starts nothing new until there is a place again.
+    queue.limit("r1", 1)
+    release[0]?.()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(queue.state("r1#d")).toBe("queued")
+
+    for (;;) {
+      const next = release.shift()
+      if (!next) break
+      next()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    await queue.idle()
+    expect(started).toContain("r1#d")
   })
 
   test("a room runs only as many turns at once as its limit, and the next starts when a place frees", async () => {

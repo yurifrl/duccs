@@ -94,11 +94,7 @@ export interface RoomLogOptions {
   tabIds?: (roomId: string) => Promise<readonly string[]>
 }
 
-export interface ReadOptions {
-  /** Return what follows this message id. */
-  after?: string
-  limit?: number
-}
+export type ReadOptions = Omit<CommandPayloads["message.list"], "roomId">
 
 /** One message rewritten in place: how a `running` card becomes its result (§4). */
 export interface UpdateMessageInput {
@@ -122,6 +118,7 @@ export interface DeliveryTarget {
 
 interface PostInput {
   payload: CommandPayloads["message.post"]
+  prepareRefs?(roomId: string, refs: MessageRef[]): Promise<MessageRef[]>
   recipients(message: Message): readonly string[]
   reserve?(recipients: readonly string[]): Promise<MessageReservation | undefined>
 }
@@ -137,8 +134,11 @@ export interface RoomLog {
   post(input: PostInput): Promise<PostResult>
   review: ReviewPort["append"]
   epoch(roomId: string): Promise<number>
-  /** Rebuild the receipt lookup and interrupt unfinished deliveries before accepting clients. */
-  recover(): Promise<void>
+  /**
+   * Rebuild the receipt lookup before accepting clients. A delivery `waits` names never started and
+   * will be answered now, so it is pending again; any other unfinished one ended with the process.
+   */
+  recover(waits?: (messageId: string, duckId: string) => boolean): Promise<void>
   settle(roomId: string, target: DeliveryTarget, status: Exclude<DeliveryStatus, "pending" | "replied">): Promise<boolean>
   append(input: AppendMessageInput): Promise<Message>
   /** Rewrites one message's parts in its own segment; `undefined` when it is not there. */
@@ -147,7 +147,9 @@ export interface RoomLog {
   remove(input: RemoveMessageInput): Promise<boolean>
   /** Takes every message out of a room's log, in one commit; the next message starts it anew. */
   clear(roomId: string): Promise<void>
-  /** Every message of a room, in post order, from `after` (exclusive) when given. */
+  /** Capture the page and delivery epoch in one turn with this room's writes. */
+  page(roomId: string, options: ReadOptions): Promise<{ messages: Message[]; logEpoch: number }>
+  /** Messages of a room in post order. Both cursors are exclusive. */
   messages(roomId: string, options?: ReadOptions): Promise<Message[]>
 }
 
@@ -209,6 +211,32 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       if (message) return { message, segment, header }
     }
     return undefined
+  }
+
+  /** Use the segment counts so a refresh reads only the requested window of this room. */
+  async function page(roomId: string, { before, after, tail, limit = Infinity }: ReadOptions) {
+    const index = await readIndex(roomId)
+    const cursor = before ?? after
+    const anchor = cursor === undefined ? undefined : await locate(index, cursor)
+    if (cursor !== undefined && !anchor) throw new CommandError("conflict", "Message history changed. Refresh the room.")
+    let total = 0
+    let position = 0
+    const segments = index.segments.map(header => {
+      const start = total
+      total += header.count
+      if (header === anchor?.header) position = start + anchor.segment.messages.indexOf(anchor.message)
+      return { header, start, end: total }
+    })
+    const backwards = tail || before !== undefined
+    const edge = tail ? total : position + (after === undefined ? 0 : 1)
+    const from = backwards ? Math.max(0, edge - limit) : edge
+    const until = backwards ? edge : edge + limit
+    const selected = segments.filter(({ start, end }) => start < until && end > from)
+    const blocks = await Promise.all(selected.map(async ({ header, start }) => {
+      const block = header === anchor?.header ? anchor.segment : await readSegment(documents, header, roomId)
+      return block.messages.slice(Math.max(0, from - start), until - start)
+    }))
+    return { messages: blocks.flat(), logEpoch: index.logEpoch ?? 0 }
   }
 
   async function rootOf(index: RoomLogIndex, id: string): Promise<string> {
@@ -305,7 +333,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     return entries
   }
 
-  async function recover(): Promise<void> {
+  async function recover(waits: (messageId: string, duckId: string) => boolean = () => false): Promise<void> {
     const rooms = new Map<string, SegmentBody[]>()
     for (const stored of await documents.list(SEGMENT_KIND)) {
       const segment = stored.body as SegmentBody
@@ -315,8 +343,13 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     }
     await Promise.all([...rooms].map(async ([roomId, segments]) => {
       remember(roomId, segments)
-      const changed = segments.filter((segment) =>
-        segment.messages.some((message) => message.deliveries?.some((d) => d.status === "pending")))
+      // What a restart changes: a pending delivery that will not run, and one that was marked
+      // interrupted as the app closed but never started, which runs now.
+      const after = (message: Message, delivery: { duckId: string; status: DeliveryStatus }): DeliveryStatus =>
+        delivery.status !== "pending" && delivery.status !== "interrupted" ? delivery.status
+          : waits(message.id, delivery.duckId) ? "pending" : "interrupted"
+      const changed = segments.filter((segment) => segment.messages.some((message) =>
+        message.deliveries?.some((delivery) => after(message, delivery) !== delivery.status)))
       if (!changed.length) return
       const index = await readIndex(roomId)
       for (const segment of changed) {
@@ -324,9 +357,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
         if (!header) continue
         for (const message of segment.messages) {
           const before = byteLength(message)
-          for (const delivery of message.deliveries ?? []) {
-            if (delivery.status === "pending") delivery.status = "interrupted"
-          }
+          for (const delivery of message.deliveries ?? []) delivery.status = after(message, delivery)
           header.bytes += byteLength(message) - before
         }
       }
@@ -339,8 +370,14 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     const body: AppendMessageInput = {
       roomId, author: YOU_AUTHOR, parts: [{ type: "text", text }], threadRoot, refs, logEpoch,
     }
+    async function prepare() {
+      if (refs?.length && input.prepareRefs) body.refs = await input.prepareRefs(roomId, refs)
+    }
     if (sendId === undefined || logEpoch === undefined) {
-      return inTurn([roomId], async () => ({ message: await append(body), fresh: true }))
+      return inTurn([roomId], async () => {
+        await prepare()
+        return { message: await append(body), fresh: true }
+      })
     }
 
     // Only concurrent retries of this send wait on a reservation. A browser never holds the log writer.
@@ -363,6 +400,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       })
       if (prior) return { message: prior, fresh: false }
 
+      await prepare()
       const message = newMessage(body)
       const recipients = [...new Set(input.recipients(message))]
       message.receipt = { sendId, logEpoch, digest }
@@ -469,17 +507,8 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       reviews.delete(roomId)
     }),
 
-    async messages(roomId, readOptions = {}) {
-      const all: Message[] = []
-      for (const segment of await segmentsOf(roomId)) all.push(...segment.messages)
-      const start =
-        readOptions.after === undefined
-          ? 0
-          : all.findIndex((message) => message.id === readOptions.after) + 1
-      const from = start < 0 ? all.length : start
-      const slice = all.slice(from)
-      return readOptions.limit === undefined ? slice : slice.slice(0, readOptions.limit)
-    },
+    page: (roomId, options) => inTurn([roomId], () => page(roomId, options)),
+    messages: async (roomId, options = {}) => (await page(roomId, options)).messages,
   }
 }
 

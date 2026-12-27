@@ -23,7 +23,7 @@ describe("the one connection", () => {
   // savepoint when the first committed, and the engine shut itself down.
   test("an engine transaction that arrives while another is open waits for it", async () => {
     const storage = await openEngineStorage(join(scratch(), "duck.db"))
-    const engine = tablesOf(storage)
+    const engine = tablesOf(storage).storage
 
     // A read of one document is a transaction of its own. Start a second one at every point of the first.
     for (let ticks = 0; ticks < 40; ticks += 1) {

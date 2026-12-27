@@ -69,12 +69,14 @@ export const RAIL_BAR_HEIGHT = 42
 export function Rail({
   section,
   connection,
+  market = true,
   detail,
   onSection,
   children,
 }: {
   section: RailSection
   connection: ConnectionState
+  market?: boolean
   /** The core's own words for the state it reported, when it reported any (§11). */
   detail?: string
   onSection: (next: RailSection) => void
@@ -104,7 +106,7 @@ export function Rail({
       flexShrink={0}
     >
 
-      {SECTIONS.map((item) => {
+      {SECTIONS.filter(item => market || item.id !== "market").map((item) => {
         const on = item.id === section
         return (
           <View

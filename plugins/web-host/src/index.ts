@@ -23,3 +23,6 @@ export {
   type WebHost,
   type WebHostOptions,
 } from "./server"
+
+export { createEmbeddedHost, type EmbeddedRelease } from "./embedded"
+export type { AppAddress, WebAccess } from "./app-server"

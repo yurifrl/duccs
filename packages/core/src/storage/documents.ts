@@ -55,11 +55,10 @@ type MutationTarget = DocumentRetire & {
   expectedVersion?: number
 }
 
-interface Mutation<T> {
-  /** Omit for a read or an idempotent change. */
-  unit?: DocumentCommit
-  result: T
-}
+type Mutation<T> =
+  | { unit?: DocumentCommit; result: T }
+  /** Observe assigned versions before the next writer can acquire the same keys. */
+  | { unit: DocumentCommit; committed: (changes: readonly DocumentEnvelope[]) => T }
 
 export interface DocumentStore {
   /** One document, or `undefined` when the core never wrote it. */
@@ -192,15 +191,16 @@ export function openDocumentStore(options: DocumentStoreOptions): DocumentStore 
         for (const [i, { expectedVersion }] of targets.entries()) {
           if (expectedVersion !== undefined) checkVersion(expectedVersion, current[i]?.version ?? 0)
         }
-        const { unit, result } = await prepare(current)
+        const mutation = await prepare(current)
+        const { unit } = mutation
         if (unit) {
           const held = new Set(reserved)
           if (keys(unit).some((key) => !held.has(key))) {
             throw new Error("A document mutation must reserve every document it changes")
           }
-          await persist(unit)
         }
-        return result
+        const changes = unit ? await persist(unit) : []
+        return "committed" in mutation ? mutation.committed(changes) : mutation.result
       })
     },
 
