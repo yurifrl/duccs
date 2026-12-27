@@ -84,7 +84,7 @@ export function useCore(launch: Launch): Core {
         setStore((held) => applySnapshot(event.payload, held, next))
         setLive(EMPTY_LIVE)
       } else if (event.type === "patch") {
-        setStore((held) => applyPatch(held, event.payload.changes, event.payload.registrations))
+        setStore((held) => applyPatch(held, event.payload.changes, event.payload.registrations, event.payload.retires))
         setLive((held) => settle(held, event.payload.changes))
       } else if (event.type === "turn") {
         setLive((held) => turnEdge(held, event.payload, Date.now()))
@@ -101,7 +101,7 @@ export function useCore(launch: Launch): Core {
         heard.current = {
           ...heard.current,
           ...((next?.generation ?? 0) > (heard.current.generation ?? 0) ? next : undefined),
-          documents: foldDocuments(heard.current.documents, event.payload.changes),
+          documents: foldDocuments(heard.current.documents.filter((doc) => !event.payload.retires?.some((item) => item.kind === doc.kind && item.id === doc.id)), event.payload.changes),
         }
       }
       // Notify event subscribers after state is updated.

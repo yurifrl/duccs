@@ -640,6 +640,14 @@ export function openMock(
       commitAll(unreadWrites(roomId, Date.now()))
       return { ok: true, payload: null }
     },
+    "room.delete": ({ roomId }) => {
+      const retires = all().filter((doc) => doc.kind === "room" && doc.id === roomId ||
+        typeof doc.body === "object" && doc.body !== null && "roomId" in doc.body && doc.body.roomId === roomId)
+        .map(({ kind, id }) => ({ kind, id }))
+      for (const item of retires) documents.delete(`${item.kind}/${item.id}`)
+      onEvent({ v: WIRE_VERSION, type: "patch", payload: { changes: [], retires } })
+      return { ok: true, payload: null }
+    },
     "room.clear": ({ roomId }) => {
       commitAll(logWrites(roomId, [], epochOf(roomId) + 1))
       return { ok: true, payload: null }
