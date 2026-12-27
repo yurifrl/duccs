@@ -283,6 +283,8 @@ export interface HostExecutor {
  * entry and a document together.
  */
 export interface HostDatabase extends HostExecutor {
+  /** A lost storage session must be reopened before it can serve the workspace again. */
+  readonly invalidated?: AbortSignal
   /** Runs the callback in one transaction, rolling it back when the callback rejects. */
   transaction<T>(callback: (transaction: HostExecutor) => Promise<T>): Promise<T>
   close(): Promise<void>

@@ -22,11 +22,14 @@ const binary = join(root, "dist", "ducc-production")
 /** Only the executable and PostgreSQL are available. Each launch gets fresh browser credentials. */
 async function launch(url: string, home: string, secretsKey: string) {
   const token = crypto.randomUUID()
+  const application = "ducc-check-" + crypto.randomUUID()
+  const databaseAddress = new URL(url)
+  databaseAddress.searchParams.set("application_name", application)
   const child = Bun.spawn([binary], {
     cwd: home, stdin: "ignore", stdout: "pipe", stderr: "inherit",
     env: {
       HOME: home, PATH: home, DUCK_DATA_DIR: join(home, "data"), DUCK_CONFIG_DIR: join(home, "config"),
-      DATABASE_URL: url, DUCC_TOKEN: token, DUCC_PORT: "0", DUCC_SECRETS_KEY: secretsKey,
+      DATABASE_URL: databaseAddress.href, DUCC_TOKEN: token, DUCC_PORT: "0", DUCC_SECRETS_KEY: secretsKey,
       DUCC_AUTH_MODE: "token",
     },
   })
@@ -53,12 +56,23 @@ async function launch(url: string, home: string, secretsKey: string) {
         }, "web"),
       ])
       return {
-        link, browser, origin: address.origin,
+        link, browser, application, origin: address.origin,
+        async expectLostSession() {
+          const deadline = Promise.withResolvers<never>()
+          const timer = setTimeout(() => deadline.reject(new Error("Server kept running without a database lock")), 10_000)
+          try {
+            assert.equal(await Promise.race([child.exited, deadline.promise]), 1)
+          } finally {
+            clearTimeout(timer)
+          }
+        },
         async close() {
           browser.close()
           link.close()
-          await stop()
-          assert.equal(child.exitCode, 0)
+          if (child.exitCode === null) {
+            await stop()
+            assert.equal(child.exitCode, 0)
+          }
           assert.deepEqual(await readdir(home), [], "The server wrote to its empty home directory")
         },
       }
@@ -116,6 +130,15 @@ try {
       })).ok, false)
       console.log("Verified embedded release", web.id, assets)
       draft = key
+      // Only the uniquely named child in this disposable fixture can be selected.
+      const terminated = await fixture.admin`
+        SELECT pg_terminate_backend(pid, 3000) AS stopped FROM pg_stat_activity
+        WHERE datname = current_database() AND usename = current_user
+          AND application_name = ${first.application} AND pid <> pg_backend_pid()
+      `
+      assert.equal(terminated.length, 1)
+      assert.equal(terminated[0]?.stopped, true)
+      await first.expectLostSession()
     } finally {
       await first.close()
     }
@@ -139,7 +162,7 @@ try {
     } finally {
       await second.close()
     }
-    console.log("Verified bundled ducks, provider keys across restart, mentions, file preservation and empty home.")
+    console.log("Verified bundled ducks, recovery after losing the database lock, provider keys, mentions, file preservation and empty home.")
   } finally {
     await fixture.close()
   }

@@ -144,7 +144,8 @@ Use a dedicated test database with permission to create and drop temporary
 schemas. Run the checks sequentially because one core owns the database lock.
 The first command exercises Pi durability, recovery, concurrent saves, chat
 delivery and file lifetimes. The second launches the built server twice with
-an empty home, checks the embedded release and bundled ducks, and reopens a
+an empty home, checks the embedded release and bundled ducks, then disconnects
+its uniquely named test session. It expects the process to exit and reopens a
 draft and an encrypted test key after restart. It makes no paid provider calls.
 
 ```sh

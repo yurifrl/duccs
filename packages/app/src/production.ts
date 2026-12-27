@@ -116,8 +116,10 @@ export async function startProduction(build: ProductionBuild, options: ServerOpt
       throw new Error("Unable to load production plugins: " + failures.map(f => f.pluginId ?? f.dir).join(", "))
     }
     await core.resume()
+    const { invalidated } = storage.host
+    invalidated?.throwIfAborted()
     host.listen(core.clients)
-    return { core, engine, host, url: access?.mode() === "google" ? host.origin : host.appUrl(token), stop }
+    return { core, engine, host, invalidated, url: access?.mode() === "google" ? host.origin : host.appUrl(token), stop }
   } catch (error) {
     await stop()
     throw error
@@ -129,10 +131,24 @@ export async function runProduction(build: ProductionBuild) {
   const options = productionOptions(process.env)
   const app = await startProduction(build, options)
   process.stdout.write(WIRE_LAUNCH_PREFIX + (process.env.DUCC_TOKEN ? app.host.origin : app.url) + "\n")
-  const stop = async () => {
-    await app.stop()
-    process.exit(0)
+  // PostgreSQL releases the ownership lock when this session dies. Only a
+  // fresh process may reacquire it and rebuild Pi's in-memory state.
+  const stop = async (status: number) => {
+    app.invalidated?.removeEventListener("abort", lost)
+    try {
+      await app.stop()
+    } catch {
+      process.stderr.write("DUCC shutdown failed.\n")
+      process.exit(1)
+    }
+    process.exit(status)
   }
-  process.once("SIGINT", stop)
-  process.once("SIGTERM", stop)
+  function lost() {
+    process.stderr.write("DUCC lost its database session. Restart to regain ownership.\n")
+    void stop(1)
+  }
+  app.invalidated?.addEventListener("abort", lost, { once: true })
+  if (app.invalidated?.aborted) return lost()
+  process.once("SIGINT", () => void stop(0))
+  process.once("SIGTERM", () => void stop(0))
 }

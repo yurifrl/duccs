@@ -81,7 +81,10 @@ Routing is off by default. Restrict the gateway's hosts, network and audience. I
 another reverse proxy, route it to the ClusterIP service. Keep the single replica and
 Recreate strategy. Check `/healthz` for HTTP liveness and `/readyz` for an attached
 workspace with a responding database. Both return plain status text. Neither checks
-whether Google sign-in has been set up.
+whether Google sign-in has been set up. If PostgreSQL drops the session holding the
+workspace lock, DUCC exits with a failure status. Kubernetes can then restart it and
+reopen the workspace from committed data. Use a process supervisor with restart on
+failure when running the binary outside Kubernetes.
 
 ## Configure Google
 
