@@ -662,6 +662,13 @@ export function openMock(
       commit("room", room.id, { ...room, layout })
       return { ok: true, payload: { revision: layout.revision } }
     },
+    "room.settings.set": ({ roomId, settings }) => {
+      const room = roomBody(roomId)
+      if (!room) throw new CommandError("unknown-room", "No room with that id")
+      const next: Room = { ...room, ...settings }
+      commit("room", room.id, next)
+      return { ok: true, payload: next }
+    },
     "room.roster.add": ({ roomId, duckId }) => {
       const room = roomBody(roomId)
       if (room === undefined) {

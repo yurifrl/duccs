@@ -52,6 +52,39 @@ Read from `openbot-hub/openbot`: `docs/architecture/channels-and-messaging.md`,
 
 Not found in what I read: an online/offline mark for agents in OpenBot's interface.
 
+## Part 0 — The channel agent (Yuri, 2026-12-27)
+
+Superseded the same day by `2026-12-27_channel-agent-mailbox-scheduler.md`, which joins it with
+OpenBot's mailbox and scheduler and adds the channel settings page. Kept here as first written.
+
+Asked: "can we make each channel have a agent? a agent that has description and capabilities of
+every duck and decide which one will call? and it works in 3 phases: 1. try to route without ai,
+will redirect `@` and threads 2. use jev to pick 3. jev can have a type of return that would direct
+this channel agent to do a proper ai to respond. this agent has access to chat history and context
+and agents descriptions tools and all".
+
+Shape proposed, not decided:
+
+- **What it is:** one duck per channel, always there as the Watcher is, with the channel's
+  description as its instructions. It is OpenBot's lead, except the channel brings its own instead
+  of naming a member.
+- **Phase 1, no model:** a message that opens with `@duck` goes to those ducks; a reply in a thread
+  goes to the ducks already in that thread. Lives in the core router, which stays code.
+- **Phase 2, Jev:** one call, one yes/no per duck with the duck's `description` as criteria, plus one
+  question "does this need a full answer from the channel itself". Ducks at or above the channel's
+  certainty wake.
+- **Phase 3, the model:** when Jev says so, or picks nobody, the channel agent runs a normal turn
+  with the channel history, every duck's description and capabilities, and the `ducks` tools. It
+  answers itself or calls ducks. It is the only duck that can call another, and a duck it calls
+  cannot call anyone.
+- **Where it lives:** phases 2 and 3 are a plugin. The core needs one new step it can extend: after
+  the router names the candidates, a routing hook may narrow them. Today the router is one
+  synchronous function with no such step, and a hook handler has 250 ms, which Jev may miss, so the
+  step needs a deadline of its own.
+- **A channel without it** keeps today's rule: every duck wakes.
+- **Open:** whether this replaces Part 2's group rules or groups stay a separate thing; what happens
+  when Jev fails (falls to phase 3, or wakes everyone); Jev's yes/no request shape, unchecked.
+
 ## Part 1 — The Jev check, a capability a duck can hold
 
 A duck that holds the capability is asked about only when Jev says the message is for it.

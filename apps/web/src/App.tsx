@@ -3,6 +3,7 @@ import { ChatDock, type DockPanel } from "./ChatDock"
 import { collapsePanel, useRoomLayout } from "./dock-layout"
 import "./workspace.css"
 import { usePluginWorkspace } from "./PluginWorkspace"
+import { ChannelSettings } from "./ChannelSettings"
 import { DeleteChat } from "./DeleteChat"
 import { Library as FileLibrary } from "./files/Library"
 import { useFiles } from "./files/use-files"
@@ -1580,6 +1581,8 @@ function Workspace({ launch, reconnect, session }: {
             key={room.id}
           />
 
+          <ChannelSettings key={`settings-${room.id}`} room={room} request={request}
+            report={message => setNotice({ code: "settings", message })} />
           <DeleteChat key={`delete-${room.id}`} room={room} files={files} request={request}
             report={message => setNotice({ code: "delete", message })} />
           {debugControl}

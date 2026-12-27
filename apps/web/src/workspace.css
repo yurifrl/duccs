@@ -1106,3 +1106,21 @@
 @media (max-width: 480px) {
   .server-access > .google-access { padding: 20px; margin-block: 16px; }
 }
+
+/* A channel's settings: each field under its label, its note under the field. */
+.file-dialog .channel-settings { display: grid; gap: 4px; width: min(480px, 80vw); }
+.file-dialog .channel-settings > label { display: grid; gap: 6px; align-items: start; font-weight: 600; }
+.file-dialog .channel-settings > label > :is(textarea, input) { width: 100%; box-sizing: border-box; font-weight: 400; }
+.file-dialog .channel-settings > label > input[type=number] { width: 72px; }
+.file-dialog .channel-settings textarea {
+  min-height: 64px; padding: 8px; resize: vertical; font: inherit; color: inherit;
+  background: var(--duck-searchFill); border: 1px solid var(--duck-line); border-radius: 6px;
+}
+.file-dialog .channel-settings > p { margin: 0 0 14px; font-size: 12px; }
+.file-dialog .channel-settings fieldset { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--duck-line); border-radius: 8px; }
+.file-dialog .channel-settings legend { padding: 0 4px; font-weight: 600; }
+.file-dialog .channel-settings fieldset label { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+.file-dialog .channel-settings fieldset p { margin: 0 0 8px; font-size: 12px; }
+.file-dialog .channel-rules { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.file-dialog .channel-rules li { display: flex; gap: 6px; }
+.file-dialog .channel-rules input { flex: 1; min-width: 0; }
