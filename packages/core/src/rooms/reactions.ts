@@ -46,6 +46,7 @@ export interface ReactionStore {
   list(roomId: string, limit?: number): Promise<ReactionEntry[]>
   /** Drops records older than the design's window; returns how many went (§8). */
   prune(): Promise<number>
+  remove(roomId: string): Promise<void>
 }
 
 export interface ReactionStoreOptions {
@@ -61,6 +62,10 @@ export function openReactionStore(options: ReactionStoreOptions): ReactionStore 
   const now = options.now ?? Date.now
 
   return {
+    async remove(roomId) {
+      await host.run("DELETE FROM reaction WHERE room_id = ?", roomId)
+    },
+
     async record(entry) {
       await host.run(
         "INSERT INTO reaction (id, room_id, change_id, duck_id, why, queue, hook, status, tokens, cost_usd, timings, at) " +

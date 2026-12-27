@@ -113,6 +113,7 @@ export interface WatchStore {
   /** One room's list with what each entry is and holds: what `watch.get` answers (§4, §6). */
   tree(roomId: string): Promise<WatchTree>
   /** The files a room's watch remembers: what a save is diffed against (§4). */
+  remove(roomId: string): Promise<void>
   state(roomId: string): Promise<RoomState>
   saveState(roomId: string, state: RoomState): Promise<void>
   openCard(card: CardOpen): Promise<string>
@@ -326,8 +327,8 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
 
     onListsChanged(listener) {
       listeners.add(listener)
-      const unsubscribe = documents.subscribe((changes) => {
-        if (changes.some((doc) => doc.kind === "workspaces")) listener()
+      const unsubscribe = documents.subscribe((changes, retires) => {
+        if (changes.some((doc) => doc.kind === "workspaces") || retires.some((doc) => doc.kind === "room-watch")) listener()
       })
       return () => {
         unsubscribe()
@@ -362,6 +363,11 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         })
       }
       for (const listener of listeners) listener()
+    },
+
+    async remove(roomId) {
+      await Promise.all(["watch_file", "watch_card", "room_watch", "watch_change"].map((table) =>
+        host.run(`DELETE FROM ${table} WHERE room_id = ?`, roomId)))
     },
 
     state(roomId) {
