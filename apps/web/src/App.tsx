@@ -386,7 +386,8 @@ export function App() {
 
   const [section, setSection] = useState<RailSection>("channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
-  const [tab, selectTab] = useState<string>("chat")
+  // Choosing a room view can enlarge a panel. Focusing a panel in the split never does.
+  const [{ tab, maximized }, selectTab] = useState<{ tab: string; maximized?: boolean }>({ tab: "chat" })
   const [pickedPage, setPickedPage] = useState<string>()
   const { draftFor, updateDraft, post } = useMessageDrafts(roomId, request)
   const { text: draft, refs, context } = draftFor()
@@ -537,7 +538,7 @@ export function App() {
     restoredRoom.current = room.id
     if (room.layout === undefined) return
     const group = dock.layout.groups.find(({ id }) => id === dock.layout.activeGroup)
-    if (group) selectTab(group.active === "files" ? filesTab?.id ?? "chat" : group.active)
+    if (group) selectTab({ tab: group.active === "files" ? filesTab?.id ?? "chat" : group.active })
   }, [room, filesTab?.id, dock.layout])
   const onFiles = filesTab !== undefined && !dock.layout.collapsed.includes("files")
   const files = useFiles(request, roomId, section === "channels" && onFiles)
@@ -554,14 +555,14 @@ export function App() {
     if (narrow) setChannelListOpen(shown)
     else if (autoFold || shown === folded("sidebar")) dock.save(collapsePanel(dock.layout, "sidebar", !shown))
   }
-  const chatHidden = folded("chat")
+  const chatHidden = !maximized && folded("chat")
   const panelOf = (id: string) => id === filesTab?.id ? "files"
     : roomTabs.some((item) => item.id === id) ? "pages" : id
   const setTab = (id: string) => {
     const panel = panelOf(id)
     if (panel === "pages") setPickedPage(id === "pages" ? undefined : id)
     setFolded(panel, false)
-    selectTab(id)
+    selectTab({ tab: id })
   }
   const surfaces = surfacesOfRoom(store, roomId)
   const duckPage = section === "library" && sheet !== undefined
@@ -612,10 +613,10 @@ export function App() {
     ridingEnd.current = inRoom
     if (inRoom) followConversation()
     else box.moveTo(0)
-  }, [view, inRoom, tab, chatHidden, sidebarOpen, messages.length, writing.length])
+  }, [view, inRoom, tab, maximized, chatHidden, sidebarOpen, messages.length, writing.length])
 
-  // A page framed in a message loads after the log first draws, and the composer grows with the
-  // draft: while the chat rides its end, each growth brings the newest message back into view.
+  // Switching rooms replaces the dock's DOM. Watch the current room's log and its contents
+  // so panel resizes, late pages and a growing composer keep the latest message in view.
   useEffect(() => {
     if (!inRoom || typeof ResizeObserver === "undefined") return
     const column = chatColumn.current
@@ -624,13 +625,13 @@ export function App() {
     watcher.observe(column)
     if (log.current) watcher.observe(log.current)
     return () => watcher.disconnect()
-  }, [inRoom])
+  }, [inRoom, roomId])
 
 
   // The core pushes the project's rooms; the first one opens itself.
   useEffect(() => {
-    if (roomId !== undefined || allRooms.length === 0) return
-    setRoomId(allRooms[0].id)
+    if (roomId !== undefined && allRooms.some((item) => item.id === roomId)) return
+    setRoomId(allRooms[0]?.id)
   }, [roomId, allRooms])
 
   useEffect(() => {
@@ -723,7 +724,7 @@ export function App() {
   const openRoom = (next: string) => {
     setRoomId(next)
     setSection("channels")
-    selectTab("chat")
+    selectTab({ tab: "chat" })
     setPickedPage(undefined)
     setTree(undefined)
     setChannelListOpen(undefined)
@@ -1656,6 +1657,12 @@ export function App() {
             key={room.id}
           />
 
+          <button type="button" onClick={() => {
+            if (!window.confirm(`Delete #${room.name}? Its messages and pages will be deleted. Linked files will stay on disk.`)) return
+            void request("room.delete", { roomId: room.id }).then((result) => {
+              if (!result.ok) setNotice(result.error)
+            })
+          }}>Delete chat</button>
           {debugControl}
         </RoomHeader>
       )}
@@ -1778,6 +1785,7 @@ export function App() {
               panels={panels}
               control={dock}
               active={panelOf(tab)}
+              maximized={maximized}
               narrow={narrow}
               onActive={(key) => {
                 const id = key === "files" ? filesTab?.id : key === "pages" ? pickedPage ?? key : key
@@ -1788,20 +1796,22 @@ export function App() {
                 afterChannelTabs={<PagesMenu key={room.id} {...directory} current={tab} />}
                 tabs={stripTabs}
                 tab={tab}
-                onTab={setTab}
+                onTab={(id) => id === "chat" ? selectTab({ tab: id, maximized: true }) : setTab(id)}
                 status={tabStatus}
                 onClearDot={(tabId) => setReadAt((current) => ({ ...current, [tabId]: Date.now() }))}
               />
               {inlineNavigation && navigation}
             </ChatDock>
-            <footer className="file-status" aria-label="Editor status">
-              {workspace.status}
-              {files.current && (
-                <Suspense fallback={null}>
-                  <FileStatus file={files.current} host={workspace.editor} spaces={spaces} />
-                </Suspense>
-              )}
-            </footer>
+            {!maximized && (
+              <footer className="file-status" aria-label="Editor status">
+                {workspace.status}
+                {files.current && (
+                  <Suspense fallback={null}>
+                    <FileStatus file={files.current} host={workspace.editor} spaces={spaces} />
+                  </Suspense>
+                )}
+              </footer>
+            )}
           </section>
         )}
       </View>

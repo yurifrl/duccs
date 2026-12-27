@@ -114,15 +114,16 @@ export function mountDock(
     }
   })
 
-  function sync(next: PanelGroup[], active: string, headerless?: string) {
+  function sync(next: PanelGroup[], active: string, headerless?: string, maximized = false) {
     const nextShape = JSON.stringify(next.map(({ id, edge, size, panels, order }) =>
-      [id, edge, size, panels, order, id === headerless]))
+      [id, edge, size, panels, order]))
     const focused = document.activeElement
     const retained = focused instanceof HTMLElement && container.contains(focused)
     const changed = shape !== nextShape
     syncing = true
     try {
       groups = next
+      if ((changed || !maximized) && api.hasMaximizedGroup()) api.exitMaximizedGroup()
       const previous = changed ? new Map(api.groups.map((group) => [group.id, group.activePanel?.id])) : undefined
       if (changed) {
         strips?.disconnect()
@@ -149,7 +150,6 @@ export function mountDock(
             ...(primary && { referenceGroup: primary }),
             ...(group.edge === "bottom" && height ? { initialHeight: height } : width ? { initialWidth: width } : {}),
           })
-          if (added.id === headerless) added.header.hidden = true
           primary ??= added.id
           for (const key of group.panels) {
             const host = hosts.get(key)!
@@ -171,7 +171,13 @@ export function mountDock(
         const panel = api.getPanel(id)
         if (panel && panel.title !== host.title) panel.api.setTitle(host.title)
       }
-      if (api.activePanel?.id !== active) api.getPanel(active)?.api.setActive()
+      const panel = api.getPanel(active)
+      if (panel && api.activePanel !== panel) panel.api.setActive()
+      if (maximized && panel && !api.hasMaximizedGroup()) api.maximizeGroup(panel)
+      for (const group of api.groups) {
+        const hidden = group.id === headerless || (maximized && group === panel?.group)
+        if (group.header.hidden !== hidden) group.header.hidden = hidden
+      }
     } finally {
       syncing = false
     }

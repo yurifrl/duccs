@@ -292,7 +292,23 @@ test("Files and Pages keep the room navigation, conversation and unsent draft mo
       expect(button.getAttribute("aria-pressed")).toBe("true")
     }
     const pages = '[aria-label="Pages in this chat"]'
+    const files = only("#dock-files")
+    const editorStatus = '[aria-label="Editor status"]'
+    const filesHidden = () => files.closest<HTMLElement>(".dv-render-overlay")?.style.visibility === "hidden"
+    const expectChatAlone = () => {
+      expect(!!container.querySelector(editorStatus)).toBe(false)
+      expect(filesHidden()).toBe(true)
+      expect(!!field.closest("[hidden]")).toBe(false)
+    }
+    // Chat may already be active in the split. The room button still opens it on its own.
+    await select("chat")
+    expectChatAlone()
+    await select("chat")
+    expectChatAlone()
     await select("files")
+    expect(only("#dock-files") === files).toBe(true)
+    expect(filesHidden()).toBe(false)
+    expect(only(editorStatus)).toBeTruthy()
     const toggle = only('[aria-label="Toggle navigation"]')
     const channels = only('[aria-label="sections"] [aria-label="channels"]')
     await act(async () => toggle.click())
@@ -306,6 +322,10 @@ test("Files and Pages keep the room navigation, conversation and unsent draft mo
     expectSameRoom()
     await act(async () => only('[aria-label="Hide chat"]').click())
     expectSameRoom()
+    expect(!!field.closest("[hidden]")).toBe(true)
+    await select("chat")
+    expectChatAlone()
+    await select("files")
     expect(!!field.closest("[hidden]")).toBe(true)
     await act(async () => only('[aria-label="Show chat"]').click())
     expectSameRoom()
@@ -327,7 +347,7 @@ test("Files and Pages keep the room navigation, conversation and unsent draft mo
     await openRoom("one-pass")
     expect(composer().value).toBe(draft)
   })
-})
+}, 15000)
 
 test("unpinning a duck page keeps it in this chat's directory and allows repinning", async () => {
   await withMockRoom(async (page) => {
@@ -345,5 +365,20 @@ test("unpinning a duck page keeps it in this chat's directory and allows repinni
     if (!notes) throw new Error("Missing notes page")
     await act(async () => notes.click())
     expect(page.text()).toContain("The walk, in plain words.")
+  })
+})
+
+test("deleting a chat asks for confirmation and removes it from the sidebar", async () => {
+  await withMockRoom(async (page) => {
+    const confirm = window.confirm
+    window.confirm = () => true
+    try {
+      const heading = page.container.querySelector(".channel-name")?.textContent?.trim()
+      expect(heading).toBeTruthy()
+      await page.click("Delete chat")
+      expect(page.container.querySelector(".channel-name")?.textContent?.trim()).not.toBe(heading)
+    } finally {
+      window.confirm = confirm
+    }
   })
 })

@@ -100,6 +100,7 @@ test("moving a live editor, collapsing chat and compact regrouping retain the no
     expect(split("Chat")?.classList.contains("dv-horizontal")).toBe(true)
     expect(container.querySelector('[aria-label="Close Files"]')).toBeNull()
     const pagesTab = tab("Pages")
+    expect(pagesTab.closest<HTMLElement>(".dv-tabs-and-actions-container")?.style.display).toBe("none")
     for (const key of ["Delete", "Backspace"]) {
       pagesTab.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))
       expect(tab("Pages") === pagesTab).toBe(true)

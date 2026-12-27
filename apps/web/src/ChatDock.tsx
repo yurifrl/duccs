@@ -16,6 +16,7 @@ export interface DockPanel {
 interface ChatDockProps {
   panels: readonly DockPanel[]
   active: string
+  maximized?: boolean
   control: LayoutControl
   onActive: (key: string) => void
   narrow: boolean
@@ -73,7 +74,7 @@ function PanelPortal({ panel, hosts }: { panel: DockPanel; hosts: Hosts }) {
 }
 
 /** Each portal has the same target for the entire time its panel belongs to this room. */
-export function ChatDock({ panels, active, control, narrow, onActive, children }: ChatDockProps) {
+export function ChatDock({ panels, active, maximized, control, narrow, onActive, children }: ChatDockProps) {
   const container = useRef<HTMLDivElement>(null)
   const parked = useRef<HTMLDivElement>(null)
   const dock = useRef<ReturnType<typeof mountDock> | undefined>(undefined)
@@ -83,7 +84,8 @@ export function ChatDock({ panels, active, control, narrow, onActive, children }
   const [small, setSmall] = useState<boolean>()
   const stacked = small ?? narrow
   const latest = useRef({ control, onActive, stacked })
-  const { layout } = control
+  // A room tab can show a panel even when it is folded in the saved split.
+  const layout = maximized ? collapsePanel(control.layout, active, false) : control.layout
   const keys = panels.map(({ key }) => key)
   const { groups, missing } = visibleLayout(layout, keys, active, stacked, tabOrder)
   const selected = groups.find((group) => group.panels.includes(active))?.active ?? groups[0]!.active
@@ -119,9 +121,9 @@ export function ChatDock({ panels, active, control, narrow, onActive, children }
       hosts.delete(key)
     }
     // The room strip already exposes Files and Pages. Keep the full header for mixed groups.
-    const headerless = narrow && !stacked ? groups.find(({ edge, panels }) =>
+    const headerless = !stacked ? groups.find(({ edge, panels }) =>
       edge === "center" && panels.every((key) => key === "files" || key === "pages"))?.id : undefined
-    dock.current?.sync(groups, selected, headerless)
+    dock.current?.sync(groups, selected, headerless, maximized)
     if (active !== selected && !layout.collapsed.includes(selected)) onActive(selected)
   })
 
@@ -156,57 +158,59 @@ export function ChatDock({ panels, active, control, narrow, onActive, children }
     <>
       <div className="workspace-tabs">
         {children}
-        <details className="layout-tools" onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.currentTarget.open = false
-            event.currentTarget.querySelector("summary")?.focus()
-          }
-        }}>
-          <summary aria-label="Arrange panels" title="Arrange panels">Layout</summary>
-          <div>
-            {pick && group && <>
-              <label>Panel
-                <select value={pick.key} onChange={(event) => choose(event.target.value)}>
-                  {available.map((item) => <option key={item.key} value={item.key}>{item.title}</option>)}
-                </select>
-              </label>
-              {stacked ? (
+        {!maximized && <>
+          <details className="layout-tools" onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.currentTarget.open = false
+              event.currentTarget.querySelector("summary")?.focus()
+            }
+          }}>
+            <summary aria-label="Arrange panels" title="Arrange panels">Layout</summary>
+            <div>
+              {pick && group && <>
+                <label>Panel
+                  <select value={pick.key} onChange={(event) => choose(event.target.value)}>
+                    {available.map((item) => <option key={item.key} value={item.key}>{item.title}</option>)}
+                  </select>
+                </label>
+                {stacked ? (
+                  <div className="layout-actions">
+                    <button onClick={() => reorder(-1)}>Move tab earlier</button>
+                    <button onClick={() => reorder(1)}>Move tab later</button>
+                  </div>
+                ) : <label>Position
+                  <select aria-label={`${pick.title} position`} value={group.edge} onChange={(event) => {
+                    const next = positionPanel(groups, pick.key, event.target.value as DockEdge)
+                    control.save(mergeLayout(layout, next, pick.key))
+                    onActive(pick.key)
+                  }}>
+                    {Object.entries(edges).map(([edge, label]) => <option key={edge} value={edge}>{label}</option>)}
+                  </select>
+                </label>}
                 <div className="layout-actions">
-                  <button onClick={() => reorder(-1)}>Move tab earlier</button>
-                  <button onClick={() => reorder(1)}>Move tab later</button>
+                  {!stacked && <>
+                    <button onClick={() => resize(-0.05)} aria-label="Shrink group">−</button>
+                    <button onClick={() => resize(0.05)} aria-label="Enlarge group">+</button>
+                  </>}
+                  {pick.key !== "chat" && available.length > 1 && (
+                    <button onClick={() => toggle(pick.key)}>Collapse {pick.title}</button>
+                  )}
                 </div>
-              ) : <label>Position
-                <select aria-label={`${pick.title} position`} value={group.edge} onChange={(event) => {
-                  const next = positionPanel(groups, pick.key, event.target.value as DockEdge)
-                  control.save(mergeLayout(layout, next, pick.key))
-                  onActive(pick.key)
-                }}>
-                  {Object.entries(edges).map(([edge, label]) => <option key={edge} value={edge}>{label}</option>)}
-                </select>
-              </label>}
-              <div className="layout-actions">
-                {!stacked && <>
-                  <button onClick={() => resize(-0.05)} aria-label="Shrink group">−</button>
-                  <button onClick={() => resize(0.05)} aria-label="Enlarge group">+</button>
-                </>}
-                {pick.key !== "chat" && available.length > 1 && (
-                  <button onClick={() => toggle(pick.key)}>Collapse {pick.title}</button>
-                )}
-              </div>
-            </>}
-            {narrow ? <small>Compact changes stay in this window.</small> : <button onClick={control.reset}>Reset layout</button>}
-          </div>
-        </details>
-        {panels.filter(({ key }) => key !== "chat" && layout.collapsed.includes(key)).map(({ key, title }) => (
-          <PanelToggle key={key} controls={`dock-${key}`} side="left" expanded={false} label={`Show ${title}`} onClick={() => toggle(key)} />
-        ))}
-        <PanelToggle
-          controls="dock-chat"
-          side={chat?.edge ?? layout.groups.find((item) => item.panels.includes("chat"))?.edge}
-          label={chat ? "Hide chat" : "Show chat"}
-          expanded={!!chat}
-          onClick={() => toggle("chat")}
-        />
+              </>}
+              {narrow ? <small>Compact changes stay in this window.</small> : <button onClick={control.reset}>Reset layout</button>}
+            </div>
+          </details>
+          {panels.filter(({ key }) => key !== "chat" && layout.collapsed.includes(key)).map(({ key, title }) => (
+            <PanelToggle key={key} controls={`dock-${key}`} side="left" expanded={false} label={`Show ${title}`} onClick={() => toggle(key)} />
+          ))}
+          <PanelToggle
+            controls="dock-chat"
+            side={chat?.edge ?? layout.groups.find((item) => item.panels.includes("chat"))?.edge}
+            label={chat ? "Hide chat" : "Show chat"}
+            expanded={!!chat}
+            onClick={() => toggle("chat")}
+          />
+        </>}
       </div>
       <div className="dock-stage">
         <LayoutStatus control={control} missing={missing} />
