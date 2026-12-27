@@ -15,12 +15,17 @@ explicit ID for stdin.
 
 ## Manage a library with the CLI
 
-Use `ducc` when installed, or `bun run cli` in the checkout. By default the CLI
-uses local mode. For a production workspace set `DUCC_URL` to an origin such as
-`https://ducc.example.org` or `http://127.0.0.1:3000`. Set `DUCC_TOKEN` in the
-client's environment using the same access token as the browser. The client never
-needs database access or the server's encryption key. A failed explicit connection
-stops the command. Unset the override or use `--local` to select local storage.
+Use `ducc` when installed, or `bun run cli` in the checkout. The CLI starts in
+local mode by default. For production, set `DUCC_URL` to the workspace origin,
+such as `https://ducc.example.org` or `http://127.0.0.1:3000`. Inject the
+deployment’s `DUCC_TOKEN` into the operator’s environment separately. Keep it
+out of URLs, duck files and shell history. People who use
+[Google sign-in](deployment.md#configure-google) in the browser need only
+their allowed Google account. Keep the operator token private.
+
+The CLI needs neither database access nor the server’s encryption key. A failed
+explicit connection stops the command. Unset the override or use `--local` to
+select local storage.
 
 ```sh
 ducc get ducks
