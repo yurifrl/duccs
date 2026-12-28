@@ -23,15 +23,23 @@ test("invalid, denied and cancelled requests never run, and malformed replies fa
   expect(reply).toMatchObject({ ok: false, error: { code: "failed" } })
   expect(JSON.stringify(reply)).not.toContain("private value")
   release()
-  registry.define(id, { ...definition, effect: "write" }, () => {
+  const releaseWrite = registry.define(id, { ...definition, effect: "write" }, () => {
     calls++
     return { versions: [] }
   })
-  release()
-  expect(registry.describe("mcp")).toEqual([])
+  // A write is offered to MCP as it is to the command line; one that leaves MCP out is not.
+  expect(registry.describe("mcp")).toHaveLength(1)
   expect(registry.describe("cli")).toHaveLength(1)
+  expect((await registry.direct("mcp").invoke(id, input)).ok).toBe(true)
+  expect(calls).toBe(2)
+  releaseWrite()
+  registry.define(id, { ...definition, effect: "write", expose: ["cli"] }, () => {
+    calls++
+    return { versions: [] }
+  })
+  expect(registry.describe("mcp")).toEqual([])
   expect((await registry.direct("mcp").invoke(id, input)).ok).toBe(false)
-  expect(calls).toBe(1)
+  expect(calls).toBe(2)
 })
 
 test("non-JSON and oversized results stay inside the dispatcher", async () => {

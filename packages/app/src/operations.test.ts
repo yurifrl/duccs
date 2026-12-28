@@ -143,8 +143,10 @@ test("a single registration reaches real CLI help and MCP discovery and dispatch
       app.core.commands.describe("mcp").map(({ id }) => "ducc_" + id.replaceAll(".", "_")),
     )
     expect(listed.tools.some((tool) => tool.name === "ducc_settings_get")).toBe(false)
+    // An agent on MCP writes as the command line does; an operation that names no MCP stays off it.
+    expect(listed.tools.some((tool) => tool.name === "ducc_message_post")).toBe(true)
     expect(
-      (await mcp.callTool({ name: "ducc_room_create", arguments: { name: "Denied" } })).isError,
+      (await mcp.callTool({ name: "ducc_settings_set", arguments: {} })).isError,
     ).toBe(true)
     expect(await direct.invoke("room.list", {})).toEqual(expected)
 

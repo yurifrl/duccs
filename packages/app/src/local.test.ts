@@ -230,15 +230,18 @@ test("MCP starts a headless core shared with the CLI and a later web window", as
     await app.cli("message", "post", room.id, "Hello from the CLI")
     const history = await app.cli("message", "list", room.id)
     expect(history.messages[0].parts[0].text).toBe("Hello from the CLI")
-    expect(
-      (await mcp.callTool({ name: "ducc_room_create", arguments: { name: "Denied" } })).isError,
-    ).toBe(true)
+    // An agent on MCP writes into the same core the command line reads from.
+    const made = await mcp.callTool({ name: "ducc_room_create", arguments: { name: "From MCP", duckIds: [] } })
+    expect(made.isError).toBe(false)
+    const rooms = await app.cli("room", "list")
+    expect(rooms.rooms.map((one: { name: string }) => one.name)).toContain("From MCP")
     expect(existsSync(join(app.dir, "last-open"))).toBe(false)
     window = app.launch("packages/app/src/index.ts")
     const { url } = await readLaunch(window.stdout)
     const web = await connect(url, "web")
     try {
-      expect(await web.request("room.list", {})).toEqual({ ok: true, payload: { rooms: [room] } })
+      expect(await web.request("room.list", {})).toEqual({ ok: true, payload: rooms })
+      expect(rooms.rooms[0]).toEqual(room)
     } finally {
       web.close()
     }
@@ -246,7 +249,7 @@ test("MCP starts a headless core shared with the CLI and a later web window", as
     window.kill("SIGTERM")
     await window.exited
     const visible = await mcp.callTool({ name: "ducc_room_list" })
-    expect(visible.structuredContent).toEqual({ ok: true, payload: { rooms: [room] } })
+    expect(visible.structuredContent).toEqual({ ok: true, payload: rooms })
   } finally {
     if (window && window.exitCode === null) window.kill()
     await mcp.close()

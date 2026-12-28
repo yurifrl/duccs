@@ -140,7 +140,6 @@ export type OperationPolicy = (
 export const localPolicy: OperationPolicy = (id, operation, surface) =>
   operation.expose.includes(surface)
   && (surface !== "tui" || (Object.hasOwn(operations, id) && operations[id as OperationName] === operation))
-  && (surface !== "mcp" || operation.effect === "read")
 
 function group<const Owner extends "core" | "plugin">(
   owner: Owner,
@@ -163,13 +162,16 @@ function group<const Owner extends "core" | "plugin">(
   })
 }
 
-const query = group("core", "read", "web", "cli")
-const write = group("core", "write", "web", "cli")
+// An agent on MCP can do what a person at the command line can, writes included. The exception is
+// an operation whose input is a choice between shapes: an MCP tool takes one object, so those
+// name their surfaces themselves and leave MCP out.
+const query = group("core", "read", "web", "cli", "mcp")
+const write = group("core", "write", "web", "cli", "mcp")
 const libraryQuery = group("core", "read", "web", "tui")
 const webWrite = group("core", "write", "web")
 const published = group("core", "read", "web", "cli", "mcp", "tui")
-const conversation = group("core", "read", "web", "cli", "tui")
-const roomWrite = group("core", "write", "web", "cli", "tui")
+const conversation = group("core", "read", "web", "cli", "mcp", "tui")
+const roomWrite = group("core", "write", "web", "cli", "mcp", "tui")
 const terminalRead = group("core", "read", "tui")
 const roomOutput = { tui: RoomSchema.omit({ layout: true }) }
 const providerVersion = ProviderVersionSchema.omit({ installedBy: true })
@@ -224,8 +226,8 @@ const pageLabel = tabLabel.extend({
   pinned: TabSchema.shape.pinned, surfaceId: TabSchema.shape.surfaceId, version: PageUpdateSchema.shape.expectedVersion,
 })
 const interactive = group("core", "interactive", "web")
-const pluginQuery = group("plugin", "read", "web", "cli")
-const pluginWrite = group("plugin", "write", "web", "cli")
+const pluginQuery = group("plugin", "read", "web", "cli", "mcp")
+const pluginWrite = group("plugin", "write", "web", "cli", "mcp")
 
 /** Public names, validation and client types all come from these entries. */
 export const operations = {
@@ -424,7 +426,7 @@ export const operations = {
     inputBySurface: { tui: workspaceOpen.required().strict() },
   },
   "workspace.change": {
-    ...roomWrite("Update a workspace or channel subscription", WorkspaceChangeSchema, z.null()),
+    ...group("core", "write", "web", "cli", "tui")("Update a workspace or channel subscription", WorkspaceChangeSchema, z.null()),
     inputBySurface: { tui: WorkspaceLinkChangeSchema },
   },
   "workspace.browse": {
@@ -515,7 +517,7 @@ export const operations = {
     z.object({ duckId: z.string().min(1) }),
     DuckExportSchema,
   ),
-  "duck.import": pluginWrite("Import a duck", DuckImportSchema, z.object({ duckId: z.string() })),
+  "duck.import": group("plugin", "write", "web", "cli")("Import a duck", DuckImportSchema, z.object({ duckId: z.string() })),
   "skill.create": pluginWrite(
     "Create a local skill",
     z.object({ name: z.string().min(1), description: z.string() }),
@@ -535,11 +537,11 @@ export const operations = {
       ({ ...entry, source: { git: "redacted", ref: source.ref } }))) }) },
   },
   "market.inspect": {
-    ...conversation("Inspect an entry or link", MarketTargetSchema, MarketInspectionSchema),
+    ...group("core", "read", "web", "cli", "tui")("Inspect an entry or link", MarketTargetSchema, MarketInspectionSchema),
     inputBySurface: { tui: MarketTargetSchema.options[0].pick({ entryId: true }) },
     outputBySurface: { tui: MarketInspectionSchema.transform(({ spec: _spec, ...entry }) => entry) },
   },
-  "market.install": write("Install a marketplace entry", MarketTargetSchema, InstallReportSchema),
+  "market.install": group("core", "write", "web", "cli")("Install a marketplace entry", MarketTargetSchema, InstallReportSchema),
   "market.uninstall": write(
     "Uninstall a marketplace entry",
     z.object({ entryId: z.string().min(1) }),
