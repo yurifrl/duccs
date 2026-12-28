@@ -27,7 +27,7 @@ export async function ducc<T>(operation: string, input: object = {}): Promise<T>
       "--format",
       "json",
     ],
-    { cwd: REPO, maxBuffer: 32 * 1024 * 1024 },
+    { cwd: REPO, env: process.env, maxBuffer: 32 * 1024 * 1024 },
   ).catch((failure: { stdout?: string; stderr?: string }) => {
     // A refused command still prints its answer; one that printed nothing never reached the app.
     if (failure.stdout?.trim()) return { stdout: failure.stdout }

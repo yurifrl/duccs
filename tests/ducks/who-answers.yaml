@@ -1,11 +1,13 @@
 # yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
-description: Who answers what. The general duck reads every message; the syntax helper only answers when named.
+description: Who answers what. The general duck reads every message and is woken by saves; the syntax helper only answers when named.
 
 providers:
   - id: file://provider.ts
     config:
       name: who-answers
       ducks: [duck, syntax]
+      workspace: demo/python/two-number-sum
+      wake: [duck]
 
 prompts: ["{{send}}"]
 
@@ -16,7 +18,7 @@ evaluateOptions:
 tests:
   - description: a plain question reaches the general duck, and the syntax helper stays quiet
     vars:
-      send: "In C++, what does & mean in a parameter list? One sentence."
+      send: "In Python, what does a default argument do? One sentence."
     assert:
       - type: javascript
         value: file://answered.ts
@@ -24,8 +26,16 @@ tests:
 
   - description: a message that names one duck is answered by that duck alone
     vars:
-      send: "@Syntax Helper Duck show the syntax of a range-based for loop in C++."
+      send: "@Syntax Helper Duck show the syntax of a list comprehension in Python."
     assert:
       - type: javascript
         value: file://answered.ts
         config: { ducks: [syntax] }
+
+  - description: a save wakes only the duck granted to wake
+    vars:
+      change: { file: solution.py, find: "enumerate(numbers):\n            if", replace: "enumerate(numbers[i:]):\n            if" }
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [duck] }

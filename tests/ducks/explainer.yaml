@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The explainer writes one markdown page per idea, in short prose and a list.
+
+providers:
+  - id: file://provider.ts
+    config:
+      name: explainer
+      ducks: [explainer]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: writes a page without code
+    vars:
+      send: "Explain what a reference is in C++."
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [explainer] }
+      - type: llm-rubric
+        value: >
+          Explains C++ references as a page or short explanation made of prose and a list,
+          about that one idea, with no program listing.

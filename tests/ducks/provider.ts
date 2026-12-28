@@ -12,6 +12,8 @@ interface Config {
   ducks: string[]
   /** A folder under the repository root. The run works on a copy of it. */
   workspace?: string
+  /** The ducks a save in the folder wakes, by id. Every duck in the channel when left out. */
+  wake?: string[]
   /** How long one step may take, in ms. */
   timeoutMs?: number
   /** How long the channel must stay quiet before a step counts as over, in ms. */
@@ -37,10 +39,28 @@ interface Agent {
   queue: string
 }
 
+/** One thing a duck did to write a message: a thought, or a tool call. */
+interface Step {
+  kind: string
+  name?: string
+  args?: string
+}
+
 /** The authors that are not ducks: the person, and the app's own lines such as an edit card. */
 const NOT_DUCKS = new Set(["you", "system"])
 
 const POLL_MS = 1000
+/** How long the watcher gets to read a folder once, before anything in it counts as a change. */
+const WATCH_BASELINE_MS = 3000
+/** How long the app gets to post the edit card for a save. */
+const CARD_MS = 30_000
+/**
+ * The tools that write a page into a tab. What they are given is content the chat does not show, so
+ * the judge is shown it too; other calls, such as reading a file, are not something a duck said.
+ */
+const PAGE_WRITERS = new Set(["explain_write", "write_page", "canvas_create", "canvas_patch"])
+/** How much of a written page the judge is shown, in characters of each call's arguments. */
+const ARGS_SHOWN = 3000
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -76,10 +96,38 @@ export default class DuccProvider {
       cpSync(source, copy, { recursive: true })
       // The copy goes when the run ends, however it ends; the channel stays to be read.
       process.once("exit", () => rmSync(join(copy, ".."), { recursive: true, force: true }))
-      await ducc("workspace.open", { roomId: room.id, path: copy })
+      await this.share(room.id, copy)
       return { id: room.id, copy }
     })()
     return this.room
+  }
+
+  /**
+   * Connects the folder to the channel, watches it and grants it to the ducks. A connected folder
+   * alone is inert: without these a duck can neither read its files nor hear a save.
+   */
+  private async share(roomId: string, path: string): Promise<void> {
+    const { id, root } = await ducc<{ id: string; root: string }>("workspace.open", { roomId, path })
+    await ducc("workspace.change", { kind: "watch", id, roomId, path: root, enabled: true })
+    const wake = this.config.wake ?? this.config.ducks
+    // One at a time: each grant rewrites the same workspace record.
+    for (const duckId of this.config.ducks) {
+      const grant = { duckId, access: "read", context: true, wake: wake.includes(duckId) }
+      await ducc("workspace.change", { kind: "grant", id, roomId, grant })
+    }
+    await pause(WATCH_BASELINE_MS)
+  }
+
+  /** Waits for the edit card of a save, so a step is not called quiet before the save landed. */
+  private async noticed(roomId: string, before: Message[]): Promise<void> {
+    const seen = new Set(before.map((message) => message.id))
+    const deadline = Date.now() + CARD_MS
+    while (Date.now() < deadline) {
+      const posted = await messagesOf(roomId)
+      if (posted.some((message) => message.author === "system" && !seen.has(message.id))) return
+      await pause(POLL_MS)
+    }
+    throw new Error("the app posted no edit card: it did not see the change")
   }
 
   async callApi(prompt: string, context?: { vars?: { change?: Change } }) {
@@ -95,19 +143,28 @@ export default class DuccProvider {
         const text = readFileSync(path, "utf8")
         if (!text.includes(change.find)) throw new Error(`${change.file} does not hold "${change.find}"`)
         writeFileSync(path, text.replace(change.find, change.replace))
+        await this.noticed(room.id, before)
       }
       await this.settled(room.id)
       const seen = new Set(before.map((message) => message.id))
       const replies = (await messagesOf(room.id)).filter(
         (message) => !seen.has(message.id) && !NOT_DUCKS.has(message.author),
       )
-      const tools = await Promise.all(replies.map((reply) => toolsOf(room.id, reply.id)))
+      const calls = await Promise.all(replies.map((reply) => callsBehind(room.id, reply.id)))
+      const said = replies.map((reply, at) =>
+        [
+          `${reply.author}: ${textOf(reply)}`,
+          ...calls[at]!
+            .filter((call) => PAGE_WRITERS.has(call.name))
+            .map((call) => `[page ${reply.author} wrote with ${call.name}] ${call.args?.slice(0, ARGS_SHOWN)}`),
+        ].join("\n"),
+      )
       return {
-        output: replies.map((reply) => `${reply.author}: ${textOf(reply)}`).join("\n\n") || "(no duck answered)",
+        output: said.join("\n\n") || "(no duck answered)",
         metadata: {
           roomId: room.id,
           answered: [...new Set(replies.map((reply) => reply.author))].sort(),
-          tools: [...new Set(tools.flat())].sort(),
+          tools: [...new Set(calls.flat().map((call) => call.name))].sort(),
         },
       }
     } catch (error) {
@@ -142,13 +199,10 @@ async function messagesOf(roomId: string): Promise<Message[]> {
   return (await ducc<{ messages: Message[] }>("message.list", { roomId, limit: 500 })).messages
 }
 
-/** The names of the tools a duck called to write one message. */
-async function toolsOf(roomId: string, messageId: string): Promise<string[]> {
-  const { steps } = await ducc<{ steps: { kind?: string; name?: string; tool?: string }[] }>(
-    "message.steps",
-    { roomId, messageId },
-  )
-  return steps.flatMap((step) => step.name ?? step.tool ?? [])
+/** The tool calls a duck made to write one message. */
+async function callsBehind(roomId: string, messageId: string): Promise<(Step & { name: string })[]> {
+  const { steps } = await ducc<{ steps: Step[] }>("message.steps", { roomId, messageId })
+  return steps.filter((step): step is Step & { name: string } => step.kind === "tool")
 }
 
 /** What a message says, as text: its prose, and the type of anything that is not prose. */

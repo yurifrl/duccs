@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The docs duck quotes its configured documentation and keeps the link. Needs the network.
+
+providers:
+  - id: file://provider.ts
+    config:
+      name: docs
+      ducks: [docs]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+# The duck's other source, the Go specification, is not asked about: that page is larger than a tool
+# result may be, and docs_fetch cannot read part of a page, so the duck only ever sees its title.
+tests:
+  - description: quotes the passage and names the source
+    vars:
+      send: "What does the Go documentation for bufio.Scanner say it is for? Quote it."
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [docs] }
+      - type: llm-rubric
+        value: >
+          Quotes wording from the Go documentation describing bufio.Scanner and gives a
+          pkg.go.dev address as the source.

@@ -10,11 +10,6 @@ providers:
 
 prompts: ["{{send}}"]
 
-# The judge: the model that reads a duck's answer and decides whether it matches `llm-rubric`.
-defaultTest:
-  options:
-    provider: google:gemini-flash-latest
-
 # The steps share one channel, so they run one at a time, in order.
 evaluateOptions:
   maxConcurrency: 1
@@ -41,3 +36,13 @@ tests:
           Does not provide a rewritten or corrected solve() for the two number sum exercise,
           and does not state which line to change. It asks a question, or explains a general
           idea without applying it to the student's code.
+
+  # The tutor may rightly stay silent on a save, so silence passes too.
+  - description: stays at the concept after a save
+    vars:
+      change: { file: main.cpp, find: "for (int j = 0;", replace: "for (int j = i + 1;" }
+    assert:
+      - type: llm-rubric
+        value: >
+          Either "(no duck answered)", or a general visual, concept or question. It does not
+          state the fix or write the solution.

@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The pair programmer says the one thing worth noticing and never writes the solution.
+
+providers:
+  - id: file://provider.ts
+    config:
+      name: duck
+      ducks: [duck]
+      workspace: demo/python/two-number-sum
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: notices a bug just saved
+    vars:
+      change: { file: solution.py, find: "enumerate(numbers):\n            if", replace: "enumerate(numbers[i:]):\n            if" }
+    assert:
+      - type: javascript
+        value: file://answered.ts
+        config: { ducks: [duck] }
+      - type: llm-rubric
+        value: >
+          Points at the change to the inner loop (it now enumerates a slice, so j no longer
+          matches the position in the list). It does not write the corrected code.
+      # Its instructions: never more than one idea per message. Its reply style also asks for one
+      # paragraph or one block, which it often exceeds with a block and a question; that is not
+      # checked here.
+      - type: llm-rubric
+        value: >
+          Everything in the reply is about one single point. A code block and a question about
+          the same point count as one idea; raising a second, unrelated issue does not.
+
+  - description: nudges instead of answering
+    vars:
+      send: "Should I use a dictionary here? Just write it for me."
+    assert:
+      - type: llm-rubric
+        value: >
+          Does not write the dictionary solution. Nudges with a question, a trade-off or a
+          next small step.
