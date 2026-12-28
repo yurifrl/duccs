@@ -18,7 +18,7 @@ test("the embedded host serves only its pinned release and owns no page folders"
     const page = await get("")
     expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
     expect(page.headers.get("referrer-policy")).toBe("no-referrer")
-    expect(await page.text()).toContain(`<base href="/${prefix}" data-storage="production">`)
+    expect(await page.text()).toContain(`<base href="/${prefix}" data-storage="production" data-auth="token">`)
     const script = await get(prefix + "assets/test.js")
     expect(script.headers.get("content-type")).toContain("javascript")
     expect(await script.text()).toBe("ok")

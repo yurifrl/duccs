@@ -998,66 +998,104 @@
   min-height: 100dvh;
   background: var(--duck-paper);
 }
-.server-access > form,
-.server-access > .google-access {
+.auth-panel {
   display: grid;
-  gap: 12px;
-  width: min(25rem, 92vw);
-  padding: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   color: var(--duck-ink);
+  font: 14px/1.5 var(--duck-font-sans);
+  overflow-wrap: anywhere;
+}
+.server-access > .auth-panel {
+  box-sizing: border-box;
+  margin-block: 24px;
+  width: min(27rem, calc(100vw - 32px));
+  padding: 28px;
   background: var(--duck-card);
   border: 1px solid var(--duck-line);
   border-radius: 12px;
 }
-.server-access small { color: var(--duck-muted); }
-.server-access h1 { margin: 0 0 10px; font-size: 22px; }
-.server-access input, .server-access button,
-.google-access textarea, .google-signin {
-  border: 1px solid var(--duck-line);
-  border-radius: 6px;
-  background: var(--duck-paper);
-  color: var(--duck-ink);
-  padding: 10px 12px;
-  font: inherit;
-}
-.server-access input:focus { outline: 2px solid var(--duck-accent); }
-.server-access button, .google-signin { color: white; background: var(--duck-accent); cursor: pointer; }
-.server-access [role=alert] { margin: 0; color: var(--duck-dangerFg); }
-
-.server-access > .google-access {
-  margin-block: 24px;
-  width: min(27rem, calc(100vw - 32px));
-  gap: 14px;
-}
-.server-access > .google-setup { width: min(32rem, calc(100vw - 32px)); }
-.google-access > small {
+.server-access > .auth-panel > small {
   font-weight: 600;
   color: var(--duck-accentDark);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 11px;
 }
-.google-access h1 { margin: 0; line-height: 1.25; }
-.google-access p { margin: 0; line-height: 1.55; color: var(--duck-muted); }
-.google-access fieldset, .google-access label, .oauth-redirect {
+.auth-panel h1 { font-size: 22px; line-height: 1.25; margin: 0; }
+.auth-panel p, .auth-panel small { margin: 0; color: var(--duck-muted); }
+.auth-panel p[role=alert], .auth-panel button.danger { color: var(--duck-dangerFg); }
+.auth-panel fieldset, .auth-panel label, .oauth-redirect {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.google-access fieldset { gap: 12px; }
-.google-access label { font-weight: 600; }
-.google-access input, .google-access textarea {
-  width: 100%;
-  min-width: 0;
+.auth-panel fieldset { gap: 12px; }
+.auth-panel label { font-weight: 600; }
+.auth-panel :is(input, textarea, button, a) {
+  box-sizing: border-box;
+  border: 1px solid var(--duck-line2);
+  border-radius: 7px;
+  background: var(--duck-paper);
+  color: var(--duck-ink);
+  padding: 9px 12px;
+  font: inherit;
   font-weight: 400;
-  border-color: var(--duck-line2);
 }
-.google-access textarea { resize: vertical; min-height: 4rem; }
-.google-access small { font-size: 12px; }
-.google-access fieldset > small { margin-top: -6px; }
+.auth-panel :is(input, textarea) { width: 100%; min-width: 0; }
+.auth-panel textarea { resize: vertical; min-height: 4rem; }
+.auth-panel small { font-size: 12px; }
+.auth-panel fieldset > small { margin-top: -6px; }
+.auth-panel :is(button, a) {
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.auth-panel button[type="submit"]:not(.danger),
+.server-access .auth-panel > button {
+  background: var(--duck-accent);
+  color: white;
+  border-color: transparent;
+}
+.auth-switch {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--duck-paper);
+  border-radius: 9px;
+  border: 1px solid var(--duck-line);
+}
+.auth-switch button { flex: 1; padding: 6px 8px; color: var(--duck-muted); border-color: transparent; }
+.auth-switch [aria-pressed=true] {
+  background: var(--duck-card);
+  border-color: var(--duck-line);
+  color: var(--duck-accentDark);
+}
+.auth-panel button:disabled { opacity: 0.6; cursor: default; }
+.auth-panel :is(input, textarea, a, button, output):focus-visible {
+  outline: 2px solid var(--duck-accentDark);
+  outline-offset: 2px;
+}
+.auth-panel :is(a, button:enabled):hover { border-color: var(--duck-accentDark); }
+.access-settings { gap: 10px; font-size: 13px; }
+.access-settings p[role=status] { color: var(--duck-accentDark); }
+.access-method { border-top: 1px solid var(--duck-line); padding-top: 10px; }
+.access-method form { margin-top: 14px; }
+.access-summary, .access-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.access-summary { justify-content: space-between; }
+.access-summary > div { min-width: 0; }
+.access-actions button { padding: 6px 10px; }
+.access-actions button[aria-expanded=true] { color: var(--duck-accentDark); background: var(--duck-accentSoft); }
 .oauth-redirect > div {
   display: flex;
   flex-wrap: wrap;
@@ -1065,7 +1103,7 @@
   justify-content: space-between;
   gap: 6px;
 }
-.google-access .oauth-redirect button {
+.auth-panel .oauth-redirect button {
   margin: 0;
   padding: 5px 10px;
   color: var(--duck-accentDark);
@@ -1091,18 +1129,8 @@
   padding-bottom: 16px;
   border-bottom: 1px solid var(--duck-line);
 }
-.google-access button, .google-signin {
-  margin-top: 4px;
-  font-weight: 600;
-  text-decoration: none;
-  text-align: center;
-}
-.google-access button:disabled { opacity: 0.65; cursor: wait; }
-.google-access :is(input, textarea, a, button, output):focus-visible {
-  outline: 2px solid var(--duck-accentDark);
-  outline-offset: 2px;
-}
-.google-access :is(a, button:enabled):hover { filter: brightness(1.12); }
 @media (max-width: 480px) {
-  .server-access > .google-access { padding: 20px; margin-block: 16px; }
+  .server-access > .auth-panel { padding: 20px; margin-block: 16px; }
+  .auth-panel :is(input, textarea) { font-size: 16px; }
+  .auth-panel :is(a, button) { min-height: 42px; }
 }

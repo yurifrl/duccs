@@ -12,10 +12,9 @@ export const RELEASES = "releases"
 
 /** Pin asset imports and identify a deployment before the browser has a socket.
  * A bare server address must never open a disconnected sample workspace. */
-export function releaseBase(id: string, mode: StorageMode = "local", auth?: "setup" | "google") {
-  const marker = mode === "production" ? ' data-storage="production"' : ""
-  const access = auth ? ` data-auth="${auth}"` : ""
-  return `<base href="/${RELEASES}/${id}/"${marker}${access}>`
+export function releaseBase(id: string, mode: StorageMode = "local") {
+  const marker = mode === "production" ? ' data-storage="production" data-auth="token"' : ""
+  return `<base href="/${RELEASES}/${id}/"${marker}>`
 }
 
 /** Workers decode compressed tool bytes themselves, including in development. */

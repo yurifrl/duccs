@@ -110,7 +110,7 @@ import { type Launch, readLaunch } from "@duck/client"
 import { type DuckEditor, draftOf, duckIdForSave, existingDuck, hasUnsavedChanges, newDuck, specOf } from "./duck-draft"
 import { readDuckFile } from "./import-duck"
 import { useCore } from "./connection/use-core"
-import { GoogleAccess, type GoogleSession } from "./connection/GoogleAccess"
+import { ServerAccess, type WebSession } from "./connection/ServerAccess"
 import { ContextChip } from "./state/ContextChip"
 import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
@@ -253,57 +253,31 @@ function surfaceOfTab(surfaces: readonly Surface[], tab: Tab): Surface | undefin
 const FileEditor = lazy(() => import("./files/FileEditor"))
 const FileStatus = lazy(() => import("./files/FileStatus"))
 
-function ServerAccess({ connect, refused }: { connect(token: string): void; refused?: boolean }) {
+export function App() {
+  const [launch] = useState(() =>
+    document.querySelector('base[data-storage="production"]') ? undefined : readLaunch(window.location.href),
+  )
+  if (launch) return <Workspace launch={launch} />
   return (
-    <main className="server-access">
-      <form onSubmit={event => {
-        event.preventDefault()
-        const key = new FormData(event.currentTarget).get("access")
-        if (typeof key === "string" && key) connect(key)
-      }}>
-        <small>Production · PostgreSQL</small>
-        <h1>Connect to DUCC</h1>
-        <label htmlFor="ducc-access">Server access token</label>
-        <input id="ducc-access" type="password" name="access" autoComplete="current-password" required autoFocus />
-        {refused && <p role="alert">The server refused this token. Check it and try again.</p>}
-        <button type="submit">Connect</button>
-      </form>
-    </main>
+    <ServerAccess>
+      {(verified, session) => <Workspace launch={verified} session={session} />}
+    </ServerAccess>
   )
 }
 
-/** Deployment credentials stay in memory and travel in the socket handshake. */
-export function App() {
-  const server = document.querySelector<HTMLBaseElement>('base[data-storage="production"]')
-  const [launch, setLaunch] = useState(() => server?.hasAttribute("data-auth") ? undefined : readLaunch(window.location.href))
-  if (!launch) {
-    return (
-      <GoogleAccess mode={server?.dataset.auth === "setup" ? "setup" : "google"}>
-        {(verified, session) => <Workspace launch={verified} session={session} />}
-      </GoogleAccess>
-    )
-  }
-  const connect = (token: string) => setLaunch({ ...launch, token, mock: false })
-  if (server && launch.mock) return <ServerAccess connect={connect} />
-  return <Workspace launch={launch} reconnect={server ? connect : undefined} />
-}
-
 /** The web client with its room, log, tabs and ducks. */
-function Workspace({ launch, reconnect, session }: {
-  launch: Launch
-  reconnect?: (token: string) => void
-  session?: GoogleSession
-}) {
+function Workspace({ launch, session }: { launch: Launch; session?: WebSession }) {
   // Destructured so a dependency list can name one stable callback: the hook's
   // return object is rebuilt every render.
   const { store, live, state, stateDetail, views, request, invoke, send: pluginSend, subscribe, onPrivate, simulateSave } = useCore(launch)
 
+  const { onExpired, onDisconnect } = session ?? {}
   useLayoutEffect(() => {
-    if (state === "refused") session?.onExpired()
-    if (state === "offline") session?.onDisconnect()
-  }, [session, state])
+    if (state === "refused") onExpired?.()
+    if (state === "offline") onDisconnect?.()
+  }, [onExpired, onDisconnect, state])
 
-  const [section, setSection] = useState<RailSection>("channels")
+  const [section, setSection] = useState<RailSection>(session?.openSettings ? "settings" : "channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
   // Choosing a room view can enlarge a panel. Focusing a panel in the split never does.
   const [{ tab, maximized }, selectTab] = useState<{ tab: string; maximized?: boolean }>({ tab: "chat" })
@@ -1539,7 +1513,6 @@ function Workspace({ launch, reconnect, session }: {
   )
 
   if (session && state === "refused") return null
-  if (reconnect && state === "refused") return <ServerAccess connect={reconnect} refused />
   return (
     <PluginViews.Provider value={{ views, capabilities }}>
     {workspace.ownersUI}

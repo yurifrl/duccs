@@ -22,15 +22,21 @@ export function signInOptions(env: Readonly<Record<string, string | undefined>>)
   if (mode !== undefined && mode !== "token" && mode !== "auto") {
     throw new Error("DUCC_AUTH_MODE must be auto or token.")
   }
-  const clientId = env.DUCC_GOOGLE_CLIENT_ID
-  const clientSecret = env.DUCC_GOOGLE_CLIENT_SECRET
-  const emails = env.DUCC_ALLOWED_EMAILS
-  const configured = [clientId, clientSecret, emails].some(value => value !== undefined)
-  if (mode === "token" && configured) throw new Error("Remove DUCC_AUTH_MODE=token before enabling Google login.")
-  return {
-    tokenOnly: mode === "token",
-    google: configured ? parseGoogle({ clientId, clientSecret, allowedEmails: emails?.split(",") }) : undefined,
+  const enabled = env.DUCC_GOOGLE_ENABLED
+  if (enabled !== undefined && enabled !== "true" && enabled !== "false") {
+    throw new Error("DUCC_GOOGLE_ENABLED must be true or false.")
   }
+  const tokenOnly = mode === "token"
+  if (tokenOnly && enabled === "true") {
+    throw new Error("Remove DUCC_AUTH_MODE=token before enabling Google login.")
+  }
+  const google = enabled === "true" ? parseGoogle({
+    clientId: env.DUCC_GOOGLE_CLIENT_ID,
+    clientSecret: env.DUCC_GOOGLE_CLIENT_SECRET,
+    allowedEmails: env.DUCC_ALLOWED_EMAILS?.split(","),
+  }) : undefined
+  // Only an explicit environment opt-in or completed Settings setup can enable SSO.
+  return { tokenOnly, google, allowGoogleSetup: !tokenOnly && enabled === undefined }
 }
 
 export interface GoogleChallenge {

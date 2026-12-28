@@ -1,13 +1,14 @@
-# Deploy DUCC and set up Google sign-in
+# Deploy DUCC and configure sign-in
 
 One production process owns a PostgreSQL database. A deployment is **one shared workspace**.
 Allow only people you trust to read its channels and files, use the model accounts and
-replace provider keys. Google authenticates the browser. The operator's CLI uses a separate
-access token. The desktop app keeps its local launch flow.
+replace provider keys. The deployment token signs in the operator and authenticates the
+CLI. A password account and Google sign-in are optional. Local desktop access is unchanged.
 
 ## What to provision
 
-- A dedicated PostgreSQL database. Give the application role permission to create tables
+- A database for this workspace on an existing PostgreSQL service. Create a dedicated
+  login role that owns just that database. It needs permission to create tables
   and indexes in its schema. Connect directly or use session pooling so the database
   ownership lock stays on the same connection.
 - An HTTPS origin such as `https://ducc.example.org`. Serve DUCC at the root. Forward
@@ -21,7 +22,7 @@ access token. The desktop app keeps its local launch flow.
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URI, including the database name |
 | `DUCC_SECRETS_KEY` | 32 random bytes written as 64 hexadecimal digits, for example from `openssl rand -hex 32`. Retain it separately from database backups. |
-| `DUCC_TOKEN` | Installation and CLI credential, at least 32 random characters. A separate `openssl rand -hex 32` works. Anyone who holds this can access the workspace through the CLI. |
+| `DUCC_TOKEN` | Operator sign-in and CLI credential. Generate at least 32 random characters with no surrounding whitespace, for example with a second `openssl rand -hex 32`. |
 
 Use a private terminal when handling these values. Keep them out of chart values, URLs,
 shell history, screenshots, chat and Git. Restrict read access to the Kubernetes Secrets.
@@ -32,7 +33,7 @@ A missing deployment key cannot be reconstructed from the database.
 For a local trial, start [PostgreSQL with Compose](storage.md#start-postgresql-and-run-production)
 and provide a persistent `DUCC_SECRETS_KEY` before launching the binary. An unproxied
 loopback listener can use HTTP. Fix the port before registering a Google redirect.
-A loopback launch without a configured `DUCC_TOKEN` prints a private setup URL. Open it
+A loopback launch without a configured `DUCC_TOKEN` prints a private launch URL. Open it
 on the same machine. A server with a configured token prints only the origin.
 
 For a container, inject the three secret variables through your runtime. Set
@@ -56,7 +57,10 @@ images to GHCR on main, version tags and manual runs. It uses the repository's
 `GITHUB_TOKEN` with package write access. Pick a published commit tag or digest and
 supply pull credentials for private packages. To deploy a fork, set `image.repository`
 to its GHCR address. The [chart](../charts/duccs/README.md) supports a second Secret for a
-CloudNativePG-provided database URI.
+database URI. It never installs PostgreSQL. For a shared service, point
+`database.existingSecret` at a Secret containing the URI for this workspace's database.
+Use `auth.existingSecret` for optional sign-in variables. Never include a password,
+client secret or database URI directly in chart values.
 
 Create the namespace and provision the existing Secret there first. For example, with
 a Secret named `duccs` and an existing private Istio gateway, use the following values.
@@ -80,76 +84,107 @@ helm upgrade --install duccs ./charts/duccs --namespace duccs --values values.ya
 Routing is off by default. Restrict the gateway's hosts, network and audience. If you use
 another reverse proxy, route it to the ClusterIP service. Keep the single replica and
 Recreate strategy. Check `/healthz` for HTTP liveness and `/readyz` for an attached
-workspace with a responding database. Both return plain status text. Neither checks
-whether Google sign-in has been set up. If PostgreSQL drops the session holding the
+workspace with a responding database. Both return plain status text. If PostgreSQL drops the session holding the
 workspace lock, DUCC exits with a failure status. Kubernetes can then restart it and
 reopen the workspace from committed data. Use a process supervisor with restart on
 failure when running the binary outside Kubernetes.
 
+## Sign in as the operator
+
+Open the HTTPS origin and enter **Server access token** from `DUCC_TOKEN`. This is
+the default even if an encryption key is present. A new workspace offers only this
+method. Setup runs inside **Settings → Account** after token verification.
+
+The token always works alongside secondary logins. Only the token holder can
+change sign-in methods. Password and Google users share the same channels, files,
+ducks and model accounts. They can manage provider keys. Give access accordingly.
+
+The browser exchanges the credential for an HttpOnly cookie and a separate,
+session-bound WebSocket credential. A session ends on sign-out, after 12 hours or
+when the process restarts. Signing out closes sockets for that session. Replacing
+or removing a password ends all password sessions. Removing Google ends all
+Google sessions. The operator can stay signed in while making these changes.
+
+For the CLI, set `DUCC_URL` to the origin and inject `DUCC_TOKEN` separately.
+Try `bun run cli get ducks`. Never give the operator token to ordinary users.
+
+## Add a username and password
+
+For one shared password account, choose either of the following.
+
+- In **Settings → Account**, choose **Set password**. Enter a username of 1–80
+  characters and a password of 15–256 characters. Choose **Save password**. Use
+  **Change password** or **Remove password** on the same screen. DUCC stores a
+  salted Argon2id hash in PostgreSQL. The password cannot be viewed again.
+- Set both `DUCC_USERNAME` and `DUCC_PASSWORD` in the server environment and
+  restart. An incomplete or invalid pair prevents startup. Choose a unique
+  password different from the username, token and encryption key. The environment
+  account takes precedence and makes these controls read-only. Removing both
+  variables and restarting restores any previously saved account.
+
+Sign out to test **Password**. **Token** remains the first choice. DUCC limits
+simultaneous password checks and failed attempts across the workspace. The token
+still works if password attempts are throttled.
+
 ## Configure Google
 
-1. In [Google Cloud](https://console.cloud.google.com/auth/clients), select the project
-   for your installation. Configure the consent screen and audience. For an external
-   app in testing, add everyone who should test it as a test user.
-2. Create an OAuth client of type **Web application**. Open the DUCC origin and copy
-   the **Authorized redirect URI** from the setup screen. Register that exact value,
-   for example `https://ducc.example.org/auth/callback`. Match scheme, host, port and
-   path exactly. Use no trailing slash. DUCC requests only `openid email`.
-3. In DUCC, enter `DUCC_TOKEN` as the **Setup code**, the Google client ID and client
-   secret, and the exact allowed email addresses separated by commas or newlines.
-   Include your own Google account. Domains and wildcards are rejected.
-4. Choose **Continue to Google** and sign in with an allowed account. The workspace
-   opens only after DUCC verifies the signed Google identity. A denied account,
-   cancellation or failed callback leaves setup available. Reopen the root URL to retry.
-5. Open **Settings → Google account** to check the account. **Sign out** closes its
-   active browser sockets. Reloading the page should show **Sign in with Google**.
-   Configure LLM credentials separately under [Providers and API keys](storage.md#provider-api-keys).
+Google is off on a new installation. To add it as a secondary sign-in method,
+create an OAuth client of type **Web application** in
+[Google Cloud](https://console.cloud.google.com/auth/clients). Configure the audience
+and consent screen. Add your test users if the app is in testing. Register exactly
+`<origin>/auth/callback`, for example `https://ducc.example.org/auth/callback`.
 
-The initial form is available before sign-in. The server checks the operator code before
-staging credentials and keeps the workspace closed to unauthenticated browsers.
-A setup attempt expires in ten minutes. Only the first successful allowed callback can
-save the encrypted configuration in `ducc_sign_in`. The database protects this rule even
-if two browsers submit at once. Google access and refresh tokens are discarded.
-Browser sessions last up to 12 hours and end on sign-out or process restart. A session
-uses an HttpOnly, SameSite=Lax cookie, Secure on HTTPS, paired with an in-memory socket
-token. The callback verifies state, PKCE, nonce, issuer, audience, signature, expiration
-and verified email. See Google's [web server flow](https://developers.google.com/identity/protocols/oauth2/web-server)
-and [OpenID Connect documentation](https://developers.google.com/identity/openid-connect/openid-connect).
+### Enable Google in Settings
+
+With a persistent `DUCC_SECRETS_KEY`, sign in using the token and open
+**Settings → Account → Set up Google**. Enter the client ID, client secret and
+the exact allowed email addresses, including your own. Wildcards and domains are
+rejected. Continue to Google and verify one allowed account in the same browser.
+
+The setup attempt expires in ten minutes. DUCC saves the encrypted client only
+after a successful signed callback. Cancellation, a denied address or a failed
+verification leaves sign-in unchanged. The first successful setup wins. Sign out
+to test **Sign in with Google**. To replace the saved client or allowlist, use
+**Remove Google** and complete setup again.
 
 ### Configure sign-in before boot or change access
 
-Provide **all three** variables via the server environment or a separate Kubernetes Secret
-referenced by `auth.existingSecret`. Keep this Secret limited to these names.
+Set the following four variables in the server environment to enable Google
+without browser setup. Use a dedicated Secret referenced by `auth.existingSecret`
+when deploying with Helm. Restart the server after changing its environment.
 
 | Variable | Value |
 | --- | --- |
-| `DUCC_GOOGLE_CLIENT_ID` | Google web client ID ending in `.apps.googleusercontent.com` |
-| `DUCC_GOOGLE_CLIENT_SECRET` | Matching web client secret |
-| `DUCC_ALLOWED_EMAILS` | Comma-separated list of exact Google addresses |
+| `DUCC_GOOGLE_ENABLED` | `true` for environment-managed Google login. |
+| `DUCC_GOOGLE_CLIENT_ID` | OAuth web client ID ending in `.apps.googleusercontent.com`. |
+| `DUCC_GOOGLE_CLIENT_SECRET` | Matching Google OAuth client secret. |
+| `DUCC_ALLOWED_EMAILS` | Comma-separated list of exact Google addresses. |
 
-Restart the server after changing the Secret. A complete environment configuration takes
-precedence over the saved one and disables the installer. An incomplete configuration
-stops startup. Removing the override restores the encrypted setup configuration if it
-exists. Keep the override in place when it revokes an old login, or that login may become
-eligible again. Replace a compromised Google secret at Google as well.
+With `DUCC_GOOGLE_ENABLED=true`, incomplete or invalid settings prevent startup.
+With `false`, Google stays disabled even if the database contains an earlier setup.
+Omit the flag to use Settings and any saved, verified client. Providing client
+values without the flag never enables environment-managed login. **Upgrading**
+from an earlier environment-configured Google deployment requires adding
+`DUCC_GOOGLE_ENABLED=true` to keep that option available.
 
-To reset an installation managed through the setup screen, restrict ingress, stop the
-server, back up the database and deployment key, and have the database administrator
-remove **only** the `google` row from `ducc_sign_in`. Remove any Google environment
-override, start the server, repeat setup and verify the allowlist before restoring access.
-This leaves provider credentials and workspace content intact. To replace the deployment
-key, first remove saved provider keys through Settings and reset stored Google configuration
-while the old key still works. Retain old keys for old backups.
+For a token-only deployment, set `DUCC_AUTH_MODE=token` and remove any environment
+password pair or explicit Google enablement. This disables both secondary methods
+without deleting saved credentials. The default `auto` allows optional methods.
 
-### CLI and explicit token access
+## Recover or rotate credentials
 
-For administrative use, set `DUCC_URL` to the origin, inject `DUCC_TOKEN` separately and
-run `bun run cli get ducks`. Never distribute the operator token to ordinary Google users.
-Rotating `DUCC_TOKEN` requires restarting the server and updating CLI clients.
-
-`DUCC_AUTH_MODE` defaults to `auto`. A server with a deployment key and no configured
-Google client opens first-run setup. An unconfigured loopback binary without a key can
-still use an ephemeral launch token. An external origin without a key must have Google
-preconfigured or explicitly opt into `DUCC_AUTH_MODE=token`. That opt-in enables the
-legacy browser token screen. It cannot override saved Google login. Use HTTPS for all
-remote modes. See [Storage and Files](storage.md) for desktop differences and smoke tests.
+- To replace the token, update `DUCC_TOKEN`, restart DUCC and update CLI clients.
+  A restart invalidates browser sessions. Never put a persistent token in a URL.
+- For a forgotten password, sign in with the token and set a replacement or
+  update the environment pair. Remove lost access from the Google allowlist too.
+- Back up the database and keep its encryption key separately. Before rotating
+  `DUCC_SECRETS_KEY`, remove saved provider keys and the saved Google client in
+  Settings. Clear any overrides first so that the original saved entries are
+  visible. Set the new key, restart and re-enter the credentials. Retain old
+  keys for old backups. A saved password hash is independent of this key.
+- To move an existing installation, stop its only writer before the final copy.
+  The Helm chart supports `suspended: true` for this purpose. Copy the complete
+  workspace database, including identity sequences. Verify row contents and
+  sequence state before changing the connection URL. Preserve both DUCC keys.
+  Resume the writer and verify readiness, login and saved files before retiring
+  the old database. Keep the source offline to prevent divergent writes.

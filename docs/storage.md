@@ -84,21 +84,20 @@ plugin folders. No desktop lock or SQLite fallback is used.
 | `DUCC_HOST` | Listener host, default `127.0.0.1`. |
 | `DUCC_PORT` | HTTP and WebSocket port, default `3000`. Use `0` to allocate a free port. |
 | `DUCC_ORIGIN` | Exact browser origin such as `https://ducc.example.org` when proxied. Required for a non-loopback listener. |
-| `DUCC_TOKEN` | Setup and operator CLI credential. Required with `DUCC_ORIGIN`. Use at least 32 random characters. |
-| `DUCC_SECRETS_KEY` | Server-only encryption key. Required to save or reopen provider keys and first-run sign-in settings. Supply 32 random bytes as 64 hex characters. |
+| `DUCC_TOKEN` | Default browser login and operator CLI credential. Required with `DUCC_ORIGIN`. Use at least 32 random characters. |
+| `DUCC_SECRETS_KEY` | Server-only encryption key. Required to save or reopen provider keys and Google settings saved in the app. Supply 32 random bytes as 64 hex characters. |
 
-For first-run Google sign-in, set a persistent `DUCC_SECRETS_KEY` before starting.
-Follow the [deployment and authentication guide](deployment.md) to register the
-callback and allow specific email addresses. For a loopback launch without a
-configured token, open the private URL printed by DUCC. A configured token
-keeps the printed URL free of credentials. A basic loopback test without a
-deployment key uses the token screen.
+Sign in with the server token. For a loopback launch without a configured token,
+open the private URL printed by DUCC. A configured token keeps the printed URL
+free of credentials. Use **Settings → Account** to add a username and password
+or opt in to Google sign-in. The password account stores a salted Argon2id hash.
+For environment overrides, use `DUCC_USERNAME` and `DUCC_PASSWORD` together, or
+set `DUCC_GOOGLE_ENABLED=true` and the Google client and email allowlist described
+in the [deployment and authentication guide](deployment.md).
 
 For remote access, terminate TLS at a trusted proxy, preserve the Host and Origin
-headers and forward WebSocket upgrades. Use a dedicated operator token.
-An external server needs a deployment key, preconfigured Google sign-in or the
-explicit `DUCC_AUTH_MODE=token` setting. Never send the operator token to a user
-who should have only browser access.
+headers and forward WebSocket upgrades. Keep the operator token private. A single
+database on a shared PostgreSQL service is enough for one DUCC installation.
 
 Local shell tools, folder publication, marketplace installs, local agent
 discovery and host credential stores are unavailable. The browser's coding
@@ -120,10 +119,9 @@ unavailable, use the provider's environment variable.
 
 Production shares one key per provider across the workspace. Anyone with workspace
 access can use the configured providers and manage keys through the app. The UI and
-API expose key status only. Give the access token only to trusted people. Use HTTPS
-for remote access. An environment-only deployment can omit `DUCC_SECRETS_KEY`
-when Google login is supplied through the environment and the database has no
-saved sign-in settings or provider keys.
+API expose key status only. Use HTTPS for remote access. A standalone server can
+omit `DUCC_SECRETS_KEY` when the database has no saved Google client or provider
+keys. A token or password login does not require storing a Google client.
 
 To enable saving, generate one independent encryption key for this database, for
 example with `openssl rand -hex 32`. Store it in the deployment's secret manager
@@ -135,7 +133,7 @@ ciphertext with a fresh nonce and the provider ID as authenticated data.
 Back up the encryption key separately. With saved keys present, the server refuses
 to start with a missing or incorrect key or unreadable rows. Restore the matching
 key and database together. Before rotating it, follow the [sign-in recovery
-instructions](deployment.md#configure-sign-in-before-boot-or-change-access) for
+instructions](deployment.md#recover-or-rotate-credentials) for
 both provider keys and the stored Google client. Retain old keys for old backups.
 
 ## Verify
@@ -151,7 +149,7 @@ draft and an encrypted test key after restart. It makes no paid provider calls.
 ```sh
 docker compose exec -T postgres createdb -U ducc ducc_test  # once
 export DUCC_TEST_POSTGRES_URL="${DATABASE_URL%/*}/ducc_test"
-bun test packages/engine-pi/src/postgres.test.ts packages/app/src/production-core.test.ts packages/app/src/production.test.ts packages/app/src/postgres-secrets.test.ts packages/app/src/google-identity.test.ts packages/app/src/web-access.test.ts
+bun test packages/engine-pi/src/postgres.test.ts packages/app/src/production-core.test.ts packages/app/src/production.test.ts packages/app/src/postgres-secrets.test.ts packages/app/src/google-identity.test.ts packages/app/src/web-access.test.ts packages/app/src/password-login.test.ts
 bun run check:production
 ```
 

@@ -56,9 +56,11 @@ bun run cli apply -f examples/ducks/reviewer.yaml
 ## Self-host DUCC
 
 Use the [deployment guide](docs/deployment.md) for the production image, the
-[Helm chart](charts/duccs/README.md), private ingress and first-run Google login.
-A keyed installation opens **Set up Google sign-in**. Only the operator can configure it.
-Google users share one workspace. Keep the separate CLI token private.
+[Helm chart](charts/duccs/README.md), private ingress and PostgreSQL configuration.
+Sign in with `DUCC_TOKEN`. In **Settings → Account**, the operator can add a password
+account or enable Google sign-in. Both are optional and can also be configured with
+[environment variables](docs/deployment.md#configure-sign-in-before-boot-or-change-access).
+All logins share one workspace.
 
 ## Provider keys
 

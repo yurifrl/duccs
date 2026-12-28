@@ -59,6 +59,16 @@ describe.skipIf(!Bun.which("helm"))("DUCCS chart", () => {
     expect(server.readinessProbe.httpGet).toEqual({ path: "/readyz", port: "http" })
   })
 
+  test("suspending the writer preserves the deployment, private route and connection references", () => {
+    const values = { ...privateRoute, database: { existingSecret: "workspace-postgres" } }
+    const running = render(values)
+    const paused = render({ ...values, suspended: true })
+    expect(paused.Deployment.spec.replicas).toBe(0)
+    expect(paused.Deployment.spec.template).toEqual(running.Deployment.spec.template)
+    expect(paused.VirtualService).toEqual(running.VirtualService)
+    expect(paused.Service).toEqual(running.Service)
+  })
+
   test("an explicitly selected gateway serves this exact origin using referenced Secrets", () => {
     const result = render(privateRoute)
     expect(Object.keys(result).sort()).toEqual(["Deployment", "Service", "VirtualService"])
@@ -121,6 +131,8 @@ describe.skipIf(!Bun.which("helm"))("DUCCS chart", () => {
     ["empty database key", { database: { existingSecret: "db", key: "" } }],
     ["inline database URL", { database: { url: "unsupported" } }],
     ["inline credential", { auth: { clientSecret: "unsupported" } }],
+    ["inline password", { auth: { password: "unsupported" } }],
+    ["ambiguous suspension", { suspended: "false" }],
     ["multiple writers", { replicas: 2 }],
     ["missing gateway", { virtualService: { enabled: true } }],
     ["mesh routing", { virtualService: { enabled: true, gateways: ["mesh"] } }],

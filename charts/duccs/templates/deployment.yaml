@@ -7,7 +7,7 @@ metadata:
     {{- include "duccs.labels" . | nindent 4 }}
 spec:
   # A single database session owns the workspace. Wait for it to exit on upgrade.
-  replicas: 1
+  replicas: {{ ternary 0 1 .Values.suspended }}
   strategy:
     type: Recreate
   selector:
