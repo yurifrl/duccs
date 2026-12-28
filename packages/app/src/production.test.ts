@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
-import { connect } from "@duck/client"
 import { type WireEvent } from "@duck/contracts"
 import { createLogger } from "@duck/core"
 import { postgresFixture, scripted } from "@duck/engine-pi/testing"
 
+import { productionBrowser } from "../scripts/production-browser"
 import { productionOptions, startProduction } from "./production"
 
 test("production refuses missing database configuration and ambiguous external access", () => {
@@ -20,6 +20,14 @@ test("production refuses missing database configuration and ambiguous external a
   const remote = { ...exposed, DUCC_ORIGIN: "https://example.org" }
   expect(() => productionOptions(remote)).toThrow("DUCC_TOKEN")
   expect(productionOptions({ ...remote, DUCC_TOKEN: crypto.randomUUID() }).address.origin).toBe(remote.DUCC_ORIGIN)
+  const credentials = { DUCC_USERNAME: "reader", DUCC_PASSWORD: crypto.randomUUID() }
+  expect(() => productionOptions({ ...local, DUCC_USERNAME: "reader" })).toThrow()
+  expect(() => productionOptions({ ...local, ...credentials, DUCC_AUTH_MODE: "token" })).toThrow("DUCC_AUTH_MODE")
+  expect(() => productionOptions({ ...local, ...credentials, DUCC_TOKEN: credentials.DUCC_PASSWORD })).toThrow()
+  expect(() => productionOptions({ ...remote, DUCC_TOKEN: crypto.randomUUID() + "\n" })).toThrow("DUCC_TOKEN")
+  const key = "a5".repeat(32)
+  expect(() => productionOptions({ ...local, ...credentials, DUCC_PASSWORD: key, DUCC_SECRETS_KEY: key }))
+    .toThrow("DUCC_PASSWORD")
   const first = productionOptions(local)
   expect(first.address.hostname).toBe("127.0.0.1")
   expect(first.token).not.toBe(productionOptions(local).token)
@@ -33,15 +41,16 @@ test.skipIf(!database)("production settings and files survive reconnect and rest
   const events: WireEvent[] = []
   const id = "a".repeat(64)
   async function open() {
+    const options = productionOptions({ DATABASE_URL: fixture.url, DUCC_PORT: "0" })
     const app = await startProduction({
       appVersion: "1.0.0", bundled: [],
       release: { id, files: [new File(["<head></head>"], id + "/index.html")] },
     }, {
-      ...productionOptions({ DATABASE_URL: fixture.url, DUCC_PORT: "0" }),
+      ...options,
       log: createLogger({ sink() {} }), models,
     })
     try {
-      const link = await connect(app.url, "web", event => events.push(event))
+      const link = await productionBrowser(app.url, options.token, event => events.push(event))
       return { app, link, async close() { link.close(); await app.stop() } }
     } catch (error) {
       await app.stop()

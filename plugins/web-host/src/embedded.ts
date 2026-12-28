@@ -36,7 +36,7 @@ export async function createEmbeddedHost(release: EmbeddedRelease, address: AppA
         return new Response("invalid path", { status: 400 })
       }
       if (path.startsWith(prefix)) path = path.slice(prefix.length)
-      if (!path || path === PAGE_ENTRY) return indexDocument(index, release.id, "production", address.access?.mode())
+      if (!path || path === PAGE_ENTRY) return indexDocument(index, release.id, "production")
       const asset = assets.get(path)
       if (!asset) return new Response("not found", { status: 404 })
       const headers = { "content-type": runtimeType(path) ?? (asset.type || "application/octet-stream") }

@@ -561,45 +561,20 @@ for (const remove of [false, true]) {
   })
 }
 
-test("a production address waits for an in-memory credential instead of opening sample data", async () => {
-  const original = window.location.href
-  const base = document.createElement("base")
-  base.dataset.storage = "production"
-  document.head.append(base)
-  window.history.replaceState(null, "", "/")
-  const page = await renderApp()
-  try {
-    expect(FakeSocket.made).toHaveLength(0)
-    expect(page.text()).not.toContain("Sample data")
-    const input = page.container.querySelector<HTMLInputElement>('input[type="password"]')!
-    input.value = "deployment-credential"
-    await act(async () => page.container.querySelector("form")!.requestSubmit())
-    const socket = FakeSocket.made[0]!
-    await act(async () => socket.open())
-    expect(JSON.parse(socket.sent[0])).toMatchObject({ type: "auth", payload: { token: input.value } })
-    expect(window.location.href).not.toContain(input.value)
-    expect(socket.url).not.toContain(input.value)
-  } finally {
-    await page.close()
-    base.remove()
-    window.history.replaceState(null, "", original)
-  }
-})
-
-describe("production Google access", () => {
+describe("production access", () => {
   type RequestLog = { url: URL; init: RequestInit }
 
   async function mountAccess(
-    mode: "setup" | "google",
     answer: (request: RequestLog) => Response | Promise<Response>,
     query = "",
+    markAuth = true,
   ) {
     const original = window.location.href
     const replace = window.location.replace
     const network = globalThis.fetch
     const base = document.createElement("base")
     base.dataset.storage = "production"
-    base.dataset.auth = mode
+    if (markAuth) base.dataset.auth = "token"
     document.head.append(base)
     window.history.replaceState(null, "", "/" + query)
     const requests: RequestLog[] = []
@@ -619,8 +594,21 @@ describe("production Google access", () => {
       await act(async () => node.click())
       await settle()
     }
+    const field = (name: string) => {
+      const input = page.container.querySelector<HTMLInputElement>(`[name="${name}"]`)
+      if (!input) throw new Error("Missing field " + name)
+      return input
+    }
+    const submit = async () => {
+      await act(async () => page.container.querySelector("form")!.requestSubmit())
+      await settle()
+    }
+    const settings = async () => {
+      await click("settings")
+      expect(page.text()).toContain("Sign out")
+    }
     return {
-      ...page, click, requests, redirects,
+      ...page, click, field, submit, settings, requests, redirects,
       async [Symbol.asyncDispose]() {
         await page.close()
         Reflect.set(globalThis, "fetch", network)
@@ -631,70 +619,93 @@ describe("production Google access", () => {
     }
   }
 
-  const active = () => Response.json({
-    mode: "google", authenticated: true, token: "short-lived-session", email: "reader@example.com",
-  })
 
-  test("setup verifies the callback and exact accounts before a private POST and redirect", async () => {
-    let status = 403
-    await using page = await mountAccess("setup", ({ url }) => url.pathname === "/auth/session"
-      ? Response.json({ mode: "setup", authenticated: false })
-      : Response.json(status === 200 ? { ok: true } : { error: "unsafe-server-response" }, { status }),
-    "?token=temporary-code")
-    expect(window.location.href).not.toContain("temporary-code")
-    expect(page.container.querySelector<HTMLOutputElement>("#oauth-callback")?.value)
-      .toBe(window.location.origin + "/auth/callback")
-    const form = page.container.querySelector("form")!
-    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement
-    const submit = async () => {
-      await act(async () => form.requestSubmit())
-      await settle()
+  const anonymous = (password = false, google = false) =>
+    Response.json({ mode: "token", authenticated: false, password, google })
+  const active = (options: object = {}) => Response.json({
+    mode: "token", authenticated: true, password: true, google: true,
+    method: "google", token: "short-lived-session", identity: "reader@example.com", ...options,
+  })
+  const operator = (settings = { password: "unset", google: "unset" }) => active({
+    method: "token", identity: undefined,
+    password: settings.password === "saved", google: settings.google === "saved", settings,
+  })
+  const noContent = () => new Response(null, { status: 204 })
+  const failure = (status: number) => new Response("unsafe-server-response", { status })
+  const sessionHeaders = { "Content-Type": "application/json", "X-DUCC-Session": "short-lived-session" }
+  const settingsLabel = '[aria-label="Sign-in settings"]'
+
+  test("token is primary on production bases, including those without a data-auth attribute", async () => {
+    for (const markAuth of [false, true]) {
+      let signedIn = false
+      await using page = await mountAccess(({ url }) => {
+        if (url.pathname === "/auth/session") return signedIn ? operator() : anonymous()
+        signedIn = true
+        return noContent()
+      }, "?token=deployment-credential&pages=https://ignored.example", markAuth)
+      expect(page.requests).toHaveLength(1)
+      expect(FakeSocket.made).toHaveLength(0)
+      expect(page.text()).not.toContain("Sample data")
+      expect(page.text()).not.toContain("Google")
+      expect(page.container.querySelector(".auth-switch")).toBeNull()
+      const field = page.field("token")
+      expect(field.type).toBe("password")
+      expect(field.value).toBe("deployment-credential")
+      expect(window.location.href).not.toContain("deployment-credential")
+      await page.submit()
+      expect(page.requests.map(({ url }) => url.pathname)).toEqual(["/auth/session", "/auth/token", "/auth/session"])
+      expect(page.requests[1]!.init).toMatchObject({
+        method: "POST", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store",
+        referrerPolicy: "origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "deployment-credential" }),
+      })
+      const socket = FakeSocket.made[0]!
+      await act(async () => socket.open())
+      expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: "auth", payload: { token: "short-lived-session" } })
+      expect(socket.url).not.toContain("deployment-credential")
+      expect(page.container.innerHTML).not.toContain("deployment-credential")
+      expect(page.container.innerHTML).not.toContain("short-lived-session")
+      await page.settings()
+      await page.click("Sign out")
+      expect(page.field("token").value).toBe("")
     }
-    expect(field("token").type).toBe("password")
-    expect(field("token").value).toBe("temporary-code")
-    expect(field("clientSecret").type).toBe("password")
-    field("clientId").value = "test-client"
-    field("clientSecret").value = "private-client-secret"
-    field("allowedEmails").value = "*@example.com"
-    await submit()
-    expect(page.requests).toHaveLength(1)
-    expect(page.text()).toContain("individual Google email addresses")
-    field("allowedEmails").value = "Reader@example.com,\nsecond@example.com, reader@example.com"
-    await submit()
-    expect(page.text()).toContain("setup code was rejected")
-    expect(page.text()).not.toContain("unsafe-server-response")
-    expect(page.redirects).toEqual([])
-    const { url, init } = page.requests[1]!
-    expect(url.href).toBe(window.location.origin + "/auth/setup")
-    expect(init).toMatchObject({
-      credentials: "same-origin", mode: "same-origin", method: "POST", redirect: "error", cache: "no-store",
-      referrerPolicy: "origin",
-      headers: { "Content-Type": "application/json" },
-    })
-    expect(JSON.parse(String(init.body))).toEqual({
-      token: "temporary-code", clientId: "test-client", clientSecret: "private-client-secret",
-      allowedEmails: ["reader@example.com", "second@example.com"],
-    })
-    status = 200
-    await submit()
-    expect(page.redirects).toEqual(["/auth/login"])
-    expect(field("token").value).toBe("")
-    expect(field("clientSecret").value).toBe("")
-    expect(window.location.href).not.toContain("private-client-secret")
-    expect(FakeSocket.made).toHaveLength(0)
   })
 
-  test("a public setup address discards URL credentials and uses the HTTPS origin for the callback", async () => {
+  test("disabled alternatives do not block a short loopback token or expose it on logout", async () => {
+    let signedIn = false
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname === "/auth/session") return signedIn
+        ? operator({ password: "disabled", google: "disabled" }) : anonymous()
+      signedIn = url.pathname === "/auth/token"
+      return noContent()
+    }, "?token=dev&auth=failed")
+    expect(page.text()).toContain("Google sign-in is unavailable")
+    expect(page.container.querySelector(".auth-switch, a[href='/auth/login']")).toBeNull()
+    expect(window.location.search).toBe("")
+    expect(page.field("token").value).toBe("dev")
+    expect(page.requests).toHaveLength(1)
+    await page.submit()
+    expect(page.requests[1]?.init.body).toBe(JSON.stringify({ token: "dev" }))
+    await page.settings()
+    expect(page.container.querySelector(settingsLabel)?.querySelector("button")).toBeNull()
+    await page.click("Sign out")
+    expect(page.requests.at(-1)?.init).toMatchObject({ headers: sessionHeaders, body: "{}" })
+    expect(page.field("token").value).toBe("")
+    expect(page.text()).not.toContain("Google sign-in is unavailable")
+  })
+
+  test("a public address drops URL credentials and only offers Google if the server advertises it", async () => {
     const original = window.location.href
     const browser = (window as unknown as { happyDOM: { setURL: (value: string) => void } }).happyDOM
     browser.setURL("https://duck.example.test/")
     try {
-      await using page = await mountAccess("setup", () => Response.json({ mode: "setup", authenticated: false }),
-        "?auth=failed&token=untrusted")
-      expect(page.container.querySelector<HTMLOutputElement>("#oauth-callback")?.value)
-        .toBe("https://duck.example.test/auth/callback")
-      expect(page.container.querySelector<HTMLInputElement>('[name="token"]')?.value).toBe("")
+      await using page = await mountAccess(() => anonymous(false, true), "?auth=failed&token=untrusted")
+      expect(page.field("token").value).toBe("")
       expect(page.text()).toContain("Google sign-in failed")
+      const google = page.container.querySelector("a")!
+      expect(google.href).toBe("https://duck.example.test/auth/login")
+      expect(google.target).toBe("_top")
+      expect(google.textContent).toBe("Sign in with Google")
       expect(page.requests[0]?.url.href).toBe("https://duck.example.test/auth/session")
       expect(window.location.search).toBe("")
       expect(FakeSocket.made).toHaveLength(0)
@@ -703,13 +714,264 @@ describe("production Google access", () => {
     }
   })
 
+  test("password sign-in supports password managers, preserves spaces and leaves admin controls out", async () => {
+    let status = 401
+    let signedIn = false
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname === "/auth/session") return signedIn
+        ? active({ method: "password", identity: "Alice", settings: { password: "saved", google: "saved" } })
+        : anonymous(true, true)
+      signedIn = status === 204
+      return signedIn ? noContent() : failure(status)
+    })
+    page.field("token").value = "operator-secret"
+    await page.submit()
+    expect(page.text()).toContain("Check your server access token")
+    await page.click("Password")
+    expect(page.container.querySelector('[name="token"]')).toBeNull()
+    expect(page.field("username").autocomplete).toBe("username")
+    expect(page.field("password").autocomplete).toBe("current-password")
+    expect(page.field("password").type).toBe("password")
+    expect(page.field("password").value).toBe("")
+    page.field("username").value = "  Alice  "
+    page.field("password").value = " with spaces "
+    await page.submit()
+    expect(page.text()).toContain("Check your username and password")
+    expect(page.text()).not.toContain("unsafe-server-response")
+    expect(page.requests.at(-1)?.url.pathname).toBe("/auth/password")
+    expect(JSON.parse(String(page.requests.at(-1)?.init.body))).toEqual({ username: "Alice", password: " with spaces " })
+    status = 429
+    await page.submit()
+    expect(page.text()).toContain("Too many attempts")
+    expect(FakeSocket.made).toHaveLength(0)
+    status = 204
+    await page.submit()
+    await page.settings()
+    expect(page.text()).toContain("Password · Alice")
+    expect(page.container.querySelector(settingsLabel)).toBeNull()
+    expect(page.text()).not.toContain("Remove Google")
+    expect(page.text()).not.toContain("Change password")
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  test("an unverified or malformed session never mounts the workspace", async () => {
+    let count = 0
+    await using page = await mountAccess(() => {
+      if (++count === 1) return failure(503)
+      if (count === 2) return active({ token: undefined })
+      return anonymous()
+    })
+    expect(page.text()).toContain("Can’t check your session")
+    expect(page.text()).not.toContain("unsafe-server-response")
+    await page.click("Retry")
+    expect(page.text()).toContain("Can’t check your session")
+    await page.click("Retry")
+    expect(page.text()).toContain("Server access token")
+    expect(FakeSocket.made).toHaveLength(0)
+  })
+
+  test("a successful POST needs a verified cookie session for the chosen method", async () => {
+    let checks = 0
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname !== "/auth/session") return noContent()
+      return ++checks < 3 ? anonymous(false, true) : active()
+    })
+    for (const token of ["blocked-cookie", "changed-in-another-tab"]) {
+      page.field("token").value = token
+      await page.submit()
+      expect(page.text()).toContain("Couldn’t verify this sign-in")
+      expect(page.field("token").value).toBe("")
+      expect(FakeSocket.made).toHaveLength(0)
+    }
+  })
+
+  test("an operator returns directly to Settings after Google verification failed", async () => {
+    await using page = await mountAccess(() => operator(), "?auth=failed")
+    expect(window.location.search).toBe("")
+    expect(page.text()).toContain("Google verification failed")
+    expect(page.text()).toContain("Set up Google")
+    expect(page.text()).toContain("Sign out")
+    expect(page.container.querySelector('[name="clientSecret"]')).toBeNull()
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  test("a changed identity with a fresh cookie cannot replace an open workspace", async () => {
+    let replacement = false
+    await using page = await mountAccess(() => replacement ? operator() : active({
+      settings: { password: "saved", google: "saved" },
+    }))
+    await page.settings()
+    expect(page.container.querySelector(settingsLabel)).toBeNull()
+    replacement = true
+    await act(async () => { window.dispatchEvent(new Event("focus")) })
+    await settle()
+    expect(page.text()).toContain("Your session ended")
+    expect(page.container.querySelector(settingsLabel)).toBeNull()
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  test("password setup validates input, supports Escape, and refreshes settings without recreating the socket", async () => {
+    let username: string | undefined
+    await using page = await mountAccess(({ url, init }) => {
+      if (url.pathname === "/auth/session") return active({
+        method: "token", identity: undefined, password: !!username, google: false,
+        settings: { password: username ? "saved" : "unset", username, google: "unset" },
+      })
+      username = url.pathname === "/auth/password/remove" ? undefined : JSON.parse(String(init.body)).username
+      return noContent()
+    })
+    await page.settings()
+    expect(page.text()).toContain("Server token")
+    await page.click("Set password")
+    const input = page.field("password")
+    expect(input.type).toBe("password")
+    expect(input.autocomplete).toBe("new-password")
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })) })
+    expect(page.container.querySelector('[name="password"]')).toBeNull()
+    expect(document.activeElement?.textContent).toBe("Set password")
+    await page.click("Set password")
+    page.field("username").value = "  password-example  "
+    for (const invalid of ["too short", "password-example", " ".repeat(20), "x".repeat(257)]) {
+      page.field("password").value = invalid
+      await page.submit()
+      expect(page.text()).toContain("Choose a password")
+    }
+    expect(page.requests).toHaveLength(1)
+    const password = " keep spaces inside and out "
+    page.field("password").value = password
+    await page.submit()
+    expect(page.requests.map(({ url }) => url.pathname))
+      .toEqual(["/auth/session", "/auth/password/save", "/auth/session"])
+    expect(page.requests[1]?.init).toMatchObject({ headers: sessionHeaders, method: "POST" })
+    expect(JSON.parse(String(page.requests[1]?.init.body))).toEqual({ username: "password-example", password })
+    expect(page.text()).toContain("Password saved.")
+    expect(page.text()).toContain("password-example")
+    expect(page.container.innerHTML).not.toContain(password)
+    await page.click("Change password")
+    expect(page.field("username").value).toBe("password-example")
+    expect(page.field("password").value).toBe("")
+    page.field("username").value = "reader"
+    page.field("password").value = "another different password"
+    await page.submit()
+    expect(page.text()).toContain("Enabled · reader")
+    await page.click("Remove password")
+    await page.click("Cancel")
+    expect(page.requests).toHaveLength(5)
+    await page.click("Remove password")
+    await page.click("Confirm removal")
+    expect(page.requests[5]?.url.pathname).toBe("/auth/password/remove")
+    expect(page.requests[5]?.init).toMatchObject({ headers: sessionHeaders, body: "{}" })
+    expect(page.text()).toContain("Set password")
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  test("environment and disabled methods have no edit actions, and stale settings are rechecked", async () => {
+    let locked = false
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname === "/auth/session") return operator(locked
+        ? { password: "environment", google: "disabled" }
+        : { password: "unset", google: "saved" })
+      locked = true
+      return failure(409)
+    })
+    await page.settings()
+    await page.click("Remove Google")
+    await page.click("Confirm removal")
+    expect(page.requests[1]?.url.pathname).toBe("/auth/google/remove")
+    expect(page.requests[1]?.init).toMatchObject({ headers: sessionHeaders, body: "{}" })
+    expect(page.requests[2]?.url.pathname).toBe("/auth/session")
+    expect(page.text()).toContain("Managed by the deployment environment")
+    expect(page.text()).toContain("Disabled by the deployment")
+    expect(page.text()).not.toContain("unsafe-server-response")
+    expect(page.container.querySelector(settingsLabel)?.querySelector("button")).toBeNull()
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  test("an expired administrator cannot retain settings after a refused mutation", async () => {
+    let signedIn = true
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname === "/auth/session") return signedIn ? operator() : anonymous()
+      signedIn = false
+      return failure(403)
+    })
+    await page.settings()
+    await page.click("Set password")
+    page.field("username").value = "reader"
+    page.field("password").value = "a valid test password"
+    await page.submit()
+    expect(page.text()).toContain("Your session ended")
+    expect(page.text()).not.toContain("unsafe-server-response")
+    expect(page.container.querySelector(settingsLabel)).toBeNull()
+    expect(page.requests.at(-1)?.url.pathname).toBe("/auth/session")
+  })
+
+  test("Google setup requires no deployment token, validates exact accounts and redirects after a private POST", async () => {
+    let status = 400
+    await using page = await mountAccess(({ url }) => url.pathname === "/auth/session" ? operator()
+      : status === 200 ? Response.json({ ok: true }) : failure(status))
+    await page.settings()
+    await page.click("Set up Google")
+    expect(page.container.querySelector<HTMLOutputElement>("#oauth-callback")?.value)
+      .toBe(window.location.origin + "/auth/callback")
+    const secret = page.field("clientSecret")
+    expect(secret.type).toBe("password")
+    expect(page.container.querySelector('[name="token"]')).toBeNull()
+    page.field("clientId").value = "test-client"
+    secret.value = "private-client-secret"
+    page.field("allowedEmails").value = "*@example.com"
+    await page.submit()
+    expect(page.requests).toHaveLength(1)
+    expect(page.text()).toContain("individual Google email addresses")
+    page.field("allowedEmails").value = "Reader@example.com,\nsecond@example.com, reader@example.com"
+    await page.submit()
+    expect(page.text()).toContain("Check the Google client ID")
+    expect(page.text()).not.toContain("unsafe-server-response")
+    expect(page.redirects).toEqual([])
+    const { url, init } = page.requests[1]!
+    expect(url.href).toBe(window.location.origin + "/auth/setup")
+    expect(init).toMatchObject({
+      credentials: "same-origin", mode: "same-origin", method: "POST", redirect: "error", cache: "no-store",
+      referrerPolicy: "origin", headers: sessionHeaders,
+    })
+    expect(JSON.parse(String(init.body))).toEqual({
+      clientId: "test-client", clientSecret: "private-client-secret", allowedEmails: ["reader@example.com", "second@example.com"],
+    })
+    status = 200
+    await page.submit()
+    expect(page.redirects).toEqual(["/auth/login"])
+    expect(secret.value).toBe("")
+    expect(window.location.href).not.toContain("private-client-secret")
+    expect(FakeSocket.made).toHaveLength(1)
+  })
+
+  test("a delayed Google configuration response cannot navigate after signing out", async () => {
+    const late = Promise.withResolvers<Response>()
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname === "/auth/session") return operator()
+      return url.pathname === "/auth/setup" ? late.promise : noContent()
+    })
+    await page.settings()
+    await page.click("Set up Google")
+    page.field("clientId").value = "test-client"
+    page.field("clientSecret").value = "secret"
+    page.field("allowedEmails").value = "reader@example.com"
+    await page.submit()
+    await page.click("Sign out")
+    expect(page.requests[1]?.init.signal?.aborted).toBe(true)
+    late.resolve(Response.json({ ok: true }))
+    await settle()
+    expect(page.redirects).toEqual([])
+    expect(page.field("token").value).toBe("")
+  })
+
   test("Copy URI uses the full address and selects it for manual copy if the clipboard is blocked", async () => {
-    await using page = await mountAccess("setup", () => Response.json({ mode: "setup", authenticated: false }),
-      "?token=local-setup-code")
+    await using page = await mountAccess(() => operator())
+    await page.settings()
+    await page.click("Set up Google")
     const callback = page.container.querySelector<HTMLOutputElement>("#oauth-callback")!
     const uri = window.location.origin + "/auth/callback"
     expect(callback.textContent).toBe(uri)
-    const feedback = page.container.querySelector('[aria-live="polite"]')
+    const feedback = page.container.querySelector('.oauth-redirect [aria-live="polite"]')
     const write = navigator.clipboard.writeText
     let copied: string | undefined
     try {
@@ -728,32 +990,10 @@ describe("production Google access", () => {
     }
   })
 
-  test("a temporary session failure retries without falling back to a URL token or mock", async () => {
-    let count = 0
-    await using page = await mountAccess("google", () => ++count === 1
-      ? new Response("unsafe-response", { status: 503 })
-      : Response.json({ mode: "google", authenticated: false, error: "private-error" }),
-    "?auth=failed&token=deployment-token")
-    expect(page.text()).toContain("Can’t check your session")
-    expect(page.text()).not.toContain("unsafe-response")
-    await page.click("Retry")
-    const signin = page.container.querySelector("a")!
-    expect(signin.href).toBe(window.location.origin + "/auth/login")
-    expect(signin.target).toBe("_top")
-    expect(signin.textContent).toBe("Sign in with Google")
-    expect(page.text()).toContain("Sign-in failed")
-    expect(page.text()).not.toContain("private-error")
-    expect(page.text()).not.toContain("Sample data")
-    expect(page.container.querySelector("input")).toBeNull()
-    expect(window.location.search).toBe("")
-    expect(FakeSocket.made).toHaveLength(0)
-    expect(page.requests.map(({ url }) => url.href)).toEqual(Array(2).fill(window.location.origin + "/auth/session"))
-  })
-
   test("signing out closes the workspace and an earlier session response cannot restore it", async () => {
     const late = Promise.withResolvers<Response>()
     let checks = 0
-    await using page = await mountAccess("google", ({ url }) => {
+    await using page = await mountAccess(({ url }) => {
       if (url.pathname === "/auth/logout") return new Response(null, { status: 204 })
       return ++checks === 1 ? active() : late.promise
     }, "?token=ignore-me")
@@ -766,13 +1006,14 @@ describe("production Google access", () => {
     expect(window.location.href).not.toContain("ignore-me")
     expect(page.container.innerHTML).not.toContain("short-lived-session")
     await page.click("settings")
-    expect(page.text()).toContain("reader@example.com")
+    expect(page.text()).toContain("Google · reader@example.com")
+    expect(page.container.querySelector(settingsLabel)).toBeNull()
     await act(async () => { window.dispatchEvent(new Event("focus")) })
     expect(checks).toBe(2)
     await page.click("Sign out")
     expect(closed).toBe(true)
     expect(page.requests.at(-1)?.url.pathname).toBe("/auth/logout")
-    expect(page.requests.at(-1)?.init.method).toBe("POST")
+    expect(page.requests.at(-1)?.init).toMatchObject({ method: "POST", headers: sessionHeaders, body: "{}" })
     expect(page.requests[1]?.init.signal?.aborted).toBe(true)
     late.resolve(active())
     await settle()
@@ -781,30 +1022,44 @@ describe("production Google access", () => {
     expect(FakeSocket.made).toHaveLength(1)
   })
 
-  test("a failed logout leaves the workspace closed and can be retried", async () => {
+  test("a failed logout leaves the workspace closed and retries only the original tab's session", async () => {
+    let currentToken = "original-session"
     let attempts = 0
-    await using page = await mountAccess("google", ({ url }) => {
-      if (url.pathname === "/auth/session") return active()
-      return ++attempts === 1
-        ? new Response("unsafe-error", { status: 503 })
-        : new Response(null, { status: 204 })
+    await using page = await mountAccess(({ url }) => {
+      if (url.pathname === "/auth/session") return active({ token: currentToken })
+      if (++attempts === 1) return failure(503)
+      if (attempts === 2) throw new Error("unsafe-network-error")
+      return noContent()
     })
-    await page.click("settings")
+    await page.settings()
     await page.click("Sign out")
     expect(page.text()).toContain("Sign out interrupted")
-    expect(page.text()).not.toContain("unsafe-error")
+    expect(page.text()).not.toContain("unsafe-server-response")
     expect(page.text()).not.toContain("reader@example.com")
+    expect(page.container.innerHTML).not.toContain("original-session")
     expect(page.container.querySelector('[aria-label="sections"]')).toBeNull()
+    currentToken = "replaced-by-another-tab"
+    await act(async () => { window.dispatchEvent(new Event("focus")) })
+    await page.click("Retry sign out")
+    expect(page.text()).toContain("Sign out interrupted")
+    expect(page.text()).not.toContain("unsafe-network-error")
     await page.click("Retry sign out")
     expect(page.text()).toContain("Sign in with Google")
-    expect(attempts).toBe(2)
+    expect(page.requests).toHaveLength(4)
+    for (const { url, init } of page.requests.slice(1)) {
+      expect(url.href).toBe(window.location.origin + "/auth/logout")
+      expect(init).toMatchObject({
+        method: "POST", body: "{}", headers: { "X-DUCC-Session": "original-session" },
+      })
+    }
+    expect(page.field("token").value).toBe("")
     expect(FakeSocket.made).toHaveLength(1)
   })
 
   test("a session revoked in another tab drops the old workspace on focus", async () => {
     let signedIn = true
-    await using page = await mountAccess("google", () => signedIn ? active()
-      : Response.json({ mode: "google", authenticated: false }))
+    await using page = await mountAccess(() => signedIn ? active()
+      : anonymous())
     const socket = FakeSocket.made[0]!
     await act(async () => socket.open())
     await act(async () => { window.dispatchEvent(new Event("focus")) })
@@ -815,18 +1070,18 @@ describe("production Google access", () => {
     await settle()
     expect(page.text()).toContain("Your session ended")
     expect(page.container.querySelector('[aria-label="sections"]')).toBeNull()
-    expect(page.container.querySelector("input")).toBeNull()
+    expect(page.field("token").value).toBe("")
   })
 
-  test("a policy close requires a new Google sign-in with no shared-token fallback", async () => {
-    await using page = await mountAccess("google", active)
+  test("a policy close drops the socket and returns to a blank sign-in form", async () => {
+    await using page = await mountAccess(() => active())
     const socket = FakeSocket.made[0]!
     await act(async () => socket.open())
     await act(async () => socket.onclose?.({ code: 1008, reason: "expired" }))
     await settle()
     expect(page.text()).toContain("Your session ended")
     expect(page.text()).toContain("Sign in with Google")
-    expect(page.container.querySelector("input")).toBeNull()
+    expect(page.field("token").value).toBe("")
     expect(FakeSocket.made).toHaveLength(1)
   })
 })

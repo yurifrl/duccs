@@ -60,6 +60,9 @@ export async function openSignInStore(host: HostExecutor, key?: KeyObject) {
       await host.run("INSERT INTO ducc_sign_in (name, sealed) VALUES (?, ?)", "google",
         seal(key, "google", value, "web-auth"))
     },
+    async remove() {
+      await host.run("DELETE FROM ducc_sign_in WHERE name = ?", "google")
+    },
   }
 }
 

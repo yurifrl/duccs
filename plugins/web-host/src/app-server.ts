@@ -32,8 +32,8 @@ export function appDocument(served: Response): Response {
   return served
 }
 
-export function indexDocument(source: string, id: string, mode?: StorageMode, auth?: "setup" | "google") {
-  const base = releaseBase(id, mode, auth)
+export function indexDocument(source: string, id: string, mode?: StorageMode) {
+  const base = releaseBase(id, mode)
   const html = source.replace("<head>", "<head>" + base)
   return appDocument(new Response(html, { headers: {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
@@ -51,7 +51,6 @@ interface Upgrade {
 
 /** Installed by the deployment. A denied upgrade never reaches the core. */
 export interface WebAccess {
-  mode(): "setup" | "google"
   respond(request: Request, origin: string): Promise<Response>
   authorize(request: Request, origin: string): (Authentication & { lifetime?: AbortSignal }) | undefined
   close(): void

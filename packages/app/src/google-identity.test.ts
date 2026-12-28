@@ -24,27 +24,34 @@ describe("production authentication configuration", () => {
     DUCC_ALLOWED_EMAILS: " Reader@Example.test, ADMIN@example.test ",
   }
 
-  test("empty and auto allow setup, token mode is explicit, complete settings normalize exact addresses", () => {
-    expect(signInOptions({})).toEqual({ google: undefined, tokenOnly: false })
-    expect(signInOptions({ DUCC_AUTH_MODE: "auto" })).toEqual({ google: undefined, tokenOnly: false })
-    expect(signInOptions({ DUCC_AUTH_MODE: "token" })).toEqual({ google: undefined, tokenOnly: true })
-    expect(signInOptions(env)).toEqual({ google: client, tokenOnly: false })
-    expect(signInOptions({ ...env, DUCC_AUTH_MODE: "auto" })).toEqual({ google: client, tokenOnly: false })
+  test("Google is off by default, including when a client is staged in the environment", () => {
+    const defaults = { google: undefined, tokenOnly: false, allowGoogleSetup: true }
+    expect(signInOptions({})).toEqual(defaults)
+    expect(signInOptions({ DUCC_AUTH_MODE: "auto" })).toEqual(defaults)
+    expect(signInOptions(env)).toEqual(defaults)
+    expect(signInOptions({ ...env, DUCC_GOOGLE_ENABLED: "false" })).toEqual({ ...defaults, allowGoogleSetup: false })
+    expect(signInOptions({ DUCC_AUTH_MODE: "token" })).toEqual({ ...defaults, tokenOnly: true, allowGoogleSetup: false })
+    expect(signInOptions({ ...env, DUCC_GOOGLE_ENABLED: "true" })).toEqual({
+      google: client, tokenOnly: false, allowGoogleSetup: false,
+    })
   })
 
-  test("only the exact mode names are valid and token mode cannot silently ignore Google settings", () => {
+  test("rejects ambiguous flags and conflicting sign-in policies", () => {
     for (const mode of ["", "google", "AUTO", "token ", "auto,token"]) {
       expect(() => signInOptions({ DUCC_AUTH_MODE: mode })).toThrow("DUCC_AUTH_MODE must be auto or token.")
     }
-    expect(() => signInOptions({ ...env, DUCC_AUTH_MODE: "token" })).toThrow("Remove DUCC_AUTH_MODE=token")
-    expect(() => signInOptions({ DUCC_AUTH_MODE: "token", DUCC_ALLOWED_EMAILS: "" })).toThrow()
+    for (const value of ["", "0", "TRUE", "on"]) {
+      expect(() => signInOptions({ DUCC_GOOGLE_ENABLED: value })).toThrow("DUCC_GOOGLE_ENABLED")
+    }
+    expect(() => signInOptions({ ...env, DUCC_GOOGLE_ENABLED: "true", DUCC_AUTH_MODE: "token" }))
+      .toThrow("Remove DUCC_AUTH_MODE=token")
   })
 
-  test("any supplied Google variable requires the complete configuration", () => {
+  test("explicit Google opt-in requires a complete client and allowlist", () => {
     for (const [key, value] of Object.entries(env)) {
-      expect(() => signInOptions({ [key]: value })).toThrow()
-      expect(() => signInOptions({ ...env, [key]: undefined })).toThrow()
-      expect(() => signInOptions({ ...env, [key]: "  " })).toThrow()
+      expect(() => signInOptions({ DUCC_GOOGLE_ENABLED: "true", [key]: value })).toThrow()
+      expect(() => signInOptions({ ...env, DUCC_GOOGLE_ENABLED: "true", [key]: undefined })).toThrow()
+      expect(() => signInOptions({ ...env, DUCC_GOOGLE_ENABLED: "true", [key]: "  " })).toThrow()
     }
   })
 
@@ -61,7 +68,7 @@ describe("production authentication configuration", () => {
     ]) {
       expect(() => parseGoogle({ ...client, ...change })).toThrow("Invalid Google OAuth client or email allowlist.")
     }
-    expect(() => signInOptions({ ...env, DUCC_ALLOWED_EMAILS: "reader@example.test," })).toThrow()
+    expect(() => signInOptions({ ...env, DUCC_GOOGLE_ENABLED: "true", DUCC_ALLOWED_EMAILS: "reader@example.test," })).toThrow()
   })
 })
 

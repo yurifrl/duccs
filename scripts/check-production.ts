@@ -3,15 +3,13 @@ import { randomBytes } from "node:crypto"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { connect, connectLink, deploymentTransport, type SocketLike } from "../packages/client/src"
-import { WIRE_LAUNCH_PREFIX, WIRE_TOKEN_PARAM, libraryPath } from "../packages/contracts/src"
+import { connectLink, deploymentTransport } from "../packages/client/src"
+import { WIRE_LAUNCH_PREFIX, libraryPath } from "../packages/contracts/src"
 import { postgresFixture } from "../packages/engine-pi/src/test-support"
 import { request } from "../packages/app/scripts/coding-fixture"
+import { productionBrowser } from "../packages/app/scripts/production-browser"
 import { verifiedRelease } from "./release"
 import { verifyAssets } from "./verify-release"
-
-// The DOM declarations omit Bun's options overload. This test runs on Bun.
-const OriginSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => SocketLike
 
 const root = resolve(import.meta.dir, "..")
 const database = process.env.DUCC_TEST_POSTGRES_URL
@@ -30,7 +28,6 @@ async function launch(url: string, home: string, secretsKey: string) {
     env: {
       HOME: home, PATH: home, DUCK_DATA_DIR: join(home, "data"), DUCK_CONFIG_DIR: join(home, "config"),
       DATABASE_URL: databaseAddress.href, DUCC_TOKEN: token, DUCC_PORT: "0", DUCC_SECRETS_KEY: secretsKey,
-      DUCC_AUTH_MODE: "token",
     },
   })
   async function stop() {
@@ -47,13 +44,10 @@ async function launch(url: string, home: string, secretsKey: string) {
       const line = output.split("\n").slice(0, -1).find(row => row.startsWith(WIRE_LAUNCH_PREFIX))
       if (!line) continue
       const address = new URL(line.slice(WIRE_LAUNCH_PREFIX.length))
-      address.searchParams.set(WIRE_TOKEN_PARAM, token)
+      assert.equal(address.search, "")
       const [link, browser] = await Promise.all([
-        connect(address.href, "web"),
-        connectLink({
-          ...deploymentTransport(address.origin, token),
-          socket: url => new OriginSocket(url, { headers: { Origin: address.origin } }),
-        }, "web"),
+        connectLink({ ...deploymentTransport(address.origin, token), reconnect: false }, "cli"),
+        productionBrowser(address.origin, token),
       ])
       return {
         link, browser, application, origin: address.origin,
@@ -99,7 +93,7 @@ try {
       const duckId = "duck"
       const [definition, settings] = await Promise.all([
         request(first.link, "duck.get", { duckId }),
-        request(first.link, "settings.get", {}),
+        request(first.browser, "settings.get", {}),
       ])
       assert(definition?.spec.bundled, "The shipped pair programmer must be available on a fresh server")
       const { spec, version } = definition
@@ -117,15 +111,15 @@ try {
       assert.equal(prompt.model?.provider, write.provider)
       assert(!JSON.stringify([after, debug]).includes(write.value), "The key leaked into the workspace")
       assert.deepEqual(after, settings)
-      const file = await request(first.link, "library.create", { roomId, name: "notes.md" })
+      const file = await request(first.browser, "library.create", { roomId, name: "notes.md" })
       const key = { id: file.id, roomId }
       const [assets, saved] = await Promise.all([
         verifyAssets(first.origin, web, "production"),
-        request(first.link, "library.write", { ...key, text, expectedVersion: file.version }),
+        request(first.browser, "library.write", { ...key, text, expectedVersion: file.version }),
       ])
-      assert.equal((await first.link.request("watch.get", { roomId })).ok, false)
-      assert.equal((await first.link.request("workspace.list", {})).ok, false)
-      assert.equal((await first.link.request("library.saveAs", {
+      assert.equal((await first.browser.request("watch.get", { roomId })).ok, false)
+      assert.equal((await first.browser.request("workspace.list", {})).ok, false)
+      assert.equal((await first.browser.request("library.saveAs", {
         ...key, path: join(home, file.name), expectedVersion: saved.version,
       })).ok, false)
       console.log("Verified embedded release", web.id, assets)
@@ -151,13 +145,13 @@ try {
       assert.equal(await keySaved(), true)
       await request(second.browser, "providers.key.set", { provider, value: null })
       assert.equal(await keySaved(), false)
-      const saved = await request(second.link, "library.read", draft)
+      const saved = await request(second.browser, "library.read", draft)
       assert.equal(saved.text, text)
-      await request(second.link, "message.post", {
+      await request(second.browser, "message.post", {
         roomId: draft.roomId, text: "Review", refs: [{ kind: "file", id: libraryPath(saved) }],
       })
-      await request(second.link, "room.delete", { roomId: draft.roomId })
-      const { files } = await request(second.link, "library.list", {})
+      await request(second.browser, "room.delete", { roomId: draft.roomId })
+      const { files } = await request(second.browser, "library.list", {})
       assert.deepEqual(files.map(file => [file.id, file.roomIds]), [[saved.id, []]])
     } finally {
       await second.close()

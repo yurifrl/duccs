@@ -6,7 +6,7 @@ import {
   type SaveTargetInfo,
   type Settings,
 } from "@duck/contracts"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
@@ -31,7 +31,8 @@ import { CapabilitySettings } from "./CapabilitySettings"
 import { shortPath } from "./short-path"
 
 export type SettingsPaneProps = {
-  account?: { email?: string; onSignOut: () => void }
+  /** Optional host-managed account. Credentials never enter the shared settings document. */
+  account?: { label: string; management?: ReactNode; onSignOut: () => void }
   storageMode?: import("@duck/contracts").StorageMode
   settings: Settings | undefined
   /** Every provider the sources offer now; the page lists them and its default model picks from them. */
@@ -103,10 +104,11 @@ export function SettingsPane({
 
   const signedIn = account && (
     <Section
-      kicker="Google account"
+      kicker="Account"
       action={<Verb label="Sign out" onPress={account.onSignOut} disabled={false} />}
     >
-      <Text {...MONO} numberOfLines={1}>{account.email ?? "Signed in with Google"}</Text>
+      <Text {...MONO}>{account.label}</Text>
+      {account.management}
     </Section>
   )
 

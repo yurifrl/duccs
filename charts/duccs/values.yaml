@@ -1,6 +1,9 @@
 # Set the exact external HTTPS origin, for example https://duccs.example.org.
 origin: ""
 
+# Stop the sole writer during a database transfer. Resume after verifying the copy.
+suspended: false
+
 image:
   repository: ghcr.io/yurifrl/duccs
   # Choose one published tag or a full sha256 digest.
@@ -14,13 +17,14 @@ existingSecret: duccs
 
 database:
   # Optionally source DATABASE_URL from another Secret in the release namespace.
-  # A CloudNativePG cluster named duccs-pg generates duccs-pg-app with key uri.
+  # Use the workspace database URI on an existing PostgreSQL service.
   existingSecret: ""
   key: uri
 
 auth:
-  # Optional Secret with DUCC_GOOGLE_CLIENT_ID, DUCC_GOOGLE_CLIENT_SECRET
-  # and DUCC_ALLOWED_EMAILS. Leave empty to configure login in the app.
+  # DUCC_TOKEN is always the primary login. Optionally supply DUCC_USERNAME
+  # and DUCC_PASSWORD or DUCC_GOOGLE_ENABLED=true with the Google client
+  # and email allowlist. See README.md for the supported variables.
   existingSecret: ""
 
 virtualService:
