@@ -795,6 +795,24 @@ describe("production access", () => {
     expect(FakeSocket.made).toHaveLength(1)
   })
 
+  test("production Settings show the server storage mode before the socket delivers its first snapshot", async () => {
+    await using page = await mountAccess(() => operator())
+    await page.settings()
+    const socket = FakeSocket.made[0]!
+    expect(socket.sent).toEqual([])
+    expect(page.text()).toContain("Production · PostgreSQL")
+    expect(page.text()).not.toContain("SQLite")
+    expect(page.text()).not.toContain("the core is not connected")
+
+    await act(async () => socket.open())
+    await settle()
+    const reads = () => socket.commands().filter(name => name === "providers.list" || name === "settings.get").sort()
+    expect(reads()).toEqual(["providers.list", "settings.get"])
+    await page.click("channels")
+    await page.settings()
+    expect(reads()).toEqual(["providers.list", "providers.list", "settings.get", "settings.get"])
+  })
+
   test("a changed identity with a fresh cookie cannot replace an open workspace", async () => {
     let replacement = false
     await using page = await mountAccess(() => replacement ? operator() : active({

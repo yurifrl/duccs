@@ -284,6 +284,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   // return object is rebuilt every render.
   const { store, live, state, stateDetail, views, request, invoke, send: pluginSend, subscribe, onPrivate, simulateSave } = useCore(launch)
 
+  // A verified server session can open Settings before the first workspace snapshot arrives.
+  const storageMode = store.header.storageMode ?? (session ? "production" : "local")
   const { onExpired, onDisconnect } = session ?? {}
   useLayoutEffect(() => {
     if (state === "refused") onExpired?.()
@@ -448,7 +450,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   }, [room, filesTab?.id, dock.layout])
   const onFiles = filesTab !== undefined && !dock.layout.collapsed.includes("files")
   const catalogFiles = useMemo(() => libraryFiles(store), [store.documents])
-  const files = useFiles(request, roomId, section === "channels" && onFiles, store.header.storageMode, catalogFiles)
+  const files = useFiles(request, roomId, section === "channels" && onFiles, storageMode, catalogFiles)
   const { local } = files.library
   const { draftFor, updateDraft, post } = useMessageDrafts(roomId, request, files.flush)
   const { text: draft, refs, context } = draftFor()
@@ -567,19 +569,14 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     else setNotice(replied.error)
   }, [request])
 
-  // A model picker needs both halves: the models a provider offers, and the settings that hide some
-  // of them. So both are read once the link is live, and again whenever their page opens.
-  useEffect(() => {
+  // Read both halves of the model picker once on connection, then on each visit to Settings.
+  const refreshModels = useCallback(() => {
     if (state !== "live") return
     void refreshCatalog()
     void refreshSettings()
   }, [state, refreshCatalog, refreshSettings])
 
-  useEffect(() => {
-    if (section !== "settings") return
-    void refreshCatalog()
-    void refreshSettings()
-  }, [section, refreshCatalog, refreshSettings])
+  useEffect(refreshModels, [refreshModels])
 
   // "Not connected" describes an outage, not a refusal to read: the link coming up is what ends it,
   // and nothing else is lifted, so an error the person still has to see stays on screen (§11).
@@ -772,10 +769,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const changeRegistry = (source: string, entryId: string, adding: boolean) => {
     const command = adding ? "providers.registry.install" : "providers.registry.remove"
     void request(command, { source, entryId }).then((replied) => {
-      if (replied.ok) {
-        void refreshCatalog()
-        void refreshSettings()
-      } else setNotice(replied.error)
+      if (replied.ok) refreshModels()
+      else setNotice(replied.error)
     })
   }
 
@@ -815,7 +810,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   }
 
   const canSaveDuck = sheet && !sheet.bundled && sheet.draft.name.trim().length > 0
-    && sheet.draft.routines.every(({ on }) => isTriggerAvailable(on.kind, store.header.storageMode))
+    && sheet.draft.routines.every(({ on }) => isTriggerAvailable(on.kind, storageMode))
 
   const saveDuck = async () => {
     if (!sheet || busy || !canSaveDuck) return
@@ -1155,7 +1150,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       <DuckSheet
         {...mode}
         key={sheet.duckId || sheet.suggestedId}
-        storageMode={store.header.storageMode}
+        storageMode={storageMode}
         layout={layout}
         draft={sheet.draft}
         capabilities={capabilities}
@@ -1497,6 +1492,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         connection={state}
         detail={stateDetail}
         onSection={(next) => {
+          if (next === "settings" && next !== section) refreshModels()
           setSection(next)
           setChannelListOpen(next === "channels" ? true : undefined)
           if (next === "channels" && !narrow) showSidebar(true)
@@ -1506,7 +1502,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       </Rail>
 
       <Sidebar
-        storageMode={store.header.storageMode}
+        storageMode={storageMode}
         collapsed={!sidebarOpen}
         section={section}
         rooms={sidebarRooms}
@@ -1618,7 +1614,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           />
         ) : section === "settings" && providersOpen && catalog !== undefined ? (
           <ProvidersPane
-            storageMode={store.header.storageMode}
+            storageMode={storageMode}
             catalog={catalog}
             settings={settings}
             found={found}
@@ -1648,14 +1644,14 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         ) : section === "settings" ? (
           <SettingsPane
             account={session}
-            storageMode={store.header.storageMode}
+            storageMode={storageMode}
             settings={settings}
             providers={catalog?.providers ?? []}
             capabilities={capabilities}
             targets={saveTargets}
             home={store.header.home}
             definitionFolder={store.header.definitionFolder}
-            busy={busy}
+            busy={busy || state !== "live"}
             onLoad={() => void refreshSettings()}
             onSave={writeSettings}
             onOpenProviders={(id) => {
@@ -1764,7 +1760,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           would offer (§3). */}
       {look === undefined ? null : (
         <DuckSheet
-          storageMode={store.header.storageMode}
+          storageMode={storageMode}
           readOnly
           layout="dialog"
           draft={draftOf(look.spec)}
