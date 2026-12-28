@@ -6,7 +6,7 @@ while the old process releases the connection. Keep each release on its own data
 
 ## Prepare the workspace
 
-1. Create the release namespace and a dedicated PostgreSQL database. Its owner needs
+1. Create the release namespace and a database on your existing PostgreSQL service. Its owner needs
    permission to create tables and indexes. Back up the database before upgrading.
 2. Use your secret manager to provision the Secret named by `existingSecret` in that
    namespace. The chart accepts Secret references only.
@@ -20,7 +20,7 @@ while the old process releases the connection. Keep each release on its own data
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL. Omit this key when using a separate database Secret. |
 | `DUCC_SECRETS_KEY` | 32 random bytes encoded as 64 hexadecimal characters. Preserve the key with your backups so stored credentials remain readable. |
-| `DUCC_TOKEN` | Independent random access token of at least 32 characters. Keep it private. It authorizes initial setup. |
+| `DUCC_TOKEN` | Independent random access token of at least 32 characters. The operator uses it for browser sign-in and CLI access. |
 
 Run from the repository root after provisioning the namespace and Secrets. Replace
 the example origin with your own.
@@ -35,43 +35,47 @@ helm upgrade --install duccs ./charts/duccs \
 
 ## Use a separate database Secret
 
-To source `DATABASE_URL` from a database operator, reference its Secret in the release
-namespace. For example, [CloudNativePG](https://cloudnative-pg.io/docs/1.28/applications/)
-generates `duccs-pg-app` for a cluster named `duccs-pg` when it manages the application
-credentials. Supply these values with `--values` and keep the two DUCC keys in
-`existingSecret`.
+Place the URI for the workspace database in a Secret in the release namespace.
+The database can live on a shared PostgreSQL cluster. Use a separate login and
+database for DUCC. The chart only reads the specified key. It does not create
+a database server.
 
 ```yaml
 database:
-  existingSecret: duccs-pg-app
+  existingSecret: duccs-shared-db
   key: uri
 ```
 
-The chart imports only the specified connection URL. If `database.existingSecret`
-is empty, it reads `DATABASE_URL` from the workspace Secret.
+If `database.existingSecret` is empty, DUCC reads `DATABASE_URL` from the workspace
+Secret. To move an existing workspace, set `suspended: true` and wait until the
+old pod exits. Copy and verify the database, including its identity sequences.
+Preserve both DUCC keys. Update the database Secret reference and set
+`suspended: false` to resume the single writer.
 
-## Configure Google login
+## Configure access
 
-Create a Google OAuth web client and register the exact redirect URI
-`<origin>/auth/callback`, for example `https://duccs.example.org/auth/callback`.
+Sign in with `DUCC_TOKEN`. The operator can add a username and password or
+enable Google under **Settings → Account**. Google starts disabled. To manage
+additional methods through the environment, reference a dedicated Secret in
+the release namespace. Kubernetes imports each key as an environment variable.
 
-Leave `auth.existingSecret` empty to configure Google login in the browser on first
-run. Open the configured origin and use the setup token from the workspace Secret.
-Store Google application credentials only through the protected setup screen or
-your cluster's secret manager. Sign in with an allowed Google account to verify access.
+```yaml
+auth:
+  existingSecret: duccs-login
+```
 
-For managed login settings, set `auth.existingSecret` to an existing Secret containing
-all three keys below. Kubernetes imports this Secret as environment variables, so
-use a dedicated Secret with only the intended settings.
-
-| Key | Value |
+| Secret key | Purpose |
 | --- | --- |
-| `DUCC_GOOGLE_CLIENT_ID` | OAuth client ID for a web application. |
-| `DUCC_GOOGLE_CLIENT_SECRET` | Matching OAuth client secret. |
-| `DUCC_ALLOWED_EMAILS` | Comma-separated list of Google account email addresses allowed into this workspace. |
+| `DUCC_USERNAME`, `DUCC_PASSWORD` | Optional account. Provide both. The password must contain 15–256 characters. |
+| `DUCC_GOOGLE_ENABLED` | Set to `true` to enable the Google client below, `false` to force Google off. Omit to allow in-app configuration. |
+| `DUCC_GOOGLE_CLIENT_ID`, `DUCC_GOOGLE_CLIENT_SECRET` | Matching OAuth web client and secret. |
+| `DUCC_ALLOWED_EMAILS` | Comma-separated list of exact Google accounts. |
+| `DUCC_AUTH_MODE` | Set to `token` to disable both alternatives. Defaults to `auto`. |
 
-Restart the Deployment after changing Secret values. Kubernetes loads the environment
-when each pod starts.
+Register the exact redirect URI `<origin>/auth/callback` with Google.
+Restart the Deployment after changing Secret values. See the
+[deployment guide](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md)
+for environment precedence, email verification and credential rotation.
 
 ## Route through a private Istio gateway
 
@@ -98,6 +102,7 @@ for long-lived WebSocket connections. Check any upstream proxy's idle timeout to
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `origin` | Required | Exact external HTTPS origin with no path or query. Optional port. |
+| `suspended` | `false` | Stop the writer during a database transfer. |
 | `image.repository` | `ghcr.io/yurifrl/duccs` | Production image repository. |
 | `image.tag`, `image.digest` | Choose one | Published tag or full `sha256:` digest. |
 | `image.pullPolicy` | `IfNotPresent` | Kubernetes pull policy. |
@@ -105,7 +110,7 @@ for long-lived WebSocket connections. Check any upstream proxy's idle timeout to
 | `existingSecret` | `duccs` | Workspace Secret with the DUCC keys and, by default, the database URL. |
 | `database.existingSecret` | Empty | Optional Secret containing the PostgreSQL URL. |
 | `database.key` | `uri` | Connection URL key in the separate database Secret. |
-| `auth.existingSecret` | Empty | Optional Google login Secret. |
+| `auth.existingSecret` | Empty | Optional password and Google login Secret. |
 | `virtualService.enabled` | `false` | Create an Istio route. |
 | `virtualService.gateways` | `[]` | One or more explicit `namespace/name` entries when routing is enabled. |
 | `clusterDomain` | `cluster.local` | Kubernetes DNS suffix for the Istio destination. |
