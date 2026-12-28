@@ -66,6 +66,21 @@ describe.skipIf(!database)("production core with Pi and PostgreSQL", () => {
     app = await start(fixture.url)
   }
 
+  test("upgrades the original delivery schema without losing a saved draft on either restart", async () => {
+    const { id: roomId } = await app.command("room.create", { name: "Before upgrade", duckIds: [] })
+    const file = await app.command("library.create", { roomId, name: "notes.md" })
+    const key = { roomId, id: file.id }
+    const saved = await app.command("library.write", { ...key, expectedVersion: file.version, text: "Before" })
+    // Reproduce the original version-1 database in this test's disposable schema.
+    await app.host.exec("DROP TABLE delivery_decision")
+    // The first open upgrades an installed database. The second reopens the upgraded one.
+    for (let boot = 0; boot < 2; boot++) {
+      await restart()
+      expect(await app.host.all("SELECT delivery_id FROM delivery_decision")).toEqual([])
+      expect(await app.command("library.read", key)).toMatchObject({ text: "Before", version: saved.version })
+    }
+  })
+
   test("racing edits preserve a single winner after restart, without host paths or watch tables", async () => {
     const { command, core, host } = app
     expect(core.paths).toBeUndefined()

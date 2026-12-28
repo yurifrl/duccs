@@ -66,19 +66,26 @@ function deliveryTables(orderColumn: string) {
       );
       CREATE INDEX IF NOT EXISTS delivery_room_at ON delivery (room_id, at);
       CREATE INDEX IF NOT EXISTS delivery_state ON delivery (state);
-      -- What a quick check found during a delivery's turn, beside the row it explains (§8).
+  `
+}
+
+// The initial delivery schema is already installed on existing PostgreSQL
+// workspaces. Keep new tables in their own replay-safe step on both engines.
+const DELIVERY_DECISIONS: Migration = {
+  version: 6,
+  up: `
       CREATE TABLE IF NOT EXISTS delivery_decision (
         delivery_id TEXT PRIMARY KEY,
         body TEXT NOT NULL
       );
-  `
+  `,
 }
 
 /** A deployed core has no host watches or local change journal. */
-export const POSTGRES_MIGRATIONS: readonly Migration[] = [{
-  version: 1,
-  up: DOCUMENT_TABLES + deliveryTables(" rowid BIGINT GENERATED ALWAYS AS IDENTITY,"),
-}]
+export const POSTGRES_MIGRATIONS: readonly Migration[] = [
+  { version: 1, up: DOCUMENT_TABLES + deliveryTables(" rowid BIGINT GENERATED ALWAYS AS IDENTITY,") },
+  DELIVERY_DECISIONS,
+]
 
 /** The version each document kind's body carries; a newer one than this is refused. */
 export const DOCUMENT_KIND_VERSIONS: Readonly<Record<string, number>> = Object.fromEntries(
@@ -180,6 +187,7 @@ export const MIGRATIONS: readonly Migration[] = [
       ${deliveryTables("")}
     `,
   },
+  DELIVERY_DECISIONS,
 ]
 
 /** The file was written by a build that knows more than this one (§12). */
