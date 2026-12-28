@@ -68,6 +68,17 @@ describe("docs_fetch", () => {
     expect(beside.output).toContain("not under one of this duck's documentation sources")
   })
 
+  test("a source that names a place in a page covers the whole page, and no other", async () => {
+    const read = toolOf(docsWith(async () => PAGE), "docs_fetch")
+    const ctx = ctxWith(["https://example.com/ref/spec#For_statements"])
+
+    for (const url of ["https://example.com/ref/spec", "https://example.com/ref/spec#For_range"]) {
+      expect((await read.execute({ url }, ctx)).output).toContain(QUOTE)
+    }
+    const beside = await read.execute({ url: "https://example.com/ref/mem" }, ctx)
+    expect(beside.output).toContain("not under one of this duck's documentation sources")
+  })
+
   test("reads a configured page and turns its HTML into text", async () => {
     const fetch: DocsFetch = async () => PAGE
     const result = await toolOf(docsWith(fetch), "docs_fetch").execute(

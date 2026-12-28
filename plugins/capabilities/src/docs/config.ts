@@ -34,7 +34,10 @@ export function hostOf(address: string): string | undefined {
   return url.host
 }
 
-/** An address as the one string a prefix check compares: absolute, http(s), no trailing slash. */
+/**
+ * An address as the one string a prefix check compares: absolute, http(s), no trailing slash and no
+ * fragment, which names a place within a page and not another page.
+ */
 function comparable(address: string): string | undefined {
   let url: URL
   try {
@@ -43,6 +46,7 @@ function comparable(address: string): string | undefined {
     return undefined
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
+  url.hash = ""
   // `new URL("https://a.example")` serializes to `https://a.example/`; the slash is not part of
   // the source, so it goes, or a source with no path would cover nothing below it.
   return url.href.replace(/\/$/, "")
@@ -66,7 +70,7 @@ export function sourceOf(sources: readonly string[], address: string): string | 
     // prefix is compared first: slicing alone would let `https://example.com/docs/page` fall
     // under `https://docs.example.com` because the lengths happen to land on a slash.
     const rest = target.slice(base.length)
-    if (rest === "" || rest.startsWith("/") || rest.startsWith("?") || rest.startsWith("#")) return source
+    if (rest === "" || rest.startsWith("/") || rest.startsWith("?")) return source
   }
 }
 
