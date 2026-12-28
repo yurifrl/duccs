@@ -295,6 +295,17 @@ describe("core", () => {
     }
   })
 
+  test("a blind duck named in a message is given that message as its turn", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "listener", name: "Listener", blind: true }))
+    const { id: roomId } = await core.rooms.create({ name: "named", duckIds: ["listener"] })
+    await core.commands.handle("message.post", { roomId, text: "@Listener why?" }, STUB_CLIENT)
+    await core.idle()
+    expect(engine.turns.map(({ input }) => input)).toEqual(["@Listener why?"])
+  })
+
   test("blind wake replacements and quoted fan-out both preserve the generic instruction", async () => {
     const engine = scriptedEngine()
     const core = await coreFor(project(), { engine })

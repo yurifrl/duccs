@@ -63,9 +63,17 @@ describe("the input a turn carries", () => {
     expect(input).not.toContain("obsolete")
   })
 
-  test("a blind duck hears that something matched, and nothing else", () => {
+  test("a blind duck named in a message hears those words and nothing of the room", () => {
+    const input = turnInput(spec({ blind: true }), MESSAGE_EVENT, {
+      files: [{ path: PATH, content: "package main\n" }],
+    })
+
+    expect(input).toBe("@Loop Duck why")
+  })
+
+  test("a blind duck that was not named hears that something matched, and nothing else", () => {
     const blind = spec({ blind: true })
-    const message = turnInput(blind, MESSAGE_EVENT)
+    const message = turnInput(blind, messageEvent("why"))
     const file = turnInput(blind, FILE_EVENT, {
       watch: WATCH,
       change: { change: CHANGE, content: "package main\n" },

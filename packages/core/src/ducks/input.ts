@@ -8,10 +8,12 @@ import {
 } from "@duck/contracts"
 
 import { partText } from "./parts"
+import { mentions } from "./router"
 
 /**
  * What a duck is told happened (§3, §4). One pure function, so the rule lives in
- * one place: a blind duck hears only that something matched its routines, and a
+ * one place: a blind duck hears a message that names it, or else only that something
+ * matched its routines, and a
  * duck that is not blind hears the message with the files the room watches, or
  * the save — its path, its stat, its diff and the file's text when the room still
  * remembers it.
@@ -30,7 +32,11 @@ export interface WatchedFile {
   content?: string
 }
 
-/** What a blind duck hears: that something happened, not what, where or what was said (§3). */
+/**
+ * What a blind duck hears: that something happened, not what, where or what was said (§3). The one
+ * exception is a message that names it: those words are addressed to it, so they are its
+ * instruction. It still gets no files, no room history and no digest.
+ */
 const BLIND = "Something happened in this room that matches your routines."
 
 /** The input one turn carries, built from the event and the duck's own setting (§3, §4). */
@@ -46,7 +52,11 @@ export function turnInput(
     omitPath?: string
   } = {},
 ): string {
-  if (spec.blind) return BLIND
+  if (spec.blind) {
+    return event.kind === "message" && mentions(event.message, spec)
+      ? event.message.parts.map(partText).join("\n")
+      : BLIND
+  }
   if (context.publicInput !== undefined && event.kind !== "message") return context.publicInput
   switch (event.kind) {
     case "file":

@@ -252,7 +252,7 @@ function caresAboutSurface(spec: DuckSpec, surfaceId: string): boolean {
 }
 
 /** True when the message names this duck, by id or by name, whatever its case (§4). */
-function mentions(message: Message, spec: DuckSpec): boolean {
+export function mentions(message: Message, spec: DuckSpec): boolean {
   return mentionOf(message, spec) !== undefined
 }
 
