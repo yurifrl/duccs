@@ -56,9 +56,12 @@ export const AIHUB: OpenAICompatibleProvider = {
   name: "AIHub",
   baseUrl: "https://aihub-gateway.fbrai.dev/v1",
   apiKeys: ["AIHUB_API_KEY", "WORK_AIHUB_API_KEY"],
+  // A reasoning model spends its output limit on thinking first, and an entry that names none gets
+  // the small default, so a turn that writes a page is cut off with nothing to post. The gateway
+  // lists these under other ids, so its listing never fills this in.
   models: [
-    { id: "deepseek-v4.1-flash-1017", reasoning: true },
-    { id: "aihub/claude-haiku-5.5", reasoning: true },
+    { id: "deepseek-v4.1-flash-1017", reasoning: true, maxTokens: 65_536 },
+    { id: "aihub/claude-haiku-5.5", reasoning: true, maxTokens: 65_536 },
   ],
   listModels: true,
 }
