@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -38,7 +38,9 @@ export interface TempProject {
 }
 
 export function tempProject(): TempProject {
-  const root = mkdtempSync(join(tmpdir(), "duck-core-"))
+  // The real path: macOS reaches its temp folder through a link, and a workspace refuses a path
+  // that does, so a test would be refused for where the computer keeps scratch files.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "duck-core-")))
   return { root, done: () => rmSync(root, { recursive: true, force: true }) }
 }
 

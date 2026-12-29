@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -24,7 +24,8 @@ import { createFakePort, type FakePort } from "./testing"
 const scratch: string[] = []
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "duck-watcher-"))
+  // The real path: the watcher refuses a path through a link, and macOS's temp folder is one.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "duck-watcher-")))
   scratch.push(dir)
   return dir
 }
