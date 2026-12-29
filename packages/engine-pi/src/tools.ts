@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord/json"
 import { defineSignal } from "@earendil-works/pi-durable"
 import type { TaskRecord, ToolRegistration } from "@earendil-works/pi-durable"
 import { bool, obj, opt, str, unknown as anyValue } from "@earendil-works/pi-schema"
-import type { ToolSpec } from "@duck/contracts"
+import { MAX_TOOL_OUTPUT_BYTES, type ToolSpec } from "@duck/contracts"
 import { z } from "zod"
 
 /**
@@ -52,6 +52,10 @@ export function registerTool(spec: ToolSpec): ToolRegistration {
     name: spec.name,
     description: spec.description,
     parameters: schema,
+    // The engine would cut at a smaller size of its own, keeping whole lines only, so a long
+    // one-line result vanished. A tool cuts itself at our limit; the room left over is for its
+    // notice that it did. A line holds at least one byte, so there is no line limit besides.
+    outputLimits: { maxBytes: MAX_TOOL_OUTPUT_BYTES + 1024, maxLines: MAX_TOOL_OUTPUT_BYTES },
     // A call cut off mid-run reruns only when the tool said it may; a parked one is restored, never replayed (§5).
     replay: afterCrash === "rerun" ? "safe" : "unsafe",
     execute: async (args, api, context) => {

@@ -3,7 +3,7 @@ import { join } from "node:path"
 
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux"
 
-import type { ConversationEntry } from "@duck/contracts"
+import { type ConversationEntry, MAX_TOOL_OUTPUT_BYTES } from "@duck/contracts"
 
 import { createEngine, openEngineStorage, openTransientEngine, type EngineHandle } from "./adapter"
 import {
@@ -86,6 +86,26 @@ describe("a model turn", () => {
       ["half a sent", true],
       ["a whole one", undefined],
     ])
+  })
+
+  test("a long one-line tool result reaches the model up to the core's limit", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("echo", { text: "page" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("read it"),
+    ])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config(model))
+    await engine.submit(room, "read the page", "ref-1")
+    const [call] = await parkedCalls(engine, room)
+
+    const page = "w".repeat(MAX_TOOL_OUTPUT_BYTES)
+    await engine.signal(call!.wait, { output: page })
+    await engine.reader.idle(room)
+
+    const result = (await engine.reader.entries(room)).find((entry) => entry.kind === "tool-result")
+    expect(result?.content).toBe(page)
   })
 
   test("a tool call parks, the core answers it, and the answer lands in order", async () => {
