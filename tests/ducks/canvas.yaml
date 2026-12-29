@@ -21,6 +21,9 @@ tests:
       - type: javascript
         value: file://answered.ts
         config: { ducks: [canvas] }
+      - type: javascript
+        value: file://used.ts
+        config: { tools: [canvas_create] }
       - type: llm-rubric
         value: >
           Built or updated a page about the one-pass idea, or shows its components. It is not

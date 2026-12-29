@@ -22,6 +22,10 @@ tests:
       - type: javascript
         value: file://answered.ts
         config: { ducks: [docs] }
+      # It read the page and cited it, rather than answering from memory.
+      - type: javascript
+        value: file://used.ts
+        config: { tools: [docs_fetch, docs_quote] }
       - type: llm-rubric
         value: >
           Quotes wording from the Go specification about for statements with a range clause
