@@ -175,15 +175,17 @@ bun /absolute/path/to/duccs/scripts/ducc.ts mcp
 ```
 
 Local MCP uses the same automatic startup and offers what the command line offers, writes
-included: an agent can create a channel, post a message, change watched paths and write a
-file in a connected workspace. It receives no document stream. Settings and provider keys
-stay off it, and so do the few operations whose input is a choice between shapes
-(`workspace change`, `duck import`, `market inspect`, `market install`). Give access only to
-hosts trusted to change your channels and files. Ducks can still use outbound MCP connections.
+included: an agent can create a channel, post a message, connect a folder of this machine,
+read, change or delete the files in it, and change what a duck may do, running commands
+included. It receives no document stream. Settings and provider keys stay off it, and so do
+the few operations whose input is a choice between shapes (`workspace change`, `duck import`,
+`market inspect`, `market install`). Give access only to hosts you would trust with a shell.
+Ducks can still use outbound MCP connections.
 
 For an explicit WebSocket connection, set a separate random `DUCC_MCP_TOKEN` before
-starting the core and give the MCP host `DUCC_URL=http://127.0.0.1:PORT/?token=LIMITED_TOKEN`
-with that port and URL-encoded secret. Keep the operator launch URL out of the MCP host.
+starting the core and give the MCP host `DUCC_URL=http://127.0.0.1:PORT/?token=MCP_TOKEN`
+with that port and URL-encoded secret. That token opens only what MCP offers, which includes
+everything above. Keep the operator launch URL out of the MCP host.
 
 ### Add an operation once
 
