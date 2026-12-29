@@ -344,7 +344,8 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       edge("settled", outcome)
       return {
         outcome,
-        parts,
+        // A replay posts nothing, so its result carries what the posted message would have.
+        parts: scratch ? withCutOffNote(parts, turn.cutOff) : parts,
         wakes: scratch ? [] : await settleHook(spec, outcome, turn.origin),
         timings: options.clock?.take(resolved.conversationId) ?? {},
         promptChars: resolved.system.length,
@@ -440,11 +441,15 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     turn.cutOff = after.findLast((entry) => entry.kind === "assistant")?.cutOff
     if (turn.transient) {
       const final = after.at(-1)
-      // Half a suggestion is not one to publish.
-      if (turn.cutOff || (await engine.reader.live(conversationId)).failure) throw new Error("Private turn failed.")
       // Only the final assistant text is a publication. Intermediate tool data stays private.
-      return final?.kind === "assistant" && !final.calls?.length && final.content.trim()
-        ? [{ type: "text", text: final.content }] : []
+      const answer = final?.kind === "assistant" && !final.calls?.length && final.content.trim()
+        ? final.content : undefined
+      // An answer someone is waiting for keeps what was written before a cut. Half a suggestion is
+      // not one to publish, and a cut with nothing written is a failed turn either way.
+      const suggestion = typeof request.lane === "object"
+      const spoiled = turn.cutOff && (suggestion || answer === undefined)
+      if (spoiled || (await engine.reader.live(conversationId)).failure) throw new Error("Private turn failed.")
+      return answer === undefined ? [] : [{ type: "text", text: answer }]
     }
     const until = after.at(-1)?.id
     if (until !== undefined && until !== cursor) {
@@ -627,16 +632,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       author: resolved.spec.id,
       logEpoch: request.logEpoch,
       answerTo: request.answerTo,
-      // What was written is still worth reading, but not as though it were the whole answer.
-      parts: turn.cutOff
-        ? [
-            ...parts,
-            {
-              type: "data-warning",
-              data: { level: "warn", title: "Reply cut off", text: failureLine({ reason: "output_limit" }) },
-            },
-          ]
-        : [...parts],
+      parts: withCutOffNote(parts, turn.cutOff),
       unreadTabs: await options.tabIds(request.roomId),
       authorize: turn.authorize,
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),
@@ -676,6 +672,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
 /** A promise that resolves after `ms`, for the turn loop's look at the parked calls (§5). */
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** What was written before a cut is worth reading, but not as though it were the whole answer (§5). */
+function withCutOffNote(parts: readonly MessagePart[], cutOff: boolean | undefined): MessagePart[] {
+  if (!cutOff) return [...parts]
+  const text = failureLine({ reason: "output_limit" })
+  return [...parts, { type: "data-warning", data: { level: "warn", title: "Reply cut off", text } }]
 }
 
 /** One readable line for a run that ended without an answer (§5): the engine's reason, then its detail. */

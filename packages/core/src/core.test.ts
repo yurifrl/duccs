@@ -250,9 +250,12 @@ describe("core", () => {
     await core.idle()
     expect(order).toEqual(["manual", "manual", "suggestion"])
     expect(checks).toBeGreaterThan(4)
+    // Half a suggestion nobody asked for is not published.
+    privateEngine.cutOff(conversationFor(roomId, "a"), "half a suggestion")
+    expect(await offer("cut short")).toBe("failed")
     controller.abort()
     expect(await offer("cancelled")).toBe("revoked")
-    expect(released).toBe(5)
+    expect(released).toBe(6)
     expect(privateEngine.turns[0]?.input).toContain("private evidence")
     const messages = await core.roomLog.messages(roomId)
     expect(JSON.stringify(messages)).not.toContain("private evidence")
@@ -447,6 +450,16 @@ describe("core", () => {
     const debug = await core.commands.handle("debug.snapshot", {}, STUB_CLIENT)
     expect(steps.payload).toEqual({ steps: [] })
     expect(JSON.stringify([observer, messages, debug, engine.turns, [...engine.stored.values()]])).not.toContain(marker)
+
+    // A cut-off answer someone is waiting for keeps what was written, and says so.
+    transient.cutOff(conversationFor(roomId, "a"), "half a sent")
+    await core.commands.handle("message.post", { ...payload, sendId: crypto.randomUUID(), ticket: marker }, client)
+    await core.idle()
+    const half = (await core.roomLog.messages(roomId)).findLast((msg) => msg.author === "a")
+    expect(half?.parts).toEqual([
+      { type: "text", text: "half a sent" },
+      { type: "data-warning", data: { level: "warn", title: "Reply cut off", text: "The model reached its output limit before it finished." } },
+    ])
   })
 
   test("a second core on the same data folder is refused", async () => {
@@ -1789,7 +1802,8 @@ describe("core", () => {
     })
 
     test("replay.run replays a change in a scratch conversation", async () => {
-      const core = await coreFor(project())
+      const engine = scriptedEngine()
+      const core = await coreFor(project(), { engine })
       const spec = await core.registry.save(duckSpec({ id: "rr", name: "Replay Run" }))
       const room = await core.rooms.create({ name: "RR", duckIds: [spec.spec.id] })
       await core.watch.setList({ roomId: room.id, paths: ["/project/greeting.txt"] })
@@ -1827,6 +1841,22 @@ describe("core", () => {
       expect(Array.isArray(result.parts)).toBe(true)
       expect(typeof result.tokens).toBe("number")
       expect(typeof result.costUsd).toBe("number")
+
+      // A replay posts nothing, so its result says what the posted message would have.
+      const submit = engine.submit.bind(engine)
+      engine.submit = async (id, input, ref) => {
+        engine.cutOff(id, "half a sent")
+        await submit(id, input, ref)
+      }
+      const cut = await core.commands.handle(
+        "replay.run",
+        { duckId: spec.spec.id, changeId: "change_replay" },
+        STUB_CLIENT,
+      )
+      expect((cut.payload as { parts: unknown[] }).parts).toEqual([
+        { type: "text", text: "half a sent" },
+        { type: "data-warning", data: { level: "warn", title: "Reply cut off", text: "The model reached its output limit before it finished." } },
+      ])
     })
 
     test("a wake writes its delivery before the turn and ends it with the turn", async () => {
