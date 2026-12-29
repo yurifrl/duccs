@@ -327,6 +327,27 @@ describe("core", () => {
     expect(heard?.input).toBe("Something happened in this room that matches your routines.")
   })
 
+  test("a blind duck woken again by another duck is not told the message a second time", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "speaker", wakesDucks: true }))
+    await core.registry.save(duckSpec({ id: "listener", blind: true, wakesOnDucks: true }))
+    const { id: roomId } = await core.rooms.create({ name: "twice", duckIds: ["speaker", "listener"] })
+    core.hooks.register({
+      hook: "duck.wake", handler: ({ spec, input }) => spec.blind ? { input: "rewritten: " + input } : undefined,
+    }, "rewriter")
+    engine.say(conversationFor(roomId, "speaker"), "quoted speech")
+    await core.commands.handle("message.post", { roomId, text: "@listener why?" }, STUB_CLIENT)
+    await core.idle()
+    const heard = engine.turns.filter(({ conversation }) => conversation.endsWith("#listener"))
+    // Named: the message, as the hook left it. Woken by the speaker's reply: only that something happened.
+    expect(heard.map(({ input }) => input).sort()).toEqual([
+      "Something happened in this room that matches your routines.",
+      "rewritten: @listener why?",
+    ])
+  })
+
   test("a saved file revoked while a question waits stays out of its input and provider retry", async () => {
     const engine = scriptedEngine()
     const folder = project()

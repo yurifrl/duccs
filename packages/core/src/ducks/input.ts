@@ -7,12 +7,12 @@ import {
   type WatchList,
 } from "@duck/contracts"
 
-import { partText } from "./parts"
+import { messageText } from "./parts"
 import { mentions } from "./router"
 
 /**
  * What a duck is told happened (§3, §4). One pure function, so the rule lives in
- * one place: a blind duck hears a message that names it, or else only that something
+ * one place: a blind duck hears a message sent to it by name, or else only that something
  * matched its routines, and a
  * duck that is not blind hears the message with the files the room watches, or
  * the save — its path, its stat, its diff and the file's text when the room still
@@ -35,7 +35,8 @@ export interface WatchedFile {
 /**
  * What a blind duck hears: that something happened, not what, where or what was said (§3). The one
  * exception is a message that names it: those words are addressed to it, so they are its
- * instruction. It still gets no files, no room history and no digest.
+ * instruction. It still gets no files, no room history and no digest. A turn another duck's turn
+ * woke it for is not that: the message is not being sent to it again.
  */
 const BLIND = "Something happened in this room that matches your routines."
 
@@ -50,12 +51,13 @@ export function turnInput(
     mentions?: readonly WatchedFile[]
     publicInput?: string
     omitPath?: string
+    /** Set when another duck's turn woke this one, rather than the event itself. */
+    secondhand?: boolean
   } = {},
 ): string {
   if (spec.blind) {
-    return event.kind === "message" && mentions(event.message, spec)
-      ? event.message.parts.map(partText).join("\n")
-      : BLIND
+    const named = !context.secondhand && event.kind === "message" && mentions(event.message, spec)
+    return named ? context.publicInput ?? messageText(event.message) : BLIND
   }
   if (context.publicInput !== undefined && event.kind !== "message") return context.publicInput
   switch (event.kind) {
@@ -65,7 +67,7 @@ export function turnInput(
         : changeInput(context.change, context.watch)
     case "message":
       return [
-        context.publicInput ?? event.message.parts.map(partText).join("\n"),
+        context.publicInput ?? messageText(event.message),
         ...watchedInput((context.files ?? []).filter(({ path }) => path !== context.omitPath), context.mentions),
       ].join("\n\n")
     case "comment":
@@ -75,7 +77,7 @@ export function turnInput(
     case "schedule":
       return `Your routine "${event.routineId}" fired.`
     case "turn":
-      return event.message.parts.map(partText).join("\n")
+      return messageText(event.message)
     case "action":
       return `An action on surface ${event.action.surfaceId}.`
     case "app":

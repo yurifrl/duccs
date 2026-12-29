@@ -854,6 +854,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
           mentions: attached,
           files: state?.files.filter(({ path }) => permission?.(path)?.context),
           omitPath,
+          secondhand: chain.length > 0,
           change: !publicOnly && !spec.blind && event.kind === "file" && permission?.(event.change.path)?.context
             ? await changeContext(room.id, event) : undefined,
         })

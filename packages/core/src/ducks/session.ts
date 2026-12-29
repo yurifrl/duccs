@@ -59,7 +59,10 @@ import { toolAvailable, type ToolPipeline } from "./tool-pipeline"
 export interface TurnRequest {
   roomId: string
   duckId: string
-  /** The wake's or the routine's instruction, the turn's input (§4). */
+  /**
+   * The wake's or the routine's instruction, the turn's input (§4). A builder answers with what this
+   * duck may be told (`turnInput`); a given string is held to the blind rule by the session.
+   */
   instruction: string | ((spec: DuckSpec, omitPath?: string) => Promise<{ instruction: string; digest: string }>)
   digest?: string
   origin?: WakeEvent
@@ -283,11 +286,14 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   async function contentOf(request: TurnRequest, spec: DuckSpec, turn: TurnRef) {
     await turn.authorize?.()
     const capture = await request.protectedTurn?.instruction(turn.id, turn.signal)
-    const content = typeof request.instruction === "string"
-      ? { instruction: request.instruction, digest: request.digest ?? "" }
-      : await request.instruction(spec, capture?.path)
+    const { instruction } = request
+    const given = typeof instruction === "string"
+    const content = given
+      ? { instruction, digest: request.digest ?? "" }
+      : await instruction(spec, capture?.path)
     await turn.authorize?.()
     if (spec.blind) {
+      if (!given) return { instruction: content.instruction, digest: "" }
       const event = request.origin ?? {
         kind: "call" as const, id: request.ref, roomId: request.roomId, duckId: spec.id, input: "",
       }
