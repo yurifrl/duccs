@@ -330,7 +330,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       // a turn that failed to answer: the room is told nothing either way.
       const parts = spokenParts(written)
       const silent = written.length > 0 && parts.length === 0
-      if (!scratch && !silent) await postParts(request, resolved, parts, resolved.conversationId, turn.authorize)
+      if (!scratch && !silent) await postParts(request, resolved, parts, resolved.conversationId, turn)
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
@@ -437,9 +437,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       conversationId,
       cursor === undefined ? {} : { after: cursor },
     )
+    turn.cutOff = after.findLast((entry) => entry.kind === "assistant")?.cutOff
     if (turn.transient) {
       const final = after.at(-1)
-      if ((await engine.reader.live(conversationId)).failure) throw new Error("Private turn failed.")
+      // Half a suggestion is not one to publish.
+      if (turn.cutOff || (await engine.reader.live(conversationId)).failure) throw new Error("Private turn failed.")
       // Only the final assistant text is a publication. Intermediate tool data stays private.
       return final?.kind === "assistant" && !final.calls?.length && final.content.trim()
         ? [{ type: "text", text: final.content }] : []
@@ -580,7 +582,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     resolved: ResolvedDuck,
     parts: readonly MessagePart[],
     conversationId: string,
-    authorize?: () => Promise<void>,
+    turn: TurnRef,
   ): Promise<void> {
     // The span of the conversation this turn wrote, so the message can show how it was written (§8).
     const span = spans.get(conversationId)
@@ -592,14 +594,15 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       if (request.protectedTurn) return
       const live =
         resolved.driver === MODEL_DRIVER_ID ? await engine.reader.live(conversationId) : undefined
+      const failure = turn.cutOff ? { reason: "output_limit" } : live?.failure
       log.warn("ducks", "a turn ended without a single part", {
         duckId: resolved.spec.id,
         roomId: request.roomId,
         ref: request.ref,
-        ...(live?.failure === undefined ? {} : { failure: live.failure }),
+        ...(failure === undefined ? {} : { failure }),
       })
-      if (live?.failure === undefined) return
-      if (request.answerTo) throw new Error(failureLine(live.failure))
+      if (failure === undefined) return
+      if (request.answerTo) throw new Error(failureLine(failure))
       await options.roomLog.append({
         roomId: request.roomId,
         author: SYSTEM_AUTHOR,
@@ -611,7 +614,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
             data: {
               level: "warn",
               title: `${resolved.spec.name} could not answer`,
-              text: failureLine(live.failure),
+              text: failureLine(failure),
             },
           },
         ],
@@ -624,9 +627,18 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       author: resolved.spec.id,
       logEpoch: request.logEpoch,
       answerTo: request.answerTo,
-      parts: [...parts],
+      // What was written is still worth reading, but not as though it were the whole answer.
+      parts: turn.cutOff
+        ? [
+            ...parts,
+            {
+              type: "data-warning",
+              data: { level: "warn", title: "Reply cut off", text: failureLine({ reason: "output_limit" }) },
+            },
+          ]
+        : [...parts],
       unreadTabs: await options.tabIds(request.roomId),
-      authorize,
+      authorize: turn.authorize,
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),
       ...(span === undefined ? {} : { turn: span }),
     })
@@ -675,6 +687,7 @@ function failureLine(failure: { reason: string; detail?: string }): string {
     interrupted: "The turn was interrupted",
     restart_limit: "The turn was cut off too many times",
     nothing_to_answer: "There was nothing to answer",
+    output_limit: "The model reached its output limit before it finished",
   }
   const lead = reasons[failure.reason] ?? `The turn ended (${failure.reason})`
   return failure.detail === undefined ? `${lead}.` : `${lead}: ${failure.detail}`

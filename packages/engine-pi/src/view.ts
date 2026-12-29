@@ -73,6 +73,8 @@ export function entryView(record: EntryRecord): ConversationEntry | undefined {
     content: textOf(message),
     ...(thinking === "" ? {} : { thinking }),
     ...(calls.length === 0 ? {} : { calls }),
+    // The engine ends a run on a reply cut short as it does on a finished one, so say which it was.
+    ...(message?.role === "assistant" && message.stopReason === "length" ? { cutOff: true } : {}),
   }
 }
 

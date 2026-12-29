@@ -146,6 +146,8 @@ export interface ScriptedEngine extends Engine {
   readonly stored: Map<string, StoredDocument>
   /** What the next turn of one conversation says. */
   say(conversationId: string, text: string): void
+  /** Makes the next turn of one conversation end at the model's output limit, having said this. */
+  cutOff(conversationId: string, text: string): void
   /** Parks one call for the next drain of its conversation. */
   park(call: ScriptedCall): void
   /** Makes the next commit fail, as a rolled-back transaction does (§12). */
@@ -166,6 +168,7 @@ export function scriptedEngine(): ScriptedEngine {
   const entries = new Map<string, ConversationEntry[]>()
   const parked = new Map<string, { call: Required<ScriptedCall>; wait: WaitRef }[]>()
   const scripts = new Map<string, string>()
+  const cutOffs = new Set<string>()
   let counter = 0
 
   function append(conversationId: string, entry: Omit<ConversationEntry, "id">): void {
@@ -210,6 +213,11 @@ export function scriptedEngine(): ScriptedEngine {
       scripts.set(conversationId, text)
     },
 
+    cutOff(conversationId, text) {
+      scripts.set(conversationId, text)
+      cutOffs.add(conversationId)
+    },
+
     park(call) {
       counter += 1
       const list = parked.get(call.conversationId) ?? []
@@ -228,7 +236,11 @@ export function scriptedEngine(): ScriptedEngine {
       turns.push({ conversation: conversationId, input, ref })
       const text = scripts.get(conversationId) ?? "ok"
       scripts.delete(conversationId)
-      append(conversationId, { kind: "assistant", content: text })
+      append(conversationId, {
+        kind: "assistant",
+        content: text,
+        ...(cutOffs.delete(conversationId) ? { cutOff: true } : {}),
+      })
     },
 
     failNextCommit(reason = "the commit was rolled back") {

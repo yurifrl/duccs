@@ -63,6 +63,8 @@ export interface ConversationEntry {
   readonly calls?: readonly { readonly callId: string; readonly name: string; readonly args: unknown }[]
   /** How long the tool behind a tool result ran, in ms (§5). */
   readonly durationMs?: number
+  /** Set on an assistant entry the model did not finish: it reached its output limit (§5). */
+  readonly cutOff?: boolean
 }
 
 /** One step a duck took to write a message: a thought, or a tool call with its result (§5, §8). */

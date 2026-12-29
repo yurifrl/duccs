@@ -38,6 +38,8 @@ export interface TurnRef {
   actions?: QuerySummary[]
   /** Set on a workshop replay, so its streamed parts never land in the room (§8). */
   replay?: boolean
+  /** The model reached its output limit while writing the turn's last reply (§5). */
+  cutOff?: boolean
 }
 
 /** Never fall back to durable storage for a protected driver. */

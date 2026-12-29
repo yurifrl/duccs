@@ -66,6 +66,28 @@ describe("a model turn", () => {
     }
   }, 20_000)
 
+  test("a reply cut off at the output limit is read as cut off, and a finished one is not", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([
+      fauxAssistantMessage("half a sent", { stopReason: "length" }),
+      fauxAssistantMessage("a whole one"),
+    ])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config(model))
+
+    await engine.submit(room, "one", "ref-1")
+    await untilAnswered(engine, room)
+    await engine.submit(room, "two", "ref-2")
+    await engine.reader.idle(room)
+
+    const replies = (await engine.reader.entries(room)).filter((entry) => entry.kind === "assistant")
+    expect(replies.map((entry) => [entry.content, entry.cutOff])).toEqual([
+      ["half a sent", true],
+      ["a whole one", undefined],
+    ])
+  })
+
   test("a tool call parks, the core answers it, and the answer lands in order", async () => {
     const { faux, models, model } = scripted()
     faux.setResponses([

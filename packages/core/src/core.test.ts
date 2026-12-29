@@ -26,6 +26,7 @@ import {
   type Provider,
   type ProviderSource,
   memorySecrets,
+  SYSTEM_AUTHOR,
   type SecretStore,
   type Settings,
   type Workspace,
@@ -360,6 +361,40 @@ describe("core", () => {
     gate.resolve()
     await core.idle()
     expect(engine.turns.slice(1).map(({ input }) => input)).toEqual(["A", "B"])
+  })
+
+  test("a turn cut off at the output limit is reported, whether or not it had written anything", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "a", name: "Ada" }))
+    const { id: roomId } = await core.rooms.create({ name: "long", duckIds: ["a"] })
+    const post = async (text: string, delivery: { sendId?: string; logEpoch?: number } = {}) => {
+      await core.commands.handle("message.post", { roomId, text, ...delivery }, STUB_CLIENT)
+      await core.idle()
+      return core.roomLog.messages(roomId)
+    }
+    const reason = "The model reached its output limit before it finished."
+
+    // Nothing written: the channel is told, or the message that asked is marked failed.
+    engine.cutOff(conversationFor(roomId, "a"), "")
+    const told = (await post("write a page")).at(-1)
+    expect([told?.author, told?.parts]).toEqual([
+      SYSTEM_AUTHOR,
+      [{ type: "data-warning", data: { level: "warn", title: "Ada could not answer", text: reason } }],
+    ])
+    engine.cutOff(conversationFor(roomId, "a"), "")
+    const asked = (await post("write it", { sendId: crypto.randomUUID(), logEpoch: 0 })).at(-1)
+    expect([asked?.author, asked?.deliveries?.[0]?.status]).toEqual(["you", "failed"])
+
+    // Half an answer is posted, and says it is half.
+    engine.cutOff(conversationFor(roomId, "a"), "half a sent")
+    const half = (await post("and again")).at(-1)
+    expect(half?.author).toBe("a")
+    expect(half?.parts).toEqual([
+      { type: "text", text: "half a sent" },
+      { type: "data-warning", data: { level: "warn", title: "Reply cut off", text: reason } },
+    ])
   })
 
   test("protected text reaches only a disposable engine and its capture releases on all public outcomes", async () => {
