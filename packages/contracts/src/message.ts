@@ -130,6 +130,9 @@ export const MessageSchema = z.object({
 })
 export type Message = z.infer<typeof MessageSchema>
 
+/** What a duck answers when it has nothing more to say; the session posts nothing for it (§4). */
+export const SILENT_REPLY = "[silent]"
+
 /** The system's own line (§3, §4): a save's edit card, a note no duck wrote. */
 export const SYSTEM_AUTHOR = "system"
 

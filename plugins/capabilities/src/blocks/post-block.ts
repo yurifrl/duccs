@@ -1,4 +1,4 @@
-import { CatalogBlockSchema, type MessagePart, type Tool } from "@duck/contracts"
+import { CatalogBlockSchema, type MessagePart, SILENT_REPLY, type Tool } from "@duck/contracts"
 import { z } from "zod"
 
 import { BLOCK_SHAPE } from "./prompt"
@@ -60,6 +60,10 @@ export const postBlock: Tool = {
     const { block } = postBlockParameters.parse(args)
     const parsed = parseBlock(block)
     if ("error" in parsed) return { output: parsed.error }
-    return { output: `posted a ${parsed.part.type} block`, part: parsed.part }
+    // Said here, where the model reads it having just posted: left to itself it announces the block.
+    return {
+      output: `posted a ${parsed.part.type} block. It is in the chat now, so do not announce or repeat it: if it says all you have to say, answer with exactly ${SILENT_REPLY}.`,
+      part: parsed.part,
+    }
   },
 }

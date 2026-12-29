@@ -4,13 +4,14 @@ import {
   type DuckSpec,
   MODEL_DRIVER_ID,
   type ProviderSource,
+  SILENT_REPLY,
   type Tool,
 } from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 
 import { openDocumentStore } from "../storage/documents"
 import { duckSpec, engineSource, scriptedEngine } from "../testing"
-import { buildSections, joinSections, REPLY_RULES, SILENT_REPLY, spokenParts } from "./prompt"
+import { buildSections, joinSections, REPLY_RULES, spokenParts } from "./prompt"
 import { openDuckRegistry, type DuckRegistry } from "./registry"
 import { conversationFor, grantsFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
 import { isPassingProviderError } from "./session"

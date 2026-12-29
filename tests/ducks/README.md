@@ -13,8 +13,9 @@ bun run view                    # the results, in a browser
 ```
 
 Nothing has to be running: the tests start an app of their own on a data folder of their own
-(`tests/ducks/.ducc`), so your channels are never touched. To read a run's channel, open that
-folder from the repository root: `DUCK_DATA_DIR=$PWD/tests/ducks/.ducc bun run dev`.
+(`tests/ducks/.ducc`), so your channels are never touched. Each run empties it first, so the ducks
+tested are the ones in the repository now. To read the last run's channels, open that folder from
+the repository root: `DUCK_DATA_DIR=$PWD/tests/ducks/.ducc bun run dev`.
 
 The judge is `google:gemini-flash-latest` (set `DUCC_JUDGE` to use another); it takes its key from
 `GOOGLE_API_KEY` or `GEMINI_API_KEY`. The ducks use the models your app is configured with.

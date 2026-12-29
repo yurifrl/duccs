@@ -27,6 +27,7 @@ import {
   type ProviderSource,
   memorySecrets,
   SYSTEM_AUTHOR,
+  SILENT_REPLY,
   type SecretStore,
   type Settings,
   type Workspace,
@@ -35,7 +36,6 @@ import {
 import { roomRules } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "./client/commands"
 import { createCore } from "./core"
-import { SILENT_REPLY } from "./ducks/prompt"
 import { conversationFor } from "./ducks/resolve"
 import { createLogger, type Logger } from "./log"
 import { segmentDocumentId, unreadDocumentId } from "./rooms/log"

@@ -95,6 +95,21 @@ const files = readdirSync(here)
 const unknown = named.filter((name) => !files.includes(name))
 if (unknown.length) throw new Error(`no test file ${unknown.join(", ")}; there are: ${files.join(", ")}`)
 
+/** Whether an app is running on a data folder right now. */
+function inUse(folder: string): boolean {
+  try {
+    process.kill(JSON.parse(readFileSync(join(folder, "duck.lock"), "utf8")).pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// A data folder keeps the ducks as they were installed into it, so a run starts from an empty one
+// to test the definitions as they are now. The last run's stays readable until then.
+const own = join(here, ".ducc")
+if (process.env.DUCK_DATA_DIR === own && !inUse(own)) rmSync(own, { recursive: true, force: true })
+
 mkdirSync(results, { recursive: true })
 // When an app already holds this data folder (you opened it to read a run), this one exits and the
 // tests use that one.

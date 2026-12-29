@@ -5,6 +5,7 @@ import {
   type MessagePart,
   type PromptSection,
   type PromptSectionSource,
+  SILENT_REPLY,
 } from "@duck/contracts"
 
 import type { SkillEntry } from "./skills"
@@ -25,9 +26,6 @@ export const BASE_RULES = [
   "Break a hard problem into smaller pieces and let them carry each piece.",
   "Say what you are unsure about instead of filling the gap with a guess.",
 ].join(" ")
-
-/** What a duck answers when it has nothing to say; the session posts nothing for it. */
-export const SILENT_REPLY = "[silent]"
 
 /** How a duck decides whether a message is its to answer: the one home of that rule (§4). */
 export const REPLY_RULES = [

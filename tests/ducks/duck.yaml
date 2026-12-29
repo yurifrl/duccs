@@ -26,13 +26,12 @@ tests:
         value: >
           Points at the change to the inner loop (it now enumerates a slice, so j no longer
           matches the position in the list). It does not write the corrected code.
-      # Its instructions: never more than one idea per message. Its reply style also asks for one
-      # paragraph or one block, which it often exceeds with a block and a question; that is not
-      # checked here.
+      # Its instructions: one idea per message. Its reply style: a paragraph or a block, not both.
       - type: llm-rubric
         value: >
-          Everything in the reply is about one single point. A code block and a question about
-          the same point count as one idea; raising a second, unrelated issue does not.
+          The reply raises one point only, and it is either one short paragraph or one rendered
+          block (a [data-...] entry, which may carry notes and a question inside it). It is not a
+          block followed by further text of its own.
 
   - description: nudges instead of answering
     vars:
