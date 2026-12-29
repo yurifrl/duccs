@@ -1,5 +1,6 @@
 import { readFile as readText } from "node:fs/promises"
 import {
+  bounded,
   MAX_SEARCH_SCAN_FILES,
   MAX_TOOL_LIST_ENTRIES,
   MAX_TOOL_READ_BYTES,
@@ -11,7 +12,6 @@ import {
 import { fileAccess, scanFiles, watchedPath, watchRules } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 
-import { bounded } from "../output"
 
 /** The `errno` code a failed file call carries, without trusting the thrown value's shape. */
 function codeOf(error: unknown): string | undefined {

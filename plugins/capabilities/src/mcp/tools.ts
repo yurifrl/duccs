@@ -1,7 +1,6 @@
-import { type McpServerConfig, McpServerConfigSchema, type Tool, type ToolContext } from "@duck/contracts"
+import { bounded, type McpServerConfig, McpServerConfigSchema, type Tool, type ToolContext } from "@duck/contracts"
 import { z } from "zod"
 
-import { bounded } from "../output"
 import { createMcpServer, type McpCallOutcome, type McpServer, type McpTool } from "./client"
 
 /** The capability's config: the one server a duck's grant is wired to (§3, §11). */

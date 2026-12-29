@@ -1,4 +1,5 @@
 import {
+  bounded,
   MAX_SEARCH_FILE_BYTES,
   MAX_SEARCH_SCAN_FILES,
   MAX_TOOL_SEARCH_MATCHES,
@@ -11,7 +12,6 @@ import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 
 import { resolveMountPath } from "../mounts"
-import { bounded } from "../output"
 import { fsErrorLine, readTextFile } from "./paths"
 
 export const searchParameters = z.object({

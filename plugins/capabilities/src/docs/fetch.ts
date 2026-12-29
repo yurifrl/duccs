@@ -1,7 +1,6 @@
-import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_OUTPUT_BYTES, type Tool } from "@duck/contracts"
+import { bounded, MAX_TOOL_LIST_ENTRIES, MAX_TOOL_OUTPUT_BYTES, type Tool } from "@duck/contracts"
 import { z } from "zod"
 
-import { bounded } from "../output"
 import type { DocCache, FetchedDoc } from "./cache"
 import { docsConfig, docsRefusal } from "./config"
 

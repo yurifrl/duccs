@@ -3,7 +3,7 @@ import { join } from "node:path"
 
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux"
 
-import { type ConversationEntry, MAX_TOOL_OUTPUT_BYTES } from "@duck/contracts"
+import { bounded, type ConversationEntry, MAX_TOOL_OUTPUT_BYTES } from "@duck/contracts"
 
 import { createEngine, openEngineStorage, openTransientEngine, type EngineHandle } from "./adapter"
 import {
@@ -88,25 +88,35 @@ describe("a model turn", () => {
     ])
   })
 
-  test("a long one-line tool result reaches the model up to the core's limit", async () => {
-    const { faux, models, model } = scripted()
-    faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("echo", { text: "page" }), { stopReason: "toolUse" }),
-      fauxAssistantMessage("read it"),
-    ])
-    const engine = await open(scratch(), models)
-    const room = "room-1:duck-1"
-    await engine.configure(room, config(model))
-    await engine.submit(room, "read the page", "ref-1")
-    const [call] = await parkedCalls(engine, room)
+  test("a tool result is cut by bytes at the core's limit, however its lines fall", async () => {
+    /** What the model is given when a tool answers `output`. */
+    async function read(output: string): Promise<string | undefined> {
+      const { faux, models, model } = scripted()
+      faux.setResponses([
+        fauxAssistantMessage(fauxToolCall("echo", { text: "page" }), { stopReason: "toolUse" }),
+        fauxAssistantMessage("read it"),
+      ])
+      const engine = await open(scratch(), models)
+      const room = "room-1:duck-1"
+      await engine.configure(room, config(model))
+      await engine.submit(room, "read the page", "ref-1")
+      const [call] = await parkedCalls(engine, room)
+      await engine.signal(call!.wait, { output })
+      await engine.reader.idle(room)
+      return (await engine.reader.entries(room)).find((entry) => entry.kind === "tool-result")?.content
+    }
 
-    const page = "w".repeat(MAX_TOOL_OUTPUT_BYTES)
-    await engine.signal(call!.wait, { output: page })
-    await engine.reader.idle(room)
-
-    const result = (await engine.reader.entries(room)).find((entry) => entry.kind === "tool-result")
-    expect(result?.content).toBe(page)
-  })
+    // What a tool already cut, its notice included, and a page of many short lines pass whole.
+    const cut = bounded("w".repeat(2 * MAX_TOOL_OUTPUT_BYTES))
+    expect(await read(cut)).toBe(cut)
+    const lines = "a line\n".repeat(5_000) + "the last"
+    expect(await read(lines)).toBe(lines)
+    // One line far over the limit is cut, not dropped.
+    const long = (await read("w".repeat(4 * MAX_TOOL_OUTPUT_BYTES))) ?? ""
+    expect(long).toStartWith("w".repeat(MAX_TOOL_OUTPUT_BYTES))
+    expect(long).toContain("[output truncated at")
+    expect(long.length).toBeLessThan(MAX_TOOL_OUTPUT_BYTES + 2048)
+  }, 20_000)
 
   test("a tool call parks, the core answers it, and the answer lands in order", async () => {
     const { faux, models, model } = scripted()

@@ -2,8 +2,11 @@ import type { JsonValue } from "@earendil-works/chord/json"
 import { defineSignal } from "@earendil-works/pi-durable"
 import type { TaskRecord, ToolRegistration } from "@earendil-works/pi-durable"
 import { bool, obj, opt, str, unknown as anyValue } from "@earendil-works/pi-schema"
-import { MAX_TOOL_OUTPUT_BYTES, type ToolSpec } from "@duck/contracts"
+import { bounded, MAX_TOOL_OUTPUT_BYTES, type ToolSpec } from "@duck/contracts"
 import { z } from "zod"
+
+/** Room above the output limit for the line a tool that cut its own output ended it with. */
+const NOTICE_BYTES = 1024
 
 /**
  * The one signal a parked call waits on (§5): the core delivers the tool's result through `Engine.signal`, and the call
@@ -52,10 +55,9 @@ export function registerTool(spec: ToolSpec): ToolRegistration {
     name: spec.name,
     description: spec.description,
     parameters: schema,
-    // The engine would cut at a smaller size of its own, keeping whole lines only, so a long
-    // one-line result vanished. A tool cuts itself at our limit; the room left over is for its
-    // notice that it did. A line holds at least one byte, so there is no line limit besides.
-    outputLimits: { maxBytes: MAX_TOOL_OUTPUT_BYTES + 1024, maxLines: MAX_TOOL_OUTPUT_BYTES },
+    // The engine cuts at whole lines only, so a long one-line result would vanish (§5). The cut is
+    // made below instead, by bytes, and the engine's own is put out of reach.
+    outputLimits: { maxBytes: Number.MAX_SAFE_INTEGER, maxLines: Number.MAX_SAFE_INTEGER },
     // A call cut off mid-run reruns only when the tool said it may; a parked one is restored, never replayed (§5).
     replay: afterCrash === "rerun" ? "safe" : "unsafe",
     execute: async (args, api, context) => {
@@ -65,7 +67,7 @@ export function registerTool(spec: ToolSpec): ToolRegistration {
       if (answer?.kind === "value") {
         const value = answer.value
         return {
-          output: [{ type: "text", text: value.output }],
+          output: [{ type: "text", text: bounded(value.output, MAX_TOOL_OUTPUT_BYTES + NOTICE_BYTES) }],
           // The part is the caller's opaque JSON, so it crosses into the entry's details as it came (§5).
           details:
             value.part === undefined ? undefined : ({ part: value.part } as unknown as JsonValue),
