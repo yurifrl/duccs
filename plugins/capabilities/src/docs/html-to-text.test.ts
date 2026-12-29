@@ -37,6 +37,19 @@ describe("htmlToText", () => {
     expect(page.text).toBe("Set up First step, then second. a b")
   })
 
+  test("notes where each section an address can name begins, wrappers included", () => {
+    const page = htmlToText(
+      '<p>Intro.</p><h2 id="set">Set up</h2><p>Steps.</p>' +
+        '<section id="outer"><h3 id="inner">Inner</h3></section><div id="nav">Menu</div>',
+    )
+
+    expect(page.sections?.map(({ id, at }) => [id, page.text.slice(at)])).toEqual([
+      ["set", "Set up Steps. Inner Menu"],
+      ["outer", "Inner Menu"],
+      ["inner", "Inner Menu"],
+    ])
+  })
+
   test("a page with no words has no title and no text", () => {
     expect(htmlToText("<html><body>   </body></html>")).toEqual({ text: "" })
   })

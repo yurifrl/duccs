@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, type Capability, type Tool } from "@duck/contracts"
+import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, MAX_TOOL_OUTPUT_BYTES, type Capability, type Tool } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
 import { type DocsFetch, createDocCache, fetchHtml } from "./cache"
@@ -77,6 +77,23 @@ describe("docs_fetch", () => {
     }
     const beside = await read.execute({ url: "https://example.com/ref/mem" }, ctx)
     expect(beside.output).toContain("not under one of this duck's documentation sources")
+  })
+
+  test("a page too long for one read lists its sections, and reads from the one an address names", async () => {
+    const long = `<h2 id="first">First</h2><p>${"a ".repeat(MAX_TOOL_OUTPUT_BYTES)}</p><h2 id="last">Last</h2><p>the end</p>`
+    let fetched = 0
+    const read = toolOf(docsWith(async () => (fetched++, long)), "docs_fetch")
+    const ctx = ctxWith(["https://docs.example.com"])
+    const at = async (url: string) => (await read.execute({ url }, ctx)).output
+
+    const whole = await at("https://docs.example.com/page")
+    expect(whole).toContain("#first #last")
+    expect(whole).not.toContain("the end")
+
+    const last = await at("https://docs.example.com/page#last")
+    expect(last).toBe("https://docs.example.com/page#last\n\nLast the end")
+    expect(await at("https://docs.example.com/page#gone")).toContain("There is no section #gone")
+    expect(fetched).toBe(1)
   })
 
   test("reads a configured page and turns its HTML into text", async () => {
