@@ -22,34 +22,48 @@ export function docsConfig(config: unknown): DocsCapabilityConfig {
   return parsed.success ? parsed.data : { sources: [] }
 }
 
-/** The host an address names, or `undefined` when it is not an http(s) address. */
-export function hostOf(address: string): string | undefined {
+/** An http(s) address, parsed, or `undefined` for anything else. */
+function webUrl(address: string): URL | undefined {
   let url: URL
   try {
     url = new URL(address)
   } catch {
     return undefined
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
-  return url.host
+  return url.protocol === "http:" || url.protocol === "https:" ? url : undefined
+}
+
+/** The host an address names, or `undefined` when it is not an http(s) address. */
+export function hostOf(address: string): string | undefined {
+  return webUrl(address)?.host
 }
 
 /**
- * An address as the one string a prefix check compares: absolute, http(s), no trailing slash and no
- * fragment, which names a place within a page and not another page.
+ * The page an address names: serialized, and without its fragment, which names a place within a
+ * page and not another page. Sources are compared in this form and it is the form that is fetched,
+ * so what was allowed is what is read.
  */
-function comparable(address: string): string | undefined {
-  let url: URL
-  try {
-    url = new URL(address)
-  } catch {
-    return undefined
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined
+function pageOf(address: string): string | undefined {
+  const url = webUrl(address)
+  if (url === undefined) return undefined
   url.hash = ""
+  return url.href
+}
+
+/** A page's address as a prefix check compares it. */
+function comparable(address: string): string | undefined {
   // `new URL("https://a.example")` serializes to `https://a.example/`; the slash is not part of
   // the source, so it goes, or a source with no path would cover nothing below it.
-  return url.href.replace(/\/$/, "")
+  return pageOf(address)?.replace(/\/$/, "")
+}
+
+/** The section a fragment names. One that is not valid percent-encoding is taken as written. */
+function sectionOf(fragment: string): string {
+  try {
+    return decodeURIComponent(fragment)
+  } catch {
+    return fragment
+  }
 }
 
 /**
@@ -79,22 +93,27 @@ export function hostsOf(sources: readonly string[]): string[] {
   return [...new Set(sources.flatMap((source) => hostOf(source) ?? []))]
 }
 
+/** What a docs call may read for an address, or what to say when it may not. */
+export type DocsTarget = { page: string; section: string } | { refusal: string }
+
 /**
- * What to say when a docs call may not read `address`, or `undefined` when it may (§3, §5). One
+ * The page a docs call reads for `address` and the section of it the address names (§3, §5). One
  * copy, so both tools refuse an address in the same words and the model can act on either.
  */
-export function docsRefusal(sources: readonly string[], address: string): string | undefined {
+export function docsTarget(sources: readonly string[], address: string): DocsTarget {
   // The decision is made on the hosts that are actually web addresses, so a grant whose entries
   // are all unusable reads as "no sources" instead of listing nothing.
   const hosts = hostsOf(sources)
   if (hosts.length === 0) {
-    return "This duck has no documentation sources configured, so it cannot read or cite a page. Add a source address to its docs capability first."
+    return { refusal: "This duck has no documentation sources configured, so it cannot read or cite a page. Add a source address to its docs capability first." }
   }
-  if (hostOf(address) === undefined) {
-    return `"${address}" is not a web address; a documentation source is an absolute http or https URL.`
+  const url = webUrl(address)
+  const page = pageOf(address)
+  if (url === undefined || page === undefined) {
+    return { refusal: `"${address}" is not a web address; a documentation source is an absolute http or https URL.` }
   }
-  if (sourceOf(sources, address) === undefined) {
-    return `"${address}" is not under one of this duck's documentation sources — it may read ${hosts.join(", ")}.`
+  if (sourceOf(sources, page) === undefined) {
+    return { refusal: `"${address}" is not under one of this duck's documentation sources — it may read ${hosts.join(", ")}.` }
   }
-  return undefined
+  return { page, section: sectionOf(url.hash.slice(1)) }
 }

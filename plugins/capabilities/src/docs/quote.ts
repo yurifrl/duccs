@@ -1,7 +1,7 @@
 import { SourceBlockSchema, type MessagePart, type Tool } from "@duck/contracts"
 import { z } from "zod"
 
-import { docsConfig, docsRefusal } from "./config"
+import { docsConfig, docsTarget } from "./config"
 
 export const docsQuoteParameters = z.object({
   /** The page the sentence came from, under one of the duck's documentation sources. */
@@ -29,17 +29,16 @@ export function createDocsQuote(): Tool {
     afterCrash: "rerun",
     async execute(args, ctx) {
       const { url, quote, config } = docsQuoteParameters.parse(args)
-      const refusal = docsRefusal(docsConfig(ctx.config).sources, url)
-      if (refusal !== undefined) return { output: refusal }
+      const target = docsTarget(docsConfig(ctx.config).sources, url)
+      if ("refusal" in target) return { output: target.refusal }
 
-      // `docsRefusal` already refused what is not a web address, so this parse cannot throw.
-      const address = new URL(url)
+      const { host, pathname } = new URL(target.page)
       const part: MessagePart = SourceBlockSchema.parse({
         type: "data-source",
         data: {
-          domain: address.host,
+          domain: host,
           // The route labels the block beside the host; a site's front page has none worth printing.
-          ...(address.pathname === "/" ? {} : { path: address.pathname }),
+          ...(pathname === "/" ? {} : { path: pathname }),
           url,
           quote,
           ...(config === undefined ? {} : { foot: config }),

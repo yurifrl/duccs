@@ -58,11 +58,14 @@ const TAG = /<[^>]*>/g
 /** A `<title>` and its text, as the page wrote it. */
 const TITLE = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i
 
-/** Just before each heading or definition an address can name, so a page splits into its sections. */
-const SECTION_START = /(?=<(?:h[1-6]|section|dt)\b[^>]*?\sid\s*=\s*["'])/i
+/** The opening of a heading or definition an address can name, up to the value of its `id`. */
+const NAMED = "<(?:h[1-6]|section|dt)\\b[^>]*?\\sid\\s*=\\s*[\"']"
+
+/** Just before each of those, so a page splits into its sections. */
+const SECTION_START = new RegExp(`(?=${NAMED})`, "i")
 
 /** The `id` of the section a piece of a split page opens with. */
-const SECTION_ID = /^<(?:h[1-6]|section|dt)\b[^>]*?\sid\s*=\s*["']([^"']+)["']/i
+const SECTION_ID = new RegExp(`^${NAMED}([^"']+)["']`, "i")
 
 /** A character reference: named, decimal, or hexadecimal. */
 const REFERENCE = /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi

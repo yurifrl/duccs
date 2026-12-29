@@ -2,7 +2,7 @@ import { bounded, MAX_TOOL_LIST_ENTRIES, MAX_TOOL_OUTPUT_BYTES, type Tool } from
 import { z } from "zod"
 
 import type { DocCache, FetchedDoc } from "./cache"
-import { docsConfig, docsRefusal } from "./config"
+import { docsConfig, docsTarget } from "./config"
 
 export const docsFetchParameters = z.object({
   /** The page's absolute address, under one of the duck's documentation sources. */
@@ -23,24 +23,23 @@ export function createDocsFetch(cache: DocCache): Tool {
     afterCrash: "rerun",
     async execute(args, ctx) {
       const { url } = docsFetchParameters.parse(args)
-      const refusal = docsRefusal(docsConfig(ctx.config).sources, url)
-      if (refusal !== undefined) return { output: refusal }
+      const target = docsTarget(docsConfig(ctx.config).sources, url)
+      if ("refusal" in target) return { output: target.refusal }
 
       // One page is read once, whichever of its sections is asked for.
-      const [address = url, section] = url.split("#")
-      const read = await cache.read(address, ctx.services.state)
+      const read = await cache.read(target.page, ctx.services.state)
       if ("error" in read) return { output: read.error }
 
-      return { output: bounded(render(read.page, url, section)) }
+      return { output: bounded(render(read.page, url, target.section)) }
     },
   }
 }
 
 /** A page as the duck reads it, from the section its address names. */
-function render({ title, text, sections = [] }: FetchedDoc, url: string, section?: string): string {
+function render({ title, text, sections = [] }: FetchedDoc, url: string, section: string): string {
   // The heading and address first: the model quotes from what follows and cites what leads.
   const head = [title === undefined ? url : `${title} — ${url}`]
-  const from = section ? sections.find(({ id }) => id === decodeURIComponent(section))?.at : 0
+  const from = section ? sections.find(({ id }) => id === section)?.at : 0
   if (from === undefined) head.push(`There is no section #${section} here; this is the page from its start.`)
   const body = text.slice(from ?? 0)
   // A page longer than one read says where else to start, ahead of the words so the cut keeps it.

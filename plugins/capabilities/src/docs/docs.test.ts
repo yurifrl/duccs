@@ -93,7 +93,19 @@ describe("docs_fetch", () => {
     const last = await at("https://docs.example.com/page#last")
     expect(last).toBe("https://docs.example.com/page#last\n\nLast the end")
     expect(await at("https://docs.example.com/page#gone")).toContain("There is no section #gone")
+    // Not valid percent-encoding: a section the page does not have, rather than a failed tool.
+    expect(await at("https://docs.example.com/page#%E0%A4%A")).toContain("There is no section #%E0%A4%A")
     expect(fetched).toBe(1)
+  })
+
+  test("fetches the very address it allowed, so a fragment cannot walk out of a source", async () => {
+    const fetched: string[] = []
+    const read = toolOf(docsWith(async (url) => (fetched.push(url), PAGE)), "docs_fetch")
+
+    await read.execute({ url: "https://example.com/docs/.. #x" }, ctxWith(["https://example.com/docs"]))
+
+    // `..` then a space is a folder name. Trimmed, it would be the parent of the source.
+    expect(fetched).toEqual(["https://example.com/docs/..%20"])
   })
 
   test("reads a configured page and turns its HTML into text", async () => {
