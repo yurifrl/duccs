@@ -447,6 +447,46 @@ test("Files and Pages keep the room navigation, conversation and unsent draft mo
   })
 }, 15000)
 
+test("a channel opens on the page left open there, or on its chat, never on files", async () => {
+  await withMockRoom(async ({ container, click }) => {
+    const press = async (selector: string) => {
+      const target = container.querySelector<HTMLElement>(selector)
+      if (!target) throw new Error(`Missing control ${selector}`)
+      await act(async () => target.click())
+      await settle()
+    }
+    const tab = (name: string) => press(`[aria-label="${name} tab"]`)
+    const leaveAndReturn = async () => {
+      await press('[aria-label^="open messages-catalog"]')
+      await press('[aria-label^="open one-pass"]')
+    }
+    const pressed = (name: string) =>
+      container.querySelector(`[aria-label="${name} tab"]`)?.getAttribute("aria-pressed")
+    const expectChatAlone = () => {
+      expect(pressed("chat")).toBe("true")
+      expect(!!container.querySelector('[aria-label="Editor status"]')).toBe(false)
+    }
+
+    expectChatAlone()
+    // A saved arrangement whose main group shows files does not bring files up either.
+    await tab("files")
+    await click("Reset layout")
+    await leaveAndReturn()
+    expectChatAlone()
+
+    await tab("walkthrough")
+    await leaveAndReturn()
+    expect(pressed("walkthrough")).toBe("true")
+    await tab("files")
+    await leaveAndReturn()
+    expect(pressed("walkthrough")).toBe("true")
+
+    await tab("chat")
+    await leaveAndReturn()
+    expectChatAlone()
+  })
+}, 15000)
+
 test("Pages labels the latest publication even when older versions arrive first", async () => {
   const { MOCK_DOCUMENTS } = await import("./connection/fixture")
   const current = MOCK_DOCUMENTS.find((doc) => doc.id === "surface/one-pass-canvas")!

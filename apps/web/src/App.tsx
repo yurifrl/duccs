@@ -44,6 +44,7 @@ import {
   isTriggerAvailable,
   type ModelRef,
   pickableProviders,
+  readRoomLayout,
   reviewStates,
   type ProviderCatalog,
   type ProviderEntry,
@@ -160,6 +161,8 @@ function textOf(parts: readonly MessagePart[]): string {
 
 /** How close to the end a chat counts as riding it; a fraction of a scroll tick is an exact match. */
 const FOLLOW_SLACK_PX = 2
+/** The chat on its own: what its tab shows, and what a channel with no page left open opens on. */
+const CHAT_ALONE = { tab: "chat", maximized: true }
 
 /**
  * The box the page's content scrolls in: a wide window keeps the page column at
@@ -295,8 +298,13 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const [section, setSection] = useState<RailSection>(session?.openSettings ? "settings" : "channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
   // Choosing a room view can enlarge a panel. Focusing a panel in the split never does.
-  const [{ tab, maximized }, selectTab] = useState<{ tab: string; maximized?: boolean }>({ tab: "chat" })
+  const [{ tab, maximized }, selectTab] = useState<{ tab: string; maximized?: boolean }>(CHAT_ALONE)
   const [pickedPage, setPickedPage] = useState<string>()
+  /**
+   * The page each channel reopens on: the last one the person opened there, until they press its
+   * chat tab. Files is never reopened; it shows only when asked for.
+   */
+  const reopenOn = useRef(new Map<string, string>())
   const { narrow } = useMedia()
   const [channelListOpen, setChannelListOpen] = useState<boolean>()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -440,14 +448,6 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   /** The channel's own files tab, and whether it is the one on screen (§6). */
   const filesTab = roomTabs.find((item) => item.type === FILES_TAB_TYPE)
   const dock = useRoomLayout(room, request, narrow)
-  const restoredRoom = useRef<string | undefined>(undefined)
-  useLayoutEffect(() => {
-    if (!room || restoredRoom.current === room.id) return
-    restoredRoom.current = room.id
-    if (room.layout === undefined) return
-    const group = dock.layout.groups.find(({ id }) => id === dock.layout.activeGroup)
-    if (group) selectTab({ tab: group.active === "files" ? filesTab?.id ?? "chat" : group.active })
-  }, [room, filesTab?.id, dock.layout])
   const onFiles = filesTab !== undefined && !dock.layout.collapsed.includes("files")
   const catalogFiles = useMemo(() => libraryFiles(store), [store.documents])
   const files = useFiles(request, roomId, section === "channels" && onFiles, storageMode, catalogFiles)
@@ -472,7 +472,12 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     : roomTabs.some((item) => item.id === id) ? "pages" : id
   const setTab = (id: string) => {
     const panel = panelOf(id)
-    if (panel === "pages") setPickedPage(id === "pages" ? undefined : id)
+    if (panel === "pages") {
+      // "pages" itself is the directory, which is no page to come back to.
+      const page = id === "pages" ? undefined : id
+      setPickedPage(page)
+      if (page !== undefined && roomId !== undefined) reopenOn.current.set(roomId, page)
+    }
     setFolded(panel, false)
     selectTab({ tab: id })
   }
@@ -540,10 +545,21 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   }, [inRoom, roomId])
 
 
+  /** Every arrival at a channel comes through here: it opens on the page left open there, or its chat. */
+  const showRoom = (next: string | undefined) => {
+    const target = allRooms.find((item) => item.id === next)
+    // A page whose panel was folded away since has been closed.
+    const closed = target !== undefined && readRoomLayout(target)?.collapsed.includes("pages")
+    const page = next === undefined || closed ? undefined : reopenOn.current.get(next)
+    setRoomId(next)
+    setPickedPage(page)
+    selectTab(page === undefined ? CHAT_ALONE : { tab: page })
+  }
+
   // The core pushes the project's rooms; the first one opens itself.
   useEffect(() => {
     if (roomId !== undefined && allRooms.some((item) => item.id === roomId)) return
-    setRoomId(allRooms[0]?.id)
+    showRoom(allRooms[0]?.id)
   }, [roomId, allRooms])
 
   useEffect(() => {
@@ -629,10 +645,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     }
   }, [local, onFiles, searchOpen, roomId, request, watchKey, inRoom, state, revision, refreshTree])
   const openRoom = (next: string) => {
-    setRoomId(next)
+    showRoom(next)
     setSection("channels")
-    selectTab({ tab: "chat" })
-    setPickedPage(undefined)
     setTree(undefined)
     setChannelListOpen(undefined)
     setThread(undefined)
@@ -1701,7 +1715,12 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
                 afterChannelTabs={<PagesMenu key={room.id} {...directory} current={tab} />}
                 tabs={stripTabs}
                 tab={tab}
-                onTab={(id) => id === "chat" ? selectTab({ tab: id, maximized: true }) : setTab(id)}
+                onTab={(id) => {
+                  if (id !== "chat") return setTab(id)
+                  // Going back to the chat closes the page this channel would have reopened.
+                  reopenOn.current.delete(room.id)
+                  selectTab(CHAT_ALONE)
+                }}
                 status={tabStatus}
                 onClearDot={(tabId) => setReadAt((current) => ({ ...current, [tabId]: Date.now() }))}
               />
