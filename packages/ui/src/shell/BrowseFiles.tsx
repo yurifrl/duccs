@@ -24,6 +24,8 @@ export function FileDialog({ title, children, dismiss, at }: {
   return (
     <dialog className={at ? "file-dialog file-menu" : "file-dialog"} ref={ref} aria-label={title}
       onCancel={(event) => {
+        // A dialog opened from this one reports its own Escape here too; that closes only itself.
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
         dismiss()
       }}

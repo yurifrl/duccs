@@ -50,7 +50,7 @@ export function DeleteChat({ room, files, request, report }: {
 
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void reviewFiles()}>Delete chat</button>
+      <button type="button" className="danger" disabled={busy} onClick={() => void reviewFiles()}>Delete chat</button>
       {review && (
         <FileDialog title={`Delete #${room.name}?`} dismiss={() => !busy && setReview(undefined)}>
           <p>Messages and pages will be deleted. Files stay in your library by default.</p>

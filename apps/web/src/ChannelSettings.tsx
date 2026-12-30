@@ -8,7 +8,7 @@ import {
   type RoomSettings,
 } from "@duck/contracts"
 import { FileDialog, type RequestFn } from "@duck/ui"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 
 /** What the dialog edits: the channel's settings, with the rules as the lines the person types. */
 export interface ChannelDraft {
@@ -61,12 +61,14 @@ export function settingsOf(draft: ChannelDraft): RoomSettings {
 }
 
 /** The channel's own settings: what it is for, who answers a message, and how many ducks run at once. */
-export function ChannelSettings({ room, catalog, request, report }: {
+export function ChannelSettings({ room, catalog, request, report, children }: {
   room: Room
   /** The providers' models, for the model the channel answers with. */
   catalog: ProviderCatalog | undefined
   request: RequestFn
   report(message: string): void
+  /** What else can be done to the channel, offered under its settings. */
+  children?: ReactNode
 }) {
   const [draft, setDraft] = useState<ChannelDraft>()
   const [busy, setBusy] = useState(false)
@@ -166,6 +168,7 @@ export function ChannelSettings({ room, catalog, request, report }: {
           <p>How many ducks answer in this channel at the same time. The rest wait their turn.</p>
 
           </div>
+          {children && <div className="channel-actions">{children}</div>}
           <footer>
             <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</button>
             <button type="button" className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>

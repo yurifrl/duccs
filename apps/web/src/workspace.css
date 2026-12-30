@@ -1136,7 +1136,7 @@
 }
 
 /* A channel's settings: each field under its label, its note under the field. */
-.file-dialog .channel-settings { display: grid; gap: 4px; width: min(480px, 80vw); }
+.file-dialog .channel-settings { display: grid; gap: 4px; }
 .file-dialog .channel-settings > label { display: grid; gap: 6px; align-items: start; font-weight: 600; }
 .file-dialog .channel-settings > label > :is(textarea, input) { width: 100%; box-sizing: border-box; font-weight: 400; }
 .file-dialog .channel-settings > label > input[type=number] { width: 72px; }
@@ -1152,3 +1152,4 @@
 .file-dialog .channel-rules { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 .file-dialog .channel-rules li { display: flex; gap: 6px; }
 .file-dialog .channel-rules input { flex: 1; min-width: 0; }
+.file-dialog .channel-actions { padding-top: 14px; border-top: 1px solid var(--duck-line); }

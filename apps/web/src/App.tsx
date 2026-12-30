@@ -1577,9 +1577,10 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           />
 
           <ChannelSettings key={`settings-${room.id}`} room={room} catalog={catalog} request={request}
-            report={message => setNotice({ code: "settings", message })} />
-          <DeleteChat key={`delete-${room.id}`} room={room} files={files} request={request}
-            report={message => setNotice({ code: "delete", message })} />
+            report={message => setNotice({ code: "settings", message })}>
+            <DeleteChat room={room} files={files} request={request}
+              report={message => setNotice({ code: "delete", message })} />
+          </ChannelSettings>
           {debugControl}
         </RoomHeader>
       )}

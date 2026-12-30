@@ -542,6 +542,7 @@ test("deleting a chat asks for confirmation and removes it from the sidebar", as
     try {
       const heading = page.container.querySelector(".channel-name")?.textContent?.trim()
       expect(heading).toBeTruthy()
+      await page.click("Channel settings")
       await page.click("Delete chat")
       expect(page.container.querySelector(".channel-name")?.textContent?.trim()).not.toBe(heading)
     } finally {
@@ -581,6 +582,16 @@ for (const remove of [false, true]) {
       expect(socket.commands()).not.toContain("watch.get")
       expect(page.container.querySelector('[aria-label="marketplace"]')).toBeNull()
       expect(page.container.querySelectorAll('[aria-label^="Channel ducks"]')).toHaveLength(1)
+      await click("Channel settings")
+      await click("Delete chat")
+      // Escape on the confirmation closes it and leaves the settings it was opened from.
+      const dialogs = () => document.querySelectorAll<HTMLDialogElement>("dialog.file-dialog")
+      expect(dialogs()).toHaveLength(2)
+      await act(async () => {
+        dialogs()[1]!.dispatchEvent(new Event("cancel", { cancelable: true }))
+      })
+      await settle()
+      expect(dialogs()).toHaveLength(1)
       await click("Delete chat")
       const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!
       expect(checkbox.checked).toBe(false)
