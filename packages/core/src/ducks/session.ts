@@ -103,6 +103,8 @@ export interface TurnReport {
   inputChars: number
   /** Extra wakes the `duck.turn.settled` handlers asked for (§2). */
   wakes: WakeRequest[]
+  /** Why the turn failed, when the channel holds nothing that says so. */
+  unreported?: string
 }
 
 export interface SessionOptions {
@@ -195,8 +197,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     const { roomId, duckId, protectedTurn, answerTo } = request
     const conversationId = request.scratch?.conversationId ?? conversationFor(roomId, duckId)
     const report = Promise.withResolvers<TurnReport>()
-    const stopped = (reason: StopReason): TurnReport => ({
+    // A turn can fail before its spec is read, and the duck is then known by its id alone.
+    let name = duckId
+    const stopped = (reason: StopReason, error?: unknown): TurnReport => ({
       stop: reason,
+      ...(reason === "failed" && { unreported: messageOf(error) }),
       outcome: { status: reason === "failed" ? "error" : "interrupted", tokens: 0, costUsd: 0 },
       parts: [], wakes: [], timings: {}, promptChars: 0, inputChars: 0,
     })
@@ -210,6 +215,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         try {
           const spec = request.scratch?.spec ?? await (request.spec ?? (() => options.registry.get(duckId)))()
           if (!spec) throw new CommandError("revoked", "The duck is no longer available.")
+          name = spec.name
           const active = AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(spec.limits.turnTimeoutMs)])
           const authorize = async () => {
             active.throwIfAborted()
@@ -250,7 +256,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
           }
           report.resolve(await execute(request, spec, resolved, turn))
         } catch (error) {
-          report.resolve(stopped(reasonFor(error, signal, protectedTurn?.signal)))
+          report.resolve(stopped(reasonFor(error, signal, protectedTurn?.signal), error))
         } finally {
           lifetime.abort()
           spans.delete(conversationId)
@@ -264,8 +270,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     )
     try {
       const result = await report.promise
-      if (answerTo && result.parts.length === 0) {
-        await options.roomLog.settle(roomId, answerTo, result.stop ?? "silent")
+      if (answerTo) {
+        if (result.parts.length === 0) await options.roomLog.settle(roomId, answerTo, result.stop ?? "silent")
+      } else if (result.unreported !== undefined && !request.scratch && !protectedTurn) {
+        // With no message to mark, only the channel can tell a duck that failed from a quiet one (§5).
+        await warnNoAnswer(request, name, result.unreported).catch((error) => {
+          log.warn("ducks", "the room could not be told a turn failed", { duckId, roomId, error: describeError(error) })
+        })
       }
       return result
     } finally {
@@ -323,6 +334,8 @@ export function createDuckSession(options: SessionOptions): DuckSession {
         ...(outcome === undefined ? {} : { outcome }),
       })
     }
+    /** Whether what this turn had to say has reached the channel. */
+    let posted = false
     try {
       if (!scratch) options.trace?.note(resolved.conversationId, "core", "turn started")
       edge("started")
@@ -337,6 +350,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       const parts = spokenParts(written)
       const silent = written.length > 0 && parts.length === 0
       if (!scratch && !silent) await postParts(request, resolved, parts, resolved.conversationId, turn)
+      posted = true
       options.clock?.mark(resolved.conversationId, "posted")
       const held = waits.held(resolved.conversationId).length
       const outcome: TurnOutcome = { status: held > 0 ? "parked" : "ok", tokens: 0, costUsd: 0 }
@@ -366,14 +380,16 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       }
       if (!scratch) options.trace?.note(resolved.conversationId, "error", `turn failed · ${outcome.error ?? "unknown error"}`)
       edge("settled", outcome)
-      log.error("ducks", "a turn failed and the room was told", {
+      log.error("ducks", "a turn failed", {
         duckId: spec.id,
         roomId: request.roomId,
         error: outcome.error,
       })
+      const stop = reasonFor(error, turn.signal, request.protectedTurn?.signal)
       return {
         outcome,
-        stop: reasonFor(error, turn.signal, request.protectedTurn?.signal),
+        stop,
+        ...(stop === "failed" && !posted && { unreported: messageOf(error) }),
         parts: [],
         wakes: scratch ? [] : await settleHook(spec, outcome, turn.origin),
         timings: options.clock?.take(resolved.conversationId) ?? {},
@@ -588,6 +604,18 @@ export function createDuckSession(options: SessionOptions): DuckSession {
     }
   }
 
+  /** The channel is told why a duck gave no answer, in the system's voice (§5). */
+  async function warnNoAnswer(request: TurnRequest, name: string, reason: string): Promise<void> {
+    await options.roomLog.append({
+      roomId: request.roomId,
+      author: SYSTEM_AUTHOR,
+      logEpoch: request.logEpoch,
+      threadRoot: request.threadRoot,
+      parts: [{ type: "data-warning", data: { level: "warn", title: `${name} could not answer`, text: reason } }],
+      unreadTabs: [],
+    })
+  }
+
   async function postParts(
     request: TurnRequest,
     resolved: ResolvedDuck,
@@ -614,23 +642,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       })
       if (failure === undefined) return
       if (request.answerTo) throw new Error(failureLine(failure))
-      await options.roomLog.append({
-        roomId: request.roomId,
-        author: SYSTEM_AUTHOR,
-        logEpoch: request.logEpoch,
-        threadRoot: request.threadRoot,
-        parts: [
-          {
-            type: "data-warning",
-            data: {
-              level: "warn",
-              title: `${resolved.spec.name} could not answer`,
-              text: failureLine(failure),
-            },
-          },
-        ],
-        unreadTabs: [],
-      })
+      await warnNoAnswer(request, resolved.spec.name, failureLine(failure))
       return
     }
     await options.roomLog.append({
@@ -678,6 +690,11 @@ export function createDuckSession(options: SessionOptions): DuckSession {
 /** A promise that resolves after `ms`, for the turn loop's look at the parked calls (§5). */
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** An error as the channel shows it: what it says, without the stack a log keeps. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /** What was written before a cut is worth reading, but not as though it were the whole answer (§5). */

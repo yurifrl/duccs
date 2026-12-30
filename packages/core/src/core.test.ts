@@ -421,6 +421,29 @@ describe("core", () => {
     ])
   })
 
+  test("a failed turn with no message to mark is told in the channel", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "speaker", wakesDucks: true }))
+    await core.registry.save(duckSpec({ id: "listener", name: "Ada", wakesOnDucks: true }))
+    const { id: roomId } = await core.rooms.create({ name: "failing", duckIds: ["speaker", "listener"] })
+    const submit = engine.submit.bind(engine)
+    engine.submit = async (...args) => {
+      if (args[0] === conversationFor(roomId, "listener")) throw new Error("The harness gave up.")
+      await submit(...args)
+    }
+    engine.say(conversationFor(roomId, "speaker"), "your turn")
+    await core.commands.handle("message.post", { roomId, text: "go", sendId: crypto.randomUUID(), logEpoch: 0 }, STUB_CLIENT)
+    await core.idle()
+    const messages = await core.roomLog.messages(roomId)
+    // The person's message carries the turn it asked for; the hand-off has no message to carry its failure.
+    expect(messages[0]?.deliveries?.find(({ duckId }) => duckId === "listener")?.status).toBe("failed")
+    expect(messages.filter(({ author }) => author === SYSTEM_AUTHOR).map(({ parts }) => parts)).toEqual([
+      [{ type: "data-warning", data: { level: "warn", title: "Ada could not answer", text: "The harness gave up." } }],
+    ])
+  })
+
   test("protected text reaches only a disposable engine and its capture releases on all public outcomes", async () => {
     const engine = scriptedEngine()
     const marker = "private_" + crypto.randomUUID()
