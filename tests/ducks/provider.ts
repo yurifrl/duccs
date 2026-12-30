@@ -30,13 +30,19 @@ interface Change {
 interface Message {
   id: string
   author: string
-  parts: { type: string; text?: string }[]
+  parts: { type: string; text?: string; data?: { title?: string; text?: string } }[]
+  /** On a message you post: how it went with each duck it was handed to. */
+  deliveries?: { duckId: string; status: string }[]
 }
 
 interface Agent {
   roomId: string
+  duckId: string
   phase: string
   queue: string
+  engine: { retryError?: string }
+  live: { failure?: { reason: string; detail?: string } }
+  trace: { at: number; source: string; text: string }[]
 }
 
 /** One thing a duck did to write a message: a thought, or a tool call. */
@@ -134,6 +140,7 @@ export default class DuccProvider {
     try {
       const room = await this.open()
       const before = await messagesOf(room.id)
+      const started = Date.now()
       const change = context?.vars?.change
       if (change === undefined) {
         await ducc("message.post", { roomId: room.id, text: prompt })
@@ -145,11 +152,12 @@ export default class DuccProvider {
         writeFileSync(path, text.replace(change.find, change.replace))
         await this.noticed(room.id, before)
       }
-      await this.settled(room.id)
+      const agents = await this.settled(room.id)
       const seen = new Set(before.map((message) => message.id))
-      const replies = (await messagesOf(room.id)).filter(
-        (message) => !seen.has(message.id) && !NOT_DUCKS.has(message.author),
-      )
+      const posted = (await messagesOf(room.id)).filter((message) => !seen.has(message.id))
+      const failed = failures(agents, posted, started)
+      if (failed.length > 0) return { error: failed.join("; ") }
+      const replies = posted.filter((message) => !NOT_DUCKS.has(message.author))
       const calls = await Promise.all(replies.map((reply) => callsBehind(room.id, reply.id)))
       const said = replies.map((reply, at) =>
         [
@@ -175,24 +183,55 @@ export default class DuccProvider {
   /**
    * Waits until the step is over: every duck in the channel has been idle for the settle window.
    * A duck that was woken and chose to say nothing is idle too, so silence ends a step the same
-   * way an answer does.
+   * way an answer does. A duck whose turn failed reads `error` until its next one: it is done,
+   * not working. Returns the channel's agents as they ended.
    */
-  private async settled(roomId: string): Promise<void> {
+  private async settled(roomId: string): Promise<Agent[]> {
     const timeout = this.config.timeoutMs ?? 180_000
     const settle = this.config.settleMs ?? 6_000
     const started = Date.now()
     let quietSince = Date.now()
+    let agents: Agent[] = []
     while (Date.now() - started < timeout) {
       await pause(POLL_MS)
-      const { agents } = await ducc<{ agents: Agent[] }>("debug.snapshot")
+      const snapshot = await ducc<{ agents: Agent[] }>("debug.snapshot")
+      agents = snapshot.agents.filter((agent) => agent.roomId === roomId)
       const busy = agents.some(
-        (agent) => agent.roomId === roomId && (agent.phase !== "idle" || agent.queue !== "idle"),
+        (agent) => (agent.phase !== "idle" && agent.phase !== "error") || agent.queue !== "idle",
       )
       if (busy) quietSince = Date.now()
-      else if (Date.now() - quietSince >= settle) return
+      else if (Date.now() - quietSince >= settle) return agents
     }
-    throw new Error(`the ducks were still working after ${timeout / 1000}s`)
+    const retrying = agents.flatMap((agent) =>
+      agent.engine.retryError === undefined ? [] : [`${agent.duckId} is retrying: ${agent.engine.retryError}`],
+    )
+    throw new Error([`the ducks were still working after ${timeout / 1000}s`, ...retrying].join("; "))
   }
+}
+
+/**
+ * Why each duck whose turn failed during a step gave no answer. A failure is never read as silence:
+ * a step that expects a duck to stay quiet would otherwise pass on one that could not speak.
+ */
+function failures(agents: Agent[], posted: Message[], since: number): string[] {
+  // A duck woken without a message of yours to mark is reported in the channel, reason included.
+  const warned = posted
+    .filter((message) => message.author === "system")
+    .flatMap((message) => message.parts)
+    .flatMap((part) => (part.type === "data-warning" ? [`${part.data?.title}: ${part.data?.text}`] : []))
+  // Your own message only marks which duck failed, so the reason comes from what the app knows of it.
+  const marked = posted
+    .flatMap((message) => message.deliveries ?? [])
+    .filter((delivery) => delivery.status === "failed")
+    .map(({ duckId }) => {
+      const agent = agents.find((candidate) => candidate.duckId === duckId)
+      const reason =
+        agent?.live.failure?.detail ??
+        agent?.trace.findLast((entry) => entry.source === "error" && entry.at >= since)?.text ??
+        "the app gives no reason"
+      return `${duckId} could not answer: ${reason}`
+    })
+  return [...warned, ...marked]
 }
 
 async function messagesOf(roomId: string): Promise<Message[]> {

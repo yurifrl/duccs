@@ -17,6 +17,9 @@ Nothing has to be running: the tests start an app of their own on a data folder 
 tested are the ones in the repository now. To read the last run's channels, open that folder from
 the repository root: `DUCK_DATA_DIR=$PWD/tests/ducks/.ducc bun run dev`.
 
+A step fails with the provider's reason when a duck's turn fails, so an unreachable model never
+reads as a duck that chose to stay quiet.
+
 The judge is `google:gemini-flash-latest` (set `DUCC_JUDGE` to use another); it takes its key from
 `GOOGLE_API_KEY` or `GEMINI_API_KEY`. The ducks use the models your app is configured with.
 
