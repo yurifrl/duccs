@@ -6,6 +6,8 @@ providers:
     config:
       name: html
       ducks: [html]
+      # A page is written in one long reply, which takes the default model two to three minutes.
+      timeoutMs: 420000
 
 prompts: ["{{send}}"]
 

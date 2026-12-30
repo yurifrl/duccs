@@ -3,23 +3,23 @@ import { afterEach, describe, expect, test } from "bun:test"
 import type { EngineConfig } from "@duck/contracts"
 
 import { createEngine, openEngineStorage } from "./adapter"
-import { addOpenAICompatible, createModelCatalog } from "./model"
+import { addOpenAICompatible, createModelCatalog, DEFAULT_REACTION_MODEL } from "./model"
 import { config, dropFolders, echo, parkedCalls, scratch } from "./test-support"
 
 /**
  * The real-provider check (§13): the same engine calls a model over the network instead of the scripted provider, so the
  * provider path, its streaming partials and a real tool call are exercised once against a live gateway. It skips unless
- * `AIHUB_API_KEY` is set, because a check that needs credentials never blocks the ordinary suite.
+ * `OPENROUTER_API_KEY` is set, because a check that needs credentials never blocks the ordinary suite.
  */
-const key = process.env.AIHUB_API_KEY
+const key = process.env.OPENROUTER_API_KEY
 const live = key === undefined ? describe.skip : describe
 
 afterEach(dropFolders)
 
 const gateway = {
-  provider: process.env.AIHUB_PROVIDER ?? "aihub",
-  model: process.env.AIHUB_MODEL ?? "deepseek-v4.1-flash-1017",
-  baseUrl: process.env.AIHUB_BASE_URL ?? "https://aihub-gateway.fbrai.dev/v1",
+  provider: DEFAULT_REACTION_MODEL.provider,
+  model: DEFAULT_REACTION_MODEL.model,
+  baseUrl: "https://openrouter.ai/api/v1",
 }
 
 const model: EngineConfig["model"] = { provider: gateway.provider, model: gateway.model }
@@ -30,7 +30,7 @@ function gatewayCatalog() {
   addOpenAICompatible(models, {
     id: gateway.provider,
     baseUrl: gateway.baseUrl,
-    apiKeys: ["AIHUB_API_KEY"],
+    apiKeys: ["OPENROUTER_API_KEY"],
     models: [{ id: gateway.model, contextWindow: 128_000, maxTokens: 2_048 }],
   })
   return models
