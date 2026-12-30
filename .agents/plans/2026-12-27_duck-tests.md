@@ -16,9 +16,10 @@ tags: [testing, plugin, contracts, cli, mcp, demo]
 > Learned while building it:
 > - A duck answers inside a running app, so the runner starts one on its own data folder.
 > - A connected folder wakes nobody until it is watched and each duck is granted it.
-> - Open: `docs_fetch` cannot read part of a page, and a page larger than a tool result arrives
->   as its title alone. A turn cut off at the model's output limit is recorded as answered with
->   nothing, and the channel is told nothing.
+> - Fixed since: `docs_fetch` reads a `#section` of a page, a page larger than a tool result is
+>   cut by bytes instead of arriving as its title alone, and a reply cut off at the model's output
+>   limit says so.
+> - Open: ducks run by the Claude agent or ACP drivers still do not say when a reply was cut off.
 
 How a test looks, step by step, is drawn in [duck-tests/tests.html](duck-tests/tests.html).
 
