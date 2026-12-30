@@ -19,7 +19,9 @@ tags: [testing, plugin, contracts, cli, mcp, demo]
 > - Fixed since: `docs_fetch` reads a `#section` of a page, a page larger than a tool result is
 >   cut by bytes instead of arriving as its title alone, and a reply cut off at the model's output
 >   limit says so.
-> - Open: ducks run by the Claude agent or ACP drivers still do not say when a reply was cut off.
+> - A duck run by the Claude agent or ACP drivers reports a cut-off as a failed turn and keeps
+>   none of what it had written.
+> - Open: on your own message a failed reply shows `duck · failed` without the reason.
 
 How a test looks, step by step, is drawn in [duck-tests/tests.html](duck-tests/tests.html).
 
