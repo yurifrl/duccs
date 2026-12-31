@@ -101,7 +101,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.relevant == 'true'
     concurrency:
-      group: nightly-build
+      # Per branch, so a branch run by hand does not cancel main's build.
+      group: nightly-build-${{ github.ref }}
       cancel-in-progress: true
     uses: ./.github/workflows/build.yml
     with:
