@@ -1,5 +1,0 @@
-{"issue_id":"tk-uag","action":"save","at":"2026-12-25T18:04:50.720Z","actor":null,"data":{"status":"open","title":"Agent access to memory and allocation reports"}}
-{"issue_id":"tk-uag","action":"dependency_added","at":"2026-12-25T18:04:50.721Z","actor":"yuri","data":{"target":"tk-han","type":"blocks"}}
-{"issue_id":"tk-uag","action":"dependency_added","at":"2026-12-25T18:04:50.722Z","actor":"yuri","data":{"target":"tk-7mr","type":"blocks"}}
-{"issue_id":"tk-uag","action":"dependency_added","at":"2026-12-25T18:04:50.722Z","actor":"yuri","data":{"target":"tk-5nn","type":"blocks"}}
-{"issue_id":"tk-uag","action":"save","at":"2026-12-25T18:06:00.477Z","actor":null,"data":{"status":"open","title":"Agent access to memory and allocation reports"}}

@@ -1,5 +1,0 @@
-{"issue_id":"tk-uxh","action":"save","at":"2026-12-25T18:04:49.507Z","actor":null,"data":{"status":"open","title":"Agent access to linting and compiler errors"}}
-{"issue_id":"tk-uxh","action":"dependency_added","at":"2026-12-25T18:04:49.509Z","actor":"yuri","data":{"target":"tk-han","type":"blocks"}}
-{"issue_id":"tk-uxh","action":"dependency_added","at":"2026-12-25T18:04:49.510Z","actor":"yuri","data":{"target":"tk-l9j","type":"blocks"}}
-{"issue_id":"tk-uxh","action":"dependency_added","at":"2026-12-25T18:04:49.511Z","actor":"yuri","data":{"target":"tk-xus","type":"blocks"}}
-{"issue_id":"tk-uxh","action":"save","at":"2026-12-25T18:06:00.296Z","actor":null,"data":{"status":"open","title":"Agent access to linting and compiler errors"}}

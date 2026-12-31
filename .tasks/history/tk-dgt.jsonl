@@ -1,5 +1,0 @@
-{"issue_id":"tk-dgt","action":"save","at":"2026-12-25T18:04:49.425Z","actor":null,"data":{"status":"open","title":"Agent access to LSP"}}
-{"issue_id":"tk-dgt","action":"dependency_added","at":"2026-12-25T18:04:49.426Z","actor":"yuri","data":{"target":"tk-han","type":"blocks"}}
-{"issue_id":"tk-dgt","action":"dependency_added","at":"2026-12-25T18:04:49.432Z","actor":"yuri","data":{"target":"tk-vfr","type":"blocks"}}
-{"issue_id":"tk-dgt","action":"dependency_added","at":"2026-12-25T18:04:49.432Z","actor":"yuri","data":{"target":"tk-rlq","type":"blocks"}}
-{"issue_id":"tk-dgt","action":"save","at":"2026-12-25T18:06:00.237Z","actor":null,"data":{"status":"open","title":"Agent access to LSP"}}
