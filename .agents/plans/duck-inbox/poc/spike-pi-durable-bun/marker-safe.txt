@@ -1,2 +1,0 @@
-start safe t1
-rerun  t1
