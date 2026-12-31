@@ -1,0 +1,136 @@
+name: Release
+
+# Every v* tag becomes a release: the installers the Build workflow makes,
+# published on the GitHub Release with the notes its commits give and the
+# latest.json a stable copy reads, and the Homebrew casks written to the tap.
+# The Tag workflow starts this for the tags it creates; a tag pushed by a
+# person starts it directly.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release (e.g. v0.3.0)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One release at a time, and never one stopped halfway.
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      # Checked before an hour of builds, not after: a release whose cask cannot be
+      # written leaves Homebrew on the version before it.
+      - name: Check what only a release needs
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${HOMEBREW_TAP_TOKEN:?secret HOMEBREW_TAP_TOKEN is required - the pinned cask must name this release}"
+
+      - name: Check the tag names the version it holds
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "v$VERSION" == "$TAG" ]] || { echo "::error::$TAG holds VERSION $VERSION" >&2; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ inputs.tag || github.ref_name }}
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          # Full history, for the commits since the release before this one.
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist/release
+          merge-multiple: true
+
+      - name: Write the notes, the feed and the checksums
+        run: |
+          set -euo pipefail
+          bun scripts/release-notes.ts "$TAG" --releasing "$TAG" > notes.md
+          bun scripts/update-feed.ts --version "$VERSION" --notes notes.md dist/release
+          (cd dist/release && sha256sum -- * > SHA256SUMS)
+          cat dist/release/SHA256SUMS
+
+      - name: Publish the GitHub Release
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+            gh release upload "$TAG" dist/release/* --clobber
+          else
+            gh release create "$TAG" dist/release/* --verify-tag --title "DUCC $VERSION" --notes-file notes.md
+          fi
+
+      # The casks are kept in this repository, next to what they install. The tap gets a
+      # copy: the pinned one with this release's version and checksums, the nightly one as it is.
+      - name: Write the Homebrew casks to the tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          arm="$(sha256sum dist/release/DUCC-macos-arm64.dmg | cut -d' ' -f1)"
+          intel="$(sha256sum dist/release/DUCC-macos-x64.dmg | cut -d' ' -f1)"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/yurifrl/homebrew-casks.git" "$RUNNER_TEMP/tap"
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
+            packaging/homebrew/yurifrl-ducc.rb > "$RUNNER_TEMP/tap/Casks/yurifrl-ducc.rb"
+          cp packaging/homebrew/yurifrl-ducc@nightly.rb "$RUNNER_TEMP/tap/Casks/"
+          cd "$RUNNER_TEMP/tap"
+          if grep -n '@[A-Z0-9_]*@' Casks/yurifrl-ducc.rb; then
+            echo "::error::the pinned cask still has a value that was not filled in" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/yurifrl-ducc.rb Casks/yurifrl-ducc@nightly.rb
+          git diff --cached --quiet && { echo "The casks are already at $VERSION."; exit 0; }
+          git commit -m "yurifrl-ducc $VERSION"
+          git push origin HEAD

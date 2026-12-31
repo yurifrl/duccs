@@ -1,0 +1,167 @@
+name: Nightly
+
+# Every push to main becomes the rolling `nightly` release: one fixed tag,
+# marked as a prerelease so releases/latest, and with it the stable feed and
+# the pinned cask, keep pointing at the newest numbered release. A copy
+# installed from a nightly reads this release's latest.json and offers the
+# build that replaced it.
+#
+# A push that changed nothing an installer contains builds nothing. The check
+# compares main with the commit the last successful nightly built, not with
+# the previous push, so a failed or cancelled build is retried by the next
+# push whatever that push touched. A manual run always builds.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push replaces a nightly that is still building.
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+      version: ${{ steps.name.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so the last built commit is always there to diff against.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether main changed anything an installer contains
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" != "push" ]]; then
+            echo "Manual run: building unconditionally."
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last="$(gh run list --workflow nightly.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
+          if [[ -z "$last" ]]; then
+            echo "No successful nightly yet; building."
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor "$last" HEAD 2>/dev/null; then
+            echo "The last nightly, ${last:0:8}, is not in main's history; building."
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$last"..HEAD)"
+          # Documentation, the image and chart, the duck tests and the tools around the
+          # repository never reach an installer. Anything else may, so a new path counts.
+          relevant="$(printf '%s\n' "$changed" \
+            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|nix/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
+          if [[ -z "$changed" ]]; then
+            echo "main is at ${last:0:8}, which the last nightly built."
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$relevant" ]]; then
+            echo "Nothing an installer contains changed since ${last:0:8}:"
+            printf '%s\n' "$changed"
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Changed since ${last:0:8}:"
+            printf '%s\n' "$relevant"
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.diff.outputs.relevant == 'true'
+        with:
+          bun-version-file: package.json
+
+      # Named once here, so every installer of this push carries the same version.
+      - name: Name the build
+        id: name
+        if: steps.diff.outputs.relevant == 'true'
+        run: echo "version=$(bun scripts/nightly-version.ts)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.relevant == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      ref: ${{ github.sha }}
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, for the commits since the build this one replaces.
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist/release
+          merge-multiple: true
+
+      - name: Write the notes, the feed and the checksums
+        run: |
+          set -euo pipefail
+          # The tag still names the build this one replaces.
+          git fetch --force origin 'refs/tags/nightly:refs/tags/nightly' 2>/dev/null || true
+          previous="$(git rev-parse -q --verify 'refs/tags/nightly^{commit}' || true)"
+          {
+            echo "Build of main at ${GITHUB_SHA:0:7}."
+            echo
+            bun scripts/release-notes.ts "$GITHUB_SHA" ${previous:+--since "$previous"}
+          } > notes.md
+          bun scripts/update-feed.ts --version "$VERSION" --notes notes.md dist/release
+          (cd dist/release && sha256sum -- * > SHA256SUMS)
+          cat dist/release/SHA256SUMS
+
+      - name: Publish the rolling nightly release
+        env:
+          TITLE: DUCC nightly ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! gh release view nightly >/dev/null 2>&1; then
+            # A prerelease is never the one releases/latest names.
+            gh release create nightly dist/release/* --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes-file notes.md
+            exit 0
+          fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent
+          gh release edit nightly --prerelease --title "$TITLE" --notes-file notes.md
+          # The feed goes last, so no copy is sent to a build whose files are not all there.
+          # A copy that read the old feed while the files change may fetch a newer file: its
+          # signature does not match, the copy installs nothing and finds this build next time.
+          find dist/release -type f ! -name latest.json -print0 | xargs -0 gh release upload nightly --clobber
+          gh release upload nightly dist/release/latest.json --clobber
+          # A file this build no longer makes would otherwise stay in the release for good.
+          gh release view nightly --json assets --jq '.assets[].name' | while read -r name; do
+            [[ -e "dist/release/$name" ]] || gh release delete-asset nightly "$name" --yes
+          done

@@ -1,0 +1,189 @@
+name: Build
+
+# Every installer of one commit, under one version. The nightly and the release
+# workflows both call this, so a release is built by the same steps every push
+# to main already ran. Run it by hand to get a commit's installers as run
+# artifacts without publishing anything.
+#
+# The web release is built once and handed to every platform: it is the same
+# bytes everywhere, and it carries the compilers the coding workspace runs in
+# the browser, which are not worth downloading six times.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the build carries (a release's VERSION, or a nightly's name).
+        required: true
+        type: string
+      ref:
+        description: The commit to build.
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version the build carries, e.g. 0.3.0
+        required: true
+      ref:
+        description: The commit, branch or tag to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Reuse the browser toolchains
+        uses: actions/cache@v6
+        with:
+          path: .cache/toolchains
+          key: toolchains-${{ hashFiles('plugins/coding/toolchains.lock.json') }}
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build and verify the web release
+        env:
+          DUCK_TOOLCHAIN_CACHE: ${{ github.workspace }}/.cache/toolchains
+        run: bun run build:web
+
+      - name: Pack the release with its pointer
+        run: tar -cf web.tar -C apps/web dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: web.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  installers:
+    name: ${{ matrix.target }}
+    needs: web
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      # One platform that fails says so on its own; the others still show whether they build.
+      fail-fast: false
+      matrix:
+        # `target` is a name from TARGETS in packages/contracts/src/distribution.ts, and `bundles`
+        # the installers that platform ships. The Intel Mac build is made on Apple silicon,
+        # so it alone needs a second Rust target.
+        include:
+          - { target: macos-arm64, runner: macos-15, bundles: 'app,dmg' }
+          - { target: macos-x64, runner: macos-15, bundles: 'app,dmg', rust-target: x86_64-apple-darwin }
+          - { target: linux-x64, runner: ubuntu-22.04, bundles: 'deb,appimage' }
+          - { target: linux-arm64, runner: ubuntu-22.04-arm, bundles: 'deb,appimage' }
+          - { target: windows-x64, runner: windows-2025, bundles: nsis }
+          - { target: windows-arm64, runner: windows-11-arm, bundles: nsis }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          # The app's icons are PNGs, which this repository keeps in LFS.
+          lfs: true
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: ${{ matrix.target }}
+
+      - name: Install what Tauri links against
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
+
+      - run: bun install --frozen-lockfile
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+
+      - name: Unpack the web release
+        run: |
+          tar -xf web.tar -C apps/web
+          rm web.tar
+
+      - name: Stamp the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: printf '%s\n' "$VERSION" > VERSION
+
+      - name: Set up signing and notarization
+        if: runner.os == 'macOS'
+        id: signing
+        uses: ./.github/actions/setup-signing
+        with:
+          signing-identity: ${{ vars.DEVELOPER_ID_APPLICATION }}
+          p12-base64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
+          p12-password: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+          asc-key-p8-base64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          asc-key-id: ${{ secrets.ASC_KEY_ID }}
+          asc-issuer-id: ${{ secrets.ASC_ISSUER_ID }}
+
+      # Tauri signs and notarizes the app with the APPLE_* values, and signs every installer a
+      # copy can update itself with using the TAURI_* key. The build signs the core inside the
+      # app with the same identity. Off macOS the APPLE_* values are empty and nothing reads them.
+      - name: Build the installers
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && vars.DEVELOPER_ID_APPLICATION || '' }}
+          APPLE_API_KEY: ${{ secrets.ASC_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_API_KEY_PATH: ${{ steps.signing.outputs.asc-key-path }}
+        run: |
+          set -euo pipefail
+          : "${TAURI_SIGNING_PRIVATE_KEY:?secret TAURI_SIGNING_PRIVATE_KEY is required - every copy refuses an update nobody signed}"
+          bun scripts/build-core.ts --desktop --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"
+          bun scripts/release-assets.ts --target "${{ matrix.target }}" --kinds "${{ matrix.bundles }}" --out dist/release
+
+      - name: Notarize the disk image
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/notarize
+        with:
+          path: dist/release/DUCC-${{ matrix.target }}.dmg
+          asc-key-path: ${{ steps.signing.outputs.asc-key-path }}
+          asc-key-id: ${{ secrets.ASC_KEY_ID }}
+          asc-issuer-id: ${{ secrets.ASC_ISSUER_ID }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 3
+          # Installers are compressed already.
+          compression-level: 0
+
+      - name: Remove the temporary keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          [[ -n "${KEYCHAIN_PATH:-}" ]] || exit 0
+          security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
