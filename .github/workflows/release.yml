@@ -104,19 +104,38 @@ jobs:
           (cd dist/release && sha256sum -- * > SHA256SUMS)
           cat dist/release/SHA256SUMS
 
+      # An older tag can be released again, or for the first time after a newer one. It must
+      # not become the release that stable copies and Homebrew are sent to. A newer tag whose
+      # release never came out does not count: nobody can install it.
+      - name: Compare with the releases already out
+        id: newest
+        run: |
+          set -euo pipefail
+          newest="$({
+            echo "$TAG"
+            gh release list --limit 1000 --exclude-drafts --exclude-pre-releases \
+              --json tagName --jq '.[].tagName | select(startswith("v"))'
+          } | sort -V | tail -1)"
+          echo "The newest release is $newest."
+          echo "newest=$([[ "$newest" == "$TAG" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Publish the GitHub Release
+        env:
+          NEWEST: ${{ steps.newest.outputs.newest }}
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --notes-file notes.md
             gh release upload "$TAG" dist/release/* --clobber
           else
-            gh release create "$TAG" dist/release/* --verify-tag --title "DUCC $VERSION" --notes-file notes.md
+            gh release create "$TAG" dist/release/* --verify-tag --latest="$NEWEST" --title "DUCC $VERSION" --notes-file notes.md
           fi
 
       # The casks are kept in this repository, next to what they install. The tap gets a
-      # copy: the pinned one with this release's version and checksums, the nightly one as it is.
+      # copy: the pinned one with this release's version and checksums, the nightly one as it
+      # is. An older tag holds older copies of both, so only the newest release writes them.
       - name: Write the Homebrew casks to the tap
+        if: steps.newest.outputs.newest == 'true'
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
