@@ -157,8 +157,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && vars.DEVELOPER_ID_APPLICATION || '' }}
-          APPLE_API_KEY: ${{ secrets.ASC_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.ASC_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.ASC_ISSUER_ID || '' }}
           APPLE_API_KEY_PATH: ${{ steps.signing.outputs.asc-key-path }}
         run: |
           set -euo pipefail
