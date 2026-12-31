@@ -46,6 +46,12 @@ newest numbered one.
 
 Pushing a `v*` tag by hand starts the same release.
 
+A Tag run that failed can be run again. It keeps a tag that already names its commit, starts
+the image again, and starts the release unless it is already out.
+
+An older tag can be released again without moving anyone back. Only the newest numbered
+release becomes GitHub's latest one and writes the casks.
+
 ## What a build holds
 
 The Build workflow makes every installer of one commit under one version. The web release
@@ -114,8 +120,9 @@ The workflows read one variable and seven secrets from the repository's settings
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | The private half of the key updates are signed with |
 | `HOMEBREW_TAP_TOKEN` | secret | Writing the casks to the tap. Only a release needs it. |
 
-A macOS build stops at its first step and names what is missing. Nothing is published
-unless every platform built.
+A macOS build checks its signing values after it has installed its tools and fetched the web
+release, and stops at the first one that is missing. It names one at a time, so a second run
+may name the next. Nothing is published unless every platform built.
 
 Keep a copy of the update key outside GitHub. Every installed copy trusts that one key, so
 if the private half is lost, no copy can be updated again without being reinstalled by hand.
