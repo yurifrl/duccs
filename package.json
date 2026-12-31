@@ -24,7 +24,7 @@
     "production": "./dist/ducc-production",
     "check:production": "bun scripts/check-production.ts",
     "rollback:web": "bun scripts/build-web.ts --rollback",
-    "dev:desktop": "bun run --cwd apps/desktop dev",
+    "dev:desktop": "bun scripts/build-web.ts --development && NODE_ENV=development bun run --cwd apps/desktop dev",
     "build:desktop": "bun scripts/build-core.ts --desktop",
     "rollback:core": "bun scripts/build-core.ts --rollback",
     "test": "bun test --isolate",

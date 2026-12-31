@@ -43,6 +43,13 @@
 
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath tauriLibraries;
             GIO_EXTRA_MODULES = "${pkgs.glib-networking}/lib/gio/modules";
+
+            # On Wayland, GTK reads the screen DPI from these settings schemas.
+            # Without them it reports -1, and WebKit lays the page out at a
+            # negative scale: a blank window.
+            shellHook = ''
+              export XDG_DATA_DIRS="${pkgs.lib.concatMapStringsSep ":" pkgs.glib.getSchemaDataDirPath [ pkgs.gsettings-desktop-schemas pkgs.gtk3 ]}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+            '';
           };
         });
     };
