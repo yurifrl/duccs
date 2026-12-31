@@ -99,6 +99,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.plan.outputs.version }}
+      # The newest numbered release that is out. An older tag can be released again, or for
+      # the first time after a newer one, and releases of different tags run at the same
+      # time. So this is asked at each write, never kept from earlier in the job. A newer
+      # tag whose release never came out does not count: nobody can install it.
+      NEWEST_RELEASE: >-
+        gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName
+        --jq '.[].tagName | select(startswith("v"))' | sort -V | tail -1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -128,24 +135,7 @@ jobs:
           (cd dist/release && sha256sum -- * > SHA256SUMS)
           cat dist/release/SHA256SUMS
 
-      # An older tag can be released again, or for the first time after a newer one. It must
-      # not become the release that stable copies and Homebrew are sent to. A newer tag whose
-      # release never came out does not count: nobody can install it.
-      - name: Compare with the releases already out
-        id: newest
-        run: |
-          set -euo pipefail
-          newest="$({
-            echo "$TAG"
-            gh release list --limit 1000 --exclude-drafts --exclude-pre-releases \
-              --json tagName --jq '.[].tagName | select(startswith("v"))'
-          } | sort -V | tail -1)"
-          echo "The newest release is $newest."
-          echo "newest=$([[ "$newest" == "$TAG" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
       - name: Publish the GitHub Release
-        env:
-          NEWEST: ${{ steps.newest.outputs.newest }}
         run: |
           set -euo pipefail
           # "false" is published, "true" a draft, nothing a release that does not exist. A
@@ -159,31 +149,46 @@ jobs:
             # between left a draft: it is filled again and published.
             *true*)
               gh release upload "$TAG" dist/release/* --clobber
-              gh release edit "$TAG" --notes-file notes.md --draft=false --latest="$NEWEST"
+              gh release edit "$TAG" --notes-file notes.md --draft=false --latest=false
               ;;
             *)
-              gh release create "$TAG" dist/release/* --verify-tag --latest="$NEWEST" --title "DUCC $VERSION" --notes-file notes.md
+              gh release create "$TAG" dist/release/* --verify-tag --latest=false --title "DUCC $VERSION" --notes-file notes.md
               ;;
           esac
+
+      # Stable copies are sent to the release marked latest. The answer is asked again after
+      # marking: when a newer tag came out in between, whichever run marks last corrects it.
+      - name: Mark the newest release as the latest
+        run: |
+          set -euo pipefail
+          newest="$(bash -eo pipefail -c "$NEWEST_RELEASE")"
+          while true; do
+            gh release edit "$newest" --latest
+            again="$(bash -eo pipefail -c "$NEWEST_RELEASE")"
+            [[ "$again" != "$newest" ]] || break
+            newest="$again"
+          done
+          echo "The latest release is $newest."
 
       # Homebrew and Nix are told what the release holds, which on a re-run is not what
       # this run built.
       - name: Read the published checksums
-        if: steps.newest.outputs.newest == 'true'
         run: gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/published"
 
       # The flake is read from main and this job has the tag checked out, so the file is
-      # committed in a fresh clone of main. When main moved in between, the push is refused
-      # and the next attempt starts from the new main. An older tag must not move Nix back,
-      # so only the newest release does this.
+      # committed in a fresh clone of main. An older tag must not move Nix back, so only the
+      # newest release does this. Asking after the clone settles a race between two
+      # releases: one that wrote since the clone makes the push fail, and the next attempt
+      # asks again.
       - name: Point the Nix packages at this release
-        if: steps.newest.outputs.newest == 'true'
         run: |
           set -euo pipefail
           bun scripts/nix-sources.ts --version "$VERSION" "$RUNNER_TEMP/published/SHA256SUMS"
           for attempt in 1 2 3 4 5; do
             main="$RUNNER_TEMP/main-$attempt"
             git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$main"
+            newest="$(bash -eo pipefail -c "$NEWEST_RELEASE")"
+            [[ "$newest" == "$TAG" ]] || { echo "$newest is newer: Nix stays with it."; exit 0; }
             mkdir -p "$main/packaging/nix"
             cp packaging/nix/sources.json "$main/packaging/nix/"
             git -C "$main" add packaging/nix/sources.json
@@ -198,9 +203,9 @@ jobs:
 
       # The casks are kept in this repository, next to what they install. The tap gets a
       # copy: the pinned one with this release's version and checksums, the nightly one as it
-      # is. An older tag holds older copies of both, so only the newest release writes them.
+      # is. An older tag holds older copies of both, so only the newest release writes them,
+      # asked after the clone as above.
       - name: Write the Homebrew casks to the tap
-        if: steps.newest.outputs.newest == 'true'
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -209,18 +214,24 @@ jobs:
           arm="$(checksum DUCC-macos-arm64.dmg)"
           intel="$(checksum DUCC-macos-x64.dmg)"
           [[ -n "$arm" && -n "$intel" ]] || { echo "::error::the published SHA256SUMS does not list both disk images" >&2; exit 1; }
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/yurifrl/homebrew-casks.git" "$RUNNER_TEMP/tap"
-          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
-            packaging/homebrew/yurifrl-ducc.rb > "$RUNNER_TEMP/tap/Casks/yurifrl-ducc.rb"
-          cp packaging/homebrew/yurifrl-ducc@nightly.rb "$RUNNER_TEMP/tap/Casks/"
-          cd "$RUNNER_TEMP/tap"
-          if grep -n '@[A-Z0-9_]*@' Casks/yurifrl-ducc.rb; then
-            echo "::error::the pinned cask still has a value that was not filled in" >&2
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/yurifrl-ducc.rb Casks/yurifrl-ducc@nightly.rb
-          git diff --cached --quiet && { echo "The casks are already at $VERSION."; exit 0; }
-          git commit -m "yurifrl-ducc $VERSION"
-          git push origin HEAD
+          for attempt in 1 2 3 4 5; do
+            tap="$RUNNER_TEMP/tap-$attempt"
+            git clone "https://x-access-token:${TAP_TOKEN}@github.com/yurifrl/homebrew-casks.git" "$tap"
+            newest="$(bash -eo pipefail -c "$NEWEST_RELEASE")"
+            [[ "$newest" == "$TAG" ]] || { echo "$newest is newer: the casks stay with it."; exit 0; }
+            sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
+              packaging/homebrew/yurifrl-ducc.rb > "$tap/Casks/yurifrl-ducc.rb"
+            cp packaging/homebrew/yurifrl-ducc@nightly.rb "$tap/Casks/"
+            if grep -n '@[A-Z0-9_]*@' "$tap/Casks/yurifrl-ducc.rb"; then
+              echo "::error::the pinned cask still has a value that was not filled in" >&2
+              exit 1
+            fi
+            git -C "$tap" config user.name "github-actions[bot]"
+            git -C "$tap" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$tap" add Casks/yurifrl-ducc.rb Casks/yurifrl-ducc@nightly.rb
+            git -C "$tap" diff --cached --quiet && { echo "The casks are already at $VERSION."; exit 0; }
+            git -C "$tap" commit -m "yurifrl-ducc $VERSION"
+            git -C "$tap" push origin HEAD && exit 0
+          done
+          echo "::error::the casks could not be pushed to the tap" >&2
+          exit 1
