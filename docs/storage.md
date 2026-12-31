@@ -15,6 +15,12 @@ Each database belongs to one DUCC core. Multiple windows can connect to that cor
 The modes have separate data. Starting a production server leaves the desktop
 database alone. Switching launchers does not copy conversations or drafts.
 
+Local data lives under `~/Library/Application Support/DUCC` on macOS, `%APPDATA%/DUCC` on
+Windows, and `$XDG_DATA_HOME/ducc` (else `~/.local/share/ducc`) elsewhere. `DUCK_DATA_DIR`
+names a different folder, which is what a test or a second install does. Link folders or
+individual files in **Files**. Each chat has its own watches and duck access. To give a duck
+write access, review both its tool grants and its permissions on the link.
+
 ## Edit and share files
 
 1. Open a channel and choose **Files → New file**. Enter a name such as
@@ -91,6 +97,11 @@ tools can still compile, run and test supported source files.
    Saving does not contact the model service to check the account or balance.
 4. **Remove key** asks for confirmation. The provider falls back to its environment
    variable if one is configured.
+
+A saved key takes precedence over the provider's environment variable. A duck with no model
+of its own uses the default model in **Settings**. While that is empty, DUCC picks DeepSeek
+through OpenRouter, or Gemini through Google when only that provider has a key. The order is
+in [`model.ts`](../packages/engine-pi/src/model.ts).
 
 Local mode uses macOS Keychain, Windows Credential Manager or Linux Secret Service.
 The key stays out of settings and the SQLite database. If the system key store is

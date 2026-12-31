@@ -1,254 +1,149 @@
-# DUCC: Ducks Under Central Command
+<div align="center">
+  <img src="apps/desktop/src-tauri/icons/icon.svg" width="104" alt="">
+  <h1>DUCC</h1>
+  <p><b>An AI workspace for learning. It works on what you understand, not on your code.</b></p>
+  <p>
+    <a href="#install">Install</a> ·
+    <a href="#what-it-does">What it does</a> ·
+    <a href="#first-five-minutes">First five minutes</a> ·
+    <a href="#docs">Docs</a>
+  </p>
+</div>
 
-Ducks explain code, draw diagrams and ask questions in a shared chat. You choose which files
-they can read or change. Use [the coding workspace](docs/coding.md) to build, run and debug
-a program in your browser, even with no watches or model credentials.
+Most AI coding tools take the task off your hands. DUCC is for the times you want to keep it:
+you are learning a language, working through an algorithm, or trying to understand code you
+did not write.
 
-## Layout
+You open a folder and invite a few **ducks** into a channel. A duck is an AI agent with one
+small job. The built-in ones explain, draw the idea, build examples you can run and change,
+and then ask you a question to see whether it landed. They are told to nudge you toward the
+answer and to leave the solution to you. A duck reads only what you share with it, and
+changing a file takes a permission you grant on purpose.
 
-One Bun workspace. `packages/contracts` holds the shared types and Zod schemas every other package
-compiles against. `packages/core`, `packages/client`, `packages/engine-pi`, `packages/ui` and
-`packages/app` follow; plugins live under `plugins/`, clients under `apps/`.
-How the parts fit together, and what a `§N` in a code comment refers to, is in the
-[design document](docs/design.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/asks-back-dark.webp">
+  <img src="docs/readme/asks-back-light.webp" alt="A C++ file and its output on the left. On the right a duck's drawing compares a scan with a hash lookup, lists two caveats and ends with a question for the learner.">
+</picture>
 
-## Commands
+<p align="center"><i>Asked why a hash lookup is O(1) and a scan is O(n), the C++ tutor draws both,
+counts the work, and ends with a question for you.</i></p>
+
+## What it does
+
+### Ducks answer with something you can see
+
+Ask a question and a duck can draw the idea, lay out a table, or build a small page you step
+through. The drawing above moves in the app. The page below walks one input through the
+algorithm, one step per click.
+
+<img src="docs/readme/interactive-page.webp" alt="A page a duck built: a step button, the values seen so far, and a table tracing each step of the algorithm.">
+
+### They notice what you save, and ask instead of fixing
+
+Link a folder and choose the files to watch. When you save, ducks read the change and say the
+one thing worth noticing, as a note beside the line it is about.
+
+<img src="docs/readme/react-to-save.webp" alt="A one-line change to a loop, shown as a diff. Two ducks each attach a question to the condition the change made redundant.">
+
+### Run the program where you talk about it
+
+The Files view compiles and runs C, C++, Rust and Zig inside the window, with a debugger and
+views of memory and the heap. It needs no compiler on your machine and no model key.
+
+<img src="docs/readme/run-and-inspect.webp" alt="The Files view: a linked folder, the editor with main.cpp, and the program's output after a run.">
+
+### Ducks are yours to shape
+
+A duck is a short YAML file: who it is, what it may do and which files it cares about. Eight
+come built in, among them a pair programmer that nudges, a C++ tutor, and ducks that keep a
+canvas or a page for the channel. Customize a copy, write your own, or add more from a
+marketplace.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/duck-library-dark.webp">
+  <img src="docs/readme/duck-library-light.webp" alt="The duck library, listing the eight built-in ducks with what each one does.">
+</picture>
+
+## Install
+
+### Desktop app
+
+| | Stable | Nightly |
+| --- | --- | --- |
+| **macOS**, Apple silicon | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-macos-arm64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-macos-arm64.dmg) |
+| **macOS**, Intel | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-macos-x64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-macos-x64.dmg) |
+| **Windows**, x64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-windows-x64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-windows-x64-setup.exe) |
+| **Windows**, arm64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-windows-arm64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-windows-arm64-setup.exe) |
+| **Linux**, x64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-x64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-x64.deb) |
+| **Linux**, arm64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-arm64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-arm64.deb) |
+
+**Stable** is a numbered release. **Nightly** is rebuilt from `main` on every push, so it has
+the newest work and can break. No stable release has been cut yet: until one is, install the
+nightly.
+
+With Homebrew on macOS:
 
 ```sh
+brew install --cask yurifrl/casks/yurifrl-ducc@nightly   # or yurifrl-ducc for stable
+```
+
+[The install guide](docs/install.md) covers each installer, NixOS and checking a download.
+
+### Updates
+
+DUCC looks for a newer build of the kind you installed. When there is one, a mark appears at
+the bottom left of the window and stays until you update. Click it to read what changed and
+install it. Nothing installs unless you ask. A copy installed with Nix is updated by Nix.
+
+### Command line (optional)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yurifrl/duccs/main/install.sh | sh
+```
+
+This installs one program, `ducc`, for macOS and Linux. It is the command line, a terminal
+chat (`ducc tui`), an MCP server for other agents (`ducc mcp`) and the app in your browser
+(`ducc web`). Add `-s -- --nightly` to the line above for builds of `main`. `ducc update check`
+tells you when a newer build is out and `ducc update install` moves to it. The
+[reference](docs/clients.md) has every command and key.
+
+## First five minutes
+
+1. Open DUCC and create a channel.
+2. In **Settings → Providers and API keys**, save a key for a model provider. You can skip
+   this and still edit, run and debug in Files.
+3. In **Files**, link a folder or a single file, and choose what the ducks may watch.
+4. In **Channel ducks**, pick who joins.
+5. Ask something, or save a change and see who speaks up.
+
+## Build from source
+
+```sh
+git clone https://github.com/yurifrl/duccs && cd duccs
 bun install
-bun run dev            # rebuild the UI with locally available tools and start the core
-bun run tui            # chat, inspect files and pages, and change public defaults
-bun run build:web      # install and verify the full browser toolchain
-bun run check:operations  # check the capability SDK, grant migration and command surfaces
+bun run dev            # build the web app with the tools you have and start the core
 bun run test           # every package's tests
 bun run typecheck      # every package's types
-task test:ai           # how ducks behave against real models, see tests/ducks
 ```
 
-## Storage modes
+DUCC is one Bun workspace: shared contracts, a core that hosts the ducks, plugins that give
+them abilities, and the clients. [AGENTS.md](AGENTS.md) maps the folders and says how changes
+are judged here. [Desktop packaging](apps/desktop/README.md) and
+[how a release is made](docs/releasing.md) have their own pages.
 
-**Local** is the default. Pi Durable and DUCC share SQLite in `duck.db`. Drafts autosave in
-the database until you choose **Save as…** and pick a path. **Production** uses PostgreSQL
-for Pi Durable, settings, messages and library files. It runs without workspace mounts and
-shares files in chat only through explicit mentions. See [Storage and Files](docs/storage.md)
-for Compose setup, server access and how to keep files when deleting a channel.
+## Docs
 
-Local app data lives under `~/Library/Application Support/DUCC` on macOS,
-`%APPDATA%/DUCC` on Windows, and `$XDG_DATA_HOME/ducc` (else `~/.local/share/ducc`)
-elsewhere. `DUCK_DATA_DIR` names a different folder, which is what a test or a second install does.
-Link folders or individual files in **Files**. Each chat has its own watches and duck access.
-To give a duck write access, review both its tool grants and its permissions on the link.
+- [Install, updates and nightlies](docs/install.md)
+- [Build, debug and discuss a program](docs/coding.md)
+- [Ducks and the marketplace](docs/duck-files.md)
+- [The command line, the terminal chat and MCP](docs/clients.md)
+- [Storage, files and provider keys](docs/storage.md)
+- [Write a plugin](docs/plugin-authoring.md)
+- [Self-host DUCC](docs/deployment.md), with a [Helm chart](charts/duccs/README.md)
+- [How it is designed](docs/design.md)
 
-See [duck files and grant settings](docs/duck-files.md), [plugin authoring](docs/plugin-authoring.md)
-and [desktop packaging](apps/desktop/README.md).
+## Why ducks
 
-## Ducks
-
-Open **Duck library** to browse the built-ins, **Customize a copy**, **Create duck**
-or **Import** one YAML or JSON file. Use **Channel ducks** to choose who joins a channel.
-The CLI can manage the same library. See [duck files](docs/duck-files.md) for an example
-definition, versioned updates and how to ship additional built-ins.
-
-```sh
-bun run cli get ducks
-bun run cli describe duck cpp
-bun run cli apply -f docs/examples/ducks/reviewer.yaml
-```
-
-## Self-host DUCC
-
-Use the [deployment guide](docs/deployment.md) for the production image, the
-[Helm chart](charts/duccs/README.md), private ingress and PostgreSQL configuration.
-It also covers signing in with `DUCC_TOKEN` and the optional password and Google logins.
-
-## Provider keys
-
-Save, replace or remove a key in **Settings → Providers and API keys**. A saved key takes
-precedence over the provider's environment variable. See
-[provider key setup and recovery](docs/storage.md#provider-api-keys) before deployment.
-
-A duck with no model of its own uses the default model in **Settings**. While that is empty,
-DUCC picks DeepSeek through OpenRouter, or Gemini through Google when only that provider has a key.
-The order is in [`model.ts`](packages/engine-pi/src/model.ts).
-
-## One core for web, desktop, CLI, TUI and MCP
-
-Run any of these commands from the checkout after `bun install`. They work with the app closed.
-
-```sh
-bun run cli                       # quick start
-bun run cli --help                # available commands
-bun run cli room create "Review"
-bun run cli room list --format json
-```
-
-For other inputs, check the operation's schema with `--help`. The CLI accepts JSON
-as an argument or on stdin. Replace ROOM with a room ID.
-
-```sh
-bun run cli message post --help
-bun run cli message post ROOM "Hello"
-bun run cli room create --json '{"name":"Empty room","duckIds":[]}'
-printf '%s' '{"roomId":"ROOM","text":"Hello"}' | bun run cli message post --json -
-```
-
-`--format json` writes one `{ok:true,payload}` or `{ok:false,error:{code,message}}` result
-to stdout. Exit codes are 0 for success, 1 for failure, 2 for usage and 3 for a refused
-operation. Help includes loaded plugins when connected and shows bundled commands offline.
-
-A standalone CLI command opens the local core in its own process and closes it after the
-call. The TUI, MCP, web and desktop launchers start a shared core on demand. Clients using
-the same data folder attach automatically over a private local socket. Only a web or
-desktop launcher starts the browser server. The core stops after the last launcher or
-client exits and outstanding work finishes. Keep `duck.lock` private. It holds
-the local connection key. If an older app already owns the folder, restart it once.
-
-For production, set `DUCC_URL` to the server origin and supply `DUCC_TOKEN` separately in
-the client environment. Use HTTPS beyond loopback. The CLI also accepts a private local
-launch URL in `DUCC_URL`, `--local` to ignore the override or `--connect` to require a
-running session.
-
-### Terminal chat
-
-Run `bun run tui` or `ducc tui` in an interactive terminal. The terminal starts the local
-core automatically or connects to it over its private socket. The web API can stay off.
-Unset `DUCC_URL` first.
-Posts and saved changes take effect in the same app you use in the browser.
-
-A reply requires a duck in the room and a working model provider. In the new room screen,
-select ducks with `Enter` before choosing **Name and create room**. In an existing room,
-press `Ctrl+D` then `I` and choose **+ Invite** beside a duck’s name. Inviting a duck
-leaves previous messages alone. With an empty message box, press `Ctrl+D` then `U`
-to restore the last room question that reached no ducks. Review it and press `Enter` to send.
-If the terminal asks you to restart DUCC, finish active turns and close the older launchers
-sharing the same data folder. Running `bun run tui` again starts the updated core.
-The line above the input shows queued or thinking ducks.
-If nobody received a question or a turn ended without an answer, check the note under it.
-
-The default **leader** is `Ctrl+D`. Press it, release it, then press a second key.
-If you choose another leader, use it wherever these instructions say `Ctrl+D`.
-Use `N` for a new room, `P` for the command palette, `R` to refresh or `H` for keyboard
-help. `[` and `]` switch to the previous and next rooms, keeping each draft. `1` through
-`4` open the views below.
-
-`F1` opens the palette directly. Type to filter, use `↑` and `↓` to move and press `Enter`
-to choose. `Esc` cancels the leader or closes the palette. In the message box, digits and
-`:` type normally. Press `Esc` to navigate. In navigation, `1` through `4` switch views and
-`:` opens the palette without the leader. `i` returns to writing. `Ctrl+C` quits.
-
-| View | Controls |
-| --- | --- |
-| **1 Chat** | `@` mentions a duck. `/files` offers files to attach or opens Files. Use arrows and `Enter` to pick, `Esc` to dismiss and `Ctrl+u` to drop the last reference. `Enter` sends a public message and can wake ducks. `Ctrl+j` adds a line. |
-| **2 Files** | Enter a full path to link a folder or file, or choose a saved workspace. `Enter` opens a folder or previews text. `Space` toggles a watch and `m` mutes or restores a watched file’s change cards. **Manage** changes the shared label, sets duck access for this chat or removes the link. |
-| **3 Pages** | `Enter` opens the selected page or the published version referenced in a message. `[` and `]` browse versions. `e` folds or expands content, `v` toggles a diff and `Esc` goes back. |
-| **4 Settings** | Choose the default model and edit public capability defaults for new grants. Use `Enter` to edit, `←` and `→` to cycle choices, `x` to reset a capability, `s` to save and `r` to discard edits and reload. |
-
-#### Local TUI preferences
-
-Open **Settings → TUI preferences**, press the leader then `,`, or search for **TUI preferences**
-with `F1`. Use `Enter` or the arrow keys to change an option. Press `s` to save and apply it
-immediately. `x` resets the draft to defaults. `r` reloads the file and discards unsaved edits.
-
-The terminal saves preferences under `tui` in `~/.config/Ducc/config.yaml`. The variables that
-move the [config folder](docs/duck-files.md#local-folders) move this file too.
-The panel shows the path in use. Shared model settings, credentials and drafts
-stay separate. If the `tui` section is absent, the terminal reads any previous `tui.json`
-preferences. Saving writes YAML and leaves the old file untouched.
-
-```yaml
-tui:
-  leader: Ctrl+D
-  showRooms: true
-  showContext: true
-  composerLines: 2
-```
-
-You can edit the file by hand. Omitted fields use the defaults above. The leader can be
-`Ctrl+D`, `Ctrl+G` or `Ctrl+X`. The message box accepts 1–6 lines. Narrow terminals hide side panels
-and short terminals reduce the input height automatically. If a file is invalid, correct it
-and press `r` in preferences. The terminal keeps the last valid settings and leaves the file alone.
-
-#### More terminal commands
-
-The leader also opens these panels. Press the leader before each letter.
-
-| Key | Panel | What you can do |
-| --- | --- | --- |
-| `I` | Manage room | Invite a duck, remove a member, mark the room read, clear history or delete the room. Edit the description, parallel turns and channel agent, then press `s` to save settings. |
-| `D` | Duck workshop | Create and edit ducks, grant or revoke capabilities, edit their public options, manage memory, inspect prompts and versions, run routines or replay a change. |
-| `T` | Threads | Search loaded messages, load earlier history or reply in a thread. |
-| `A` | Activity | Review duck reactions, token counts and costs in this room. |
-| `L` | Library | Browse, preview and link library items. |
-| `M` | Marketplace | Inspect a catalog entry, review its permissions and revision, then install, update or remove it. Browse installed skills or create a local skill. |
-| `V` | Providers | Inspect models, scan locally, restart one provider and manage packages from its registry. |
-| `E` | Export | Choose a message or published page in this room. Select a registered destination and type `SAVE`. Markdown notes require `saveFolders.markdown` in the host settings. |
-| `B` | Manage pages | Manage pages and explicitly submit comments or actions on a published version. |
-
-Package changes, grant changes and provider restarts ask for confirmation. A restart can interrupt
-active turns. Private grant values stay on the host. If a catalog revision changes during review,
-inspect the new revision before trying again.
-
-Removing a member stops its current turn and revokes access in this room. Clearing
-history resets conversations. These actions and deleting a room require typing the
-confirmation word shown. Deleting a room keeps files.
-
-While writing, chat checks for replies automatically. In navigation, use `j` and `k` or
-the arrows to move, `n` for older messages, `r` to refresh and `?` for reader shortcuts.
-
-Linking starts with no watches or duck access. Removing a link leaves files on disk.
-The terminal has no file editor, debugger or provider key controls. Bundled views describe
-images, diagrams and videos. Viewing a message or page never runs HTML or triggers actions.
-See [plugin authoring](docs/plugin-authoring.md#terminal-alternatives) for fallback views.
-
-### Inbound MCP over stdio
-
-Run `bun run mcp` or configure the MCP host to launch this command from any directory.
-
-```sh
-bun /absolute/path/to/duccs/scripts/ducc.ts mcp
-```
-
-Local MCP uses the same automatic startup and offers what the command line offers, writes
-included: an agent can create a channel, post a message, connect a folder of this machine,
-read, change or delete the files in it, and change what a duck may do, running commands
-included. It receives no document stream. Settings, provider keys and library files stay off it,
-and so do `skill list` and the few operations whose input is a choice between shapes
-(`workspace change`, `duck import`, `market inspect`, `market install`). Give access only to
-hosts you would trust with a shell.
-Ducks can still use outbound MCP connections.
-
-For an explicit WebSocket connection, set a separate random `DUCC_MCP_TOKEN` before
-starting the core and give the MCP host `DUCC_URL=http://127.0.0.1:PORT/?token=MCP_TOKEN`
-with that port and URL-encoded secret. That token opens only what MCP offers, which includes
-everything above. Keep the operator launch URL out of the MCP host.
-
-### Add an operation once
-
-Built-ins declare their schemas and exposure in `packages/contracts/src/operation.ts`.
-Register the matching handler in the owning module under `packages/core/src/operations`.
-Plugins can declare a new operation and its handler together during registration.
-
-```ts
-import type { CoreServices } from "@duck/contracts"
-import { z } from "zod"
-
-export default function notes({ commands }: CoreServices) {
-  commands.define("notes.count", {
-    description: "Count the words in a note",
-    input: z.object({ text: z.string() }),
-    output: z.object({ words: z.number().int() }),
-    effect: "read",
-    expose: ["cli", "mcp", "web"],
-  }, ({ text }) => ({ words: text.match(/\S+/g)?.length ?? 0 }))
-  return {}
-}
-```
-
-This creates `ducc notes count` in the CLI and `ducc_notes_count` in MCP.
-Web clients can invoke `notes.count` through `@duck/client`. Unloading the plugin
-removes the operation from live discovery. Registration requires a unique dotted ID,
-JSON-compatible schemas and an object input for MCP. Responses are limited to 16 MiB of JSON.
-
-Run `bun run operations:manifest` for the bundled input schemas and client matrix.
-`bun run check:operations` checks registration, permissions, package boundaries and
-direct, web, CLI and MCP behavior with temporary data.
+Explaining a problem out loud to a rubber duck is often enough to see the answer. These
+ducks answer back, and they would still rather you found it yourself. DUCC stands for Ducks
+Under Central Command.
