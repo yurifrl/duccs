@@ -11,9 +11,10 @@ export function registerMarket({ commands, market }: Ports): void {
   commands.on("market.install", async (payload) => market.install(payload))
 
   commands.on("market.uninstall", async (payload) => {
-    await market.uninstall(payload.entryId)
+    await market.uninstall(payload.entryId, payload.expectedCommit)
     return null
   })
 
-  commands.on("market.update", async (payload) => market.update(payload.entryId, payload.expectedVersion))
+  commands.on("market.update", ({ entryId, expectedVersion, expectedCommit }) =>
+    market.update(entryId, expectedVersion, expectedCommit))
 }

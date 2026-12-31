@@ -61,16 +61,8 @@ export function registerWorkspace({ commands, paths, watch, documents, hooks, wo
   })
 
   commands.on("watch.set", async (payload, client) => {
-    if (client.surface === "tui") {
-      // New legacy paths grant every duck context and wake access. The terminal
-      // adds paths through workspace.change, where those grants are explicit.
-      const { watch: current, paused = [] } = await watch.scope(payload.roomId)
-      const existing = new Set([...current.paths, ...paused])
-      if (payload.paths.some(path => !existing.has(path))) {
-        throw new CommandRefusedError("Add files through the workspace instead.")
-      }
-    }
-    await watch.setList({ roomId: payload.roomId, paths: [...payload.paths] })
+    if (client.surface === "tui") await watch.removeEntry(payload)
+    else await watch.setList(payload)
     return null
   })
 

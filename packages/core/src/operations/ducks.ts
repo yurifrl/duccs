@@ -1,39 +1,84 @@
 import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
-import { checkVersion, CommandError, DuckMemorySchema, type DuckSpec, type Routine } from "@duck/contracts"
+import {
+  checkVersion, CommandError, DuckMemorySchema, grantChanges, publicRoutine,
+  type Capability, type DuckSpec, type GrantedCapability, type Settings,
+} from "@duck/contracts"
 import type { Core } from "../core"
+import type { SettingsStore } from "../storage/settings"
+import { publicGrant } from "./public-settings"
 
-// Plugin triggers and grants can hold credentials or execution settings. A console edit
-// changes the visible fields of a versioned spec and never redefines those grants.
-const publicRoutine = ({ on }: Routine) => !("config" in on)
+type Capabilities = Readonly<Record<string, Capability>>
+type Ports = Pick<Core, "commands" | "registry" | "documents"> & {
+  rooms: Pick<Core["rooms"], "list">
+  session: Pick<Core["session"], "run">
+  settings: Pick<SettingsStore, "read">
+  capabilities: Capabilities
+}
 
-function publicSpec(spec: DuckSpec): DuckSpec {
+function publicSpec(spec: DuckSpec, capabilities: Capabilities): DuckSpec {
   return {
     ...spec,
-    capabilities: spec.capabilities.map(({ id }) => ({ id, config: {} })),
+    capabilities: spec.capabilities.map(({ id, config }) => ({ id, config: publicGrant(capabilities[id], config).visible })),
     routines: spec.routines.filter(publicRoutine),
   }
 }
 
-function consoleEdit(next: DuckSpec, current?: DuckSpec): DuckSpec {
+function editGrants(
+  before: GrantedCapability[], after: GrantedCapability[], capabilities: Capabilities,
+  defaults: Settings["capabilityDefaults"], confirmed: string[],
+) {
+  const previous = new Map(before.map(grant => [grant.id, grant]))
+  const ids = new Set(after.map(grant => grant.id))
+  const changes = grantChanges(before, after)
+  // Tool ownership depends on grant order. Keep existing grants in place and append additions.
+  const retained = before.filter(grant => ids.has(grant.id))
+  if (previous.size !== before.length || ids.size !== after.length || retained.some((grant, i) => grant.id !== after[i]?.id)
+    || changes.length !== confirmed.length || !isDeepStrictEqual(new Set(changes), new Set(confirmed))) {
+    throw new CommandError("forbidden", "Confirm the exact capability grants to add or revoke.")
+  }
+  return after.map(({ id, config }) => {
+    const existing = previous.get(id)
+    if (!existing && !Object.hasOwn(capabilities, id)) throw new CommandError("forbidden", "Unknown capability.")
+    const saved = existing ? existing.config : Object.hasOwn(defaults, id) ? defaults[id] : {}
+    return { id, config: publicGrant(capabilities[id], saved).apply(config) }
+  })
+}
+
+function consoleEdit(
+  next: DuckSpec, current: DuckSpec | undefined, capabilities: Capabilities,
+  defaults: Settings["capabilityDefaults"] = {}, changes: string[] = [],
+): DuckSpec {
   const privateRoutines = current?.routines.filter(routine => !publicRoutine(routine)) ?? []
   if (next.driver !== current?.driver || next.origin !== (current?.origin ?? "custom")
     || next.bundled !== current?.bundled || !isDeepStrictEqual(next.tabs, current?.tabs ?? { names: {} })
-    || !isDeepStrictEqual(next.capabilities, current ? publicSpec(current).capabilities : [])
     || next.routines.some(routine => !publicRoutine(routine) || privateRoutines.some(other => other.id === routine.id))) {
-    throw new CommandError("forbidden", "The terminal cannot change grants, drivers or plugin triggers.")
+    throw new CommandError("forbidden", "The terminal cannot change drivers or plugin triggers.")
   }
   // Keep the ordering of hidden triggers, including during an unrelated name change.
   const routines = [...next.routines]
   current?.routines.forEach((routine, index) => {
     if (!publicRoutine(routine)) routines.splice(index, 0, routine)
   })
-  return { ...next, capabilities: current?.capabilities ?? [], routines }
+  const grants = current && !changes.length && isDeepStrictEqual(next.capabilities, publicSpec(current, capabilities).capabilities)
+    ? current.capabilities
+    : editGrants(current?.capabilities ?? [], next.capabilities, capabilities, defaults, changes)
+  return { ...next, capabilities: grants, routines }
 }
 
-type Ports = Pick<Core, "commands" | "registry" | "rooms" | "documents" | "session">
+export function registerDucks({ commands, registry, rooms, documents, session, settings, capabilities }: Ports): void {
+  async function savePublic(spec: DuckSpec, expectedVersion: number) {
+    try {
+      return await registry.save(spec, expectedVersion)
+    } catch (error) {
+      // The full plugin schema can mention private fields or values in its validation errors.
+      if (error instanceof CommandError && error.code === "invalid-settings") {
+        throw new CommandError("invalid-settings", "Check the duck and its capability settings.")
+      }
+      throw error
+    }
+  }
 
-export function registerDucks({ commands, registry, rooms, documents, session }: Ports): void {
   commands.on("duck.list", async () => ({
     ducks: (await registry.list()).map(({ id, name }) => ({ id, name })),
   }))
@@ -41,20 +86,21 @@ export function registerDucks({ commands, registry, rooms, documents, session }:
   commands.on("duck.get", async ({ duckId }, client) => {
     const duck = await registry.getVersioned(duckId)
     if (!duck) return null
-    return client.surface === "tui" ? { ...duck, spec: publicSpec(duck.spec) } : duck
+    return client.surface === "tui" ? { ...duck, spec: publicSpec(duck.spec, capabilities) } : duck
   })
 
   commands.on("duck.save", async (payload, client) => {
     if (payload.spec.id !== payload.duckId) {
       throw new Error(`this save names duck "${payload.duckId}" but carries "${payload.spec.id}"`)
     }
-    let { spec } = payload
+    const { spec, expectedVersion, grantChanges } = payload
     if (client.surface === "tui") {
-      const previous = await registry.getVersioned(payload.duckId)
-      checkVersion(payload.expectedVersion, previous?.version ?? 0)
-      spec = consoleEdit(spec, previous?.spec)
-    }
-    await registry.save(spec, payload.expectedVersion)
+      const [previous, defaults] = await Promise.all([
+        registry.getVersioned(payload.duckId), grantChanges?.length ? settings.read() : undefined,
+      ])
+      checkVersion(expectedVersion, previous?.version ?? 0)
+      await savePublic(consoleEdit(spec, previous?.spec, capabilities, defaults?.capabilityDefaults, grantChanges), expectedVersion)
+    } else await registry.save(spec, expectedVersion)
     return null
   })
 
@@ -66,11 +112,11 @@ export function registerDucks({ commands, registry, rooms, documents, session }:
     if (client.surface !== "tui") return registry.rollback(duckId, version, expectedVersion)
     const [current, saved] = await Promise.all([registry.getVersioned(duckId), registry.version(duckId, version)])
     checkVersion(expectedVersion, current?.version ?? 0)
-    if (!saved || saved.id !== duckId || !isDeepStrictEqual(saved, consoleEdit(publicSpec(saved), current?.spec))) {
+    if (!saved || saved.id !== duckId || !isDeepStrictEqual(saved, consoleEdit(publicSpec(saved, capabilities), current?.spec, capabilities))) {
       throw new CommandError("forbidden", "This version would change private settings.")
     }
-    const rolled = await registry.save(saved, expectedVersion)
-    return { ...rolled, spec: publicSpec(rolled.spec) }
+    const rolled = await savePublic(saved, expectedVersion)
+    return { ...rolled, spec: publicSpec(rolled.spec, capabilities) }
   })
 
   async function memoryKey(duckId: string) {

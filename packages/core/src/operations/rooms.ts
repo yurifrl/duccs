@@ -1,5 +1,5 @@
 import {
-  CommandError, isEnabled, parallelLimitOf, stepsOf, type DuckSpec, type Message, type MessageContextProvider,
+  CommandError, isEnabled, parallelLimitOf, publicMessagePart, stepsOf, type DuckSpec, type Message, type MessageContextProvider,
   type CommandPayloads, type MessageRef, type MessageReservation, type Room, type WakeEvent,
 } from "@duck/contracts"
 import type { TurnQueue } from "../ducks/queue"
@@ -57,7 +57,8 @@ export function registerRooms({
       const state = queue.state(conversationFor(roomId, duckId))
       return state === "idle" ? [] : [{ duckId, state }]
     })
-    return { ...page, activity }
+    const messages = page.messages.map(message => ({ ...message, parts: message.parts.map(publicMessagePart) }))
+    return { ...page, messages, activity }
   })
 
   commands.on("room.create", async (payload) => {

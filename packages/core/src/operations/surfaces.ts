@@ -1,20 +1,11 @@
 import { isDeepStrictEqual } from "node:util"
-import { CommandError, type CoreServices, type StoredSurface, type Surface, YOU_AUTHOR } from "@duck/contracts"
-import type { SurfaceStore } from "../rooms/surfaces"
+import { CommandError, type CoreServices, type StoredSurface, YOU_AUTHOR } from "@duck/contracts"
+import { checkReference, type SurfaceStore } from "../rooms/surfaces"
 import type { Core } from "../core"
 
 type Ports = Pick<Core, "commands" | "hooks" | "roomLog" | "wake"> & {
   surfaces: Pick<SurfaceStore, "published" | "read" | "versions">
   renderers: CoreServices["renderers"]
-}
-
-/** A scoped reference can only resolve to a published version of the named page in its room. */
-function checkReference(ref: { roomId?: string; surfaceId: string; version?: number }, surface: Surface): void {
-  if (ref.roomId === undefined) return
-  if (surface.roomId !== ref.roomId || surface.id !== ref.surfaceId || surface.draft
-    || (ref.version !== undefined && surface.version !== ref.version)) {
-    throw new CommandError("refused", "Surface version unavailable in this room.")
-  }
 }
 
 export function registerSurfaces({ commands, surfaces, renderers, hooks, roomLog, wake }: Ports): void {

@@ -12,6 +12,13 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+/** A public schema can normalize values, but a stripped key was never editable. */
+function keepsAllKeys(input: unknown, parsed: unknown): boolean {
+  if (!record(input)) return true
+  return record(parsed) && Object.keys(input).every(key =>
+    Object.hasOwn(parsed, key) && keepsAllKeys(input[key], parsed[key]))
+}
+
 /** Only replace fields in the public projection. Preserve opaque siblings at every depth. */
 function replaceVisible(original: unknown, visible: unknown, edited: unknown): unknown {
   if (!record(visible) && !record(edited)) return edited
@@ -35,17 +42,43 @@ function bounded(field: z.ZodType): boolean {
   return field instanceof z.ZodString || field instanceof z.ZodBoolean || field instanceof z.ZodNumber || field instanceof z.ZodEnum
 }
 
+function publishedSchema(capability: Capability | undefined) {
+  if (!capability?.publicSettings?.length || !(capability.configSchema instanceof z.ZodObject)) return
+  const { publicSettings, configSchema } = capability
+  const fields = Object.entries(configSchema.shape).filter(([name, field]) =>
+    publicSettings.includes(name) && bounded(field as z.ZodType))
+  if (fields.length) return z.object(Object.fromEntries(fields) as z.ZodRawShape)
+}
+
+function checked(schema: z.ZodObject | undefined, value: unknown) {
+  const parsed = schema?.safeParse(value)
+  if (!parsed?.success || !keepsAllKeys(value, parsed.data)) {
+    throw new CommandError("invalid-settings", "Only published capability settings can be changed.")
+  }
+  return parsed.data
+}
+
+/** A grant without published fields travels as an empty object. Its real value never leaves the host. */
+export function publicGrant(capability: Capability | undefined, saved: unknown) {
+  const schema = publishedSchema(capability)
+  const visible = schema?.safeParse(saved).data ?? {}
+  function apply(input: unknown) {
+    if (isDeepStrictEqual(input, visible)) return saved
+    if (!schema) throw new CommandError("forbidden", "This grant has no editable settings.")
+    return replaceVisible(saved, visible, checked(schema, input)) ?? {}
+  }
+  return { visible, apply }
+}
+
 /** Build both the form and its write authority from the currently registered capability fields. */
 export function publicSettings(settings: Settings, providers: Provider[], registered: Readonly<Record<string, Capability>>) {
   const validators = new Map<string, z.ZodObject>()
   const capabilities: CommandReplies["settings.public"]["capabilities"] = []
   const capabilityDefaults: Record<string, unknown> = {}
-  for (const { id, description, publicSettings, configSchema, groups } of Object.values(registered)) {
-    if (!publicSettings?.length || !(configSchema instanceof z.ZodObject)) continue
-    const fields = Object.entries(configSchema.shape).filter(([name, field]) =>
-      publicSettings.includes(name) && bounded(field as z.ZodType))
-    if (!fields.length) continue
-    const schema = z.object(Object.fromEntries(fields) as z.ZodRawShape)
+  for (const capability of Object.values(registered)) {
+    const { id, description, groups } = capability
+    const schema = publishedSchema(capability)
+    if (!schema) continue
     const saved = settings.capabilityDefaults[id]
     if (saved !== undefined) {
       const value = schema.safeParse(saved)
@@ -61,7 +94,7 @@ export function publicSettings(settings: Settings, providers: Provider[], regist
   }
   const models = pickableProviders(providers, settings).flatMap(provider =>
     provider.models.map(model => ({ provider: provider.id, model: model.id })))
-  const snapshot = { defaultModel: settings.defaultModel, capabilityDefaults, capabilities, models }
+  const snapshot = { defaultModel: settings.defaultModel, capabilityDefaults, capabilities, capabilityIds: Object.keys(registered), models }
   const revision = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex")
 
   function apply(input: CommandPayloads["settings.update"]): Settings {
@@ -71,13 +104,9 @@ export function publicSettings(settings: Settings, providers: Provider[], regist
       !models.some(({ provider, model }) => provider === defaultModel.provider && model === defaultModel.model)) {
       throw new CommandError("invalid-settings", "Choose an available model.")
     }
-    for (const [id, value] of Object.entries(input.capabilityDefaults)) {
-      const parsed = validators.get(id)?.safeParse(value)
-      if (!parsed?.success || !isDeepStrictEqual(parsed.data, value)) {
-        throw new CommandError("invalid-settings", "Only published capability settings can be changed.")
-      }
-    }
-    const merged = replaceVisible(settings.capabilityDefaults, capabilityDefaults, input.capabilityDefaults)
+    const edited = Object.fromEntries(Object.entries(input.capabilityDefaults).map(([id, value]) =>
+      [id, checked(validators.get(id), value)]))
+    const merged = replaceVisible(settings.capabilityDefaults, capabilityDefaults, edited)
     return { ...settings, defaultModel, capabilityDefaults: record(merged) ? merged : {} }
   }
   return { snapshot: { ...snapshot, revision }, apply }
