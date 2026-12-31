@@ -22,8 +22,8 @@ export interface Market {
   list(query?: MarketQuery): Promise<MarketEntry[]>
   inspect(target: MarketTarget): Promise<MarketInspection>
   install(target: MarketTarget): Promise<InstallReport>
-  uninstall(entryId: string): Promise<void>
-  update(entryId: string, expectedVersion?: number): Promise<InstallReport>
+  uninstall(entryId: string, expectedCommit?: string): Promise<void>
+  update(entryId: string, expectedVersion?: number, expectedCommit?: string): Promise<InstallReport>
 }
 
 export interface MarketOptions {
@@ -66,6 +66,24 @@ export function openMarket(options: MarketOptions): Market {
     throw refusal
   }
 
+  /** A reviewed mutation must use the same catalog owner and an opted-in revision.
+   * The source checks the bytes again when it applies the change. */
+  async function checkReview(
+    source: MarketSource, entryId: string, action: "install" | "update" | "uninstall",
+    expectedCommit?: string, expectedVersion?: number,
+  ) {
+    if (expectedCommit === undefined) return
+    const item = await source.inspect({ entryId })
+    const removing = action === "uninstall"
+    const commit = removing ? item.installedCommit : item.commit
+    if (!item.reviewable || item.entryId !== entryId || commit !== expectedCommit
+      || (action === "install") !== (item.installedCommit === undefined)
+      || (removing && item.kind === "duck")
+      || (!removing && (item.kind === "duck" || item.duckId) && expectedVersion === undefined)) {
+      throw new CommandRefusedError("Marketplace entry changed or unavailable. Inspect it again.")
+    }
+  }
+
   return {
     async list(query) {
       const rows: MarketEntry[] = []
@@ -87,8 +105,19 @@ export function openMarket(options: MarketOptions): Market {
       return rows
     },
     inspect: (target) => onTarget(target, (source) => source.inspect(target)),
-    install: (target) => onTarget(target, (source) => source.install(target)),
-    uninstall: async (entryId) => (await owner(entryId)).uninstall(entryId),
-    update: async (entryId, expectedVersion) => (await owner(entryId)).update(entryId, expectedVersion),
+    install: (target) => onTarget(target, async source => {
+      if ("entryId" in target) await checkReview(source, target.entryId, "install", target.expectedCommit, target.expectedVersion)
+      return source.install(target)
+    }),
+    async uninstall(entryId, expectedCommit) {
+      const source = await owner(entryId)
+      await checkReview(source, entryId, "uninstall", expectedCommit)
+      return source.uninstall(entryId, expectedCommit)
+    },
+    async update(entryId, expectedVersion, expectedCommit) {
+      const source = await owner(entryId)
+      await checkReview(source, entryId, "update", expectedCommit, expectedVersion)
+      return source.update(entryId, expectedVersion, expectedCommit)
+    },
   }
 }
