@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import {
@@ -57,7 +57,7 @@ async function exportDuck(host: InstallHost, duckId: string): Promise<DuckExport
  * which is the same shape an installed skill has, so nothing downstream can
  * tell them apart.
  */
-async function createSkill(
+export async function createSkill(
   paths: ProjectPaths,
   skills: SkillPort,
   payload: { name: string; description: string },
@@ -67,15 +67,16 @@ async function createSkill(
     throw new Error(`a skill's name is letters, digits, dots, dashes and underscores: ${name}`)
   }
   const folder = join(paths.skills, name)
-  if (existsSync(folder)) throw new Error(`a skill named ${name} is already installed`)
-
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(join(folder, "SKILL.md"), header(name, payload.description.trim()))
+  mkdirSync(paths.skills, { recursive: true })
+  // Reserve a new folder. A second request cannot overwrite a skill or follow an existing symlink.
+  mkdirSync(folder)
+  writeFileSync(join(folder, "SKILL.md"), header(name, payload.description.trim()), { flag: "wx" })
   skills.changed(name)
   return { name, description: payload.description.trim(), path: folder, installedAt: Date.now() }
 }
 
 /** The `SKILL.md` a skill made in the app starts as (§7). */
 function header(name: string, description: string): string {
-  return `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${description}\n`
+  const line = description.replace(/[\r\n]+/g, " ")
+  return `---\nname: ${name}\ndescription: ${line}\n---\n\n# ${name}\n\n${description}\n`
 }

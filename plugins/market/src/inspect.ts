@@ -196,7 +196,7 @@ function pluginNeeds(dir: string, manifest: PluginManifest): string[] {
   return needs
 }
 
-function duckNeeds(entry: MarketEntry, spec: DuckSpec, context: InspectContext): string[] {
+export function duckNeeds(entry: MarketEntry, spec: DuckSpec, context: InspectContext): string[] {
   const needs = [`adds the duck \`${spec.name}\` as \`${spec.id}\``]
   const grants = spec.capabilities.map((grant) => grant.id)
   if (grants.length > 0) needs.push(`uses capabilities: ${grants.join(", ")}`)

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { createSkill } from "./commands"
+import { readSkill } from "./inspect"
 import { createCatalogSource } from "./source"
 import { duckSpec, entry, fixtures, skillFiles } from "./testing"
 
@@ -158,6 +160,76 @@ describe("installing from a pasted address (§9)", () => {
     await expect(createCatalogSource(fx.project().options).install({ source: folder })).rejects.toThrow(
       "is none of a skill, a plugin or a duck",
     )
+  })
+})
+
+describe("reviewed catalog changes", () => {
+  test("changes check the inspected revision and uninstall checks the installed revision", async () => {
+    const { dir, commit } = fx.repo(skillFiles("duck-notes"))
+    const project = fx.project([
+      entry({ id: "notes", kind: "skill", source: { git: dir, ref: commit } }),
+    ])
+    const source = createCatalogSource(project.options)
+    const target = { entryId: "notes" }
+    const folder = join(project.paths.skills, "duck-notes")
+    const review = await source.inspect(target)
+    expect(review.reviewable).toBe(true)
+    expect(review.installedCommit).toBeUndefined()
+    await expect(source.install({ ...target, expectedCommit: "stale" })).rejects.toThrow("revision changed")
+    expect(existsSync(folder)).toBe(false)
+    const result = await source.install({ ...target, expectedCommit: review.commit })
+    expect(result.commit).toBe(commit)
+    expect((await source.inspect(target)).installedCommit).toBe(commit)
+    await expect(source.update(target.entryId, undefined, "stale")).rejects.toThrow("revision changed")
+    await expect(source.uninstall(target.entryId, "stale")).rejects.toThrow("revision changed")
+    expect(existsSync(folder)).toBe(true)
+    await source.uninstall(target.entryId, commit)
+    expect(existsSync(folder)).toBe(false)
+  })
+
+  test("a local skill owns its folder and its header cannot rename it", async () => {
+    const { dir, commit } = fx.repo(skillFiles("duck-notes"))
+    const project = fx.project([
+      entry({ id: "catalog-notes", kind: "skill", source: { git: dir, ref: commit } }),
+    ])
+    const { paths, skills } = project.options.host
+    await expect(createSkill(paths, skills, { name: "../outside", description: "text" })).rejects.toThrow()
+    const local = { name: "duck-notes", description: "Local notes\nname: forged" }
+    const created = await createSkill(paths, skills, local)
+    expect(readSkill(created.path).name).toBe("duck-notes")
+    await expect(createSkill(paths, skills, { ...local, description: "overwrite" })).rejects.toThrow()
+    expect(readSkill(created.path).description).toContain("Local notes")
+    const review = await createCatalogSource(project.options).inspect({ entryId: "catalog-notes" })
+    expect(review.reviewable).toBe(false)
+  })
+
+  test("a reviewed update sees the latest commit on an installed branch", async () => {
+    const first = fx.repo(skillFiles("duck-notes"))
+    const project = fx.project([
+      entry({ id: "duck-notes", kind: "skill", source: { git: first.dir, ref: "main" } }),
+    ])
+    const source = createCatalogSource(project.options)
+    const target = { entryId: "duck-notes" }
+    await source.install(target)
+    const next = fx.commit(first.dir, { "notes.md": "updated" })
+    const review = await source.inspect(target)
+    expect(review.commit).toBe(next)
+    expect(review.installedCommit).toBe(first.commit)
+    expect((await source.update(target.entryId, undefined, review.commit)).commit).toBe(next)
+  })
+
+  test("a link-installed skill cannot masquerade as an inspected catalog ID", async () => {
+    const { dir, commit } = fx.repo(skillFiles("duck-notes"))
+    const project = fx.project([
+      entry({ id: "duck-notes", kind: "skill", source: { git: dir, ref: commit } }),
+    ])
+    const source = createCatalogSource(project.options)
+    await source.install({ source: dir })
+    const review = await source.inspect({ entryId: "duck-notes" })
+    expect(review.reviewable).toBe(false)
+    expect(review.installedCommit).toBeUndefined()
+    await expect(source.uninstall("duck-notes", commit)).rejects.toThrow("revision changed")
+    expect(existsSync(join(project.paths.skills, "duck-notes"))).toBe(true)
   })
 })
 

@@ -5,6 +5,8 @@ import {
   type DuckPort,
   type InstallReport,
   type MarketEntry,
+  type MarketInspection,
+  CommandError,
   type PageServer,
   type PluginPort,
   type ProjectPaths,
@@ -13,7 +15,7 @@ import {
 } from "@duck/contracts"
 
 import { inspectEntry } from "./inspect"
-import { createRecords } from "./records"
+import { createRecords, type InstallRecord } from "./records"
 
 /**
  * What installing reaches on the host (§2, §9). Every one of these is a port the
@@ -28,6 +30,24 @@ export interface InstallHost {
   skills: SkillPort
   plugins: PluginPort
   pages: PageServer
+}
+
+/** A link with the same name is never a catalog install. */
+export function reviewedEntry(entry: MarketEntry, detail: MarketInspection, record?: InstallRecord): MarketInspection {
+  const duckId = detail.spec?.id ?? entry.starterDuck?.id
+  const reviewable = !record || (record.link === undefined && record.entryId === entry.id && record.kind === entry.kind
+    && record.source.git === entry.source.git && record.source.path === entry.source.path)
+  return {
+    ...detail, reviewable,
+    ...(duckId ? { duckId } : {}),
+    ...(reviewable && record ? { installedCommit: record.commit } : {}),
+  }
+}
+
+export function checkCommit(expected: string | undefined, actual: string | undefined) {
+  if (expected !== undefined && expected !== actual) {
+    throw new CommandError("stale", "Marketplace revision changed. Inspect it again.")
+  }
 }
 
 /** What an install left: its report, and the id of the duck it created when it made one (§9). */
@@ -131,9 +151,10 @@ export async function installEntry(
  * host owns and exposes no removal for, so an installed duck is refused by name
  * rather than left behind by a removal that silently did nothing.
  */
-export async function uninstallEntry(entryId: string, host: InstallHost): Promise<void> {
+export async function uninstallEntry(entryId: string, host: InstallHost, expectedCommit?: string): Promise<void> {
   const records = createRecords(host.state)
   const record = await records.get(entryId)
+  checkCommit(expectedCommit, record?.link === undefined ? record?.commit : undefined)
   if (record === undefined) throw new Error(`nothing is installed as ${entryId}`)
 
   switch (record.kind) {
