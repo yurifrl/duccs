@@ -15,6 +15,12 @@ in channels (`room` in the code), and web, desktop, terminal, command line and M
 | `apps/*` | `web`, `desktop` (Tauri), `tui`, `cli`, `mcp` |
 | `tests/ducks`, `demo/` | Duck behaviour tests (`task test:ai`) and the example projects they work on |
 | `docs/` | How the product works; start at `README.md` |
+| `VERSION` | The version every build carries; changing it on `main` cuts a release |
+| `scripts/` | Building the web app, core and command line, and publishing releases |
+| `.github/workflows` | Nightly, tag, release, build and image pipelines (`docs/releasing.md`) |
+| `install.sh` | Installs the command line on macOS and Linux (`docs/install.md`) |
+| `plugins/updater` | `ducc update check` and `install` for a command line install |
+| `packaging/` | Homebrew casks a release writes to the tap |
 | `charts/`, `compose.yaml`, `Dockerfile` | Deployment |
 
 Unit tests sit beside the code (`bun test --isolate`; `bun run typecheck`). Open work lives in `tk`

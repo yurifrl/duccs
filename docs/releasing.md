@@ -2,7 +2,8 @@
 
 Every push to `main` publishes a nightly build. Changing the `VERSION` file publishes a
 release. Both are built by the same workflow, and an installed copy finds the build that
-replaces it without anyone telling it.
+replaces it without anyone telling it. [Installing DUCC](install.md) is the page for people
+who use these builds.
 
 ## Versions
 
@@ -54,7 +55,7 @@ release becomes GitHub's latest one and writes the casks.
 
 ## What a build holds
 
-The Build workflow makes every installer of one commit under one version. The web release
+The Build workflow makes every installer and command line archive of one commit under one version. The web release
 is built once and handed to each platform, which compiles the core for itself and packages
 the app around it. The platforms and file names are listed in
 [`distribution.ts`](../packages/contracts/src/distribution.ts).
@@ -63,17 +64,28 @@ the app around it. The platforms and file names are listed in
 | --- | --- |
 | `DUCC-macos-arm64.dmg`, `DUCC-macos-x64.dmg` | Signed and notarized disk images |
 | `DUCC-macos-*.app.tar.gz` | The app alone, which an installed copy replaces itself with |
-| `DUCC-linux-x64.AppImage` | An AppImage, for x64 only |
+| `DUCC-linux-x64.AppImage`, `DUCC-linux-arm64.AppImage` | AppImages |
 | `DUCC-linux-x64.deb`, `DUCC-linux-arm64.deb` | Debian packages |
 | `DUCC-windows-x64-setup.exe`, `DUCC-windows-arm64-setup.exe` | Windows installers |
+| `ducc-macos-*.tar.gz`, `ducc-linux-*.tar.gz` | The command line, for x64 and arm64 |
 | `latest.json` | The build's version, its notes and a signed entry for every file a copy can install |
 | `SHA256SUMS` | Checksums of all of the above |
 
 The Windows installers are not signed with a Windows certificate, so Windows warns before
-it runs one. There is no AppImage for Linux arm64: the tool that builds AppImages rewrites
-every program it packs, and the core, which Bun compiled, no longer loads after that on arm64.
-The step that collects a build's installers counts what each one packed against the
-generation that was built, so an installer that carries anything else stops the release.
+it runs one.
+
+A Linux package keeps the core under `/usr/share/ducc/core`, not with Tauri's other resources
+under `/usr/lib`. The tool that builds an AppImage rewrites every program under `/usr/lib`, and
+the core, which Bun compiled, does not survive that. The build script and the shell name the
+same folder: `LINUX_CORE` in [`build-core.ts`](../scripts/build-core.ts) and `CORE_SHARE` in
+[`lib.rs`](../apps/desktop/src-tauri/src/lib.rs).
+
+[`release-assets.ts`](../scripts/release-assets.ts) collects a platform's installers. For the
+macOS and Linux ones it first checks that the core they packed is the one that was built, and
+stops the release if it is not. It does not check the Windows installer.
+
+The Intel Mac build is made on Apple silicon, so that job installs both chips' native packages
+with `bun install --cpu="*"`.
 
 Run the Build workflow by hand to get a commit's installers as run artifacts without
 publishing anything.
@@ -81,6 +93,23 @@ publishing anything.
 ```sh
 gh workflow run build.yml -f version=0.3.0 -f ref=main
 ```
+
+## Command line
+
+Each release and nightly publishes `ducc-<target>.tar.gz` for macOS and Linux, on x64 and
+arm64. [`build-cli.ts`](../scripts/build-cli.ts) compiles one program with the same web release
+and plugins as the desktop app, and signs the archive with the key that signs desktop updates.
+Windows gets the desktop installer alone.
+
+[`install.sh`](../install.sh) downloads the archive for the machine from the stable release, or
+from the nightly one with `--nightly`. It checks the file against `SHA256SUMS`, unpacks it into
+`~/.local/lib/ducc/releases/<id>/`, points `~/.local/lib/ducc/current` at it and links
+`~/.local/bin/ducc` to the program there. The script is read from `main`, not from a release.
+
+`ducc update check` and `ducc update install` come from the
+[updater plugin](../plugins/updater/src/install.ts). Installing checks the archive's signature
+and version, adds the build beside the old one and moves `current`. Running processes keep
+their build, and the next start uses the new one.
 
 ## How an installed copy updates
 
@@ -91,7 +120,8 @@ the other build to switch.
 
 The desktop app asks its feed when it opens and every half hour after. While a newer build
 exists, a control stays at the bottom of the rail. Pressing it shows what changed and
-installs the build. Nothing is installed until then.
+installs the build. Nothing is installed until then, and a failed install can be tried again.
+The app in a browser shows the same control for a command line install.
 
 | Installed from | What installing an update does |
 | --- | --- |
@@ -99,7 +129,8 @@ installs the build. Nothing is installed until then.
 | The AppImage | Replaces the AppImage file and restarts it. |
 | The deb | Installs the new package, asking for an administrator's password. |
 | The Windows installer | Runs the new installer and restarts the app. |
-| Nix | Nothing. The control says a newer build exists and leaves the copy to Nix. |
+| Nix (the app runs from `/nix/store`) | Nothing. The control says a newer build exists and leaves the copy to Nix. |
+| `install.sh` | Adds the new build, which the next start uses. |
 
 Every file a copy can install is signed with one key, and the signature names the version
 it was made for. A copy carries the public half of that key and refuses anything the private

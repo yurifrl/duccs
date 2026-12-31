@@ -36,8 +36,9 @@ bun run build:desktop
 
 The first command prepares a verified web release. Use `bun run build:web --offline`
 when all locked compiler assets are already cached. The second command checks that
-exact release, compiles the core and server plugins, and gives Tauri a verified
-temporary generation as its `core/` resource. Packaging must succeed before the
+exact release, compiles the core and server plugins, and hands Tauri a verified
+temporary generation: the `core/` resource on macOS and Windows, and the files under
+`/usr/share/ducc/core` in a Linux package. Packaging must succeed before the
 generation is selected. A failed package discards the temporary files and leaves
 the previous selection intact. On macOS the app is under
 `apps/desktop/src-tauri/target/release/bundle/macos/DUCC.app`.
@@ -50,8 +51,10 @@ bun scripts/build-core.ts --desktop --target macos-arm64 --bundles app,dmg
 ```
 
 The platforms are the `TARGETS` in
-[`distribution.ts`](../../packages/contracts/src/distribution.ts). The core is compiled
-for the named platform, so one machine can build another's. Naming a target, even
+[`distribution.ts`](../../packages/contracts/src/distribution.ts). `--target` picks one and
+`--bundles` picks its installers. The workflow builds each system on its own runner. The one
+cross build is the Intel Mac, made on Apple silicon after `bun install --cpu="*"` installs
+both chips' native packages. Naming a target, even
 this machine's, puts Tauri's output under `src-tauri/target/<rust triple>/release/bundle`.
 With `APPLE_SIGNING_IDENTITY` set, the build signs the core before it is counted
 into the release and Tauri signs the app around it. With `TAURI_SIGNING_PRIVATE_KEY`
@@ -62,7 +65,8 @@ itself with. [Releasing](../../docs/releasing.md) covers the rest.
 apps/desktop/src-tauri/core/
   current.json                        current and previous core release IDs
   releases/<core-id>/
-    duck-core-<target triple>         compiled sidecar
+    duck-core-<target triple>         compiled sidecar (.exe on Windows)
+    VERSION                           the version this build carries
     plugins/                          server modules and named runtime files
     apps/web/dist/
       current.json                    paired web release ID
@@ -94,13 +98,21 @@ installation.
 A plain `bun run build:desktop` makes the macOS `.app`, the one bundle the
 [Tauri configuration](src-tauri/tauri.conf.json) names. The Build workflow makes
 a disk image for macOS, a deb and an AppImage for Linux and an installer for
-Windows, each for x64 and arm64. The measurements below predate those installers.
+Windows, each for x64 and arm64.
+
+A Linux package keeps the core under `/usr/share/ducc/core`, and the shell finds it from its
+own program in `/usr/bin`. It is not under `/usr/lib` with Tauri's resources, because the tool
+that builds an AppImage rewrites every program there and the compiled core does not survive
+that (`LINUX_CORE` in [`build-core.ts`](../../scripts/build-core.ts), `CORE_SHARE` in
+[`lib.rs`](src-tauri/src/lib.rs)).
+
+The measurements below were taken before these installers existed.
 Web release `5b4f6c58` served 198 verified files (165,785,860 bytes) on macOS
 arm64 and Linux 6.18.35 aarch64 with Bun 1.4.4. The compiled cores were
 `df09149e` and `2664c92b`, respectively. Both passed restart verification and
 preserved their selections after three failed publications. The offline Linux container
 had two CPUs and 3 GiB of memory. It lacked a browser, Rust and the desktop
-build tools, so Linux desktop packaging and browser behavior remain unverified.
+build tools, so it says nothing about Linux packaging or browser behavior.
 
 Browser coding tools are experimental. The packaged tests use a disposable
 Chrome profile, check captured requests against the app origin and use
@@ -128,14 +140,15 @@ configuration, as it stamps the version. A checkout and a debug build are stampe
 with neither and never ask.
 
 The app's page shows a control at the bottom of its rail while a newer build
-exists, and installs that build when the person presses its button. It reaches
+exists, and installs that build when the person presses its button. A failed
+install can be tried again. It reaches
 the shell through two commands, `update_check` and `update_install`. They are
 the only commands web content may call, and the shell grants them at run time to
 the one address it opened ([`update.rs`](src-tauri/src/update.rs)). A page a duck
 published answers on another port and is granted nothing. On macOS,
 **Check for Updates…** in the app menu asks the same question with system
-dialogs, which still work when a build's page does not. A copy that Nix
-installed is told that a newer build exists and is left for Nix to replace.
+dialogs, which still work when a build's page does not. A copy that runs from
+`/nix/store` is told that a newer build exists and is left for Nix to replace.
 
 ## Runtime files
 
