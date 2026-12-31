@@ -1,0 +1,62 @@
+#!/usr/bin/env bun
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { parseArgs } from "node:util"
+import {
+  type FeedPart, INSTALLERS, type Installer, desktopFile, desktopKeys, targetOf,
+} from "../packages/contracts/src/distribution"
+import { bundleDir } from "./build-core"
+
+/** Where Tauri leaves each kind of installer, below the bundle folder of a build. */
+const BUILT: Record<Installer, string> = {
+  app: "macos/*.app.tar.gz",
+  dmg: "dmg/*.dmg",
+  appimage: "appimage/*.AppImage",
+  deb: "deb/*.deb",
+  nsis: "nsis/*-setup.exe",
+}
+
+async function only(pattern: string, cwd: string): Promise<string> {
+  const found = await Array.fromAsync(new Bun.Glob(pattern).scan({ cwd, onlyFiles: true }))
+  if (found.length !== 1) throw new Error(`Expected one ${pattern} under ${cwd}, found ${found.length}`)
+  return join(cwd, found[0]!)
+}
+
+/** What an installed copy checks before it replaces itself with `built`. Tauri wrote it beside
+ * the installer when it made it, with the version it was made for inside what is signed, so a
+ * feed cannot pass an old installer off as a newer build. */
+async function signature(built: string): Promise<string> {
+  try {
+    return (await readFile(built + ".sig", "utf8")).trim()
+  } catch {
+    throw new Error(`${built} has no signature. Build it with TAURI_SIGNING_PRIVATE_KEY set.`)
+  }
+}
+
+/** One build job's installers, under the names a release publishes them by, with the part of
+ * the feed that lists them. A disk image is copied and listed nowhere: no copy installs it. */
+if (import.meta.main) {
+  const { values } = parseArgs({
+    args: Bun.argv.slice(2),
+    options: { target: { type: "string" }, kinds: { type: "string" }, out: { type: "string" } },
+  })
+  if (!values.target || !values.kinds || !values.out) {
+    throw new Error("Usage: release-assets.ts --target <id> --kinds <kind,kind> --out <folder>")
+  }
+  const target = targetOf(values.target)
+  const out = resolve(values.out)
+  await mkdir(out, { recursive: true })
+  const part: FeedPart = {}
+  for (const kind of values.kinds.split(",") as Installer[]) {
+    if (INSTALLERS[kind]?.platform !== target.platform) throw new Error(`${target.id} has no ${kind} installer`)
+    const built = await only(BUILT[kind], bundleDir(target))
+    const file = desktopFile(kind, target)
+    await copyFile(built, join(out, file))
+    const keys = desktopKeys(kind, target)
+    if (!keys.length) continue
+    const signed = { file, signature: await signature(built) }
+    for (const key of keys) part[key] = signed
+  }
+  await writeFile(join(out, `feed-desktop-${target.id}.json`), JSON.stringify(part))
+  console.log(`Release assets for ${target.id}: ${out}`)
+}

@@ -1,7 +1,10 @@
 #!/usr/bin/env bun
 import { cp, mkdir, writeFile } from "node:fs/promises"
-import { join, relative, resolve } from "node:path"
+import { dirname, join, relative, resolve } from "node:path"
+import { parseArgs } from "node:util"
+import { type Target, UPDATE_PUBLIC_KEY, feedUrl, hostTarget, targetOf } from "../packages/contracts/src/distribution"
 import { forEachAsset, runtimePath, type Release } from "../packages/contracts/src/release"
+import { VERSION_FILE, channelOf, readVersion } from "../packages/contracts/src/version"
 import { DEFAULT_MODULE_FILES, findPluginModule } from "../packages/core/src/plugins/discover"
 import { bundledPlugins, bundleEntry, type BundledPlugin } from "./release-plugins"
 import { pluginsRoot, verifyWeb, webRoot } from "./build-web"
@@ -11,47 +14,104 @@ const repo = resolve(import.meta.dir, "..")
 const desktop = join(repo, "apps/desktop")
 const out = resolve(process.env.DUCK_CORE_OUT ?? join(desktop, "src-tauri/core"))
 
+/** Where Tauri leaves the installers of a build made for a named target. */
+export function bundleDir(target: Target): string {
+  return join(desktop, "src-tauri/target", target.rust, "release/bundle")
+}
+
+async function run(command: string[], cwd: string, failure: string) {
+  const job = Bun.spawn(command, { cwd, stdout: "inherit", stderr: "inherit" })
+  if (await job.exited) throw new Error(failure)
+}
+
 /** Compiled programs have no checkout. The shell supplies the virtual directory
  * whose third parent is the bundle, the same layout compose.ts uses in source. */
-async function compile(stage: string) {
-  const program = join(stage, `duck-core-${targetTriple()}`)
-  const job = Bun.spawn([
+async function compile(stage: string, target: Target) {
+  const program = join(stage, `duck-core-${target.rust}${target.platform === "win32" ? ".exe" : ""}`)
+  await run([
     process.execPath, "build", join(repo, "packages/app/src/index.ts"),
-    "--compile", "--target=bun", "--define", "import.meta.dir=process.env.DUCK_CORE_ROOT",
+    "--compile", `--target=${target.bun}`, "--define", "import.meta.dir=process.env.DUCK_CORE_ROOT",
     "--outfile", program,
-  ], { cwd: repo, stdout: "inherit", stderr: "inherit" })
-  if (await job.exited) throw new Error("The core did not compile")
+  ], repo, "The core did not compile")
+  if (target.platform === "darwin") await sign(program)
 }
 
-/** Tauri's resource map consumes this generation alone and gives it the
- * stable "core" location used by the Rust launcher. */
-async function packageDesktop(release: Release) {
-  const folder = relative(join(desktop, "src-tauri"), release.dir)
-  const config = { bundle: { resources: { [folder]: "core/" } } }
-  const cli = Bun.spawn([process.execPath, "run", "build", "--config", JSON.stringify(config)], {
-    cwd: desktop, stdout: "inherit", stderr: "inherit",
-  })
-  if (await cli.exited) throw new Error("Desktop packaging failed")
+/** Apple notarizes an app only when every program inside it is signed with the hardened
+ * runtime, and Tauri signs none of what it copies as a resource. That runtime forbids the
+ * memory a JavaScript engine compiles into unless the signature permits it. The inventory
+ * records the bytes that ship, so the program is signed here, before it is counted. Without
+ * an identity the signature Bun gave it stays, which this machine alone accepts. */
+async function sign(program: string) {
+  const identity = process.env.APPLE_SIGNING_IDENTITY
+  if (!identity) return
+  await run([
+    "codesign", "--force", "--timestamp", "--options", "runtime",
+    "--entitlements", join(import.meta.dir, "bun.entitlements.plist"), "--sign", identity, program,
+  ], repo, "The core was not signed")
 }
 
-async function buildCore(packageApp: boolean) {
+/** Tauri's resource map consumes this generation alone and gives it the stable "core"
+ * location used by the Rust launcher. The same file tells the shell what it cannot read
+ * from the core it carries: the build's version, the feed a build of its channel is
+ * replaced from, and the key an update must be signed with. The signature has to name the
+ * version it was made for, so a feed cannot offer an old build under a newer number. An
+ * archive the updater can install is made only where the private half of that key is. */
+function packageDesktop(target: Target, named: boolean, bundles?: string) {
+  return async (release: Release) => {
+    const version = readVersion(release.dir)
+    const config = join(dirname(release.dir), "tauri.conf.json")
+    await writeFile(config, JSON.stringify({
+      version,
+      bundle: {
+        resources: { [relative(join(desktop, "src-tauri"), release.dir)]: "core/" },
+        createUpdaterArtifacts: !!process.env.TAURI_SIGNING_PRIVATE_KEY,
+      },
+      plugins: {
+        updater: {
+          pubkey: UPDATE_PUBLIC_KEY,
+          endpoints: [feedUrl(channelOf(version))],
+          requireSignedVersion: true,
+        },
+      },
+    }))
+    await run([
+      process.execPath, "run", "build", "--config", config,
+      ...(named ? ["--target", target.rust] : []),
+      ...(bundles ? ["--bundles", bundles] : []),
+    ], desktop, "Desktop packaging failed")
+  }
+}
+
+async function buildCore(target: Target, packageApp?: (release: Release) => Promise<void>) {
   const web = await verifiedRelease(webRoot)
   const plugins = bundledPlugins(pluginsRoot)
   await verifyWeb(web.dir, plugins)
-  const { version } = await Bun.file(join(repo, "package.json")).json()
   return publish(out, async stage => {
     await forEachAsset([
-      () => compile(stage),
+      () => compile(stage, target),
       () => copyRelease(join(stage, "apps/web/dist"), web),
-      () => writeFile(join(stage, "package.json"), JSON.stringify({ version })),
+      () => cp(join(repo, VERSION_FILE), join(stage, VERSION_FILE)),
       ...plugins.map(plugin => () => pack(stage, plugin)),
     ], job => job())
-  }, packageApp ? packageDesktop : undefined)
+  }, packageApp)
 }
 
 if (import.meta.main) {
-  const release = Bun.argv.includes("--rollback") ? await rollback(out) :
-    await buildCore(Bun.argv.includes("--desktop"))
+  // A build is for this machine unless a target is named. Naming one, even this machine's,
+  // puts Tauri's output under that target's folder, which is where a release collects it.
+  const { values } = parseArgs({
+    args: Bun.argv.slice(2),
+    options: {
+      rollback: { type: "boolean" },
+      desktop: { type: "boolean" },
+      target: { type: "string" },
+      bundles: { type: "string" },
+    },
+  })
+  const target = values.target ? targetOf(values.target) : hostTarget()
+  const release = values.rollback ? await rollback(out) : await buildCore(
+    target, values.desktop ? packageDesktop(target, !!values.target, values.bundles) : undefined,
+  )
   console.log(`Core release: ${release.dir}`)
 }
 
@@ -75,23 +135,4 @@ export async function pack(stage: string, plugin: BundledPlugin) {
     ...workers.map(file => () => bundleEntry(join(dir, file), join(target, file.replace(/\.ts$/, ".js")), "bun")),
     ...files.map(file => () => cp(join(dir, file), join(target, file), { recursive: true })),
   ], job => job())
-}
-
-/** The target triple a Tauri build names this machine's core with. */
-function targetTriple(): string {
-  const compiler = Bun.which("rustc")
-  const rustc = compiler && Bun.spawnSync([compiler, "-vV"], { stdout: "pipe", stderr: "pipe" })
-  const host = rustc && rustc.exitCode === 0 ? /^host:\s*(\S+)/m.exec(rustc.stdout.toString())?.[1] : undefined
-  if (host) return host
-  const known: Record<string, string> = {
-    "darwin arm64": "aarch64-apple-darwin",
-    "darwin x64": "x86_64-apple-darwin",
-    "linux x64": "x86_64-unknown-linux-gnu",
-    "linux arm64": "aarch64-unknown-linux-gnu",
-    "win32 x64": "x86_64-pc-windows-msvc",
-    "win32 arm64": "aarch64-pc-windows-msvc",
-  }
-  const fallback = known[`${process.platform} ${process.arch}`]
-  if (!fallback) throw new Error("No Rust host compiler or known platform target triple")
-  return fallback
 }
