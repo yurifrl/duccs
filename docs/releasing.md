@@ -14,7 +14,8 @@ A build of `main` between releases is named `X.Y.Z-nightly.<UTC minute>`, for ex
 `0.3.0-nightly.202612311530`. The base is the release it follows and the minute orders it
 against every other build of `main`. The plugin check compares a nightly as the release it
 belongs to, so a nightly of 0.3.0 loads every plugin 0.3.0 loads. The naming and what follows
-from it are in [`version.ts`](../packages/contracts/src/version.ts).
+from it are in [`version.ts`](../packages/contracts/src/version.ts), and every workflow gets
+the version of its build from [`scripts/version.ts`](../scripts/version.ts).
 
 ## A nightly, on every push
 

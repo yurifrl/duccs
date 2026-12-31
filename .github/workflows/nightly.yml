@@ -91,7 +91,9 @@ jobs:
       - name: Name the build
         id: name
         if: steps.diff.outputs.relevant == 'true'
-        run: echo "version=$(bun scripts/nightly-version.ts)" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(bun scripts/version.ts nightly)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan

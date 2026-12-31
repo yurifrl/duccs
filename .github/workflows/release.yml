@@ -47,11 +47,15 @@ jobs:
           set -euo pipefail
           : "${HOMEBREW_TAP_TOKEN:?secret HOMEBREW_TAP_TOKEN is required - the pinned cask must name this release}"
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
       - name: Check the tag names the version it holds
         id: version
         run: |
           set -euo pipefail
-          VERSION="$(tr -d '[:space:]' < VERSION)"
+          VERSION="$(bun scripts/version.ts stable)"
           [[ "v$VERSION" == "$TAG" ]] || { echo "::error::$TAG holds VERSION $VERSION" >&2; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
