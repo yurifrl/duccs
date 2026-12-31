@@ -7,8 +7,8 @@ a program in your browser, even with no watches or model credentials.
 ## Layout
 
 One Bun workspace. `packages/contracts` holds the shared types and Zod schemas every other package
-compiles against. `packages/core`, `packages/app`, `packages/engine-pi` and `packages/ui` follow; plugins
-live under `plugins/`, clients under `apps/`.
+compiles against. `packages/core`, `packages/client`, `packages/engine-pi`, `packages/ui` and
+`packages/app` follow; plugins live under `plugins/`, clients under `apps/`.
 
 ## Commands
 
@@ -18,8 +18,9 @@ bun run dev            # rebuild the UI with locally available tools and start t
 bun run tui            # chat, inspect files and pages, and change public defaults
 bun run build:web      # install and verify the full browser toolchain
 bun run check:operations  # check the capability SDK, grant migration and command surfaces
-bun test               # every package's tests
-bunx tsc --noEmit -p packages/core   # any package typechecks the same way
+bun run test           # every package's tests
+bun run typecheck      # every package's types
+task test:ai           # how ducks behave against real models, see tests/ducks
 ```
 
 ## Storage modes
@@ -37,12 +38,11 @@ Link folders or individual files in **Files**. Each chat has its own watches and
 To give a duck write access, review both its tool grants and its permissions on the link.
 
 See [duck files and grant settings](docs/duck-files.md), [plugin authoring](docs/plugin-authoring.md)
-and [desktop packaging](apps/desktop/README.md). The [designs](docs/designs/) describe the
-contracts and release criteria.
+and [desktop packaging](apps/desktop/README.md).
 
 ## Ducks
 
-Open **Duck library** to browse the eight built-ins, **Customize a copy**, **Create duck**
+Open **Duck library** to browse the built-ins, **Customize a copy**, **Create duck**
 or **Import** one YAML or JSON file. Use **Channel ducks** to choose who joins a channel.
 The CLI can manage the same library. See [duck files](docs/duck-files.md) for an example
 definition, versioned updates and how to ship additional built-ins.
@@ -50,28 +50,24 @@ definition, versioned updates and how to ship additional built-ins.
 ```sh
 bun run cli get ducks
 bun run cli describe duck cpp
-bun run cli apply -f examples/ducks/reviewer.yaml
+bun run cli apply -f docs/examples/ducks/reviewer.yaml
 ```
 
 ## Self-host DUCC
 
 Use the [deployment guide](docs/deployment.md) for the production image, the
 [Helm chart](charts/duccs/README.md), private ingress and PostgreSQL configuration.
-Sign in with `DUCC_TOKEN`. In **Settings → Account**, the operator can add a password
-account or enable Google sign-in. Both are optional and can also be configured with
-[environment variables](docs/deployment.md#configure-sign-in-before-boot-or-change-access).
-All logins share one workspace.
+It also covers signing in with `DUCC_TOKEN` and the optional password and Google logins.
 
 ## Provider keys
 
-Open **Settings → Providers and API keys**, choose a provider and paste a key or use
-**Load file** with a plain text file containing one key. Click **Save key**. The entry
-clears on success. You can replace or remove the saved key on the same screen.
-
-Local mode uses the operating system's secret store. Production uses encrypted
-PostgreSQL storage when the server is configured with a separate `DUCC_SECRETS_KEY`.
-Saved keys take precedence over the provider's environment variable. See
+Save, replace or remove a key in **Settings → Providers and API keys**. A saved key takes
+precedence over the provider's environment variable. See
 [provider key setup and recovery](docs/storage.md#provider-api-keys) before deployment.
+
+A duck with no model of its own uses the default model in **Settings**. While that is empty,
+DUCC picks DeepSeek through OpenRouter, or Gemini through Google when only that provider has a key.
+The order is in [`model.ts`](packages/engine-pi/src/model.ts).
 
 ## One core for web, desktop, CLI, TUI and MCP
 
@@ -114,7 +110,7 @@ running session.
 
 Run `bun run tui` or `ducc tui` in an interactive terminal. The terminal starts the local
 core automatically or connects to it over its private socket. The web API can stay off.
-Unset `DUCC_URL` first and restart any older running core to pick up new activity reporting.
+Unset `DUCC_URL` first.
 Posts and saved changes take effect in the same app you use in the browser.
 
 A reply requires a duck in the room and a working model provider. In the new room screen,
@@ -151,9 +147,9 @@ Open **Settings → TUI preferences**, press the leader then `,`, or search for 
 with `F1`. Use `Enter` or the arrow keys to change an option. Press `s` to save and apply it
 immediately. `x` resets the draft to defaults. `r` reloads the file and discards unsaved edits.
 
-The terminal saves preferences under `tui` in `~/.config/Ducc/config.yaml`. If you override
-the directory, DUCC uses `DUCK_CONFIG_DIR`, then `DUCK_DATA_DIR/config`, then `XDG_CONFIG_HOME/Ducc`
-in that order. The panel shows the path in use. Shared model settings, credentials and drafts
+The terminal saves preferences under `tui` in `~/.config/Ducc/config.yaml`. The variables that
+move the [config folder](docs/duck-files.md#local-folders) move this file too.
+The panel shows the path in use. Shared model settings, credentials and drafts
 stay separate. If the `tui` section is absent, the terminal reads any previous `tui.json`
 preferences. Saving writes YAML and leaves the old file untouched.
 
@@ -166,7 +162,7 @@ tui:
 ```
 
 You can edit the file by hand. Omitted fields use the defaults above. The leader can be
-`Ctrl+D`, `Ctrl+G` or `Ctrl+X`. Existing overrides stay in effect. The message box accepts 1–6 lines. Narrow terminals hide side panels
+`Ctrl+D`, `Ctrl+G` or `Ctrl+X`. The message box accepts 1–6 lines. Narrow terminals hide side panels
 and short terminals reduce the input height automatically. If a file is invalid, correct it
 and press `r` in preferences. The terminal keeps the last valid settings and leaves the file alone.
 
@@ -213,9 +209,10 @@ bun /absolute/path/to/duccs/scripts/ducc.ts mcp
 Local MCP uses the same automatic startup and offers what the command line offers, writes
 included: an agent can create a channel, post a message, connect a folder of this machine,
 read, change or delete the files in it, and change what a duck may do, running commands
-included. It receives no document stream. Settings and provider keys stay off it, and so do
-the few operations whose input is a choice between shapes (`workspace change`, `duck import`,
-`market inspect`, `market install`). Give access only to hosts you would trust with a shell.
+included. It receives no document stream. Settings, provider keys and library files stay off it,
+and so do `skill list` and the few operations whose input is a choice between shapes
+(`workspace change`, `duck import`, `market inspect`, `market install`). Give access only to
+hosts you would trust with a shell.
 Ducks can still use outbound MCP connections.
 
 For an explicit WebSocket connection, set a separate random `DUCC_MCP_TOKEN` before
@@ -252,5 +249,4 @@ JSON-compatible schemas and an object input for MCP. Responses are limited to 16
 
 Run `bun run operations:manifest` for the bundled input schemas and client matrix.
 `bun run check:operations` checks registration, permissions, package boundaries and
-direct, web, CLI and MCP behavior with temporary data. `bun run typecheck` checks
-the workspace.
+direct, web, CLI and MCP behavior with temporary data.
