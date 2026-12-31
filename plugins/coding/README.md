@@ -41,7 +41,7 @@ responses as Clang while retaining its aggregate size budget and manifest hashes
 Revisit that patch on upgrades. The test in `src/browser/compilers.test.ts` feeds
 both real loaders a compressed module and checks the decoded bytes.
 
-On macOS, use a fresh DUCC window to attach the C++ fixture. Wait for **Checked**,
+On macOS, use a fresh DUCCS window to attach the C++ fixture. Wait for **Checked**,
 run the program, stop in `main`, step into `measure`, then continue. Confirm that
 the thread appears in the bottom bar only while paused. Run the same program in
 **Tests** and compare `43` followed by a newline with an empty expectation.

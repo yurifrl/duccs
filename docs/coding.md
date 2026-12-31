@@ -6,7 +6,7 @@ Sharing a selection is a separate action.
 
 ## Try the C++ example
 
-The debugger needs WebAssembly JavaScript Promise Integration (JSPI). In DUCC,
+The debugger needs WebAssembly JavaScript Promise Integration (JSPI). In DUCCS,
 open the information button beside **Reference** and look for **Available with JSPI**.
 For a browser session, use a current Chrome build. From the repository root with
 Bun 1.4.4, run

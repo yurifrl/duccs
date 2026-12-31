@@ -1,8 +1,8 @@
-# Releasing DUCC
+# Releasing DUCCS
 
 Every push to `main` publishes a nightly build. Changing the `VERSION` file publishes a
 release. Both are built by the same workflow, and an installed copy finds the build that
-replaces it without anyone telling it. [Installing DUCC](install.md) is the page for people
+replaces it without anyone telling it. [Installing DUCCS](install.md) is the page for people
 who use these builds.
 
 ## Versions
@@ -79,11 +79,11 @@ the app around it. The platforms and file names are listed in
 
 | File | What it is |
 | --- | --- |
-| `DUCC-macos-arm64.dmg`, `DUCC-macos-x64.dmg` | Signed and notarized disk images |
-| `DUCC-macos-*.app.tar.gz` | The app alone, which an installed copy replaces itself with |
-| `DUCC-linux-x64.AppImage`, `DUCC-linux-arm64.AppImage` | AppImages |
-| `DUCC-linux-x64.deb`, `DUCC-linux-arm64.deb` | Debian packages |
-| `DUCC-windows-x64-setup.exe`, `DUCC-windows-arm64-setup.exe` | Windows installers |
+| `DUCCS-macos-arm64.dmg`, `DUCCS-macos-x64.dmg` | Signed and notarized disk images |
+| `DUCCS-macos-*.app.tar.gz` | The app alone, which an installed copy replaces itself with |
+| `DUCCS-linux-x64.AppImage`, `DUCCS-linux-arm64.AppImage` | AppImages |
+| `DUCCS-linux-x64.deb`, `DUCCS-linux-arm64.deb` | Debian packages |
+| `DUCCS-windows-x64-setup.exe`, `DUCCS-windows-arm64-setup.exe` | Windows installers |
 | `ducc-macos-*.tar.gz`, `ducc-linux-*.tar.gz` | The command line, for x64 and arm64 |
 | `latest.json` | The build's version, its notes and a signed entry for every file a copy can install |
 | `SHA256SUMS` | Checksums of all of the above |

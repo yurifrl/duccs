@@ -36,7 +36,7 @@ helm upgrade --install duccs ./charts/duccs \
 
 Place the URI for the workspace database in a Secret in the release namespace.
 The database can live on a shared PostgreSQL cluster. Use a separate login and
-database for DUCC. The chart only reads the specified key. It does not create
+database for DUCCS. The chart only reads the specified key. It does not create
 a database server.
 
 ```yaml
@@ -45,7 +45,7 @@ database:
   key: uri
 ```
 
-If `database.existingSecret` is empty, DUCC reads `DATABASE_URL` from the workspace
+If `database.existingSecret` is empty, DUCCS reads `DATABASE_URL` from the workspace
 Secret. To move an existing workspace, set `suspended: true`, wait until the old pod exits
 and follow the [move instructions](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md#recover-or-rotate-credentials).
 Then update the database Secret reference and set `suspended: false`.
@@ -96,7 +96,7 @@ for long-lived WebSocket connections. Check any upstream proxy's idle timeout to
 | `image.tag`, `image.digest` | Choose one | Published tag or full `sha256:` digest. |
 | `image.pullPolicy` | `IfNotPresent` | Kubernetes pull policy. |
 | `imagePullSecrets` | `[]` | List of pull Secret references, for example `[{name: registry}]`. |
-| `existingSecret` | `duccs` | Workspace Secret with the DUCC keys and, by default, the database URL. |
+| `existingSecret` | `duccs` | Workspace Secret with the DUCCS keys and, by default, the database URL. |
 | `database.existingSecret` | Empty | Optional Secret containing the PostgreSQL URL. |
 | `database.key` | `uri` | Connection URL key in the separate database Secret. |
 | `auth.existingSecret` | Empty | Optional password and Google login Secret. |

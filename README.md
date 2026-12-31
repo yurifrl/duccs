@@ -10,7 +10,7 @@
   </p>
 </div>
 
-Most AI coding tools take the task off your hands. DUCC is for the times you want to keep it:
+Most AI coding tools take the task off your hands. DUCCS is for the times you want to keep it:
 you are learning a language, working through an algorithm, or trying to understand code you
 did not write.
 
@@ -76,12 +76,12 @@ marketplace.
 
 | | Stable | Nightly |
 | --- | --- | --- |
-| **macOS**, Apple silicon | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-macos-arm64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-macos-arm64.dmg) |
-| **macOS**, Intel | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-macos-x64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-macos-x64.dmg) |
-| **Windows**, x64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-windows-x64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-windows-x64-setup.exe) |
-| **Windows**, arm64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-windows-arm64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-windows-arm64-setup.exe) |
-| **Linux**, x64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-x64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-x64.deb) |
-| **Linux**, arm64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCC-linux-arm64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-linux-arm64.deb) |
+| **macOS**, Apple silicon | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-macos-arm64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-macos-arm64.dmg) |
+| **macOS**, Intel | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-macos-x64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-macos-x64.dmg) |
+| **Windows**, x64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-windows-x64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-windows-x64-setup.exe) |
+| **Windows**, arm64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-windows-arm64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-windows-arm64-setup.exe) |
+| **Linux**, x64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-x64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-x64.deb) |
+| **Linux**, arm64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-arm64.deb) |
 
 **Stable** is a numbered release. **Nightly** is rebuilt from `main` on every push, so it has
 the newest work and can break. No stable release has been cut yet: until one is, install the
@@ -90,14 +90,14 @@ nightly.
 With Homebrew on macOS:
 
 ```sh
-brew install --cask yurifrl/casks/yurifrl-ducc@nightly   # or yurifrl-ducc for stable
+brew install --cask yurifrl/casks/yurifrl-duccs@nightly   # or yurifrl-duccs for stable
 ```
 
 [The install guide](docs/install.md) covers each installer, NixOS and checking a download.
 
 ### Updates
 
-DUCC looks for a newer build of the kind you installed. When there is one, a mark appears at
+DUCCS looks for a newer build of the kind you installed. When there is one, a mark appears at
 the bottom left of the window and stays until you update. Click it to read what changed and
 install it. Nothing installs unless you ask. A copy installed with Nix is updated by Nix.
 
@@ -115,7 +115,7 @@ tells you when a newer build is out and `ducc update install` moves to it. The
 
 ## First five minutes
 
-1. Open DUCC and create a channel.
+1. Open DUCCS and create a channel.
 2. In **Settings → Providers and API keys**, save a key for a model provider. You can skip
    this and still edit, run and debug in Files.
 3. In **Files**, link a folder or a single file, and choose what the ducks may watch.
@@ -132,7 +132,7 @@ bun run test           # every package's tests
 bun run typecheck      # every package's types
 ```
 
-DUCC is one Bun workspace: shared contracts, a core that hosts the ducks, plugins that give
+DUCCS is one Bun workspace: shared contracts, a core that hosts the ducks, plugins that give
 them abilities, and the clients. [AGENTS.md](AGENTS.md) maps the folders and says how changes
 are judged here. [Desktop packaging](apps/desktop/README.md) and
 [how a release is made](docs/releasing.md) have their own pages.
@@ -145,11 +145,11 @@ are judged here. [Desktop packaging](apps/desktop/README.md) and
 - [The command line, the terminal chat and MCP](docs/clients.md)
 - [Storage, files and provider keys](docs/storage.md)
 - [Write a plugin](docs/plugin-authoring.md)
-- [Self-host DUCC](docs/deployment.md), with a [Helm chart](charts/duccs/README.md)
+- [Self-host DUCCS](docs/deployment.md), with a [Helm chart](charts/duccs/README.md)
 - [How it is designed](docs/design.md)
 
 ## Why ducks
 
 Explaining a problem out loud to a rubber duck is often enough to see the answer. These
-ducks answer back, and they would still rather you found it yourself. DUCC stands for Ducks
+ducks answer back, and they would still rather you found it yourself. DUCCS stands for Ducks
 Under Central Command.
