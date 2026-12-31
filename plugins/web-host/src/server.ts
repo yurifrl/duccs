@@ -260,7 +260,12 @@ export function createWebHost(options: WebHostOptions): WebHost {
     const base = under(options.pubDir, surfaceId)
     if (base === undefined) return undefined
     const folder = join(base, `v${version.replace(/^v/, "")}`)
-    return pageResponse(folder, path, pagePolicy(folder, origin))
+    return pageResponse(folder, path, pagePolicy(folder, framers()))
+  }
+
+  /** The origins the app is served from, which alone may frame a page. */
+  function framers(): string {
+    return options.developmentOrigin ? `${origin} ${options.developmentOrigin}` : origin
   }
 
   /** One market entry's preview folder, framed the same way a page is (§9), on its own label. */
@@ -269,7 +274,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     if (entryId === undefined || entryId === "") return undefined
     if (host !== pageHost("preview", [entryId])) return undefined
     const folder = under(join(options.pubDir, "preview"), entryId)
-    return folder === undefined ? undefined : pageResponse(folder, path, previewPolicy(origin))
+    return folder === undefined ? undefined : pageResponse(folder, path, previewPolicy(framers()))
   }
 
   /** One file of a page folder, served under the policy that folder's kind mints (§6, §9). */
