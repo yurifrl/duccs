@@ -18,16 +18,17 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # A newer push replaces a nightly that is still building.
-  group: nightly
-  cancel-in-progress: true
-
 jobs:
   plan:
     name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # A newer push replaces a nightly that is still being planned or built. The two
+    # jobs have a group each: in a shared one, an older push that reaches its build
+    # late would cancel the plan of the push that came after it.
+    concurrency:
+      group: nightly-plan
+      cancel-in-progress: true
     permissions:
       contents: read
       actions: read
@@ -95,6 +96,9 @@ jobs:
   build:
     needs: plan
     if: needs.plan.outputs.relevant == 'true'
+    concurrency:
+      group: nightly-build
+      cancel-in-progress: true
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.plan.outputs.version }}
@@ -106,6 +110,12 @@ jobs:
     needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Publishing replaces the release's files one at a time, and one stopped halfway
+    # leaves the old feed's signatures next to new files. So a newer push never cancels
+    # it: the next publish waits, and of several waiting GitHub keeps only the newest.
+    concurrency:
+      group: nightly-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -159,6 +169,7 @@ jobs:
           # The feed goes last, so no copy is sent to a build whose files are not all there.
           # A copy that read the old feed while the files change may fetch a newer file: its
           # signature does not match, the copy installs nothing and finds this build next time.
+          # That holds because a newer push waits for this job instead of cancelling it.
           find dist/release -type f ! -name latest.json -print0 | xargs -0 gh release upload nightly --clobber
           gh release upload nightly dist/release/latest.json --clobber
           # A file this build no longer makes would otherwise stay in the release for good.

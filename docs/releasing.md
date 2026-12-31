@@ -22,7 +22,8 @@ The [Nightly workflow](../.github/workflows/nightly.yml) runs on each push to `m
 
 1. It compares `main` with the commit the last successful nightly built. If nothing an
    installer contains changed (documentation, the chart, the duck tests), it builds nothing.
-   A newer push replaces a nightly that is still building.
+   A newer push replaces a nightly that is still building, and waits for one that is
+   already publishing.
 2. It names the build once and calls the [Build workflow](../.github/workflows/build.yml).
 3. It publishes the result as the release tagged `nightly`, replacing the files of the
    build before. The tag is moved to the commit that was built, and the notes list the commits
