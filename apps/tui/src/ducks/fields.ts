@@ -31,7 +31,6 @@ export function profile(spec: DuckSpec, chooseModel: Action): PanelRow[] {
     } : undefined })
   }
   if (spec.driver) rows.push({ text: `Driver  ${spec.driver} · read-only` })
-  rows.push({ text: `Capabilities · read-only  ${spec.capabilities.map(grant => grant.id).join(", ") || "none"}` })
   return rows
 }
 
