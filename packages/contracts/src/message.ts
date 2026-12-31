@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { MessagePartSchema } from "./catalog"
+import { type MessagePart, MessagePartSchema } from "./catalog"
 import type { RoomLogLast } from "./documents"
 import type { DuckId } from "./duck"
 import { MAX_ROOM_LINE_CHARS } from "./limits"
@@ -129,6 +129,15 @@ export const MessageSchema = z.object({
   return (review.kind === "start") === (threadRoot === undefined)
 })
 export type Message = z.infer<typeof MessageSchema>
+
+/** Tool results stay out of terminal transcripts and their exports, including inside folded blocks. */
+export function publicMessagePart(part: MessagePart): MessagePart {
+  if ("state" in part) return { type: part.type, state: part.state }
+  if (part.type === "data-hidden") {
+    return { type: part.type, data: { ...part.data, wraps: part.data.wraps.map(publicMessagePart) } }
+  }
+  return part
+}
 
 /** What a duck answers when it has nothing more to say; the session posts nothing for it (§4). */
 export const SILENT_REPLY = "[silent]"

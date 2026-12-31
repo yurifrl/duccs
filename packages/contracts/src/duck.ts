@@ -59,6 +59,9 @@ export const RoutineSchema = z.object({
 })
 export type Routine = z.infer<typeof RoutineSchema>
 
+/** Plugin triggers can carry private configuration. Omit their entire routine from public copies. */
+export const publicRoutine = ({ on }: Routine) => !("config" in on)
+
 /**
  * What the duck calls the tabs it opens, by tab type (§3, §6). A duck owns no tab until one of its
  * calls has something to show there; the tab then carries the name set here. A type left out takes
@@ -94,6 +97,13 @@ export const GrantedCapabilitySchema = z.object({
   config: z.unknown(),
 })
 export type GrantedCapability = z.infer<typeof GrantedCapabilitySchema>
+
+/** Only changes in membership require a grant confirmation. Editing a field keeps the same grant. */
+export function grantChanges(before: readonly GrantedCapability[], after: readonly GrantedCapability[]): string[] {
+  const previous = new Set(before.map(grant => grant.id))
+  const next = new Set(after.map(grant => grant.id))
+  return [...new Set([...previous, ...next])].filter(id => previous.has(id) !== next.has(id))
+}
 
 /** A duck, as one versioned document: data, not code (§3). */
 export const DuckSpecSchema = z.object({

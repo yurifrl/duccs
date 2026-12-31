@@ -33,7 +33,7 @@ import {
   TabSchema,
   WatchTreeSchema,
 } from "./room"
-import { SaveRunReplySchema, SaveRunSchema, SaveTargetsReplySchema } from "./save"
+import { RoomSaveRunSchema, SaveRunReplySchema, SaveRunSchema, SaveTargetsReplySchema } from "./save"
 import { SettingsKeyWriteSchema, SettingsSchema, SettingsWriteSchema } from "./settings"
 import {
   MARKDOWN_TAB_TYPE,
@@ -227,7 +227,15 @@ const pageLabel = tabLabel.extend({
 })
 const interactive = group("core", "interactive", "web")
 const pluginQuery = group("plugin", "read", "web", "cli", "mcp")
-const pluginWrite = group("plugin", "write", "web", "cli", "mcp")
+const pluginWrite = group("plugin", "write", "web", "cli", "mcp", "tui")
+const terminalSkill = InstalledSkillSchema.omit({ source: true, path: true })
+  .transform(skill => ({ ...skill, path: `/skills/${skill.name}` }))
+const marketEntry = MarketTargetSchema.options[0]
+const reviewedEntry = marketEntry.required({ expectedCommit: true }).strict()
+function withoutSpec<T extends { spec?: unknown }>({ spec: _spec, ...entry }: T) { return entry }
+const terminalReport = InstallReportSchema.transform(withoutSpec)
+const providerPackage = z.object({ source: z.string().trim().min(1), entryId: z.string().trim().min(1) })
+const providerRestart = z.object({ providerId: z.string().trim().min(1).optional() })
 
 /** Public names, validation and client types all come from these entries. */
 export const operations = {
@@ -486,6 +494,7 @@ export const operations = {
       duckId: z.string().min(1),
       spec: DuckSpecSchema,
       expectedVersion: ExpectedDuckVersionSchema,
+      grantChanges: z.array(z.string().min(1)).optional(),
     }),
     z.null(),
   ),
@@ -518,17 +527,15 @@ export const operations = {
     DuckExportSchema,
   ),
   "duck.import": group("plugin", "write", "web", "cli")("Import a duck", DuckImportSchema, z.object({ duckId: z.string() })),
-  "skill.create": pluginWrite(
-    "Create a local skill",
-    z.object({ name: z.string().min(1), description: z.string() }),
-    InstalledSkillSchema,
-  ),
+  "skill.create": {
+    ...pluginWrite("Create a local skill", z.object({ name: z.string().min(1), description: z.string() }), InstalledSkillSchema),
+    outputBySurface: { tui: terminalSkill },
+  },
   "skill.list": {
     ...group("plugin", "read", "web", "cli", "tui")(
       "List installed skills", z.object({}), z.object({ skills: z.array(InstalledSkillSchema) }),
     ),
-    outputBySurface: { tui: z.object({ skills: z.array(InstalledSkillSchema.omit({ source: true, path: true })
-      .transform(skill => ({ ...skill, path: `/skills/${skill.name}` }))) }) },
+    outputBySurface: { tui: z.object({ skills: z.array(terminalSkill) }) },
   },
   "market.list": {
     ...conversation("Search marketplace entries", MarketQuerySchema, z.object({ entries: z.array(MarketEntrySchema) })),
@@ -538,20 +545,23 @@ export const operations = {
   },
   "market.inspect": {
     ...group("core", "read", "web", "cli", "tui")("Inspect an entry or link", MarketTargetSchema, MarketInspectionSchema),
-    inputBySurface: { tui: MarketTargetSchema.options[0].pick({ entryId: true }) },
-    outputBySurface: { tui: MarketInspectionSchema.transform(({ spec: _spec, ...entry }) => entry) },
+    inputBySurface: { tui: marketEntry.pick({ entryId: true }).strict() },
+    outputBySurface: { tui: MarketInspectionSchema.transform(withoutSpec) },
   },
-  "market.install": group("core", "write", "web", "cli")("Install a marketplace entry", MarketTargetSchema, InstallReportSchema),
-  "market.uninstall": write(
-    "Uninstall a marketplace entry",
-    z.object({ entryId: z.string().min(1) }),
-    z.null(),
-  ),
-  "market.update": write(
-    "Update a marketplace entry",
-    z.object({ entryId: z.string().min(1), expectedVersion: ExpectedDuckVersionSchema.optional() }),
-    InstallReportSchema,
-  ),
+  "market.install": {
+    ...group("core", "write", "web", "cli", "tui")("Install a marketplace entry", MarketTargetSchema, InstallReportSchema),
+    inputBySurface: { tui: reviewedEntry },
+    outputBySurface: { tui: terminalReport },
+  },
+  "market.uninstall": {
+    ...roomWrite("Uninstall a marketplace entry", marketEntry.omit({ expectedVersion: true }), z.null()),
+    inputBySurface: { tui: reviewedEntry.omit({ expectedVersion: true }) },
+  },
+  "market.update": {
+    ...roomWrite("Update a marketplace entry", marketEntry, InstallReportSchema),
+    inputBySurface: { tui: reviewedEntry },
+    outputBySurface: { tui: terminalReport },
+  },
   "prompt.resolve": conversation(
     "Resolve a duck prompt",
     z.object({
@@ -594,6 +604,7 @@ export const operations = {
     z.strictObject({}),
     publicSettings.extend({
       models: z.array(ModelRefSchema),
+      capabilityIds: z.array(z.string().min(1)).optional(),
       capabilities: z.array(CapabilityContributionsSchema.pick({ groups: true }).extend({
         id: z.string().min(1), description: z.string(), configSchema: z.record(z.string(), z.unknown()),
       })),
@@ -624,27 +635,27 @@ export const operations = {
     z.object({ query: z.string() }),
     z.object({ entries: z.array(RegistryEntrySchema) }),
   ),
-  "providers.registry.install": write(
-    "Install a provider package",
-    z.object({ source: z.string().min(1), entryId: z.string().min(1) }),
-    z.null(),
-  ),
-  "providers.registry.remove": write(
-    "Remove a provider package",
-    z.object({ source: z.string().min(1), entryId: z.string().min(1) }),
-    z.null(),
-  ),
-  "providers.restart": write(
-    "Restart providers",
-    z.object({ providerId: z.string().min(1).optional() }),
-    z.null(),
-  ),
+  "providers.registry.install": {
+    ...roomWrite("Install a provider package", providerPackage, z.null()),
+    inputBySurface: { tui: providerPackage.strict() },
+  },
+  "providers.registry.remove": {
+    ...roomWrite("Remove a provider package", providerPackage, z.null()),
+    inputBySurface: { tui: providerPackage.strict() },
+  },
+  "providers.restart": {
+    ...roomWrite("Restart providers", providerRestart, z.null()),
+    inputBySurface: { tui: providerRestart.required().strict() },
+  },
   "providers.checkUpdate": {
     ...conversation("Check for a provider update", z.object({ providerId: z.string().min(1) }), ProviderVersionSchema),
     outputBySurface: { tui: providerVersion },
   },
   "save.targets": published("List available save targets", z.object({}), SaveTargetsReplySchema),
-  "save.run": write("Save a message or surface", SaveRunSchema, SaveRunReplySchema),
+  "save.run": {
+    ...roomWrite("Save a message or surface", SaveRunSchema, SaveRunReplySchema),
+    inputBySurface: { tui: RoomSaveRunSchema },
+  },
 } satisfies Record<string, OperationDefinition & { owner: "core" | "plugin" }>
 
 export type OperationName = keyof typeof operations

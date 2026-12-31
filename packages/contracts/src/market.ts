@@ -108,7 +108,7 @@ export const DuckImportSchema = z.union([
   byLink.extend({ expectedVersion: ExpectedDuckVersionSchema }),
 ])
 export const MarketTargetSchema = z.union([
-  byEntry.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() }),
+  byEntry.extend({ expectedVersion: ExpectedDuckVersionSchema.optional(), expectedCommit: z.string().trim().min(1).optional() }),
   byLink.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() }),
 ])
 export type MarketTarget = z.infer<typeof MarketTargetSchema>
@@ -126,6 +126,12 @@ const MarketInspectionFields = {
   entryId: z.string().min(1).optional(),
   /** The pinned commit the source resolved to. */
   commit: z.string().min(1),
+  /** A source can commit the exact reviewed catalog revision. */
+  reviewable: z.boolean().optional(),
+  /** What this catalog ID currently owns, absent on first install. */
+  installedCommit: z.string().min(1).optional(),
+  /** The duck or starter duck whose live version must be checked. */
+  duckId: DuckInstallIdSchema.optional(),
   /** What installing it needs, found while inspecting it (§9). */
   needs: z.array(z.string()),
   /**
@@ -283,7 +289,7 @@ export interface MarketSource {
   /** Installs at the resolved commit and reports what the source needed (§9). */
   install(target: MarketTarget): Promise<InstallReport>
   /** Removes what an install put in place; the documents that named it go too (§9). */
-  uninstall(entryId: string): Promise<void>
+  uninstall(entryId: string, expectedCommit?: string): Promise<void>
   /** Re-fetches a pinned source and installs what moved since (§9). */
-  update(entryId: string, expectedVersion?: number): Promise<InstallReport>
+  update(entryId: string, expectedVersion?: number, expectedCommit?: string): Promise<InstallReport>
 }
