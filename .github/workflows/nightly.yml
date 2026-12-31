@@ -174,7 +174,7 @@ jobs:
 
       - name: Publish the rolling nightly release
         env:
-          TITLE: DUCC nightly ${{ needs.plan.outputs.version }}
+          TITLE: DUCCS nightly ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
           if ! gh release view nightly >/dev/null 2>&1; then

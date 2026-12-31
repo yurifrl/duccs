@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { nixSources } from "./nix-sources"
 
 const FILES = [
-  "DUCC-linux-x64.deb", "DUCC-linux-arm64.deb", "ducc-linux-x64.tar.gz", "ducc-linux-arm64.tar.gz",
+  "DUCCS-linux-x64.deb", "DUCCS-linux-arm64.deb", "ducc-linux-x64.tar.gz", "ducc-linux-arm64.tar.gz",
 ]
 
 describe("the sources of the Nix packages", () => {
@@ -31,8 +31,8 @@ describe("the sources of the Nix packages", () => {
     expect(await nixSources(sums, "1.2.3")).toEqual({
       version: "1.2.3",
       systems: {
-        "x86_64-linux": { desktop: served("DUCC-linux-x64.deb"), cli: served("ducc-linux-x64.tar.gz") },
-        "aarch64-linux": { desktop: served("DUCC-linux-arm64.deb"), cli: served("ducc-linux-arm64.tar.gz") },
+        "x86_64-linux": { desktop: served("DUCCS-linux-x64.deb"), cli: served("ducc-linux-x64.tar.gz") },
+        "aarch64-linux": { desktop: served("DUCCS-linux-arm64.deb"), cli: served("ducc-linux-arm64.tar.gz") },
       },
     })
   })

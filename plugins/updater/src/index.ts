@@ -3,7 +3,7 @@ import { type CoreServices, type PluginRegistrations, updateOperations } from "@
 import { THIS_COPY, createUpdater, type UpdaterOptions } from "./install"
 
 /**
- * Updates for a copy of DUCC that was installed as a command line. The desktop app replaces
+ * Updates for a copy of DUCCS that was installed as a command line. The desktop app replaces
  * itself through its shell and never asks here. A checkout, and a copy a package manager owns,
  * answer that there is nothing to install, because it is not this process's to replace.
  *

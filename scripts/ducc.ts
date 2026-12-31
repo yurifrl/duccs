@@ -10,7 +10,7 @@ const sessions = new Map([
   [WORKER, async () => (await import("@duck/app/session")).shared()],
 ])
 /** What the program answers about itself, by its first word, whatever core is running. A core
- * is shared and may have been started by another copy of DUCC, and these are about the copy
+ * is shared and may have been started by another copy of DUCCS, and these are about the copy
  * the command was typed into. */
 const own = new Map([
   ["update", async (rest: string[]) => (await import("@duck/plugin-updater/command")).main(rest)],
@@ -22,6 +22,6 @@ try {
   if (session) await session()
   else process.exitCode = answer ? await answer(args.slice(1)) : await (await import("@duck/cli")).main(args)
 } catch (error) {
-  console.error(error instanceof Error ? error.message : "DUCC could not start")
+  console.error(error instanceof Error ? error.message : "DUCCS could not start")
   process.exitCode = 1
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DUCC",
+  "productName": "DUCCS",
   "identifier": "dev.ducc.desktop",
   "build": {
     "frontendDist": "../ui"

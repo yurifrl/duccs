@@ -116,7 +116,7 @@ describe("an installed command line", () => {
     // The generation this process started from is still there to read.
     expect(existsSync(join(install.bundle, "ducc"))).toBe(true)
     expect(await updater.check()).toEqual({
-      version: "0.3.0", current: "0.2.1", notes: "", blocked: "It is installed and starts the next time DUCC does.",
+      version: "0.3.0", current: "0.2.1", notes: "", blocked: "It is installed and starts the next time DUCCS does.",
     })
     await expect(updater.install()).rejects.toThrow("This is the newest build.")
   })

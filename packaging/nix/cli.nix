@@ -2,7 +2,7 @@
 { lib, stdenvNoCC, buildFHSEnv, version, src }:
 let
   # The archive holds one folder, named by the generation in it. It is not laid out as
-  # `releases/<id>` with a `current` link, which is how DUCC knows this copy is not its
+  # `releases/<id>` with a `current` link, which is how DUCCS knows this copy is not its
   # own to update.
   files = stdenvNoCC.mkDerivation {
     pname = "ducc-files";

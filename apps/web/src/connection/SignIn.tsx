@@ -52,7 +52,7 @@ export function SignIn({ password, google, localToken, notice, submit }: {
 
   return (
     <>
-      <h1 id="access-heading">Sign in to DUCC</h1>
+      <h1 id="access-heading">Sign in to DUCCS</h1>
       {password && (
         <div role="group" aria-label="Sign-in method" className="auth-switch">
           {(["token", "password"] as const).map(option => (

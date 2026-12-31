@@ -189,7 +189,7 @@ export function ServerAccess({ children }: {
   return (
     <main className="server-access">
       <section className="auth-panel" aria-labelledby="access-heading">
-        <small>DUCC · Production</small>
+        <small>DUCCS · Production</small>
         {access.kind === "signin" ? (
           <SignIn
             {...access.methods}

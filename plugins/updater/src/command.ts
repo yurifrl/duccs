@@ -5,7 +5,7 @@ import { THIS_COPY, createUpdater, type Updater } from "./install"
 const USAGE = "Usage: ducc update check\n       ducc update install"
 
 /**
- * `ducc update`: the copy of DUCC the command was typed into looks for the build that replaces
+ * `ducc update`: the copy of DUCCS the command was typed into looks for the build that replaces
  * it, or installs that build. The program answers this itself and asks no core. The core that
  * owns the data folder is shared and may have been started by another copy, the desktop app's
  * for one, and it would answer for that copy.
@@ -18,7 +18,7 @@ export async function main(args: string[], updater: Updater = createUpdater({ bu
   }
   try {
     if (action === "install") {
-      console.log(`DUCC ${await updater.install()} is installed. It starts the next time DUCC does.`)
+      console.log(`DUCCS ${await updater.install()} is installed. It starts the next time DUCCS does.`)
     } else {
       console.log(found(updater, await updater.check()))
     }
@@ -33,13 +33,13 @@ export async function main(args: string[], updater: Updater = createUpdater({ bu
 function found(updater: Updater, update: AppUpdate | null): string {
   if (!update) {
     return updater.owned
-      ? `DUCC ${updater.running} is the newest build.`
-      : `DUCC ${updater.running}. This copy is updated by whatever installed it.`
+      ? `DUCCS ${updater.running} is the newest build.`
+      : `DUCCS ${updater.running}. This copy is updated by whatever installed it.`
   }
-  if (typeof update.blocked === "string") return `DUCC ${update.version}. ${update.blocked}`
+  if (typeof update.blocked === "string") return `DUCCS ${update.version}. ${update.blocked}`
   const notes = update.notes.trim()
   return [
-    `DUCC ${update.version} is available. You have ${update.current}.`,
+    `DUCCS ${update.version} is available. You have ${update.current}.`,
     ...(notes ? ["", notes] : []),
     "",
     "Install it with: ducc update install",

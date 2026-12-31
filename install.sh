@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the DUCC command line: one program that is the command line, the terminal chat, the
+# Installs the DUCCS command line: one program that is the command line, the terminal chat, the
 # MCP server and the app in your browser. The desktop app is a separate download.
 #
 #   curl -fsSL https://raw.githubusercontent.com/yurifrl/duccs/main/install.sh | sh
@@ -7,7 +7,7 @@
 #
 # Each build is kept in ~/.local/lib/ducc/releases, and ~/.local/bin/ducc runs the one that
 # ~/.local/lib/ducc/current names. `ducc update install` adds the next build the same way. To
-# remove DUCC, delete ~/.local/lib/ducc and ~/.local/bin/ducc. DUCC_INSTALL and DUCC_BIN name
+# remove DUCCS, delete ~/.local/lib/ducc and ~/.local/bin/ducc. DUCC_INSTALL and DUCC_BIN name
 # other folders.
 set -eu
 
@@ -68,7 +68,7 @@ rm -f "$root/current"
 ln -s "releases/$id" "$root/current"
 ln -sf "$root/current/ducc" "$bin/ducc"
 
-echo "DUCC $(cat "$root/current/VERSION") is installed: $bin/ducc"
+echo "DUCCS $(cat "$root/current/VERSION") is installed: $bin/ducc"
 case ":$PATH:" in
   *":$bin:"*) ;;
   *) echo "$bin is not on your PATH. Add it, or run $bin/ducc." ;;

@@ -48,6 +48,6 @@ export async function main() {
 
 if (import.meta.main)
   await main().catch((error) => {
-    console.error(error instanceof Error ? error.message : "DUCC could not start")
+    console.error(error instanceof Error ? error.message : "DUCCS could not start")
     process.exitCode = 1
   })

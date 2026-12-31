@@ -5,7 +5,7 @@ import { type AppUpdate, CommandError } from "@duck/contracts"
 import { main } from "./command"
 import type { Updater } from "./install"
 
-/** A copy of DUCC that answers a check with `update`, and an install with `installed`. */
+/** A copy of DUCCS that answers a check with `update`, and an install with `installed`. */
 function copy(parts: Partial<Updater> & { update?: AppUpdate | null } = {}): Updater {
   return {
     running: "0.3.0",
@@ -37,29 +37,29 @@ describe("ducc update", () => {
     const update = { version: "0.3.1", current: "0.3.0", notes: "### Fixes\n\n- one\n" }
     expect(await main(["check"], copy({ update }))).toBe(0)
     expect(printed()).toBe(
-      "DUCC 0.3.1 is available. You have 0.3.0.\n\n### Fixes\n\n- one\n\nInstall it with: ducc update install",
+      "DUCCS 0.3.1 is available. You have 0.3.0.\n\n### Fixes\n\n- one\n\nInstall it with: ducc update install",
     )
   })
 
   test("a check says when this is the newest build", async () => {
     expect(await main(["check"], copy())).toBe(0)
-    expect(printed()).toBe("DUCC 0.3.0 is the newest build.")
+    expect(printed()).toBe("DUCCS 0.3.0 is the newest build.")
   })
 
   test("a check says when the copy is somebody else's to replace", async () => {
     expect(await main(["check"], copy({ owned: false }))).toBe(0)
-    expect(printed()).toBe("DUCC 0.3.0. This copy is updated by whatever installed it.")
+    expect(printed()).toBe("DUCCS 0.3.0. This copy is updated by whatever installed it.")
   })
 
   test("a check says when a build is installed and waits for the next start", async () => {
-    const update = { version: "0.3.1", current: "0.3.0", notes: "", blocked: "It is installed and starts the next time DUCC does." }
+    const update = { version: "0.3.1", current: "0.3.0", notes: "", blocked: "It is installed and starts the next time DUCCS does." }
     expect(await main(["check"], copy({ update }))).toBe(0)
-    expect(printed()).toBe("DUCC 0.3.1. It is installed and starts the next time DUCC does.")
+    expect(printed()).toBe("DUCCS 0.3.1. It is installed and starts the next time DUCCS does.")
   })
 
   test("an install says what it installed", async () => {
     expect(await main(["install"], copy())).toBe(0)
-    expect(printed()).toBe("DUCC 0.3.1 is installed. It starts the next time DUCC does.")
+    expect(printed()).toBe("DUCCS 0.3.1 is installed. It starts the next time DUCCS does.")
   })
 
   test("a refused install says why and exits as a refusal", async () => {

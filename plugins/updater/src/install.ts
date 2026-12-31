@@ -26,7 +26,7 @@ export const THIS_COPY = resolve(import.meta.dir, "../../..")
 /** How many generations an install keeps: the new one, the one still running, and one before. */
 const KEPT = 3
 
-const WAITING = "It is installed and starts the next time DUCC does."
+const WAITING = "It is installed and starts the next time DUCCS does."
 
 export interface UpdaterOptions {
   /** The folder this process's program, plugins and web release sit in. */
@@ -79,7 +79,7 @@ export function createUpdater({ bundle, publicKey = UPDATE_PUBLIC_KEY, fetch: ge
    * the key before anything is unpacked, and what it unpacks to against its own inventory and
    * against the version the feed gave, so a feed cannot pass an old build off as a new one. */
   async function install(): Promise<string> {
-    if (!root) throw new CommandError("refused", "This copy of DUCC is updated by whatever installed it.")
+    if (!root) throw new CommandError("refused", "This copy of DUCCS is updated by whatever installed it.")
     const { version, platforms } = await feed()
     const entry = platforms[key]
     if (!entry || Bun.semver.order(version, waiting(root)) <= 0) {

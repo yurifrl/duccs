@@ -39,8 +39,8 @@ describe("the names a release publishes", () => {
   test("the casks download the disk image of each Mac from the release they name", () => {
     const macs = TARGETS.filter(target => target.platform === "darwin")
     const arches = macs.map(target => target.id.split("-")[1]!)
-    const pinned = read("packaging/homebrew/yurifrl-ducc.rb")
-    const rolling = read("packaging/homebrew/yurifrl-ducc@nightly.rb")
+    const pinned = read("packaging/homebrew/yurifrl-duccs.rb")
+    const rolling = read("packaging/homebrew/yurifrl-duccs@nightly.rb")
     for (const cask of [pinned, rolling]) {
       for (const arch of arches) expect(cask).toContain(`"${arch}"`)
     }

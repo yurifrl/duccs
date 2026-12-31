@@ -44,7 +44,7 @@ describe.skipIf(!database)("PostgreSQL storage", () => {
 
   test("one owner, native bindings and no reconnect after a lost session", async () => {
     const { host } = opened
-    await expect(openPostgresStorage(fixture.url)).rejects.toThrow("Another DUCC core")
+    await expect(openPostgresStorage(fixture.url)).rejects.toThrow("Another DUCCS core")
     const at = Date.now()
     expect(await host.get("SELECT '?''?' AS literal, ?::text AS value, /* ? */ ?::bigint AS at", "it's ?", at))
       .toEqual({ literal: "?'?", value: "it's ?", at })

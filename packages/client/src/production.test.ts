@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { WIRE_SOCKET_PATH } from "@duck/contracts"
 import { deploymentTransport } from "./index"
 
-test("an explicit DUCC origin carries its access token in the handshake, outside the address", () => {
+test("an explicit DUCCS origin carries its access token in the handshake, outside the address", () => {
   const token = crypto.randomUUID()
   expect(deploymentTransport("https://ducc.example.com/", token)).toEqual({
     url: "wss://ducc.example.com" + WIRE_SOCKET_PATH, token,
