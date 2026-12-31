@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           if [[ "${{ github.event_name }}" != "push" ]]; then
             echo "Manual run: building unconditionally."
-            [[ "$GITHUB_REF" == refs/heads/main ]] || echo "::notice::$GITHUB_REF_NAME is not main: this run builds and publishes nothing."
+            [[ "$GITHUB_REF" == refs/heads/main ]] || echo "::notice::$GITHUB_REF_NAME is not main: this run builds, and publishes nothing."
             echo "relevant=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi

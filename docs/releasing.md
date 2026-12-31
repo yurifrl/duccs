@@ -128,6 +128,10 @@ from the nightly one with `--nightly`. It checks the file against `SHA256SUMS`, 
 and version, adds the build beside the old one and moves `current`. Running processes keep
 their build, and the next start uses the new one.
 
+The command answers for the copy it was typed into and asks no core: the core that owns the
+data folder is shared, and may have been started by the desktop app, which is another copy.
+The app's page asks the same updater through the core that serves it.
+
 ## How an installed copy updates
 
 A build knows its channel from its own version. A release reads
