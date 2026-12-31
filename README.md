@@ -1,6 +1,6 @@
 <div align="center">
   <img src="apps/desktop/src-tauri/icons/icon.svg" width="104" alt="">
-  <h1>DUCC</h1>
+  <h1>DUCCS</h1>
   <p><b>An AI workspace for learning. It works on what you understand, not on your code.</b></p>
   <p>
     <a href="#install">Install</a> ·
