@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 mod shell;
@@ -57,11 +56,12 @@ pub fn run() {
         .manage(State::default())
         .setup(|app| {
             watch_signals(app.handle());
+            #[cfg(target_os = "macos")]
             build_menu(app)?;
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(LOCAL_PAGE.into()))
                 .title("DUCC")
                 .inner_size(1180.0, 800.0)
-                .min_inner_size(760.0, 520.0)
+                .min_inner_size(360.0, 520.0)
                 .build()?;
             let handle = app.handle().clone();
             start(&handle);
@@ -78,7 +78,11 @@ pub fn run() {
 
 /// The app menu macOS wants. Nothing else — the app's own interface is the rest
 /// of it, and there is no file to open: the data folder is the core's own.
+/// Elsewhere a menu is a bar inside the window, so there is none.
+#[cfg(target_os = "macos")]
 fn build_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+
     let duck = Submenu::with_items(
         app,
         "DUCC",
