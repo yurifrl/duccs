@@ -23,11 +23,11 @@ export async function connect(
   onEvent: (event: WireEvent) => void = () => {},
   onDisconnect: () => void = () => {},
 ): Promise<Link & OperationClient> {
-  if (!href || !URL.canParse(href)) throw new Error("Invalid DUCCS launch URL")
+  if (!href || !URL.canParse(href)) throw new Error("Invalid DUCC launch URL")
   const url = new URL(href)
   const launch = readLaunch(href)
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || launch.mock) {
-    throw new Error("Expected a local DUCCS launch URL with a token")
+    throw new Error("Expected a local DUCC launch URL with a token")
   }
   return connectLink({ url: launch.socketUrl, token: launch.token }, surface, onEvent, onDisconnect)
 }

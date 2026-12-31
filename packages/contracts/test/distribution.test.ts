@@ -37,8 +37,8 @@ describe("where the app is published", () => {
       ...kinds.filter(kind => INSTALLERS[kind].platform === target.platform).map(kind => desktopFile(kind, target)),
     ])
     expect(new Set(names).size).toBe(names.length)
-    expect(names).toContain("DUCCS-macos-arm64.dmg")
-    expect(names).toContain("DUCCS-windows-arm64-setup.exe")
+    expect(names).toContain("DUCC-macos-arm64.dmg")
+    expect(names).toContain("DUCC-windows-arm64-setup.exe")
     expect(names).toContain("ducc-linux-x64.tar.gz")
   })
 

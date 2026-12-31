@@ -1,4 +1,4 @@
-# Deploy DUCCS and configure sign-in
+# Deploy DUCC and configure sign-in
 
 One production process owns a PostgreSQL database. A deployment is **one shared workspace**.
 Allow only people you trust to read its channels and files, use the model accounts and
@@ -11,7 +11,7 @@ CLI. A password account and Google sign-in are optional.
   login role that owns just that database. It needs permission to create tables
   and indexes in its schema. Connect directly or use session pooling so the database
   ownership lock stays on the same connection.
-- An HTTPS origin such as `https://ducc.example.org`. Serve DUCCS at the root. Forward
+- An HTTPS origin such as `https://ducc.example.org`. Serve DUCC at the root. Forward
   the original Host and Origin, cookies, and WebSocket upgrades on `/ws`. Exclude query
   strings, request bodies, cookies and authorization headers from access logs. Keep
   the upstream service private and restrict ingress to your intended audience.
@@ -92,7 +92,7 @@ Routing is off by default. Restrict the gateway's hosts, network and audience. I
 another reverse proxy, route it to the ClusterIP service. Keep the single replica and
 Recreate strategy. Check `/healthz` for HTTP liveness and `/readyz` for an attached
 workspace with a responding database. Both return plain status text. If PostgreSQL drops the session holding the
-workspace lock, DUCCS exits with a failure status. Kubernetes can then restart it and
+workspace lock, DUCC exits with a failure status. Kubernetes can then restart it and
 reopen the workspace from committed data. Use a process supervisor with restart on
 failure when running the binary outside Kubernetes.
 
@@ -121,7 +121,7 @@ For one shared password account, choose either of the following.
 
 - In **Settings → Account**, choose **Set password**. Enter a username of 1–80
   characters and a password of 15–256 characters. Choose **Save password**. Use
-  **Change password** or **Remove password** on the same screen. DUCCS stores a
+  **Change password** or **Remove password** on the same screen. DUCC stores a
   salted Argon2id hash in PostgreSQL. The password cannot be viewed again.
 - Set both `DUCC_USERNAME` and `DUCC_PASSWORD` in the server environment and
   restart. An incomplete or invalid pair prevents startup. Choose a unique
@@ -129,7 +129,7 @@ For one shared password account, choose either of the following.
   account takes precedence and makes these controls read-only. Removing both
   variables and restarting restores any previously saved account.
 
-Sign out to test **Password**. **Token** remains the first choice. DUCCS limits
+Sign out to test **Password**. **Token** remains the first choice. DUCC limits
 simultaneous password checks and failed attempts across the workspace. The token
 still works if password attempts are throttled.
 
@@ -148,7 +148,7 @@ With a persistent `DUCC_SECRETS_KEY`, sign in using the token and open
 the exact allowed email addresses, including your own. Wildcards and domains are
 rejected. Continue to Google and verify one allowed account in the same browser.
 
-The setup attempt expires in ten minutes. DUCCS saves the encrypted client only
+The setup attempt expires in ten minutes. DUCC saves the encrypted client only
 after a successful signed callback. Cancellation, a denied address or a failed
 verification leaves sign-in unchanged. The first successful setup wins. Sign out
 to test **Sign in with Google**. To replace the saved client or allowlist, use
@@ -178,7 +178,7 @@ without deleting saved credentials. The default `auto` allows optional methods.
 
 ## Recover or rotate credentials
 
-- To replace the token, update `DUCC_TOKEN`, restart DUCCS and update CLI clients.
+- To replace the token, update `DUCC_TOKEN`, restart DUCC and update CLI clients.
   A restart invalidates browser sessions. Never put a persistent token in a URL.
 - For a forgotten password, sign in with the token and set a replacement or
   update the environment pair. Remove lost access from the Google allowlist too.
@@ -190,6 +190,6 @@ without deleting saved credentials. The default `auto` allows optional methods.
 - To move an existing installation, stop its only writer before the final copy.
   The Helm chart supports `suspended: true` for this purpose. Copy the complete
   workspace database, including identity sequences. Verify row contents and
-  sequence state before changing the connection URL. Preserve both DUCCS keys.
+  sequence state before changing the connection URL. Preserve both DUCC keys.
   Resume the writer and verify readiness, login and saved files before retiring
   the old database. Keep the source offline to prevent divergent writes.

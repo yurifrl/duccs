@@ -142,7 +142,7 @@ under `plugins/market/definitions/ducks/`, set a stable unique `id` and
 definitions at build time. Desktop uses the definitions shipped with the app.
 User folders and personal data are excluded from the production build.
 
-On startup, DUCCS adds missing built-ins, recognizes unchanged older installs and
+On startup, DUCC adds missing built-ins, recognizes unchanged older installs and
 refreshes definitions that shipped with a previous version. When an edited or
 personal duck already owns the ID, it keeps its history and room links. The built-in
 gets a separate stable ID. Use **Customize a copy** to edit a built-in's behavior.

@@ -119,7 +119,7 @@ test("duck and starter duck updates name the reviewed commit and live duck revis
 test("plugin changes disclose execution and uninstall checks the installed commit", async () => {
   const { calls, row, text, inspect } = await session({ detail: { ...inspection, kind: "plugin", installedCommit: "prior" } })
   await inspect()
-  expect(text()).toContain("runs code inside DUCCS")
+  expect(text()).toContain("runs code inside DUCC")
   const update = row("Update plugin").edit!
   expect(update.label).toContain("update code")
   await update.submit("update")

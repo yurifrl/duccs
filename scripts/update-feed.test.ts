@@ -20,7 +20,7 @@ function folder(files: Record<string, unknown>): string {
 }
 
 const at = new Date("2026-12-31T15:30:00Z")
-const mac = { file: "DUCCS-macos-arm64.app.tar.gz", signature: "sig-mac" }
+const mac = { file: "DUCC-macos-arm64.app.tar.gz", signature: "sig-mac" }
 const cli = { file: "ducc-linux-x64.tar.gz", signature: "sig-cli" }
 
 describe("the update feed a release publishes", () => {
@@ -37,8 +37,8 @@ describe("the update feed a release publishes", () => {
       pub_date: "2026-12-31T15:30:00.000Z",
       platforms: {
         "cli-linux-x64": { url: "https://github.com/yurifrl/duccs/releases/download/nightly/ducc-linux-x64.tar.gz", signature: "sig-cli" },
-        "darwin-aarch64-app": { url: "https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-macos-arm64.app.tar.gz", signature: "sig-mac" },
-        "darwin-aarch64": { url: "https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-macos-arm64.app.tar.gz", signature: "sig-mac" },
+        "darwin-aarch64-app": { url: "https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-macos-arm64.app.tar.gz", signature: "sig-mac" },
+        "darwin-aarch64": { url: "https://github.com/yurifrl/duccs/releases/download/nightly/DUCC-macos-arm64.app.tar.gz", signature: "sig-mac" },
       },
     })
     expect(UpdateFeedSchema.parse(JSON.parse(readFileSync(join(dir, "latest.json"), "utf8")))).toEqual(feed)
@@ -49,13 +49,13 @@ describe("the update feed a release publishes", () => {
     const dir = folder({ [mac.file]: "app", "feed-desktop-macos-arm64.json": { "darwin-aarch64": mac } })
     const feed = await writeFeed(dir, "0.3.0", "", at)
     expect(feed.platforms["darwin-aarch64"]?.url).toBe(
-      "https://github.com/yurifrl/duccs/releases/download/v0.3.0/DUCCS-macos-arm64.app.tar.gz",
+      "https://github.com/yurifrl/duccs/releases/download/v0.3.0/DUCC-macos-arm64.app.tar.gz",
     )
   })
 
   test("a missing file, a name listed twice and an empty folder each stop the release", async () => {
     await expect(writeFeed(folder({ "feed-a.json": { "darwin-aarch64": mac } }), "0.3.0", "", at))
-      .rejects.toThrow(/DUCCS-macos-arm64\.app\.tar\.gz, which is not in/)
+      .rejects.toThrow(/DUCC-macos-arm64\.app\.tar\.gz, which is not in/)
     const twice = folder({
       [mac.file]: "app", "feed-a.json": { "darwin-aarch64": mac }, "feed-b.json": { "darwin-aarch64": mac },
     })

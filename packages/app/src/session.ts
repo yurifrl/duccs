@@ -76,7 +76,7 @@ async function run(role: () => Promise<unknown>) {
   } catch (error) {
     if (error instanceof StorageLockError) process.exitCode = LOCKED
     else {
-      console.error(error instanceof Error ? error.message : "DUCCS could not start")
+      console.error(error instanceof Error ? error.message : "DUCC could not start")
       process.exitCode = 1
     }
   }

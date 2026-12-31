@@ -43,7 +43,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
   const displayNames = new Map<string, string>()
   let supportedOperations: Set<string> | undefined
   const unavailable = (id: string) => supportedOperations && !supportedOperations.has(id)
-    ? "Restart DUCCS to load updated controls" : undefined
+    ? "Restart DUCC to load updated controls" : undefined
   let busy = false
   let notice = preferences?.warning ?? ""
   const life = new AbortController()
@@ -88,7 +88,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     const typing = shown && (!!edit || (writing && !controls))
     const feedback = chat && shown && !controls && !edit ? chatFeedback(base, displayNames, inviteShortcut) : undefined
     if (feedback && !base.room?.duckIds.length && unavailable("room.roster.add")) {
-      feedback.text = "No ducks · Restart DUCCS to enable invitations"
+      feedback.text = "No ducks · Restart DUCC to enable invitations"
     }
     const available = view.lines - (shown ? layout.reserve : 0)
     const lines = Math.max(1, available - Number(!!feedback))

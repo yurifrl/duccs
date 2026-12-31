@@ -1,6 +1,6 @@
-# DUCCS design
+# DUCC design
 
-How DUCCS (Ducks Under Central Command) is built, and why. Code comments cite this file as `§N`, meaning
+How DUCC (Ducks Under Central Command) is built, and why. Code comments cite this file as `§N`, meaning
 the numbered sections under [Architecture](#architecture). **Never renumber or reuse a section number,
 or a step number inside one.** An obsolete section keeps its number and says so.
 
@@ -20,7 +20,7 @@ Other documents own their subject and are not repeated here:
 
 ## Overview
 
-DUCCS is a chat app where a group of ducks helps you think through your own code. The product rules:
+DUCC is a chat app where a group of ducks helps you think through your own code. The product rules:
 
 - **Ducks nudge; they do not hand over the answer.** Read-only is the concept, held by the ducks'
   prompts, not a hard limit: a duck can write where you grant it (§7).

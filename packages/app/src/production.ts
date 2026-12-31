@@ -33,7 +33,7 @@ export function productionOptions(env: Readonly<Record<string, string | undefine
     throw new Error("The production server requires DUCC_MODE=production. Use the desktop launcher for local mode.")
   }
   const databaseUrl = env.DATABASE_URL
-  if (!databaseUrl) throw new Error("Set DATABASE_URL to a PostgreSQL database before starting DUCCS.")
+  if (!databaseUrl) throw new Error("Set DATABASE_URL to a PostgreSQL database before starting DUCC.")
   const hostname = env.DUCC_HOST ?? "127.0.0.1"
   const port = env.DUCC_PORT ?? "3000"
   if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error("Invalid DUCC_PORT")
@@ -145,13 +145,13 @@ export async function runProduction(build: ProductionBuild) {
     try {
       await app.stop()
     } catch {
-      process.stderr.write("DUCCS shutdown failed.\n")
+      process.stderr.write("DUCC shutdown failed.\n")
       process.exit(1)
     }
     process.exit(status)
   }
   function lost() {
-    process.stderr.write("DUCCS lost its database session. Restart to regain ownership.\n")
+    process.stderr.write("DUCC lost its database session. Restart to regain ownership.\n")
     void stop(1)
   }
   app.invalidated?.addEventListener("abort", lost, { once: true })

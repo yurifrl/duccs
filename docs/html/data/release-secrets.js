@@ -73,7 +73,7 @@ window.DATA.releaseSecrets = {
         { cmd: "bunx tauri signer generate --ci -w ~/ducc-updater.key" },
         { p: "Store the private half:" },
         { cmd: "gh secret set TAURI_SIGNING_PRIVATE_KEY -R OWNER/REPO < ~/ducc-updater.key" },
-        { p: "Put the contents of `ducc-updater.key.pub` in `UPDATE_PUBLIC_KEY` and the fork's own releases address in `RELEASES`, both in `packages/contracts/src/distribution.ts`. `install.sh` holds that address too: change it there. Commit them." },
+        { p: "Put the contents of `ducc-updater.key.pub` in `UPDATE_PUBLIC_KEY` and the fork's own releases address in `RELEASES`, both in `packages/contracts/src/distribution.ts`, and commit them." },
         { note: "Back up the private half outside GitHub before the first release. Every installed copy trusts this one key, so if it is lost, no copy can be updated again without being reinstalled by hand." },
       ],
       links: [

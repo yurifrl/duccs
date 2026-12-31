@@ -26,7 +26,7 @@ export type UpdateControlProps = {
  */
 export function UpdateControl({ update, installing, failure, onInstall, top = false }: UpdateControlProps) {
   const { open, setOpen, root } = useDropdown()
-  const label = `update available: DUCCS ${update.version}${failure === undefined ? "" : ", install failed"}`
+  const label = `update available: DUCC ${update.version}${failure === undefined ? "" : ", install failed"}`
   const action =
     installing === undefined
       ? failure === undefined ? "Update and restart" : "Try again"
@@ -98,7 +98,7 @@ export function UpdateControl({ update, installing, failure, onInstall, top = fa
               Update available
             </Text>
             <Text {...NOTE}>
-              DUCCS {update.version} · you have {update.current}
+              DUCC {update.version} · you have {update.current}
             </Text>
           </View>
           {update.notes.trim() === "" ? null : (

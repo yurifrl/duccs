@@ -1,6 +1,6 @@
 # Working in this repo
 
-DUCCS (Ducks Under Central Command) is a plugin-first agent workbench: a core hosts "ducks" (agents)
+DUCC (Ducks Under Central Command) is a plugin-first agent workbench: a core hosts "ducks" (agents)
 in channels (`room` in the code), and web, desktop, terminal, command line and MCP clients drive it.
 
 ## Where things are

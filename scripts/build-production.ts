@@ -49,7 +49,7 @@ try {
     "--no-compile-autoload-bunfig", `--asset=${RELEASES}/${release.id}`,
     "--outfile", output, input,
   ], { cwd: webRoot, stdout: "inherit", stderr: "inherit" })
-  if (await build.exited) throw new Error("Could not build DUCCS production")
+  if (await build.exited) throw new Error("Could not build DUCC production")
   await rename(output, executable)
   console.log(`Production server: ${executable} (web ${release.id})`)
 } finally {

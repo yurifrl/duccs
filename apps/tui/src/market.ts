@@ -98,7 +98,7 @@ export function marketPanel(
       rows.push({ text: "This source does not support reviewed changes here", tone: "subtle" })
       return rows
     }
-    if (review.kind === "plugin") rows.push({ text: "Installing or updating this plugin runs code inside DUCCS.", tone: "warning" })
+    if (review.kind === "plugin") rows.push({ text: "Installing or updating this plugin runs code inside DUCC.", tone: "warning" })
     rows.push(action(review.installedCommit ? "update" : "install", review))
     if (review.installedCommit) {
       if (review.kind === "duck") rows.push({ text: "Installed ducks stay in the duck library.", tone: "subtle" })

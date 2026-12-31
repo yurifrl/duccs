@@ -8,7 +8,6 @@
         "@duck/app": "0.0.0",
         "@duck/cli": "0.0.0",
         "@duck/mcp": "0.0.0",
-        "@duck/plugin-updater": "0.0.0",
         "@duck/tui": "0.0.0",
         "@types/bun": "1.4.5",
         "typescript": "7.0.2",

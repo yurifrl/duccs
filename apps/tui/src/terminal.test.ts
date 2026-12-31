@@ -85,12 +85,12 @@ test("an older core explains unavailable commands without invoking them or losin
   try {
     await app.ready
     await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain("Restart DUCCS to enable invitations")
+    expect(setup.captureCharFrame()).toContain("Restart DUCC to enable invitations")
     await setup.mockInput.typeText("Keep this")
     setup.mockInput.pressKey("d", { ctrl: true })
     setup.mockInput.pressKey("i")
     await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain("Restart DUCCS to load updated controls")
+    expect(setup.captureCharFrame()).toContain("Restart DUCC to load updated controls")
     expect(calls).toHaveLength(replies.size)
     setup.mockInput.pressKey("d", { ctrl: true })
     await setup.renderOnce()

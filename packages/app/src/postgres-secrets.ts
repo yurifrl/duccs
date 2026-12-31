@@ -67,7 +67,7 @@ export async function openSignInStore(host: HostExecutor, key?: KeyObject) {
 }
 
 /**
- * One DUCCS core owns the database. Hold only encrypted rows in memory so resolving
+ * One DUCC core owns the database. Hold only encrypted rows in memory so resolving
  * credentials during a Pi turn never waits for an enclosing host transaction.
  * Publish changes after the host's serialized statement has committed.
  */

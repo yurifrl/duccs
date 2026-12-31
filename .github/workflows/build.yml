@@ -190,7 +190,7 @@ jobs:
         if: runner.os == 'macOS'
         uses: ./.github/actions/notarize
         with:
-          path: dist/release/DUCCS-${{ matrix.target }}.dmg
+          path: dist/release/DUCC-${{ matrix.target }}.dmg
           asc-key-path: ${{ steps.signing.outputs.asc-key-path }}
           asc-key-id: ${{ secrets.ASC_KEY_ID }}
           asc-issuer-id: ${{ secrets.ASC_ISSUER_ID }}

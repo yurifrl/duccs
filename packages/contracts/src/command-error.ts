@@ -28,14 +28,6 @@ export class CommandError extends Error {
   }
 }
 
-/** What a command line program exits with: 0 when it worked, 2 when it was misused, 3 when
- * what it asked for was refused, and 1 for any other failure. */
-export function exitCode(error?: { code: string }): number {
-  if (!error) return 0
-  if (error.code === "usage") return 2
-  return error.code === "refused" ? 3 : 1
-}
-
 /** Reject a stale edit before committing any part of it. Null identifies unreadable data. */
 export function checkVersion(expected: number | null, current: number | null): void {
   if (expected !== current) {

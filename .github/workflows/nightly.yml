@@ -50,7 +50,6 @@ jobs:
           set -euo pipefail
           if [[ "${{ github.event_name }}" != "push" ]]; then
             echo "Manual run: building unconditionally."
-            [[ "$GITHUB_REF" == refs/heads/main ]] || echo "::notice::$GITHUB_REF_NAME is not main: this run builds, and publishes nothing."
             echo "relevant=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -66,11 +65,10 @@ jobs:
             exit 0
           fi
           changed="$(git diff --name-only "$last"..HEAD)"
-          # Documentation, the image and chart, the duck tests, the Homebrew and Nix packaging
-          # and the tools around the repository never reach an installer. Anything else may,
-          # so a new path counts.
+          # Documentation, the image and chart, the duck tests and the tools around the
+          # repository never reach an installer. Anything else may, so a new path counts.
           relevant="$(printf '%s\n' "$changed" \
-            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|packaging/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
+            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|nix/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
           if [[ -z "$changed" ]]; then
             echo "main is at ${last:0:8}, which the last nightly built."
             echo "relevant=false" >> "$GITHUB_OUTPUT"
@@ -101,8 +99,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.relevant == 'true'
     concurrency:
-      # Per branch, so a branch run by hand does not cancel main's build.
-      group: nightly-build-${{ github.ref }}
+      group: nightly-build
       cancel-in-progress: true
     uses: ./.github/workflows/build.yml
     with:
@@ -113,8 +110,6 @@ jobs:
   publish:
     name: Publish
     needs: [plan, build]
-    # Every nightly user gets what this job publishes, so a branch run by hand only builds.
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # Publishing replaces the release's files one at a time, and one stopped halfway
@@ -133,17 +128,6 @@ jobs:
         with:
           # Full history, for the commits since the build this one replaces.
           fetch-depth: 0
-
-      # Running an old run again would move every nightly user back to its code, under a
-      # version their copies do not take. The published tag may only move forward.
-      - name: Refuse a commit older than the published nightly
-        run: |
-          set -euo pipefail
-          published="$(git ls-remote origin refs/tags/nightly | cut -f1)"
-          if [[ -n "$published" ]] && ! git merge-base --is-ancestor "$published" "$GITHUB_SHA"; then
-            echo "::error::Not published: the nightly is at ${published:0:8}, which ${GITHUB_SHA:0:8} does not contain. Run the newest commit of main. If main was rewritten, delete the nightly tag first." >&2
-            exit 1
-          fi
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -174,7 +158,7 @@ jobs:
 
       - name: Publish the rolling nightly release
         env:
-          TITLE: DUCCS nightly ${{ needs.plan.outputs.version }}
+          TITLE: DUCC nightly ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
           if ! gh release view nightly >/dev/null 2>&1; then
@@ -182,13 +166,8 @@ jobs:
             gh release create nightly dist/release/* --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes-file notes.md
             exit 0
           fi
-          # A first publish that died while uploading left a draft, which has no tag yet:
-          # publishing it creates the tag at its target.
-          tagged="$(git ls-remote origin refs/tags/nightly)"
-          if [[ -n "$tagged" ]]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent
-          fi
-          gh release edit nightly --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes-file notes.md
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent
+          gh release edit nightly --prerelease --title "$TITLE" --notes-file notes.md
           # The feed goes last, so no copy is sent to a build whose files are not all there.
           # A copy that read the old feed while the files change may fetch a newer file: its
           # signature does not match, the copy installs nothing and finds this build next time.
@@ -199,5 +178,3 @@ jobs:
           gh release view nightly --json assets --jq '.assets[].name' | while read -r name; do
             [[ -e "dist/release/$name" ]] || gh release delete-asset nightly "$name" --yes
           done
-          # Last, so a draft is published only once it holds this build.
-          gh release edit nightly --draft=false --prerelease

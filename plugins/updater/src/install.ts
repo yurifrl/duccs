@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import { type AppUpdate, CommandError } from "@duck/contracts"
 import {
@@ -19,14 +19,10 @@ import { signedBy } from "./minisign"
  */
 export const CURRENT = "current"
 
-/** The folder the program running this code was started from, with its plugins and web release:
- * three folders above this file, in a checkout and in every bundle a build makes. */
-export const THIS_COPY = resolve(import.meta.dir, "../../..")
-
 /** How many generations an install keeps: the new one, the one still running, and one before. */
 const KEPT = 3
 
-const WAITING = "It is installed and starts the next time DUCCS does."
+const WAITING = "It is installed and starts the next time DUCC does."
 
 export interface UpdaterOptions {
   /** The folder this process's program, plugins and web release sit in. */
@@ -79,7 +75,7 @@ export function createUpdater({ bundle, publicKey = UPDATE_PUBLIC_KEY, fetch: ge
    * the key before anything is unpacked, and what it unpacks to against its own inventory and
    * against the version the feed gave, so a feed cannot pass an old build off as a new one. */
   async function install(): Promise<string> {
-    if (!root) throw new CommandError("refused", "This copy of DUCCS is updated by whatever installed it.")
+    if (!root) throw new CommandError("refused", "This copy of DUCC is updated by whatever installed it.")
     const { version, platforms } = await feed()
     const entry = platforms[key]
     if (!entry || Bun.semver.order(version, waiting(root)) <= 0) {
@@ -120,13 +116,8 @@ export function createUpdater({ bundle, publicKey = UPDATE_PUBLIC_KEY, fetch: ge
     }
   }
 
-  /** Whether this copy replaces itself. A checkout, the desktop app and a copy a package
-   * manager installed are replaced by whatever put them there. */
-  const owned = root !== undefined
-  return { running, owned, check, install }
+  return { running, check, install }
 }
-
-export type Updater = ReturnType<typeof createUpdater>
 
 /** Removes the oldest generations beyond the ones an install keeps. `needed` are never removed:
  * one was just installed, and this process is reading the other. */

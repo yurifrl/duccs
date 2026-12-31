@@ -48,7 +48,7 @@ async function session(data = catalog, options: Options = {}) {
       return { ok: true, payload: null }
     }
     throw new Error("Unexpected provider operation")
-  } }, name => options.unavailable === name ? "Restart DUCCS to load updated controls" : undefined)
+  } }, name => options.unavailable === name ? "Restart DUCC to load updated controls" : undefined)
   const controller = new AbortController()
   await panel.load(controller.signal)
   function row(fragment: string) {
@@ -151,7 +151,7 @@ test("an older host shows the reason for disabled controls and failed changes ar
   const old = await session(catalog, { unavailable: "providers.restart" })
   await old.row("Sample cloud").select!()
   const disabled = old.row("Restart sample")
-  expect(disabled.text).toContain("Restart DUCCS")
+  expect(disabled.text).toContain("Restart DUCC")
   expect(disabled.edit).toBeUndefined()
   expect(disabled.select).toBeUndefined()
   const rejected = await session(catalog, { reject: true })

@@ -41,7 +41,7 @@ temporary generation: the `core/` resource on macOS and Windows, and the files u
 `/usr/share/ducc/core` in a Linux package. Packaging must succeed before the
 generation is selected. A failed package discards the temporary files and leaves
 the previous selection intact. On macOS the app is under
-`apps/desktop/src-tauri/target/release/bundle/macos/DUCCS.app`.
+`apps/desktop/src-tauri/target/release/bundle/macos/DUCC.app`.
 
 A release names its platform and its installers, as the
 [Build workflow](../../.github/workflows/build.yml) does for each of them.

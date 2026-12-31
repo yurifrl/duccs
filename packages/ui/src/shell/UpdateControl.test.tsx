@@ -29,7 +29,7 @@ async function mount(props: Record<string, unknown>) {
     </UiProvider>)
   })
   await render(props)
-  const button = () => container.querySelector<HTMLElement>('[aria-label^="update available: DUCCS"]')!
+  const button = () => container.querySelector<HTMLElement>('[aria-label^="update available: DUCC"]')!
   const card = () => container.querySelector<HTMLElement>('[role="dialog"]')
   const action = (label: string) => container.querySelector<HTMLElement>(`[role="dialog"] [aria-label="${label}"]`)
   return { container, render, installs, button, card, action, unmount: () => act(async () => root.unmount()) }
@@ -37,13 +37,13 @@ async function mount(props: Record<string, unknown>) {
 
 test("the control waits to be pressed, then shows the build, what changed and one way to install it", async () => {
   const view = await mount({})
-  expect(view.button().getAttribute("aria-label")).toBe("update available: DUCCS 0.3.0-nightly.202612311530")
+  expect(view.button().getAttribute("aria-label")).toBe("update available: DUCC 0.3.0-nightly.202612311530")
   expect(view.card()).toBeNull()
 
   await act(async () => view.button().click())
   const text = view.card()!.textContent
   expect(text).toContain("Update available")
-  expect(text).toContain("DUCCS 0.3.0-nightly.202612311530 · you have 0.3.0-nightly.202612301200")
+  expect(text).toContain("DUCC 0.3.0-nightly.202612311530 · you have 0.3.0-nightly.202612301200")
   expect(text).toContain("web: keep the draft on reload")
   // The notes are drawn, not shown as their source.
   expect(text).not.toContain("**")
@@ -71,7 +71,7 @@ test("a failed install says why, aloud and on the closed control, and offers ano
   await view.render({ failure: "The download stopped." })
   expect(view.card()).toBeNull()
   expect(view.button().getAttribute("aria-label")).toBe(
-    "update available: DUCCS 0.3.0-nightly.202612311530, install failed",
+    "update available: DUCC 0.3.0-nightly.202612311530, install failed",
   )
 
   await act(async () => view.button().click())

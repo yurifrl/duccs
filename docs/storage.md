@@ -1,7 +1,7 @@
 # Storage and Files
 
-DUCCS uses Pi Durable in both modes. Select the mode when you start the app.
-Each database belongs to one DUCCS core. Multiple windows can connect to that core.
+DUCC uses Pi Durable in both modes. Select the mode when you start the app.
+Each database belongs to one DUCC core. Multiple windows can connect to that core.
 
 | | Local | Production |
 |---|---|---|
@@ -99,7 +99,7 @@ tools can still compile, run and test supported source files.
    variable if one is configured.
 
 A saved key takes precedence over the provider's environment variable. A duck with no model
-of its own uses the default model in **Settings**. While that is empty, DUCCS picks DeepSeek
+of its own uses the default model in **Settings**. While that is empty, DUCC picks DeepSeek
 through OpenRouter, or Gemini through Google when only that provider has a key. The order is
 in [`model.ts`](../packages/engine-pi/src/model.ts).
 

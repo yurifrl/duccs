@@ -75,7 +75,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             build_menu(app)?;
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(LOCAL_PAGE.into()))
-                .title("DUCCS")
+                .title("DUCC")
                 .inner_size(1180.0, 800.0)
                 .min_inner_size(360.0, 520.0)
                 .build()?;
@@ -106,9 +106,9 @@ fn build_menu(app: &tauri::App) -> tauri::Result<()> {
     let quit = PredefinedMenuItem::quit(app, None)?;
     let duck = if update::follows(app.handle()) {
         let check = MenuItem::with_id(app, CHECK_FOR_UPDATES, "Check for Updates…", true, None::<&str>)?;
-        Submenu::with_items(app, "DUCCS", true, &[&about, &check, &separator, &quit])?
+        Submenu::with_items(app, "DUCC", true, &[&about, &check, &separator, &quit])?
     } else {
-        Submenu::with_items(app, "DUCCS", true, &[&about, &separator, &quit])?
+        Submenu::with_items(app, "DUCC", true, &[&about, &separator, &quit])?
     };
     app.set_menu(Menu::with_items(app, &[&duck])?)?;
     app.on_menu_event(|app, event| {
