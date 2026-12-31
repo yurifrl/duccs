@@ -33,7 +33,7 @@ case "$(uname -m)" in
 esac
 if [ -e /etc/NIXOS ]; then
   echo "NixOS does not run this build as it is. Install it from the flake instead:" >&2
-  echo "  nix profile install github:yurifrl/duccs#cli" >&2
+  echo "  nix profile install github:yurifrl/duccs#ducc" >&2
   exit 1
 fi
 
