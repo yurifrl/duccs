@@ -1,6 +1,6 @@
 # `apps/desktop`
 
-The Tauri v2 shell (§11, Stage 10) starts the core and reads its launch line.
+The Tauri v2 shell starts the core and reads its launch line.
 
 ```text
 ducc: http://127.0.0.1:<port>/?token=<token>
@@ -26,11 +26,6 @@ Plugin views come from the web release in `apps/web/dist`. Run `bun scripts/buil
 to prepare the app using cached tools without a download. If none are available,
 the app starts with browser tools unavailable. The app uses `DUCK_DATA_DIR`
 when set.
-
-On the first upgrade from a flat `apps/web/dist/index.html`, the existing core
-still serves the old entry point. Save drafts and let active turns finish, quit
-every client sharing that data folder, then run `bun run dev:desktop` again.
-Opening another window while the old core is active reuses that process.
 
 ## Building it
 
@@ -92,10 +87,8 @@ build tools, so Linux desktop packaging and browser behavior remain unverified.
 Browser coding tools are experimental. The packaged tests use a disposable
 Chrome profile, check captured requests against the app origin and use
 `pgrep` to sample the core’s children every 100 ms. Short-lived processes and
-worker-internal requests can escape those observations. The 1 GiB per-worker
-memory budget needs attributable peak measurements. The Linux x86-64 and
-16 GiB Apple silicon reference runs also remain open. See the
-[browser test results](../../plugins/coding/README.md#measurement-boundary).
+worker-internal requests can escape those observations. See the
+[browser test results](../../plugins/coding/README.md#measurement-boundary) for what is still unmeasured.
 
 ### Starting a selected sidecar
 
