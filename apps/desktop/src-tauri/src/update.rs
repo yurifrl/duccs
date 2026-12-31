@@ -7,15 +7,12 @@
 //! same question with the system's own dialogs, which work even when a build's page does not.
 //! Nothing is installed unless the person asks, and nothing in a copy this process may not replace.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::thread;
 
 use serde_json::{json, Value};
 use tauri::ipc::{CapabilityBuilder, Channel};
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Manager, State, Url};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
 use crate::WINDOW;
@@ -24,17 +21,12 @@ use crate::WINDOW;
 const SETTINGS: &str = "updater";
 /// Where Nix keeps what it installed: read-only, and replaced by Nix alone.
 const NIX_STORE: &str = "/nix/store/";
-/// What the page is told when it asks to install into a copy Nix owns.
+/// What the person is told when the copy that found an update is one Nix owns.
 const OWNED_BY_NIX: &str = "This copy was installed by Nix, which also updates it.";
-/// How many lines of a build's notes a system dialog shows. The page shows them all.
-const NOTE_LINES: usize = 8;
 
 /// The build the feed last named, kept so that what the person installs is what they were shown.
 #[derive(Default)]
 pub struct Found(Mutex<Option<Update>>);
-
-/// One question from the menu at a time: a second would open a second dialog over the first.
-static ASKING: AtomicBool = AtomicBool::new(false);
 
 /// Whether this build follows a feed. A checkout and a debug build were stamped with none.
 pub fn follows(app: &AppHandle) -> bool {
@@ -46,6 +38,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
     if !follows(app) {
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
     app.plugin(tauri_plugin_dialog::init())?;
     app.plugin(tauri_plugin_updater::Builder::new().build())?;
     Ok(())
@@ -108,47 +101,6 @@ pub async fn update_install(app: AppHandle, found: State<'_, Found>, progress: C
     app.restart()
 }
 
-/// Asks the feed for the person who chose the menu item, and answers with the system's dialogs.
-pub fn ask(app: &AppHandle) {
-    if ASKING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let app = app.clone();
-    thread::spawn(move || {
-        if let Err(error) = offer(&app) {
-            eprintln!("ducc: update: {error}");
-            tell(&app, MessageDialogKind::Warning, "Could not check for updates", &error.to_string());
-        }
-        ASKING.store(false, Ordering::SeqCst);
-    });
-}
-
-/// Finds the build that replaces this one, asks, and on a yes installs it and starts it.
-fn offer(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
-    let Some(update) = tauri::async_runtime::block_on(updater(app)?.check())? else {
-        let version = app.package_info().version.to_string();
-        tell(app, MessageDialogKind::Info, "DUCC is up to date", &format!("{version} is the newest build."));
-        return Ok(());
-    };
-    if managed() {
-        tell(app, MessageDialogKind::Info, "Update available", &format!("{}\n\n{OWNED_BY_NIX}", summary(&update)));
-        return Ok(());
-    }
-    let accepted = app
-        .dialog()
-        .message(summary(&update))
-        .title("Update available")
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom("Update and Restart".into(), "Later".into()))
-        .blocking_show();
-    if !accepted {
-        return Ok(());
-    }
-    tauri::async_runtime::block_on(install(app, &update, |_| {}))?;
-    crate::stop(app);
-    app.restart()
-}
-
 /// On Windows the installer ends this process itself, so the core is stopped on its way out.
 fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
     let stopping = app.clone();
@@ -176,27 +128,6 @@ async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> tauri
     installed
 }
 
-/// What a dialog says: the build found, the one running, and the first lines of its notes.
-fn summary(update: &Update) -> String {
-    let mut text = format!("DUCC {} is available. You have {}.", update.version, update.current_version);
-    let notes: Vec<&str> = update
-        .body
-        .as_deref()
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-    if !notes.is_empty() {
-        text.push_str("\n\n");
-        text.push_str(&notes.iter().take(NOTE_LINES).copied().collect::<Vec<_>>().join("\n"));
-        if notes.len() > NOTE_LINES {
-            text.push_str(&format!("\n… and {} more lines", notes.len() - NOTE_LINES));
-        }
-    }
-    text
-}
-
 /// A copy this process cannot replace, because the folder it runs from is another program's.
 fn managed() -> bool {
     std::env::current_exe().is_ok_and(|program| program.starts_with(NIX_STORE))
@@ -204,10 +135,6 @@ fn managed() -> bool {
 
 fn said(error: tauri_plugin_updater::Error) -> String {
     error.to_string()
-}
-
-fn tell(app: &AppHandle, kind: MessageDialogKind, title: &str, text: &str) {
-    app.dialog().message(text).title(title).kind(kind).blocking_show();
 }
 
 fn bar(app: &AppHandle, percent: Option<u64>) {
@@ -219,3 +146,92 @@ fn bar(app: &AppHandle, percent: Option<u64>) {
         progress: percent,
     });
 }
+
+/// The menu's way to the same update. Only macOS has the menu, so only macOS builds this.
+#[cfg(target_os = "macos")]
+mod menu {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
+    use tauri::AppHandle;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    use tauri_plugin_updater::Update;
+
+    use super::{install, managed, updater, OWNED_BY_NIX};
+
+    /// How many lines of a build's notes a dialog shows. The page shows them all.
+    const NOTE_LINES: usize = 8;
+
+    /// One question at a time: a second would open a second dialog over the first.
+    static ASKING: AtomicBool = AtomicBool::new(false);
+
+    /// Asks the feed for the person who chose the menu item, and answers with the system's dialogs.
+    pub fn ask(app: &AppHandle) {
+        if ASKING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = app.clone();
+        thread::spawn(move || {
+            if let Err(error) = offer(&app) {
+                eprintln!("ducc: update: {error}");
+                tell(&app, MessageDialogKind::Warning, "Could not check for updates", &error.to_string());
+            }
+            ASKING.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// Finds the build that replaces this one, asks, and on a yes installs it and starts it.
+    fn offer(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
+        let Some(update) = tauri::async_runtime::block_on(updater(app)?.check())? else {
+            let version = app.package_info().version.to_string();
+            tell(app, MessageDialogKind::Info, "DUCC is up to date", &format!("{version} is the newest build."));
+            return Ok(());
+        };
+        if managed() {
+            let text = format!("{}\n\n{OWNED_BY_NIX}", summary(&update));
+            tell(app, MessageDialogKind::Info, "Update available", &text);
+            return Ok(());
+        }
+        let accepted = app
+            .dialog()
+            .message(summary(&update))
+            .title("Update available")
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom("Update and Restart".into(), "Later".into()))
+            .blocking_show();
+        if !accepted {
+            return Ok(());
+        }
+        tauri::async_runtime::block_on(install(app, &update, |_| {}))?;
+        crate::stop(app);
+        app.restart()
+    }
+
+    /// What a dialog says: the build found, the one running, and the first lines of its notes.
+    fn summary(update: &Update) -> String {
+        let mut text = format!("DUCC {} is available. You have {}.", update.version, update.current_version);
+        let notes: Vec<&str> = update
+            .body
+            .as_deref()
+            .unwrap_or_default()
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        if !notes.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(&notes.iter().take(NOTE_LINES).copied().collect::<Vec<_>>().join("\n"));
+            if notes.len() > NOTE_LINES {
+                text.push_str(&format!("\n… and {} more lines", notes.len() - NOTE_LINES));
+            }
+        }
+        text
+    }
+
+    fn tell(app: &AppHandle, kind: MessageDialogKind, title: &str, text: &str) {
+        app.dialog().message(text).title(title).kind(kind).blocking_show();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use menu::ask;

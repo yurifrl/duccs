@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { cp, mkdir, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, rmdir, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { type Target, UPDATE_PUBLIC_KEY, feedUrl, hostTarget, targetOf } from "../packages/contracts/src/distribution"
@@ -82,10 +83,11 @@ function packageDesktop(target: Target, named: boolean, bundles?: string) {
   return async (release: Release) => {
     const version = readVersion(release.dir)
     const config = join(dirname(release.dir), "tauri.conf.json")
+    await using core = await reachable(release.dir)
     await writeFile(config, JSON.stringify({
       version,
       bundle: {
-        resources: { [relative(join(desktop, "src-tauri"), release.dir)]: "core/" },
+        resources: { [relative(join(desktop, "src-tauri"), core.dir)]: "core/" },
         createUpdaterArtifacts: !!process.env.TAURI_SIGNING_PRIVATE_KEY,
       },
       plugins: {
@@ -104,6 +106,24 @@ function packageDesktop(target: Target, named: boolean, bundles?: string) {
       // runs printed. Without this a failed bundle says only which tool failed.
       ...(process.env.RUNNER_DEBUG ? ["--verbose"] : []),
     ], desktop, "Desktop packaging failed")
+  }
+}
+
+/** The tool that builds the Windows installer opens no path longer than 260 characters. A
+ * generation sits in a folder named by 64 of them and holds a web release named by 64 more, so
+ * on Windows the packager is shown the same folder through a short name. */
+async function reachable(dir: string) {
+  if (process.platform !== "win32") return { dir, async [Symbol.asyncDispose]() {} }
+  const parent = await mkdtemp(join(tmpdir(), "ducc-"))
+  const short = join(parent, "core")
+  await symlink(dir, short, "junction")
+  return {
+    dir: short,
+    // Remove the name alone, never what it names.
+    async [Symbol.asyncDispose]() {
+      await rmdir(short)
+      await rmdir(parent)
+    },
   }
 }
 
