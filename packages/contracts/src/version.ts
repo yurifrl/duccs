@@ -36,7 +36,7 @@ export function channelOf(version: string): Channel {
   return version.includes(`-${NIGHTLY}.`) ? NIGHTLY : "stable"
 }
 
-/** The release a build belongs to: a build that leads to 0.3.0 has what 0.3.0 has. */
+/** The release a build belongs to: a nightly made after 0.3.0 has what 0.3.0 has. */
 export function releaseOf(version: string): string {
   const dash = version.indexOf("-")
   return dash < 0 ? version : version.slice(0, dash)
