@@ -119,12 +119,16 @@ Posts and saved changes take effect in the same app you use in the browser.
 
 A reply requires a duck in the room and a working model provider. In the new room screen,
 select ducks with `Enter` before choosing **Name and create room**. In an existing room,
-press `Ctrl+X` then `I` and choose **+ Invite** beside a duck’s name. Inviting a duck
-leaves previous messages alone. Send a new message to start a conversation with it.
+press `Ctrl+D` then `I` and choose **+ Invite** beside a duck’s name. Inviting a duck
+leaves previous messages alone. With an empty message box, press `Ctrl+D` then `U`
+to restore the last room question that reached no ducks. Review it and press `Enter` to send.
+If the terminal asks you to restart DUCC, finish active turns and close the older launchers
+sharing the same data folder. Running `bun run tui` again starts the updated core.
 The line above the input shows queued or thinking ducks.
 If nobody received a question or a turn ended without an answer, check the note under it.
 
-Press `Ctrl+X`, release it, then press a second key. This first step is the **leader**.
+The default **leader** is `Ctrl+D`. Press it, release it, then press a second key.
+If you choose another leader, use it wherever these instructions say `Ctrl+D`.
 Use `N` for a new room, `P` for the command palette, `R` to refresh or `H` for keyboard
 help. `[` and `]` switch to the previous and next rooms, keeping each draft. `1` through
 `4` open the views below.
@@ -141,18 +145,50 @@ to choose. `Esc` cancels the leader or closes the palette. In the message box, d
 | **3 Pages** | `Enter` opens the selected page or the published version referenced in a message. `[` and `]` browse versions. `e` folds or expands content, `v` toggles a diff and `Esc` goes back. |
 | **4 Settings** | Choose the default model and edit public capability defaults for new grants. Use `Enter` to edit, `←` and `→` to cycle choices, `x` to reset a capability, `s` to save and `r` to discard edits and reload. |
 
-The leader also opens these panels. Press `Ctrl+X` before each letter.
+#### Local TUI preferences
+
+Open **Settings → TUI preferences**, press the leader then `,`, or search for **TUI preferences**
+with `F1`. Use `Enter` or the arrow keys to change an option. Press `s` to save and apply it
+immediately. `x` resets the draft to defaults. `r` reloads the file and discards unsaved edits.
+
+The terminal saves preferences under `tui` in `~/.config/Ducc/config.yaml`. If you override
+the directory, DUCC uses `DUCK_CONFIG_DIR`, then `DUCK_DATA_DIR/config`, then `XDG_CONFIG_HOME/Ducc`
+in that order. The panel shows the path in use. Shared model settings, credentials and drafts
+stay separate. If the `tui` section is absent, the terminal reads any previous `tui.json`
+preferences. Saving writes YAML and leaves the old file untouched.
+
+```yaml
+tui:
+  leader: Ctrl+D
+  showRooms: true
+  showContext: true
+  composerLines: 2
+```
+
+You can edit the file by hand. Omitted fields use the defaults above. The leader can be
+`Ctrl+D`, `Ctrl+G` or `Ctrl+X`. Existing overrides stay in effect. The message box accepts 1–6 lines. Narrow terminals hide side panels
+and short terminals reduce the input height automatically. If a file is invalid, correct it
+and press `r` in preferences. The terminal keeps the last valid settings and leaves the file alone.
+
+#### More terminal commands
+
+The leader also opens these panels. Press the leader before each letter.
 
 | Key | Panel | What you can do |
 | --- | --- | --- |
 | `I` | Manage room | Invite a duck, remove a member, mark the room read, clear history or delete the room. Edit the description, parallel turns and channel agent, then press `s` to save settings. |
-| `D` | Duck workshop | Create and edit ducks, manage memory, inspect prompts and versions, run routines or replay a change. |
+| `D` | Duck workshop | Create and edit ducks, grant or revoke capabilities, edit their public options, manage memory, inspect prompts and versions, run routines or replay a change. |
 | `T` | Threads | Search loaded messages, load earlier history or reply in a thread. |
 | `A` | Activity | Review duck reactions, token counts and costs in this room. |
 | `L` | Library | Browse, preview and link library items. |
-| `M` | Marketplace | Inspect entries, installed skills and available export targets. |
-| `V` | Providers | Inspect models, scan locally, search registries and check for updates where supported. |
+| `M` | Marketplace | Inspect a catalog entry, review its permissions and revision, then install, update or remove it. Browse installed skills or create a local skill. |
+| `V` | Providers | Inspect models, scan locally, restart one provider and manage packages from its registry. |
+| `E` | Export | Choose a message or published page in this room. Select a registered destination and type `SAVE`. Markdown notes require `saveFolders.markdown` in the host settings. |
 | `B` | Manage pages | Manage pages and explicitly submit comments or actions on a published version. |
+
+Package changes, grant changes and provider restarts ask for confirmation. A restart can interrupt
+active turns. Private grant values stay on the host. If a catalog revision changes during review,
+inspect the new revision before trying again.
 
 Removing a member stops its current turn and revokes access in this room. Clearing
 history resets conversations. These actions and deleting a room require typing the
