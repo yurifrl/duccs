@@ -19,8 +19,7 @@ while the old process releases the connection. Keep each release on its own data
 | Workspace Secret key | Value |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL. Omit this key when using a separate database Secret. |
-| `DUCC_SECRETS_KEY` | 32 random bytes encoded as 64 hexadecimal characters. Preserve the key with your backups so stored credentials remain readable. |
-| `DUCC_TOKEN` | Independent random access token of at least 32 characters. The operator uses it for browser sign-in and CLI access. |
+| `DUCC_SECRETS_KEY`, `DUCC_TOKEN` | Two independent random values, as the [deployment guide](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md#what-to-provision) describes. |
 
 Run from the repository root after provisioning the namespace and Secrets. Replace
 the example origin with your own.
@@ -47,35 +46,25 @@ database:
 ```
 
 If `database.existingSecret` is empty, DUCC reads `DATABASE_URL` from the workspace
-Secret. To move an existing workspace, set `suspended: true` and wait until the
-old pod exits. Copy and verify the database, including its identity sequences.
-Preserve both DUCC keys. Update the database Secret reference and set
-`suspended: false` to resume the single writer.
+Secret. To move an existing workspace, set `suspended: true`, wait until the old pod exits
+and follow the [move instructions](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md#recover-or-rotate-credentials).
+Then update the database Secret reference and set `suspended: false`.
 
 ## Configure access
 
-Sign in with `DUCC_TOKEN`. The operator can add a username and password or
-enable Google under **Settings → Account**. Google starts disabled. To manage
-additional methods through the environment, reference a dedicated Secret in
-the release namespace. Kubernetes imports each key as an environment variable.
+Sign in with `DUCC_TOKEN`. To manage the optional password and Google logins through the
+environment, reference a dedicated Secret in the release namespace. Kubernetes imports each
+key as an environment variable.
 
 ```yaml
 auth:
   existingSecret: duccs-login
 ```
 
-| Secret key | Purpose |
-| --- | --- |
-| `DUCC_USERNAME`, `DUCC_PASSWORD` | Optional account. Provide both. The password must contain 15–256 characters. |
-| `DUCC_GOOGLE_ENABLED` | Set to `true` to enable the Google client below, `false` to force Google off. Omit to allow in-app configuration. |
-| `DUCC_GOOGLE_CLIENT_ID`, `DUCC_GOOGLE_CLIENT_SECRET` | Matching OAuth web client and secret. |
-| `DUCC_ALLOWED_EMAILS` | Comma-separated list of exact Google accounts. |
-| `DUCC_AUTH_MODE` | Set to `token` to disable both alternatives. Defaults to `auto`. |
-
-Register the exact redirect URI `<origin>/auth/callback` with Google.
-Restart the Deployment after changing Secret values. See the
-[deployment guide](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md)
-for environment precedence, email verification and credential rotation.
+The deployment guide lists the variables for
+[a password account](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md#add-a-username-and-password)
+and [Google](https://github.com/yurifrl/duccs/blob/main/docs/deployment.md#configure-sign-in-before-boot-or-change-access).
+Restart the Deployment after changing Secret values.
 
 ## Route through a private Istio gateway
 
