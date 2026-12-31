@@ -464,7 +464,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       paths,
       renderers: { get: (id: string) => tables.renderers[id] },
       tabTypes: { get: (id: string) => tables.tabTypes[id] },
-      save: openSave(tables.saveTargets, rooms, documents, surfaces),
+      save: openSave(tables.saveTargets, rooms, documents, surfaces, roomLog),
       skills: {
         installed: async () => paths ? installedSkills(paths.skills) : [],
         pathOf: async (name) => paths && installedSkills(paths.skills).find((entry) => entry.name === name)?.path,
@@ -554,7 +554,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       changes.filter(isClientDocument).map(clientDocument), retires.filter(isClientDocument),
     ))
 
-    registerDucks({ commands, registry, rooms, documents, session })
+    registerDucks({ commands, registry, rooms, documents, session, settings, capabilities: tables.capabilities })
     if (paths) registerMarket({ commands, market })
     registerProviders({ commands, providers, settings, local: !!paths, capabilities: tables.capabilities, refreshDefaultModel })
     registerRooms({
