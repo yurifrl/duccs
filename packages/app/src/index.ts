@@ -1,5 +1,6 @@
 import { WIRE_LAUNCH_PREFIX } from "@duck/contracts"
 import { StorageLockError } from "@duck/core"
+import { developmentOrigin, serveDevWeb } from "./dev-web"
 import { localOptions, openWindow, WORKER } from "./runtime"
 
 /** A short-lived child owns the data independently of the first window or terminal. */
@@ -34,12 +35,17 @@ async function serve() {
 
 async function launchWindow() {
   const { launch, socket } = await openWindow()
-  process.stdout.write(`${WIRE_LAUNCH_PREFIX}${launch.url}\n`)
+  const origin = developmentOrigin()
+  const dev = origin ? await serveDevWeb(launch.url, origin) : undefined
+  process.stdout.write(`${WIRE_LAUNCH_PREFIX}${dev?.url ?? launch.url}\n`)
   process.stdout.write(`plugins: ${launch.plugins.join(", ") || "none"}\n`)
   for (const failure of launch.failures) process.stderr.write(`plugin refused: ${failure}\n`)
   if (!launch.built)
     process.stdout.write("the web app is not built: run `bun run build:web` for the browser app\n")
-  const close = () => socket.destroy()
+  const close = () => {
+    dev?.stop()
+    socket.destroy()
+  }
   process.on("SIGINT", close)
   process.on("SIGTERM", close)
 }

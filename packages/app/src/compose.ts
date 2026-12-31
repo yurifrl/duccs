@@ -22,6 +22,7 @@ import { bundledDucks } from "@duck/plugin-market/definitions"
 import { createPageStore, createWebHost, type WebHost } from "@duck/plugin-web-host"
 
 import { boot } from "./boot"
+import { developmentOrigin } from "./dev-web"
 import { serveLocal } from "./pipe"
 import { keychainSecrets } from "./keychain"
 
@@ -182,8 +183,7 @@ export async function openApplication(
     async function openWeb() {
       host = createWebHost({
         appDist: join(repoRoot(), "apps", "web", "dist"),
-        developmentOrigin: process.env.NODE_ENV === "development" && !import.meta.path.includes("$bunfs")
-          ? process.env.DUCC_DEV_ORIGIN : undefined,
+        developmentOrigin: developmentOrigin(),
         pubDir: paths.pub,
         pluginFolders: () => running.plugins.plugins().map(({ id, dir, origin }) => ({ id, dir, origin })),
         log,
