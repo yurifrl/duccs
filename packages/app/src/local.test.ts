@@ -164,11 +164,12 @@ test("a real terminal pipe can post, inspect linked files and save only publishe
       read, denied, detached, saved, conflict, roomId, other } = JSON.parse(stdout)
     expect(operations.map(({ id }: { id: string }) => id)).toEqual([
       "duck.get", "duck.list", "duck.memory.get", "duck.memory.set", "duck.rollback", "duck.save", "duck.versions",
-      "file.read", "library.link", "library.list", "library.read", "market.inspect", "market.list", "message.list",
-      "message.post", "page.update", "prompt.resolve", "providers.checkUpdate", "providers.list",
-      "providers.registry.search", "providers.scan", "reactions.list", "replay.list", "replay.run", "room.clear",
+      "file.read", "library.link", "library.list", "library.read", "market.inspect", "market.install", "market.list",
+      "market.uninstall", "market.update", "message.list", "message.post", "page.update", "prompt.resolve",
+      "providers.checkUpdate", "providers.list", "providers.registry.install", "providers.registry.remove",
+      "providers.registry.search", "providers.restart", "providers.scan", "reactions.list", "replay.list", "replay.run", "room.clear",
       "room.create", "room.delete", "room.list", "room.read", "room.roster.add", "room.roster.remove", "room.settings.set",
-      "routine.run", "save.targets", "settings.public", "settings.update", "skill.list", "surface.action",
+      "routine.run", "save.run", "save.targets", "settings.public", "settings.update", "skill.create", "skill.list", "surface.action",
       "surface.comment", "surface.list", "surface.read", "surface.versions", "tab.list", "watch.get", "watch.set",
       "workspace.browse", "workspace.change", "workspace.list", "workspace.open",
     ])
@@ -179,6 +180,13 @@ test("a real terminal pipe can post, inspect linked files and save only publishe
     expect(schema("message.post").properties).not.toHaveProperty("ticket")
     expect(schema("room.delete").properties).not.toHaveProperty("deleteFiles")
     expect(schema("market.inspect").properties).not.toHaveProperty("source")
+    for (const name of ["market.install", "market.update", "market.uninstall"]) {
+      expect(schema(name).properties).not.toHaveProperty("source")
+      expect(schema(name).required.sort()).toEqual(["entryId", "expectedCommit"])
+    }
+    expect(schema("providers.restart").required).toEqual(["providerId"])
+    expect(schema("save.run").required.sort()).toEqual(["id", "kind", "roomId", "target"])
+    expect(schema("save.run").properties).not.toHaveProperty("path")
     expect(schema("replay.run").properties).not.toHaveProperty("spec")
     expect(schema("duck.memory.set").required).toContain("expectedVersion")
     for (const name of ["routine.run", "replay.run", "surface.action", "surface.comment"]) {

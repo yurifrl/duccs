@@ -38,11 +38,12 @@ export function resolveDataDir(
  */
 export function resolveConfigDir(
   env: Record<string, string | undefined> = process.env,
+  directory = "ducc",
 ): string {
   const named = env.DUCK_CONFIG_DIR
   if (named !== undefined && named !== "") return named
   const data = env.DUCK_DATA_DIR
   if (data !== undefined && data !== "") return join(data, "config")
   const xdg = env.XDG_CONFIG_HOME
-  return join(xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".config"), "ducc")
+  return join(xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".config"), directory)
 }

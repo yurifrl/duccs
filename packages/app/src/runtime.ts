@@ -6,6 +6,7 @@ import { createLogger, liveLockOwner, resolvePaths, StorageLockError } from "@du
 import { resolveConfigDir, resolveDataDir } from "./data-dir"
 import { dial, localSocket, requestWeb } from "./pipe"
 
+export { resolveConfigDir }
 export const WORKER = "--shared-core"
 
 export async function loadAlternatives() {
