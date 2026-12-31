@@ -26,7 +26,7 @@ require a running session.
 Examples
   ${cli} get ducks --format json
   ${cli} describe duck cpp
-  ${cli} apply -f examples/ducks/reviewer.yaml
+  ${cli} apply -f docs/examples/ducks/reviewer.yaml
   ${cli} room list --format json
   ${cli} room create "Review"
   ${cli} message post ROOM "Hello"`
