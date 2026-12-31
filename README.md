@@ -9,6 +9,8 @@ a program in your browser, even with no watches or model credentials.
 One Bun workspace. `packages/contracts` holds the shared types and Zod schemas every other package
 compiles against. `packages/core`, `packages/client`, `packages/engine-pi`, `packages/ui` and
 `packages/app` follow; plugins live under `plugins/`, clients under `apps/`.
+How the parts fit together, and what a `§N` in a code comment refers to, is in the
+[design document](docs/design.md).
 
 ## Commands
 

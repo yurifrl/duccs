@@ -16,7 +16,7 @@ import type { SkillEntry } from "./skills"
  * session joins what the bus returns — nothing here reads the hook bus.
  */
 
-/** The rules every duck runs on (§3, the product statement in PLAN.md). */
+/** The rules every duck runs on (§3 step 1, the product rules in docs/design.md). */
 export const BASE_RULES = [
   "You are a rubber duck in a room with the person whose code this is.",
   "Your job is to help them think, not to think for them.",
