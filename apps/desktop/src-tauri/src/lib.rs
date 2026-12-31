@@ -29,6 +29,12 @@ const LOCAL_PAGE: &str = "index.html";
 /// the bundled plugins; `scripts/build-core.ts` fills it, and Tauri copies it
 /// into the bundle's resources.
 const CORE_BUNDLE: &str = "core";
+/// Where a Linux package keeps that folder instead, below the prefix whose `bin` holds the
+/// shell. Tauri puts resources under `lib` there, and the tool that builds an AppImage
+/// rewrites every program it finds under `lib`, which the compiled core does not survive.
+/// It leaves `share` alone. `scripts/build-core.ts` names the same place (LINUX_CORE).
+#[cfg(target_os = "linux")]
+const CORE_SHARE: &str = "share/ducc";
 /// What the compiled core's file name starts with: Tauri's sidecar convention,
 /// `duck-core-<target triple>` (§Stage 10). `scripts/build-core.ts` writes it.
 const CORE_PREFIX: &str = "duck-core-";
@@ -354,11 +360,24 @@ fn source(app: &AppHandle) -> CoreSource {
     if cfg!(debug_assertions) {
         return source_tree();
     }
-    let folder = app.path().resource_dir().ok().map(|resources| resources.join(CORE_BUNDLE));
-    match folder.as_deref().and_then(bundled_core) {
+    match bundle_folder(app).as_deref().and_then(bundled_core) {
         Some(program) => CoreSource::Binary { program },
         None => source_tree(),
     }
+}
+
+/// The folder a packaged build carries its core in: one of the bundle's resources.
+#[cfg(not(target_os = "linux"))]
+fn bundle_folder(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().resource_dir().ok()?.join(CORE_BUNDLE))
+}
+
+/// The folder a packaged build carries its core in: found from the shell's own program, so
+/// it is the same in a package installed under `/usr`, in a mounted AppImage and in a Nix store.
+#[cfg(target_os = "linux")]
+fn bundle_folder(_app: &AppHandle) -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    Some(program.parent()?.parent()?.join(CORE_SHARE).join(CORE_BUNDLE))
 }
 
 /// The core run from this checkout: `packages/app/src/index.ts` on the repo's

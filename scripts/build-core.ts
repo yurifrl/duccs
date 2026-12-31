@@ -27,6 +27,13 @@ const CORE: Program = {
   entry: join(repo, "packages/app/src/index.ts"),
 }
 
+/** Where a Linux package keeps the core, which the shell finds from its own program in
+ * `/usr/bin` (CORE_SHARE in lib.rs). Everywhere else the core is one of Tauri's resources.
+ * On Linux those land under `/usr/lib`, where the tool that builds an AppImage rewrites every
+ * program it finds; a program Bun compiled does not start after that on arm64, and on x64 it
+ * is no longer the program that was built. The tool leaves `/usr/share` alone. */
+export const LINUX_CORE = "/usr/share/ducc/core"
+
 /** Where Tauri leaves the installers of a build made for a named target. */
 export function bundleDir(target: Target): string {
   return join(desktop, "src-tauri/target", target.rust, "release/bundle")
@@ -92,10 +99,14 @@ function packageDesktop(target: Target, named: boolean, bundles?: string) {
     const version = readVersion(release.dir)
     const config = join(dirname(release.dir), "tauri.conf.json")
     await using core = await reachable(release.dir)
+    const carried = relative(join(desktop, "src-tauri"), core.dir)
+    const files = { files: { [LINUX_CORE]: carried } }
     await writeFile(config, JSON.stringify({
       version,
       bundle: {
-        resources: { [relative(join(desktop, "src-tauri"), core.dir)]: "core/" },
+        ...(target.platform === "linux"
+          ? { linux: { deb: files, appimage: files } }
+          : { resources: { [carried]: "core/" } }),
         createUpdaterArtifacts: !!process.env.TAURI_SIGNING_PRIVATE_KEY,
       },
       plugins: {

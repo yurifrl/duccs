@@ -5,8 +5,8 @@ import { parseArgs } from "node:util"
 import {
   type FeedPart, INSTALLERS, type Installer, desktopFile, desktopKeys, targetOf,
 } from "../packages/contracts/src/distribution"
-import { INVENTORY, inventoryOf, releaseId } from "../packages/contracts/src/release"
-import { bundleDir } from "./build-core"
+import { INVENTORY, type RuntimeFile, inventoryOf, releaseId } from "../packages/contracts/src/release"
+import { LINUX_CORE, bundleDir } from "./build-core"
 
 /** Where Tauri leaves each kind of installer, below the bundle folder of a build. */
 const BUILT: Record<Installer, string> = {
@@ -22,8 +22,8 @@ const BUILT: Record<Installer, string> = {
 const PACKED: Partial<Record<Installer, string>> = {
   app: "macos/*.app/Contents/Resources/core",
   dmg: "macos/*.app/Contents/Resources/core",
-  appimage: "appimage/*.AppDir/usr/lib/*/core",
-  deb: "deb/*/data/usr/lib/*/core",
+  appimage: `appimage/*.AppDir${LINUX_CORE}`,
+  deb: `deb/*/data${LINUX_CORE}`,
 }
 
 async function only(pattern: string, cwd: string, onlyFiles = true): Promise<string> {
@@ -34,16 +34,22 @@ async function only(pattern: string, cwd: string, onlyFiles = true): Promise<str
 
 /** An installer has to carry the generation that was verified, byte for byte. A packaging
  * tool that rewrites what it packs breaks that without failing: the one that builds AppImages
- * patches every program it finds, and a program Bun compiled does not survive it on arm64.
- * So what was packed is counted again here, and a release stops if it is not what was built. */
+ * patches every program it finds under `/usr/lib`, and a program Bun compiled does not
+ * survive it on arm64. The core is kept out of its way (LINUX_CORE), and what was packed is
+ * counted again here, so a release stops if it is not what was built. */
 async function intact(kind: Installer, bundles: string) {
   const pattern = PACKED[kind]
   if (!pattern) return
   const core = await only(pattern, bundles, false)
-  const listed = releaseId(JSON.parse(await readFile(join(core, INVENTORY), "utf8")))
-  if (releaseId(await inventoryOf(core, true)) !== listed) {
-    throw new Error(`The ${kind} installer does not carry the core that was built: ${core} no longer matches its inventory`)
-  }
+  const built: RuntimeFile[] = JSON.parse(await readFile(join(core, INVENTORY), "utf8"))
+  const packed = await inventoryOf(core, true)
+  if (releaseId(packed) === releaseId(built)) return
+  const sums = new Map(built.map(file => [file.path, file.sha256]))
+  const changed = packed.filter(file => sums.get(file.path) !== file.sha256).map(file => file.path)
+  throw new Error(
+    `The ${kind} installer does not carry the core that was built. Under ${core}, `
+    + (changed.length ? `these are not the files that were built: ${changed.join(", ")}` : "files are missing"),
+  )
 }
 
 /** What an installed copy checks before it replaces itself with `built`. Tauri wrote it beside
