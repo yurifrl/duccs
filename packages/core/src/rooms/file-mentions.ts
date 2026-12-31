@@ -55,6 +55,7 @@ export function openMentionWatch(): WatchStore {
     pruneChanges: async () => 0,
     onListsChanged: () => () => {},
     setList: refuse,
+    removeEntry: refuse,
     saveState: refuse,
     openCard: refuse,
     settleCard: refuse,

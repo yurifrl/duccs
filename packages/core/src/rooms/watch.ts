@@ -106,6 +106,8 @@ export interface WatchStore {
   onListsChanged(listener: () => void): () => void
   /** Stores the list, refusing an entry that is not a full path (§7). */
   setList(list: WatchList): Promise<void>
+  /** Remove exactly one legacy entry without replacing any concurrent edits. */
+  removeEntry(remaining: WatchList): Promise<void>
   /** One room's watch list; empty when the room never set one (§4). */
   get(roomId: string): Promise<WatchList>
   /** The active legacy entries, connected roots and exact marks, read together. */
@@ -334,6 +336,23 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         unsubscribe()
         listeners.delete(listener)
       }
+    },
+
+    async removeEntry({ roomId, paths }) {
+      const key = { kind: "room-watch" as const, id: roomId }
+      const keep = new Set(paths)
+      await documents.mutate([key], ([current]) => {
+        const before = current ? RoomWatchBodySchema.parse(current.body).watch.paths : []
+        const remaining = before.filter(path => keep.has(path))
+        // New legacy paths grant every duck context and wake permission. Do not
+        // let a stale removal restore a path or drop a concurrently added path.
+        if (remaining.length !== keep.size || remaining.length !== before.length - 1) {
+          throw new CommandRefusedError("Refresh and remove one legacy watch at a time.")
+        }
+        const body = { roomId, watch: { roomId, paths: remaining } }
+        return { unit: { documents: [{ ...key, body }] }, result: null }
+      })
+      for (const listener of listeners) listener()
     },
 
     async setList(list) {

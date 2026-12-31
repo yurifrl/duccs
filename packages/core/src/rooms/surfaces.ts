@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 
 import {
   type CanvasTab,
+  CommandError,
   type DocumentWrite,
   type HostDatabase,
   PageNamingSchema,
@@ -35,6 +36,15 @@ import { unreadDocumentId } from "./log"
  * type comes from the renderer through `tabTypeOf`, never from an id built here
  * (§6).
  */
+
+/** A scoped reference can only resolve to a published version of the named page in its room. */
+export function checkReference(ref: { roomId?: string; surfaceId: string; version?: number }, surface: Surface): void {
+  if (ref.roomId === undefined) return
+  if (surface.roomId !== ref.roomId || surface.id !== ref.surfaceId || surface.draft
+    || (ref.version !== undefined && surface.version !== ref.version)) {
+    throw new CommandError("refused", "Surface version unavailable in this room.")
+  }
+}
 
 /** The document id of one surface version. */
 export function surfaceDocumentId(surfaceId: string, version: number): string {
