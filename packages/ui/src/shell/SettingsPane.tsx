@@ -48,6 +48,20 @@ export type SettingsPaneProps = {
   onSave: (settings: Settings) => void
   /** Opens the providers page, on one provider when a row was pressed. */
   onOpenProviders: (providerId?: string) => void
+  /** The switch for the debug button, when the host hides it until asked. */
+  debugButton?: { on: boolean; onChange: (on: boolean) => void }
+}
+
+/** Whether the debug button shows on this device. Applies at once. */
+function DebugSection({ on, onChange }: NonNullable<SettingsPaneProps["debugButton"]>) {
+  return (
+    <Section kicker="debug" note="The button that opens the inspector and its tools, on this device.">
+      <View flexDirection="row" gap={6} role="group" aria-label="debug button">
+        <ChipButton label="hidden" on={!on} onPress={() => onChange(false)} disabled={false} />
+        <ChipButton label="shown" on={on} onPress={() => onChange(true)} disabled={false} />
+      </View>
+    </Section>
+  )
 }
 
 /** How the app looks on this device: it follows the system unless told otherwise. Applies at once. */
@@ -91,6 +105,7 @@ export function SettingsPane({
   onLoad,
   onSave,
   onOpenProviders,
+  debugButton,
 }: SettingsPaneProps) {
   const [draft, setDraft] = useState<Settings | undefined>(settings)
   const [addingServer, setAddingServer] = useState(false)
@@ -122,6 +137,7 @@ export function SettingsPane({
         </Text>
         <PrimaryButton label="load settings" onPress={onLoad} disabled={busy} />
         <LookSection />
+        {debugButton && <DebugSection {...debugButton} />}
       </View>
     )
   }
@@ -191,6 +207,7 @@ export function SettingsPane({
 
       {signedIn}
       <LookSection />
+      {debugButton && <DebugSection {...debugButton} />}
 
       <Section
         kicker="providers and API keys"

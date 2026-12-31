@@ -45,6 +45,9 @@ const ACROSS = {
   gap: { default: 2, narrow: 6 },
 } as const
 
+/** A list lying down the column, where the sidebar has its full height: a column or a drawer. */
+const DOWN = { flexDirection: "column", overflowX: "visible", gap: 2 } as const
+
 /** A note under a heading: explained in the column, dropped in the narrow band. */
 const NOTE = { display: { default: "block", narrow: "none" } } as const
 
@@ -61,11 +64,13 @@ function Chats({
   activeRoomId,
   onOpenRoom,
   onCreateRoom,
+  drawer,
 }: {
   rooms: readonly SidebarRoom[]
   activeRoomId?: string
   onOpenRoom: (roomId: string) => void
   onCreateRoom: () => void
+  drawer: boolean
 }) {
   return (
     <View minWidth={0}>
@@ -93,7 +98,7 @@ function Chats({
           </Text>
         </View>
       </View>
-      <View role="navigation" aria-label="channels" {...ACROSS}>
+      <View role="navigation" aria-label="channels" {...(drawer ? DOWN : ACROSS)}>
         {rooms.length === 0 ? (
           <Text fontFamily="sans" fontSize={11} color={palette.faint} paddingHorizontal={8}>
             no channels yet
@@ -104,7 +109,7 @@ function Chats({
             return (
               <View
                 key={room.id}
-                width={{ default: "100%", narrow: 252 }}
+                width={drawer ? "100%" : { default: "100%", narrow: 252 }}
                 flexShrink={0}
                 paddingVertical={8}
                 paddingLeft={10}
@@ -303,6 +308,7 @@ function Market({
 /** The sidebar: brand, the view the rail picked, then the storage mode. */
 export function Sidebar({
   collapsed = false,
+  drawer = false,
   storageMode = "local",
   section,
   rooms,
@@ -319,6 +325,8 @@ export function Sidebar({
   onMarketKind,
 }: DuckActionsProps & {
   collapsed?: boolean
+  /** The sidebar fills a drawer: it keeps its column shape however narrow the screen is. */
+  drawer?: boolean
   storageMode?: StorageMode
   section: RailSection
   rooms: readonly SidebarRoom[]
@@ -360,18 +368,19 @@ export function Sidebar({
       // Narrow, the column is a band under the rail holding only the section's list: the rail
       // already carries the connection light, and a section with no list has no band.
       display={collapsed ? "none" : { default: "flex", narrow: section === "settings" ? "none" : "flex" }}
-      borderRightWidth={{ default: 1, narrow: 0 }}
-      borderBottomWidth={{ default: 0, narrow: 1 }}
+      borderRightWidth={drawer ? 0 : { default: 1, narrow: 0 }}
+      borderBottomWidth={drawer ? 0 : { default: 0, narrow: 1 }}
       borderColor={palette.line}
       backgroundColor={palette.paper2}
       paddingTop={12}
       paddingBottom={14}
       paddingHorizontal={{ default: 9, narrow: 12 }}
       minHeight={0}
-      height={{ default: "100%", narrow: "auto" }}
+      height={drawer ? "auto" : { default: "100%", narrow: "auto" }}
       overflowY="auto"
-      width={{ default: 236, narrow: "100%" }}
-      flexShrink={0}
+      width={drawer ? "100%" : { default: 236, narrow: "100%" }}
+      flexGrow={drawer ? 1 : 0}
+      flexShrink={drawer ? 1 : 0}
     >
       <View flexDirection="column" {...FILL}>
         {section === "channels" ? (
@@ -380,6 +389,7 @@ export function Sidebar({
             activeRoomId={activeRoomId}
             onOpenRoom={onOpenRoom}
             onCreateRoom={onCreateRoom}
+            drawer={drawer}
           />
         ) : section === "library" ? (
           <Library
