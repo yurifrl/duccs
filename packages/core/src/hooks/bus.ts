@@ -127,6 +127,7 @@ export function createHookBus(options: HookBusOptions): HookBus {
   ): Promise<HookReturns[H]> {
     const started = Date.now()
     let draft = emptyDraft(hook) as unknown as Draft
+    let failed = false
 
     for (const entry of [...table[hook]]) {
       const startedAt = Date.now()
@@ -142,9 +143,13 @@ export function createHookBus(options: HookBusOptions): HookBus {
                   deadlineMs,
                 }),
               )
-        if (answer === TIMED_OUT) continue
+        if (answer === TIMED_OUT) {
+          failed = true
+          continue
+        }
         draft = foldDraft(draft, answer)
       } catch (error) {
+        failed = true
         log.error("hooks", "handler threw and was skipped", {
           hook,
           owner: entry.owner,
@@ -159,12 +164,10 @@ export function createHookBus(options: HookBusOptions): HookBus {
       elapsedMs: Date.now() - started,
     })
     if (hook === "surface.action") {
-      // The contract types this hook's result as the outcome itself, so an
-      // action no handler answered is a refusal the client hears about (§6).
-      const outcome = draft.outcome as SurfaceActionOutcome | undefined
-      if (outcome === undefined) {
-        throw new Error(`no plugin answered the action "${(payload as HookPayloads["surface.action"]).name}"`)
-      }
+      // Only an unclaimed click may wake the owner. A failing or late handler
+      // may already have acted, so never fall back in that case.
+      const outcome = (draft.outcome ?? { kind: "unhandled" }) as SurfaceActionOutcome
+      if (failed && outcome.kind === "unhandled") throw new Error("Surface action failed")
       return outcome as HookReturns[H]
     }
 

@@ -4,15 +4,16 @@ import {
   type DuckSpec,
   MODEL_DRIVER_ID,
   type ProviderSource,
+  SILENT_REPLY,
   type Tool,
 } from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 
 import { openDocumentStore } from "../storage/documents"
 import { duckSpec, engineSource, scriptedEngine } from "../testing"
-import { buildSections, joinSections, REPLY_RULES, SILENT_REPLY, spokenParts } from "./prompt"
+import { buildSections, joinSections, REPLY_RULES, spokenParts } from "./prompt"
 import { openDuckRegistry, type DuckRegistry } from "./registry"
-import { conversationFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
+import { conversationFor, grantsFor, mountsFor, parseConversation, resolveDuck } from "./resolve"
 import { isPassingProviderError } from "./session"
 import { z } from "zod"
 
@@ -29,7 +30,7 @@ describe("duck registry", () => {
     const ducks = registry()
 
     const first = await ducks.save(spec({ id: "quack", instructions: "v1 rules" }))
-    const second = await ducks.save(spec({ id: "quack", instructions: "v2 rules" }))
+    const second = await ducks.save(spec({ id: "quack", instructions: "v2 rules" }), first.version)
 
     expect(first.version).toBe(1)
     expect(second.version).toBe(2)
@@ -39,23 +40,81 @@ describe("duck registry", () => {
     expect((await ducks.list()).map((duck) => duck.id)).toEqual(["quack"])
   })
 
+  test("a stale edit, import or rollback cannot replace the winner or its history", async () => {
+    const ducks = registry()
+    const base = await ducks.save(spec({ id: "quack" }))
+    const edits = ["red", "green"].map((name) => ({ ...base.spec, name }))
+    const results = await Promise.allSettled(edits.map((draft) => ducks.save(draft, base.version)))
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
+    const winner = edits[results.findIndex((result) => result.status === "fulfilled")]
+    expect(await ducks.version("quack", 2)).toEqual(winner)
+    await expect(ducks.save(base.spec)).rejects.toThrow("conflict")
+    await expect(ducks.rollback("quack", 1, base.version)).rejects.toThrow("conflict")
+    expect(await ducks.get("quack")).toEqual(winner)
+    expect(await ducks.versions("quack")).toEqual([1, 2])
+  })
+
   test("a rollback writes the old spec forward as a new version", async () => {
     const ducks = registry()
 
     await ducks.save(spec({ id: "quack", instructions: "v1 rules" }))
-    await ducks.save(spec({ id: "quack", instructions: "v2 rules" }))
-    const rolled = await ducks.rollback("quack", 1)
+    await ducks.save(spec({ id: "quack", instructions: "v2 rules" }), 1)
+    const rolled = await ducks.rollback("quack", 1, 2)
 
     expect(rolled.version).toBe(3)
     expect((await ducks.get("quack"))?.instructions).toBe("v1 rules")
     expect(await ducks.versions("quack")).toEqual([1, 2, 3])
   })
 
+  test("production refuses a file trigger on create, edit or rollback without changing history", async () => {
+    const documents = openDocumentStore({ engine: scriptedEngine() })
+    const local = openDuckRegistry({ documents })
+    const production = openDuckRegistry({ documents, storageMode: "production" })
+    const routine = { id: "r", name: "Review", instruction: "Review the change." }
+    const watch = spec({ id: "reader", routines: [{ ...routine, on: { kind: "file", pattern: "**/*.c" } }] })
+    const rejected = { code: "invalid-settings" }
+    await expect(production.save(watch)).rejects.toMatchObject(rejected)
+    expect(await production.versions(watch.id)).toEqual([])
+    const first = await local.save(watch)
+    const next = await production.save({
+      ...watch, routines: [{ ...routine, on: { kind: "message", pattern: "Review" } }],
+    }, first.version)
+    await expect(production.save(watch, next.version)).rejects.toMatchObject(rejected)
+    await expect(production.rollback(watch.id, first.version, next.version)).rejects.toMatchObject(rejected)
+    expect(await production.versions(watch.id)).toEqual([1, 2])
+    expect(await production.get(watch.id)).toEqual(next.spec)
+    expect((await local.rollback(watch.id, first.version, next.version)).spec).toEqual(watch)
+  })
+
   test("a rollback to a version that was never written is refused", async () => {
     const ducks = registry()
     await ducks.save(spec({ id: "quack" }))
 
-    await expect(ducks.rollback("quack", 9)).rejects.toThrow("no version 9")
+    await expect(ducks.rollback("quack", 9, 1)).rejects.toThrow("no version 9")
+  })
+
+  test("a stored spec the current schema no longer accepts is passed over", async () => {
+    const engine = scriptedEngine()
+    const ducks = openDuckRegistry({ documents: openDocumentStore({ engine }) })
+    await ducks.save(spec({ id: "cpp", name: "C++ Duck Tutor" }))
+    // A spec the old system-duck kind wrote before this build dropped that kind.
+    const stale = { ...spec({ id: "watcher", name: "Watcher" }), origin: "system" }
+    engine.stored.set("duck-spec\u0000watcher", {
+      kind: "duck-spec",
+      id: "watcher",
+      version: 1,
+      body: stale,
+    })
+    engine.stored.set("duck-spec\u0000watcher@1", {
+      kind: "duck-spec",
+      id: "watcher@1",
+      version: 1,
+      body: stale,
+    })
+
+    expect((await ducks.list()).map((duck) => duck.id)).toEqual(["cpp"])
+    expect(await ducks.get("watcher")).toBeUndefined()
+    expect(await ducks.version("watcher", 1)).toBeUndefined()
   })
 })
 
@@ -317,19 +376,22 @@ describe("resolving a duck", () => {
     expect(resolved.driver).toBe(MODEL_DRIVER_ID)
   })
 
-  test("the mounts a duck reaches are the ones it earned", () => {
-    const mounts = mountsFor(
-      spec({
-        id: "ghost",
-        skills: ["debugging"],
-        capabilities: [{ id: "workspace", config: {} }],
-      }),
-      { roomId: "room_1", paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" } },
-    )
-
-    expect(Object.keys(mounts).sort()).toEqual(["/home", "/skills/debugging", "/work"])
-    expect(mounts["/work"]).toBe("/p/rooms/room_1/work")
-    expect(mounts["/home"]).toBe("/p/ducks/ghost/home")
+  test("only active grants mount their requested roots, independently of skills", () => {
+    const duck = spec({ id: "ghost", skills: ["debugging"], capabilities: [{ id: "workspace", config: {} }] })
+    const workspace: Capability = {
+      id: "workspace", description: "Folders", configSchema: z.object({}),
+      tools: [], promptSection: "", replay: "real", mounts: ["/work", "/home"],
+    }
+    const paths = { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" }
+    const mounts = (spec: DuckSpec, capabilities: Record<string, Capability>) =>
+      mountsFor(spec, grantsFor(spec, { capabilities }), { roomId: "room_1", paths })
+    const skills = { "/skills/debugging": "/p/skills/debugging" }
+    expect(mounts(duck, {})).toEqual(skills)
+    expect(mounts({ ...duck, capabilities: [] }, { workspace })).toEqual(skills)
+    expect(mounts(duck, { workspace: { ...workspace, mounts: [] } })).toEqual(skills)
+    expect(mounts(duck, { workspace })).toEqual({
+      ...skills, "/work": "/p/rooms/room_1/work", "/home": "/p/ducks/ghost/home",
+    })
   })
 })
 

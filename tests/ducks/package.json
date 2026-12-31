@@ -1,0 +1,12 @@
+{
+  "name": "duck-demo-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun run.ts",
+    "view": "PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 PROMPTFOO_CONFIG_DIR=.promptfoo promptfoo view"
+  },
+  "devDependencies": {
+    "promptfoo": "0.128.0"
+  }
+}

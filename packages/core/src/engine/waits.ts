@@ -11,6 +11,9 @@ export interface ParkedWait {
   conversationId: string
   callId: string
   wait: WaitRef
+  /** Delivery stays bound to the turn and its live permission check. */
+  authorize?: () => Promise<void>
+  signal?: (value: unknown) => Promise<void>
   /** Epoch ms after which the answer is refused, when the tool set one (§5). */
   until?: number
   /**

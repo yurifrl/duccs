@@ -3,6 +3,8 @@ import { dirname, sep } from "node:path"
 
 import {
   CATCH_UP_FILES_PER_ROOM,
+  MAX_WATCH_READS,
+  requireLocalPaths,
   type ChangeRecord,
   type CoreServices,
   type RecordedFile,
@@ -20,10 +22,10 @@ import {
   scanFiles,
   type WatchRules,
   watchRules,
+  workspacePath,
 } from "@duck/contracts/watch-paths"
 
 import { createDiffer, type Differ } from "./diff-pool"
-import { WATCHER_DUCK_ID } from "./duck"
 import { editBlock } from "./edit-card"
 import { type FileSnapshot, snapshot } from "./file"
 import { createGrouping, type Grouping } from "./group"
@@ -73,7 +75,7 @@ export function createWatcherTask(): TaskDefinition {
 
 function startWatcher(services: CoreServices, _state: StatePort): () => void {
   const port = services.watch
-  const { dataDir } = services.paths
+  const { dataDir } = requireLocalPaths(services)
   const runtime = new Map<string, RoomRuntime>()
   const chains = new Map<string, Promise<void>>()
   const running = new Map<string, Promise<string>>()
@@ -95,11 +97,11 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       // room's baseline is still being taken no event is a change yet, and a file the room
       // does not report never becomes one, so neither opens a card (§4).
       const room = runtime.get(roomId)
-      if (room === undefined || !room.loaded || silent(room, path) || untouched(room, path)) return
+      if (room === undefined || !room.loaded || silent(room, path)) return
       const key = groupKey(roomId, path)
       running.set(
         key,
-        port.openCard({ roomId, duckId: WATCHER_DUCK_ID, path, at }).catch((error: unknown) => {
+        port.openCard({ roomId, path, at, workspaceRoot: room.rules.workspace(path)?.root }).catch((error: unknown) => {
           port.report("open card", error)
           return ""
         }),
@@ -113,8 +115,11 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       enqueue(roomId, async () => {
         const runningCard = card === undefined ? undefined : await card
         const room = runtime.get(roomId)
-        if (!room) return
-        await settleOne(room, path, at, runningCard === "" ? undefined : runningCard)
+        if (!room) {
+          if (runningCard) await port.settleCard({ kind: "unchanged", roomId, at, runningCard })
+          return
+        }
+        await settleOne(room, path, at, runningCard || undefined)
       })
     },
   })
@@ -131,13 +136,13 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
 
   /** Reads a room's watch, its rules and its recording state; records a baseline the first time. */
   async function ensureRoom(watch: RoomWatch): Promise<RoomRuntime> {
+    const entries = JSON.stringify([watch.watch.paths, watch.workspaces?.map((ws) => [ws.root, ws.watches])])
     const existing = runtime.get(watch.roomId)
     if (existing) {
-      const entries = watch.watch.paths.join("\n")
       const changed = existing.entries !== entries
       existing.entries = entries
       existing.watch = watch
-      existing.rules = watchRules(watch.watch.paths)
+      existing.rules = watchRules(watch.watch.paths, watch.workspaces)
       // What an added entry covers was there before the room watched it: it is recorded
       // silently, as the first baseline is, so only a later save is a change (§4).
       if (changed) {
@@ -149,8 +154,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     const room: RoomRuntime = {
       roomId: watch.roomId,
       watch,
-      rules: watchRules(watch.watch.paths),
-      entries: watch.watch.paths.join("\n"),
+      rules: watchRules(watch.watch.paths, watch.workspaces),
+      entries,
       files: new Map(),
       written: new Map(),
       loaded: false,
@@ -170,7 +175,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
   /** Loads a room's state; with no cursor this is the watch's first start, so the baseline is silent. */
   async function load(room: RoomRuntime): Promise<void> {
     const state = await port.state(room.roomId)
-    room.files = new Map(state.files.map((file) => [file.path, file]))
+    room.files = new Map(state.files.filter((file) => room.rules.matches(file.path)).map((file) => [file.path, file]))
     if (state.cursor === undefined && state.files.length === 0) {
       await recordBaseline(room)
       return
@@ -180,18 +185,14 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
   }
 
   /**
-   * The baseline of a watch, taken when it starts and again when its list changes: every matching
-   * file the room does not remember yet is recorded whole, what the list no longer covers is
-   * forgotten, and no card is posted (§4). A file already remembered keeps its record, so a save
-   * that has not settled yet is still a change.
-   */
-  /**
    * One path as it is now, or nothing when it cannot be read: a stat that fails for a reason
    * other than the file being gone is reported, and the caller skips the change instead of
    * recording the file as deleted (§4).
    */
-  async function readPath(path: string): Promise<FileSnapshot | undefined> {
+  async function readPath(room: RoomRuntime, path: string): Promise<FileSnapshot | undefined> {
     try {
+      const workspace = room.rules.workspace(path)
+      if (workspace && "refusal" in await workspacePath(workspace, path, dataDir)) return undefined
       return await snapshot(path)
     } catch (error) {
       port.report(`read ${path}`, error)
@@ -199,21 +200,36 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     }
   }
 
+  /** Read independently and release each snapshot as soon as its file has been processed. */
+  async function readPaths(
+    room: RoomRuntime,
+    paths: readonly string[],
+    accept: (path: string, snapshot: FileSnapshot) => void,
+  ) {
+    const pending = paths.values()
+    async function worker() {
+      for (const path of pending) {
+        const snap = await readPath(room, path)
+        if (snap?.exists) accept(path, snap)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(paths.length, MAX_WATCH_READS) }, worker))
+  }
+
   /** The first start of a watch: every matching file is recorded whole, and no card is posted (§4). */
   async function recordBaseline(room: RoomRuntime): Promise<void> {
     const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
     const files = new Map<string, RecordedFile>()
-    for (const path of paths) {
+    const added = paths.filter((path) => {
       const known = room.files.get(path)
-      if (known !== undefined) {
-        files.set(path, known)
-        continue
-      }
-      const snap = await readPath(path)
-      if (snap === undefined || !snap.exists) continue
+      if (known) files.set(path, known)
+      return !known
+    })
+    await readPaths(room, added, (path, snap) => {
       files.set(path, recordedFrom(path, snap))
       if (snap.mtimeMs !== undefined) room.written.set(path, snap.mtimeMs)
-    }
+    })
+    for (const path of room.written.keys()) if (!files.has(path)) room.written.delete(path)
     room.files = files
     room.loaded = true
     await saveState(room)
@@ -225,7 +241,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
    * remembered and not reported. A file the list names itself is always reported.
    */
   function quiet(room: RoomRuntime, path: string, text: boolean): boolean {
-    return !text && !room.watch.watch.paths.includes(path)
+    return !text && !room.rules.marked.has(path) && !room.watch.watch.paths.includes(path)
   }
 
   /**
@@ -259,24 +275,17 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
     const seen = new Set(paths)
     const changed: DiscoveredChange[] = []
-    for (const path of paths) {
-      const snap = await readPath(path)
-      if (snap === undefined || !snap.exists) continue
-      const before = room.files.get(path)
-      if (before === undefined) {
-        // A file that appeared while the window was closed is a change too; it is recorded whole.
+    await readPaths(room, paths, (path, snap) => {
+      if (room.files.get(path)?.hash !== snap.hash) {
         changed.push({ path, at: snap.mtimeMs ?? Date.now() })
-        continue
       }
-      if (before.hash === snap.hash) continue
-      changed.push({ path, at: snap.mtimeMs ?? Date.now() })
-    }
+    })
     for (const [path, before] of room.files) {
       if (seen.has(path)) continue
       if (before.hash === "") continue
       changed.push({ path, at: Date.now() })
     }
-    changed.sort((left, right) => right.at - left.at)
+    changed.sort((left, right) => right.at - left.at || left.path.localeCompare(right.path))
     const start = changed.slice(0, CATCH_UP_FILES_PER_ROOM)
     const rest = changed.slice(CATCH_UP_FILES_PER_ROOM)
     if (rest.length > 0) {
@@ -287,6 +296,7 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
         total: changed.length,
       })
     }
+    // Commit in card order. Each save advances the same room cursor.
     for (const change of start) await settleOne(room, change.path, change.at, undefined)
     await saveState(room)
   }
@@ -298,7 +308,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     at: number,
     runningCard: string | undefined,
   ): Promise<void> {
-    const snap = await readPath(path)
+    const workspaceRoot = room.rules.workspace(path)?.root
+    const snap = room.rules.matches(path) ? await readPath(room, path) : undefined
     if (snap === undefined) {
       // The file's state is unknown, so nothing is recorded and nothing wakes: the running card
       // is dropped as unchanged, and the failure is already reported (§4).
@@ -323,8 +334,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
       await saveState(room)
       await port.settleCard({
         kind: "change",
+        workspaceRoot,
         roomId: room.roomId,
-        duckId: WATCHER_DUCK_ID,
         at,
         change,
         part: editBlock(change),
@@ -346,8 +357,8 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     await saveState(room)
     await port.settleCard({
       kind: "change",
+      workspaceRoot,
       roomId: room.roomId,
-      duckId: WATCHER_DUCK_ID,
       at,
       change,
       part: editBlock(change),
@@ -409,9 +420,12 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     lists = await port.lists()
     compiled = roomRules(lists)
     syncWatchers()
-    for (const list of lists) await ensureRoom(list)
+    await Promise.all(lists.map(ensureRoom))
     const live = new Set(lists.map((list) => list.roomId))
-    for (const roomId of [...runtime.keys()]) if (!live.has(roomId)) runtime.delete(roomId)
+    await Promise.all([...runtime.keys()].filter((id) => !live.has(id)).map(async (roomId) => {
+      runtime.delete(roomId)
+      await enqueueAndWait(roomId, () => port.saveState(roomId, { files: [] }))
+    }))
   }
 
   /** The folders the lists name now, each with whether any room wants its subtree (§4). */
@@ -438,8 +452,12 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     if (closed) return
     const wanted = new Map<string, boolean>()
     for (const [base, recursive] of wantedFolders()) {
+      // An absent marked file's parent must never turn into a recursive watch of its ancestors.
       const folder = existingAncestor(base)
       if (folder === undefined) continue
+      if (folder !== base && !compiled.some(({ rules }) => rules.scans.some((scan) => !scan.workspace && scan.base === base))) {
+        continue
+      }
       wanted.set(folder, (wanted.get(folder) ?? false) || recursive || folder !== base)
     }
     for (const [folder, armed] of watchers) {
@@ -454,36 +472,46 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
 
   /**
    * Compiles the lists again once a folder they named appears (§4): an entry that named a place
-   * that was not on disk meant one file, and now means its whole subtree. The folder is watched
-   * itself from here, and each room records what it can now see as its baseline — a folder
-   * appearing is not a save, so no card is posted for it.
+   * that was not on disk meant one path, and now means its whole subtree. The folder is watched
+   * itself from here, and each room takes what it could not see before (§4).
    *
    * Nothing is closed here: the watcher armed above the folder stays until the next list change,
    * because the event that revealed the folder may be the first of several about the same save.
    */
   function rebuildRules(): void {
     if (!compiled.some((room) => room.rules.needsRebuild())) return
+    const meant = new Map([...runtime.values()].map((room) => [room.roomId, room.rules]))
     compiled = roomRules(lists)
     for (const [base, recursive] of wantedFolders()) {
       const folder = existingAncestor(base)
       if (folder !== undefined && folder === base && !watchers.has(base)) arm(base, recursive)
     }
     for (const room of runtime.values()) {
-      room.rules = watchRules(room.watch.watch.paths)
-      enqueue(room.roomId, () => absorb(room))
+      const rules = meant.get(room.roomId)
+      room.rules = watchRules(room.watch.watch.paths, room.watch.workspaces)
+      enqueue(room.roomId, () => absorb(room, rules))
     }
   }
 
-  /** Records what a room can see now and could not before, without posting a card (§4). */
-  async function absorb(room: RoomRuntime): Promise<void> {
-    // One turn of the loop first: the events queued with the folder's own appearance are noted
-    // before the baseline is read, so a file whose save is already in flight keeps its card.
-    await Bun.sleep(0)
-    for (const path of await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)) {
-      if (room.files.has(path) || grouping.pending(room.roomId, path)) continue
-      const snap = await readPath(path)
-      if (snap?.exists) room.files.set(path, recordedFrom(path, snap))
-    }
+  /**
+   * The files a room can see now and could not before, as `rules` — the entry as it read before
+   * the place appeared — decide. What that entry already covered is a file the list named while
+   * the folder was still missing, so its first sight is the save that brought it: it changes, with
+   * its content as the after. What the entry did not cover sat under a name that meant one path and
+   * now means a whole subtree, and is baseline rather than a change (§4).
+   */
+  async function absorb(room: RoomRuntime, rules: WatchRules | undefined): Promise<void> {
+    const paths = await scanFiles(room.rules, dataDir, Number.POSITIVE_INFINITY)
+    const added = paths.filter((path) =>
+      !room.files.has(path) && (rules?.matches(path) === false || !grouping.pending(room.roomId, path)))
+    const changes: DiscoveredChange[] = []
+    await readPaths(room, added, (path, snap) => {
+      if (rules?.matches(path) === false) remember(room, path, snap)
+      else changes.push({ path, at: snap.mtimeMs ?? Date.now() })
+    })
+    // As in catch-up, each change commits a new version of this room's recording state.
+    changes.sort((left, right) => left.path.localeCompare(right.path))
+    for (const change of changes) await settleOne(room, change.path, change.at, undefined)
     await saveState(room)
   }
 
@@ -508,6 +536,21 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     }
   }
 
+  /**
+   * One event, noted for every room whose watch list covers it (§4 step 7). An event that leaves
+   * the file as a room last read it is an armed watcher reporting what was already there, not a
+   * save: it opens no group, and the save that follows opens one (§4 step 3).
+   */
+  function noteEvent(path: string, at: number): void {
+    const matching = roomsMatching(compiled, path)
+    if (!matching.length || isFolder(path)) return
+    for (const roomId of matching) {
+      const room = runtime.get(roomId)
+      if (room !== undefined && untouched(room, path)) continue
+      grouping.note(roomId, path, at)
+    }
+  }
+
   /** One file-system event, narrowed to the rooms whose watch list covers it (§4 steps 1–3). */
   function onEvent(folder: string, filename: string | Buffer | null): void {
     if (closed || filename === null) return
@@ -516,44 +559,37 @@ function startWatcher(services: CoreServices, _state: StatePort): () => void {
     // A folder the lists named before it existed may have just appeared: the lists mean something
     // else now, so they are compiled again and the folder is watched itself (§4).
     rebuildRules()
-    // A folder appearing is the mkdir behind a save, never the save: only a file is a change,
-    // and a path that is gone still counts, so a missing entry is not filtered out here. A stat
-    // that resolves to anything else — a file, or an entry this process may not resolve at all —
-    // is not a folder, so the path goes on to be read, where a failed read is reported rather
-    // than recorded as a deletion (§4).
-    if (isFolder(path)) return
+    // noteEvent filters unrelated sibling names before touching the disk.
     const at = Date.now()
     if (!ready) {
       early.push({ path, at })
       return
     }
-    for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
+    noteEvent(path, at)
   }
 
   function drainEarly(): void {
     ready = true
     for (const { path, at } of early.splice(0)) {
-      for (const roomId of roomsMatching(compiled, path)) grouping.note(roomId, path, at)
+      noteEvent(path, at)
     }
   }
 
-  function bootstrap(): void {
-    void syncLists()
-      .then(() => {
-        if (closed) return undefined
+  // Subscribe before the first scan. A list changed during a baseline is reconciled
+  // afterwards, never concurrently with an older snapshot of the same room.
+  let syncing = Promise.resolve()
+  function reconcile() {
+    syncing = syncing.then(async () => {
+      if (closed) return
+      await syncLists()
+      if (!ready && !closed) {
+        ready = true
         drainEarly()
-        stops.push(
-          port.onListsChanged(() => {
-            void syncLists().catch((error: unknown) => port.report("watch list", error))
-          }),
-        )
-        return undefined
-      })
-      .catch((error: unknown) => port.report("start", error))
+      }
+    }).catch((error: unknown) => port.report("watch list", error))
   }
-
-  const stops: (() => void)[] = []
-  bootstrap()
+  const stops = [port.onListsChanged(reconcile)]
+  reconcile()
 
   return () => {
     if (closed) return

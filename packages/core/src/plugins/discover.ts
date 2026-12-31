@@ -25,12 +25,18 @@ export function listPluginFolders(root: string | undefined): string[] {
 
 /**
  * The manifest a folder carries. Throws the reason it has none or is invalid,
- * so the caller turns it into a line in the load report.
+ * in words that name the field that broke rather than the parser that noticed,
+ * so the caller turns it into a line in the load report (§2).
  */
 export function readPluginManifest(dir: string): PluginManifest {
   const file = join(dir, MANIFEST_FILE)
   if (!existsSync(file)) throw new Error(`no ${MANIFEST_FILE} in the folder`)
-  return PluginManifestSchema.parse(JSON.parse(readFileSync(file, "utf8")))
+  const parsed = PluginManifestSchema.safeParse(JSON.parse(readFileSync(file, "utf8")))
+  if (parsed.success) return parsed.data
+  const reasons = parsed.error.issues.map(
+    (issue) => `${issue.path.join(".") || "it"} ${issue.message}`,
+  )
+  throw new Error(`${MANIFEST_FILE} is not a plugin manifest: ${reasons.join("; ")}`)
 }
 
 /** The first module file the folder actually has, in the order the host tries. */

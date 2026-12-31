@@ -42,6 +42,34 @@ export const SurfaceSiteSchema = z
   .strict()
 export type SurfaceSite = z.infer<typeof SurfaceSiteSchema>
 
+/** Absent on old pages whose names may have been edited by hand. */
+export const PageNamingSchema = z.object({
+  producerId: z.string().min(1).optional(),
+  titleOrigin: z.enum(["explicit", "grant", "fallback"]).optional(),
+  titleFallback: z.string().min(1).optional(),
+})
+export type PageNaming = z.infer<typeof PageNamingSchema>
+export type PageTitle = PageNaming & { title: string }
+
+export function pageTitleFor(
+  producerId: string,
+  explicit: string | undefined,
+  configured: unknown,
+  fallback?: string,
+): PageTitle | undefined {
+  const title = explicit?.trim()
+  if (title) return { producerId, title, titleOrigin: "explicit" }
+  const name = typeof configured === "string" ? configured.trim() : ""
+  const titleFallback = fallback?.trim()
+  if (!name && !titleFallback) return undefined
+  return {
+    producerId,
+    title: name || titleFallback!,
+    titleOrigin: name ? "grant" : "fallback",
+    ...(titleFallback ? { titleFallback } : {}),
+  }
+}
+
 /**
  * One surface version. What it stores is one thing, its `source`: the bytes a
  * renderer validates, patches and draws, whether that is a json-render spec, an
@@ -50,6 +78,7 @@ export type SurfaceSite = z.infer<typeof SurfaceSiteSchema>
  * address, and its source is empty.
  */
 export const SurfaceSchema = z.object({
+  ...PageNamingSchema.shape,
   id: z.string().min(1),
   roomId: z.string().min(1),
   ownerDuckId: z.string().min(1),
@@ -82,6 +111,10 @@ export const SurfaceActionSchema = z.object({
   params: z.record(z.string(), z.unknown()),
 })
 export type SurfaceAction = z.infer<typeof SurfaceActionSchema>
+
+/** A renderer's published action, scoped by its surrounding surface and version. */
+const DeclaredSurfaceActionSchema = SurfaceActionSchema.omit({ surfaceId: true, version: true })
+export type DeclaredSurfaceAction = z.infer<typeof DeclaredSurfaceActionSchema>
 
 /** A comment anchored to an element, over the bridge (§6). */
 export const SurfaceCommentSchema = z.object({
@@ -144,11 +177,46 @@ export const SurfaceFrameSchema = z.discriminatedUnion("kind", [
 ])
 export type SurfaceFrame = z.infer<typeof SurfaceFrameSchema>
 
+/**
+ * What a framed surface may do (§6), the one attribute both frames are drawn
+ * with: run its own scripts, keep storage on the origin it is served from, and
+ * submit forms. The origin is the part that matters: a page is served on a host
+ * of its own, and the app's origin is never it, so `allow-same-origin` grants a
+ * page its own storage and cookies and nothing of the app's.
+ */
+export const SURFACE_FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms"
+
 /** The file a published page opens with; every page folder has one at its root (§6). */
 export const PAGE_ENTRY = "index.html"
 
 /** The manifest a published folder may carry, at its root (§6). */
 export const PAGE_MANIFEST = "page.json"
+
+/**
+ * Whether a page's manifest may name this source (§6): an origin and nothing after
+ * it. A source the page's policy cannot read is refused here, where the manifest is
+ * written, rather than widening or emptying that policy by accident. Parsing it is
+ * the rule, not a pattern over the text: `new URL` already knows that a wildcard is
+ * not a host, that a port past 65535 fails, and what a value's own origin is.
+ */
+function isOrigin(value: string): boolean {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false
+  if (url.hostname.includes("*") || url.hostname.split(".").includes("")) return false
+  const port = Number(url.port)
+  if (url.port !== "" && (port < 1 || port > 65535)) return false
+  return url.origin === value
+}
+
+/** One source a manifest names, refused with the same words wherever it appears (§6). */
+const OriginSchema = z
+  .string()
+  .refine(isOrigin, "not an origin, such as https://api.example.com")
 
 /**
  * A published page's `page.json`, written into its folder at publish time: the
@@ -158,9 +226,9 @@ export const PAGE_MANIFEST = "page.json"
  */
 export const PageManifestSchema = z.object({
   /** The origins its scripts may fetch and post to (`connect-src`). */
-  connectSrc: z.array(z.string().min(1)).optional(),
+  connectSrc: z.array(OriginSchema).optional(),
   /** The origins it may frame (`frame-src`) — the site an html canvas shows. */
-  frameSrc: z.array(z.string().min(1)).optional(),
+  frameSrc: z.array(OriginSchema).optional(),
 })
 export type PageManifest = z.infer<typeof PageManifestSchema>
 
@@ -170,7 +238,7 @@ export type PageManifest = z.infer<typeof PageManifestSchema>
  * library it draws with.
  */
 export const CanvasCreateArgsSchema = z.object({
-  title: z.string(),
+  title: z.string().trim().min(1).optional(),
   /** What the renderer stores, patches and draws: its spec, its program or its page. */
   source: z.unknown(),
 })
@@ -257,7 +325,7 @@ export function tabTypeOf(renderer: SurfaceRenderer): string {
 export const CANVAS_TAB_PREFIX = "canvas."
 
 /** The inputs a new surface is created with (§6). */
-export interface SurfaceInput {
+export interface SurfaceInput extends PageNaming {
   roomId: string
   duckId: string
   renderer: SurfaceRenderer
@@ -294,6 +362,7 @@ export const SurfaceReadReplySchema = z.object({
   surface: SurfaceSchema,
   source: z.unknown(),
   elementIds: z.array(z.string().min(1)),
+  actions: z.array(DeclaredSurfaceActionSchema).optional(),
 })
 export type SurfaceReadReply = z.infer<typeof SurfaceReadReplySchema>
 

@@ -1,27 +1,4 @@
-import { MAX_TOOL_OUTPUT_BYTES } from "@duck/contracts"
-
-
-/** The one line a cut output ends with, naming the limit and how much there really was. */
-function marker(maxBytes: number, totalBytes: number): string {
-  return `\n[output truncated at ${maxBytes} bytes of ${totalBytes}]`
-}
-
-/** `text` without the U+FFFD a cut multibyte character leaves at its tail. */
-function withoutBrokenTail(text: string): string {
-  return text.endsWith("\uFFFD") ? text.slice(0, -1) : text
-}
-
-/**
- * Cuts a tool's output to `maxBytes` UTF-8 bytes at a character boundary and says so, so a
- * shell that prints a megabyte costs a bounded transcript instead of the turn's whole budget.
- */
-export function bounded(text: string, maxBytes: number = MAX_TOOL_OUTPUT_BYTES): string {
-  const bytes = Buffer.byteLength(text, "utf8")
-  if (bytes <= maxBytes) return text
-
-  const cut = Buffer.from(text, "utf8").subarray(0, maxBytes).toString("utf8")
-  return `${withoutBrokenTail(cut)}${marker(maxBytes, bytes)}`
-}
+import { cutOutput, MAX_TOOL_OUTPUT_BYTES } from "@duck/contracts"
 
 /** One stream as text, and whether it was longer than the limit it was read under. */
 export interface Captured {
@@ -53,5 +30,5 @@ export async function capture(
   text += decoder.decode()
 
   if (totalBytes <= keptBytes) return { text, truncated: false }
-  return { text: `${withoutBrokenTail(text)}${marker(maxBytes, totalBytes)}`, truncated: true }
+  return { text: cutOutput(text, maxBytes, totalBytes), truncated: true }
 }

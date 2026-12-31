@@ -5,7 +5,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { createHookBus } from "../hooks/bus"
 import { fakeServices, quietLogger, tempProject, type TempProject } from "../testing"
-import { createPluginHost, type PluginCommandHandler, type PluginHost } from "./host"
+import { createCommandTable } from "../client/commands"
+import { createPluginHost, type PluginHost } from "./host"
 
 const folders: TempProject[] = []
 
@@ -28,18 +29,19 @@ function projectWithPlugin(
   return project
 }
 
-function hostFor(project: TempProject, appVersion = "1.0.0", log = quietLogger()): PluginHost {
-  const route = new Map<string, PluginCommandHandler>()
+function hostFor(
+  project: TempProject,
+  appVersion = "1.0.0",
+  log = quietLogger(),
+  commands = createCommandTable(),
+): PluginHost {
   return createPluginHost({
     log,
     bus: createHookBus({ log }),
     appVersion,
     services: fakeServices(),
     installedDir: join(project.root, "installed"),
-    claimCommand: (name, handler) => {
-      route.set(name, handler)
-      return () => route.delete(name)
-    },
+    registrar: { define: commands.define, register: commands.on },
     stateFor: () => ({
       get: async () => undefined,
       set: async () => {},
@@ -52,6 +54,34 @@ function hostFor(project: TempProject, appVersion = "1.0.0", log = quietLogger()
 const MANIFEST = { id: "echo", name: "Echo", version: "1.0.0", appVersion: ">=1.0.0" }
 
 describe("plugin host", () => {
+  test("the plugin owns its operations until unload", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      MANIFEST,
+      `
+      import { operations } from ${JSON.stringify(import.meta.resolve("@duck/contracts"))}
+      export default ({commands}) => {
+        commands.define("echo.check", operations["duck.versions"], (_, context) => ({
+          versions: ["send" in context || "snapshot" in context ? 0 : 1]
+        }))
+        return {}
+      }`,
+    )
+    const commands = createCommandTable()
+    const host = hostFor(project, undefined, undefined, commands)
+    expect((await host.load()).failures).toEqual([])
+    const client = commands.direct("mcp")
+    expect(commands.describe("cli").map(({ id }) => id)).toEqual(["echo.check"])
+    expect(await client.invoke("echo.check", { duckId: "a" })).toEqual({
+      ok: true,
+      payload: { versions: [1] },
+    })
+    host.unloadAll()
+    expect(await client.describe()).toEqual([])
+    expect(commands.describe("cli")).toEqual([])
+    client.close()
+  })
+
   test("loads a plugin and holds what it registered", async () => {
     const project = projectWithPlugin(
       "echo",
@@ -75,6 +105,35 @@ describe("plugin host", () => {
     expect(report.plugins).toEqual([])
     expect(report.failures[0]?.stage).toBe("manifest")
     expect(report.failures[0]?.pluginId).toBeUndefined()
+  })
+
+  test("a manifest whose app version is no range is refused at the manifest stage", async () => {
+    for (const appVersion of ["not-a-range", ""]) {
+      const project = projectWithPlugin(
+        "echo",
+        { ...MANIFEST, appVersion },
+        "export default () => ({})",
+      )
+
+      const report = await hostFor(project).load()
+
+      expect(report.plugins).toEqual([])
+      expect(report.failures[0]?.stage).toBe("manifest")
+      expect(report.failures[0]?.reason).toContain("appVersion")
+    }
+  })
+
+  test("the gate reads a range, not an exact version", async () => {
+    const project = projectWithPlugin(
+      "echo",
+      { ...MANIFEST, appVersion: "^1.2.0" },
+      "export default () => ({})",
+    )
+
+    const report = await hostFor(project, "1.4.0").load()
+
+    expect(report.failures).toEqual([])
+    expect(report.plugins.map((plugin) => plugin.id)).toEqual(["echo"])
   })
 
   test("a hook name nobody emits is refused at load", async () => {
@@ -133,6 +192,24 @@ describe("capability tools", () => {
 
     expect(host.registrations().tools).toEqual({})
     expect(host.servicesFor("echo")).toBeUndefined()
+  })
+
+  test("registration rejects missing views and collisions without partial tool installs", async () => {
+    const bad = [
+      'settingsEditor: "settings"',
+      'actions: ["run", "run"]',
+      'panels: [{id:"a",title:"One",view:"show"},{id:"a",title:"Two",view:"show"}]',
+    ]
+    await Promise.all(bad.map(async (fields, index) => {
+      const project = projectWithPlugin("echo", { ...MANIFEST, ...(index === 2 ? { view: "view.js" } : {}) },
+        CAPABILITY.replace('id: "echo",', 'id: "echo", ' + fields + ','))
+      const host = hostFor(project)
+      const report = await host.load()
+      expect(report.plugins).toEqual([])
+      expect(report.failures).toHaveLength(1)
+      expect(Object.keys(host.registrations().tools)).toEqual([])
+      expect(Object.keys(host.registrations().capabilities)).toEqual([])
+    }))
   })
 
   test("two capabilities cannot mint the same tool name", async () => {

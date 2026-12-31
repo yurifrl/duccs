@@ -1,18 +1,59 @@
 # Duck files and the marketplace
 
-A duck can be made in the interface. It can also be a file. Files are optional: nothing here is
-needed to use the app.
+## Add a duck
 
-## Where things live
+Open **Duck library** in either mode. Choose **Create duck** for a blank editor,
+**Import** for one YAML or JSON file up to 1 MiB, or open a built-in and choose
+**Customize a copy**. Review its instructions and grants before saving. The editor
+creates a separate duck. Open it from **My ducks** to edit it later. To add a duck
+directly to a channel, start in **Channel ducks**.
+
+Try [reviewer.yaml](examples/ducks/reviewer.yaml) for a small, editable example
+that asks about one edge case at a time. The panel and CLI both infer `reviewer`
+from `reviewer.yaml` or `reviewer.duck.yaml` when the file omits `id`. Include an
+explicit ID for stdin.
+
+## Manage a library with the CLI
+
+Use `ducc` when installed, or `bun run cli` in the checkout. The CLI uses local storage
+by default and needs neither database access nor the server’s encryption key. To reach a
+production server, see [how clients connect](../README.md#one-core-for-web-desktop-cli-tui-and-mcp).
+A failed explicit connection stops the command. Unset `DUCC_URL` or use `--local` to
+select local storage. Give `DUCC_TOKEN` only to the operator. People who use
+[Google sign-in](deployment.md#configure-google) in the browser need only
+their allowed Google account.
+
+```sh
+ducc get ducks
+ducc describe duck cpp
+ducc apply -f docs/examples/ducks/reviewer.yaml
+ducc get duck reviewer > reviewer.json
+# Edit reviewer.json, preserving its version, then apply it again.
+ducc apply -f reviewer.json
+# An alternative using the latest version on stdin
+ducc get duck reviewer | ducc apply -f -
+```
+
+The CLI reads the file on the client. A plain definition creates or updates the
+named ID. Reapplying the current definition leaves its version unchanged. A file
+from `get duck` pins the version you read. If another writer saved first, fetch
+the current version and merge your changes. Use `--format json` for an automation
+result. The panel also accepts both forms of `get duck` output as a new draft.
+
+Keep credentials out of duck files. Configure them in
+[Providers and API keys](storage.md#provider-api-keys).
+
+## Local folders
 
 | What | Where |
 |---|---|
 | Your settings | `~/.config/ducc/settings.json` |
 | Your duck files | `~/.config/ducc/ducks/` |
 | The ducks the app ships | `plugins/market/definitions/ducks/` in this repository |
-| App data (database, caches) | the platform's data folder, unchanged |
+| App data (database, caches) | the platform's [data folder](../README.md#storage-modes) |
 
-`XDG_CONFIG_HOME` moves the config folder. `DUCK_CONFIG_DIR` names it outright.
+`DUCK_CONFIG_DIR` names the config folder outright. Otherwise it is `config/` inside
+`DUCK_DATA_DIR` when that is set, and `XDG_CONFIG_HOME` moves it when neither is.
 
 ## Adding a duck to the marketplace
 
@@ -32,7 +73,7 @@ shows:
 
 ```yaml
 kind: duck                # optional; a file is a duck unless it says otherwise
-addOnFirstStart: false    # optional; true adds it to the library by itself, once
+addOnFirstStart: false    # optional for a local marketplace file
 id: rubber-critic         # optional; the file's name when left out
 name: Rubber Critic
 title: review
@@ -47,11 +88,10 @@ capabilities:
   - id: canvas            # or an id with its settings
     config:
       renderer: json-render
+      titles:
+        json-render: walkthrough
 caresAbout:
   - "**/*"                # reacts to file changes
-tabs:
-  names:
-    canvas.json-render: walkthrough
 market:                   # optional; what its marketplace card shows
   tagline: One question per change.
   author: you
@@ -60,6 +100,26 @@ market:                   # optional; what its marketplace card shows
 
 A field the file may not have, or a `kind` nothing reads, is refused with the file's path and the
 field's name on the core's log; the file is left out of the marketplace until it is fixed.
+
+## Naming pages and granting access
+
+The module that creates a page owns its title setting. Supply it in that capability’s
+`config` on the duck. Canvas uses `titles` with a key for each renderer, such as
+`json-render` or `openui`. Markdown, HTML and Website use `pageTitle`. Website also
+needs its `site`. An explicit title supplied when creating a page takes precedence.
+
+Changing a default affects future grants. Edit an existing duck to change its own settings.
+Saving updates automatic names for pages with a known producer. A pinned name or a page
+whose producer is unknown keeps its title. If another window saves first, reopen the
+duck to see the current version before applying your edit.
+
+Older files can still contain `tabs.names`. Duccs reads them without rewriting the file.
+It copies a legacy name into an empty setting only when exactly one available producer
+owns that page type and all grants are known. Saving drops an old name only when it matches
+the new setting. Conflicting, ambiguous and unavailable entries survive the migration.
+
+See [coding permissions](coding.md#sharing-a-selection) for how to let a duck answer a
+question about a specific selection without giving it access to browse the folder.
 
 ## Adding a marketplace
 
@@ -70,17 +130,27 @@ in `settings.json`:
 { "definitionFolders": ["~/team-ducks"] }
 ```
 
-When two folders define the same id, yours wins over an added folder, and both win over a duck the
-app ships.
+When two local folders define the same ID, your folder takes precedence over an
+added folder in the marketplace. Give personal ducks distinct IDs to avoid conflicts
+with built-ins.
 
-## The ducks the app starts with
+## Ship a built-in duck
 
-A file that says `addOnFirstStart: true` is added to the library by itself, once, the first time
-the app sees it. That is the only thing that decides it: the seven files in
-`plugins/market/definitions/ducks/` say so, and a file of yours can say so too. A file that says
-nothing waits in the marketplace until you add it.
+To add a duck to the ones every installation starts with, put its YAML definition
+under `plugins/market/definitions/ducks/`, set a stable unique `id` and
+`addOnFirstStart: true`, then rebuild the distribution. Production embeds the
+definitions at build time. Desktop uses the definitions shipped with the app.
+User folders and personal data are excluded from the production build.
 
-A later change to a file does not overwrite your duck; **update** on its marketplace row does.
+On startup, DUCC adds missing built-ins, recognizes unchanged older installs and
+refreshes definitions that shipped with a previous version. When an edited or
+personal duck already owns the ID, it keeps its history and room links. The built-in
+gets a separate stable ID. Use **Customize a copy** to edit a built-in's behavior.
+Membership is controlled independently in each channel.
+
+In a personal local marketplace folder, `addOnFirstStart: true` only requests
+one initial install. Future changes to those files are applied through **Update**.
+A local file cannot make a duck a protected built-in.
 
 ## Adding a new kind of file
 

@@ -54,3 +54,15 @@ describe("show_page", () => {
     expect(core.versions.length).toBe(0)
   })
 })
+
+test("a Website tab uses its own grant while an inline page keeps the path title", async () => {
+  const core = siteCore({ site: "https://walk.example", pageTitle: "Guide" })
+  const tool = createShowPage(never)
+  await tool.execute({ path: "/docs/walk", placement: "tab" }, core.context())
+  await tool.execute({ path: "/docs/other", placement: "tab", title: "Mine" }, core.context())
+  await tool.execute({ path: "/docs/walk" }, core.context())
+  expect(core.versions[0].surface).toMatchObject({ producerId: "website", titleOrigin: "grant", title: "Guide" })
+  expect(core.versions[1].surface).toMatchObject({ producerId: "website", titleOrigin: "explicit", title: "Mine" })
+  expect(core.versions[2].surface.title.toLowerCase()).toContain("walk")
+  expect(core.versions[2].surface.titleOrigin).toBeUndefined()
+})

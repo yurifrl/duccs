@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { CoreServices, DuckInput, HarnessTurn, MessagePart } from "@duck/contracts"
+import { type CoreServices, type DuckInput, type HarnessTurn, type MessagePart, PASS_TO_MODEL } from "@duck/contracts"
 import { z } from "zod"
 
 import { createAcpDriver } from "./driver"
@@ -124,7 +124,12 @@ async function turn(script: FixtureScript, model = "m1", turnTimeoutMs = 5_000, 
   const pool = createPool()
   pools.push(pool)
   const driver = createAcpDriver(faked.services, pool)
-  const run = (which = model) => driver.run(input(which, turnTimeoutMs))
+  // This driver always answers itself; the union only exists for drivers that hand a turn to the model.
+  const run = async (which = model) => {
+    const parts = await driver.run(input(which, turnTimeoutMs))
+    if (parts === PASS_TO_MODEL) throw new Error("the acp driver never passes its turn to the model")
+    return parts
+  }
   return { at, ...faked, pool, driver, run }
 }
 

@@ -25,6 +25,28 @@ function onlyKeys(...present: readonly string[]): void {
   for (const key of present) process.env[key] = "test-key"
 }
 
+test("the model catalog resolves environment keys without exposing credential files", async () => {
+  onlyKeys("AIHUB_API_KEY")
+  const catalog = createModelCatalog()
+  const provider = catalog.getProvider("aihub")!
+  const original = provider.auth.apiKey!
+  let visible: boolean | undefined
+  catalog.setProvider({
+    ...provider,
+    auth: {
+      apiKey: {
+        ...original,
+        async resolve(input) {
+          visible = await input.ctx.fileExists(import.meta.path)
+          return original.resolve(input)
+        },
+      },
+    },
+  })
+  expect(await catalog.getAuth("aihub")).toMatchObject({ auth: { apiKey: "test-key" } })
+  expect(visible).toBe(false)
+})
+
 describe("the reaction model chain", () => {
   test("starts at the default and names each model once", () => {
     expect(REACTION_CHAIN[0]).toEqual(DEFAULT_REACTION_MODEL)
@@ -43,16 +65,15 @@ describe("the reaction model chain", () => {
     onlyKeys("OPENROUTER_API_KEY", "AIHUB_API_KEY")
     expect(await reactionModel(createModelCatalog())).toEqual(DEFAULT_REACTION_MODEL)
 
-    // Without the gateway's key, the next entry whose key is present answers.
-    onlyKeys("OPENROUTER_API_KEY")
-    expect((await reactionModel(createModelCatalog())).model).toBe("deepseek/deepseek-v4-flash")
-
-    // The gateway is read from either of its two key variables.
-    onlyKeys("WORK_AIHUB_API_KEY")
-    expect((await reactionModel(createModelCatalog())).provider).toBe("aihub")
-
     onlyKeys("GEMINI_API_KEY")
     expect((await reactionModel(createModelCatalog())).model).toBe("gemini-3.5-flash-lite")
+  })
+
+  test("never picks the gateway, even when its key is the only one set", async () => {
+    for (const key of ["AIHUB_API_KEY", "WORK_AIHUB_API_KEY"]) {
+      onlyKeys(key)
+      await expect(reactionModel(createModelCatalog())).rejects.toThrow(/no reaction model available/)
+    }
   })
 
   test("says so when no provider in the chain has a key", async () => {

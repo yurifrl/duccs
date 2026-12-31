@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs"
-import { join } from "node:path"
 
 import type { InstallReport, MarketInspection, MarketSource, MarketTarget } from "@duck/contracts"
 
 import { filterCatalog } from "../catalog"
+import { duckNeeds } from "../inspect"
 import type { InstallHost } from "../install"
-import { uninstallEntry } from "../install"
+import { checkCommit, reviewedEntry, uninstallEntry } from "../install"
 import { createRecords } from "../records"
-import { DEFINITION_GLOB, type Definition, readDefinition } from "./reader"
+import { definitionFiles, type Definition, readDefinition } from "./reader"
 
 /**
  * A marketplace that is a set of folders (§9): every definition file in them is a row. Adding
@@ -41,10 +41,9 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
     const found = new Map<string, Definition>()
     for (const folder of options.folders()) {
       if (!existsSync(folder)) continue
-      const files = [...new Bun.Glob(DEFINITION_GLOB).scanSync({ cwd: folder })].sort()
-      for (const file of files) {
+      for (const file of definitionFiles(folder)) {
         try {
-          const definition = readDefinition(join(folder, file))
+          const definition = readDefinition(file)
           if (!found.has(definition.entry.id)) found.set(definition.entry.id, definition)
         } catch (error) {
           report(error instanceof Error ? error.message : String(error))
@@ -68,15 +67,16 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
       name: definition.entry.name,
       entryId: definition.entry.id,
       commit: definition.entry.source.ref,
-      needs: [],
+      needs: definition.spec ? duckNeeds(definition.entry, definition.spec, {}) : [],
       ...(definition.spec === undefined ? {} : { spec: definition.spec }),
     }
   }
 
-  async function install(definition: Definition): Promise<InstallReport> {
+  async function install(definition: Definition, expectedVersion?: number, expectedCommit?: string): Promise<InstallReport> {
+    checkCommit(expectedCommit, definition.entry.source.ref)
     const records = createRecords(options.host.state)
     const previous = await records.get(definition.entry.id)
-    await definition.install(options.host)
+    await definition.install(options.host, expectedVersion)
     await records.save({
       entryId: definition.entry.id,
       kind: definition.entry.kind,
@@ -100,10 +100,14 @@ export function createFolderSource(options: FolderSourceOptions): FolderSource {
         .filter((definition) => definition.addOnFirstStart)
         .map((definition) => definition.entry.id),
     list: async (query) => filterCatalog(definitions().map((definition) => definition.entry), query),
-    inspect: async (target) => inspection(named(target)),
-    install: async (target) => install(named(target)),
-    uninstall: (entryId) => uninstallEntry(entryId, options.host),
+    async inspect(target) {
+      const definition = named(target)
+      const record = await createRecords(options.host.state).get(definition.entry.id)
+      return reviewedEntry(definition.entry, inspection(definition), record)
+    },
+    install: async (target) => install(named(target), target.expectedVersion, "entryId" in target ? target.expectedCommit : undefined),
+    uninstall: (entryId, expectedCommit) => uninstallEntry(entryId, options.host, expectedCommit),
     // A file has no upstream to fetch: updating is installing what the file says now.
-    update: async (entryId) => install(named({ entryId })),
+    update: async (entryId, expectedVersion, expectedCommit) => install(named({ entryId }), expectedVersion, expectedCommit),
   }
 }

@@ -1,7 +1,14 @@
 import { describe, expect, spyOn, test } from "bun:test"
-import { WIRE_VERSION, type WireEvent } from "@duck/contracts"
+import {
+  WIRE_CLOSE_GOING_AWAY,
+  WIRE_CLOSE_POLICY_VIOLATION,
+  WIRE_CLOSE_PROTOCOL_ERROR,
+  WIRE_VERSION,
+  type WireEvent,
+  type PrivateEvent,
+} from "@duck/contracts"
 
-import { openLink, type LinkState, type SocketLike, type Timer } from "./socket"
+import { applySnapshot, applyPatch, openLink, type LinkState, type SocketLike, type Timer } from "@duck/client"
 
 /** The smallest socket the module talks to, driven by hand. */
 class FakeSocket implements SocketLike {
@@ -9,7 +16,7 @@ class FakeSocket implements SocketLike {
   closed = false
   onopen: (() => void) | null = null
   onmessage: ((message: { data: unknown }) => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((event: { code: number; reason?: string }) => void) | null = null
   onerror: (() => void) | null = null
 
   send(data: string) {
@@ -17,9 +24,14 @@ class FakeSocket implements SocketLike {
   }
 
   close() {
+    this.closeAs(1006)
+  }
+
+  /** The socket ends with the code the peer gave it: 1006 when the connection just dropped. */
+  closeAs(code: number, reason?: string) {
     if (this.closed) return
     this.closed = true
-    this.onclose?.()
+    this.onclose?.({ code, reason })
   }
 
   open() {
@@ -44,11 +56,13 @@ function harness() {
     },
   }
   const events: WireEvent[] = []
+  const privateEvents: PrivateEvent[] = []
   const states: LinkState[] = []
   const link = openLink({
     url: "ws://127.0.0.1:1/ws",
     token: "tok",
     onEvent: (event) => events.push(event),
+    onPrivate: (event) => privateEvents.push(event),
     onState: (state) => states.push(state),
     timer,
     socket: () => {
@@ -57,7 +71,7 @@ function harness() {
       return socket
     },
   })
-  return { link, sockets, pending, events, states }
+  return { link, sockets, pending, events, states, privateEvents }
 }
 /** The one snapshot payload the contract accepts: a project, no documents, no registries. */
 const SNAPSHOT = {
@@ -75,6 +89,57 @@ const SNAPSHOT = {
 } as const
 
 describe("openLink", () => {
+  test("negotiated cancellation reaches the matching request and late replies stay retired", async () => {
+    const { link, sockets, pending, events, privateEvents } = harness()
+    const socket = sockets[0]!
+    socket.open()
+    socket.deliver({ ...SNAPSHOT, payload: { ...SNAPSHOT.payload, operations: true, cancellation: true } })
+    const controller = new AbortController()
+    const reading = link.invoke("coding.read", {}, controller.signal)
+    const { id } = JSON.parse(socket.sent[1]!)
+    controller.abort()
+    expect(await reading).toMatchObject({ ok: false, error: { code: "cancelled" } })
+    expect(JSON.parse(socket.sent[2]!)).toMatchObject({ type: "operation.cancel", payload: { id } })
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id, ok: true, payload: "late" })
+    const payload: PrivateEvent = { type: "plugin.request", pluginId: "coding", payload: { marker: "private" } }
+    socket.deliver({ v: WIRE_VERSION, type: "plugin.private", payload })
+    expect(privateEvents).toEqual([payload])
+    expect(events).toHaveLength(1)
+    expect(pending).toHaveLength(0)
+    link.close()
+    socket.deliver({ v: WIRE_VERSION, type: "plugin.private", payload })
+    expect(privateEvents).toHaveLength(1)
+  })
+
+  test("an older peer never receives an unsupported cancellation frame", async () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+    socket.deliver(SNAPSHOT)
+    const controller = new AbortController()
+    const reading = link.invoke("example.read", {}, controller.signal)
+    controller.abort()
+    expect(await reading).toMatchObject({ ok: false, error: { code: "cancelled" } })
+    expect(socket.sent).toHaveLength(2)
+    link.close()
+  })
+
+  test("a core advertising operations receives the typed request in an invocation", async () => {
+    const { link, sockets } = harness()
+    const socket = sockets[0]!
+    socket.open()
+    socket.deliver({ ...SNAPSHOT, payload: { ...SNAPSHOT.payload, operations: true } })
+    const result = link.request("room.list", {})
+    const frame = JSON.parse(socket.sent[1]!)
+    expect(frame).toMatchObject({
+      type: "operation.invoke",
+      payload: { id: "room.list", input: {} },
+    })
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id: frame.id, ok: true, payload: { rooms: [] } })
+    expect(await result).toEqual({ ok: true, payload: { rooms: [] } })
+    link.close()
+  })
+
   test("the first frame carries the token, and a snapshot is delivered", () => {
     const { link, sockets, events } = harness()
     const socket = sockets[0]!
@@ -127,6 +192,46 @@ describe("openLink", () => {
     link.close()
   })
 
+  test("a refused handshake stops the loop and says so", async () => {
+    const { link, sockets, pending, states } = harness()
+    sockets[0]!.open()
+    const waiting = link.request("settings.get", {})
+
+    const warned = spyOn(console, "warn")
+    try {
+      sockets[0]!.closeAs(WIRE_CLOSE_POLICY_VIOLATION, "auth refused")
+
+      // The core refused this client rather than lost it, so a retry would only be refused
+      // again: the link stops, names the refusal, and leaves no command waiting (§11).
+      expect(states.at(-1)).toBe("refused")
+      expect(pending).toHaveLength(0)
+      expect(await waiting).toMatchObject({ ok: false, error: { code: "offline" } })
+      const said = warned.mock.calls.map((call) => call.join(" "))
+      expect(said.filter((line) => line.includes("auth refused"))).toHaveLength(1)
+    } finally {
+      warned.mockRestore()
+    }
+    link.close()
+  })
+
+  test("any other close code is still a lost socket", () => {
+    // The core closing its doors, or dropping a frame it could not answer, says nothing
+    // about this client: the next attempt may get past it, so the link backs off and
+    // connects again.
+    for (const code of [WIRE_CLOSE_GOING_AWAY, WIRE_CLOSE_PROTOCOL_ERROR]) {
+      const { link, sockets, pending, states } = harness()
+      sockets[0]!.open()
+
+      sockets[0]!.closeAs(code, "the core closed this socket")
+      expect(states.at(-1)).toBe("offline")
+      expect(pending).toHaveLength(1)
+
+      pending[0]!.callback()
+      expect(sockets).toHaveLength(2)
+      link.close()
+    }
+  })
+
   test("close stops the loop and sends nothing more", () => {
     const { link, sockets, pending } = harness()
     sockets[0]!.open()
@@ -143,11 +248,12 @@ describe("openLink", () => {
     const socket = sockets[0]!
     socket.open()
 
-    const waiting = link.request("files.search", { roomId: "one-pass", query: "ma" })
+    const waiting = link.request("files.complete", { prefix: "/w/ma" })
     const sent = JSON.parse(socket.sent.at(-1)!) as { id: string }
-    socket.deliver({ v: WIRE_VERSION, type: "reply", id: sent.id, ok: true, payload: { matches: [] } })
+    const answer = { choices: [{ path: "/w/main.go", kind: "file" as const }] }
+    socket.deliver({ v: WIRE_VERSION, type: "reply", id: sent.id, ok: true, payload: answer })
 
-    expect(await waiting).toEqual({ ok: true, payload: { matches: [] } })
+    expect(await waiting).toEqual({ ok: true, payload: answer })
     expect(pending).toHaveLength(0)
     link.close()
   })
@@ -156,7 +262,7 @@ describe("openLink", () => {
     const { link, sockets } = harness()
     sockets[0]!.open()
 
-    const waiting = link.request("files.search", { roomId: "one-pass", query: "ma" })
+    const waiting = link.request("files.complete", { prefix: "/w/ma" })
     link.close()
 
     // Nothing may be left hanging when the one socket that could answer goes away.
@@ -286,4 +392,20 @@ describe("openLink", () => {
       link.close()
     }
   })
+})
+
+test("registration updates reach both windows and survive a stale snapshot", () => {
+  const first = { generation: 1, views: [], capabilities: [], tabTypes: [], renderers: [] }
+  const ready = { ...first, generation: 2, views: [{ pluginId: "tools", path: "main.js", tabTypes: [] }] }
+  const held = applySnapshot({ ...first, documents: [], home: "/test" })
+  const other = applySnapshot({ ...first, documents: [] })
+  const changed = applyPatch(held, [], ready)
+  expect(changed.documents).toBe(held.documents)
+  expect(changed.header.views).toEqual(ready.views)
+  expect(changed.header.home).toBe("/test")
+  expect(other.header.views).toEqual([])
+  expect(applyPatch(other, [], ready).header.views).toEqual(ready.views)
+  expect(applyPatch(changed, [], first)).toBe(changed)
+  expect(applySnapshot({ ...first, documents: [], roomId: "x" }, changed).header).toBe(changed.header)
+  expect(applySnapshot({ ...first, documents: [] }, changed).header).toBe(changed.header)
 })

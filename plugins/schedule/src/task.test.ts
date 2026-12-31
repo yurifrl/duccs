@@ -124,6 +124,9 @@ function fakeHost(
     async live() {
       return { text: "", calls: [], running: false }
     },
+    async diagnostics() {
+      return { running: false, nestedCalls: 0, compactions: 0 }
+    },
     async pending() {
       return []
     },
@@ -142,7 +145,6 @@ function fakeHost(
       drivers: [],
       tools: [],
       capabilities: [],
-      ducks: ["dana"],
       renderers: [],
       tabTypes: [],
       triggers: ["schedule"],

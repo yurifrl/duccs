@@ -1,6 +1,7 @@
 import { z } from "zod"
 
-import type { DocumentKind, DocumentWrite } from "./documents"
+import type { DebugEngine } from "./debug"
+import type { DocumentKind, DocumentRetire, DocumentWrite } from "./documents"
 import type { ModelRef } from "./duck"
 import { type MessagePart, MessagePartSchema } from "./message"
 import type { CrashPolicy, ToolSpec, WaitKey } from "./tools"
@@ -56,6 +57,57 @@ export interface ConversationEntry {
   readonly content: string
   readonly callId?: string
   readonly part?: unknown
+  /** What the model thought before it wrote an assistant entry, when the provider says (§5). */
+  readonly thinking?: string
+  /** The tools an assistant entry called, in order (§5). */
+  readonly calls?: readonly { readonly callId: string; readonly name: string; readonly args: unknown }[]
+  /** How long the tool behind a tool result ran, in ms (§5). */
+  readonly durationMs?: number
+  /** Set on an assistant entry the model did not finish: it reached its output limit (§5). */
+  readonly cutOff?: boolean
+}
+
+/** One step a duck took to write a message: a thought, or a tool call with its result (§5, §8). */
+export const TurnStepSchema = z.union([
+  z.object({ kind: z.literal("thinking"), text: z.string() }),
+  z.object({
+    kind: z.literal("tool"),
+    name: z.string(),
+    /** The call's arguments, as one line of JSON. */
+    args: z.string(),
+    /** What the tool answered; absent when no result was recorded. */
+    output: z.string().optional(),
+    durationMs: z.number().nonnegative().optional(),
+  }),
+])
+export type TurnStep = z.infer<typeof TurnStepSchema>
+
+/**
+ * The steps of one turn, in the order they happened (§5, §8): each thought, and each tool call with
+ * the result that answered it. `entries` is the turn's own span of its conversation.
+ */
+export function stepsOf(entries: readonly ConversationEntry[]): TurnStep[] {
+  const results = new Map<string, ConversationEntry>()
+  for (const entry of entries) {
+    if (entry.kind === "tool-result" && entry.callId !== undefined) results.set(entry.callId, entry)
+  }
+  const steps: TurnStep[] = []
+  for (const entry of entries) {
+    if (entry.thinking !== undefined && entry.thinking.trim() !== "") {
+      steps.push({ kind: "thinking", text: entry.thinking })
+    }
+    for (const call of entry.calls ?? []) {
+      const result = results.get(call.callId)
+      steps.push({
+        kind: "tool",
+        name: call.name,
+        args: JSON.stringify(call.args ?? {}),
+        ...(result === undefined ? {} : { output: result.content }),
+        ...(result?.durationMs === undefined ? {} : { durationMs: result.durationMs }),
+      })
+    }
+  }
+  return steps
 }
 
 /**
@@ -148,6 +200,8 @@ export interface EngineReader {
   ): Promise<ConversationEntry[]>
   /** What a turn has produced so far: the growing text and the calls of the round (§5). */
   live(conversationId: ConversationId): Promise<LiveTurn>
+  /** What the engine is waiting on or retrying right now, for the debug views (§5, §11). */
+  diagnostics(conversationId: ConversationId): Promise<DebugEngine>
   /** The calls parked right now, waiting on the core to answer them (§5). */
   pending(conversationId: ConversationId): Promise<ParkedCall[]>
   /** Resolves once nothing in the conversation can run, a parked call excepted (§5). */
@@ -180,17 +234,30 @@ export interface CommitUnit {
   conversation: ConversationId
   entry?: EngineEntry
   documents?: DocumentWrite[]
+  retires?: DocumentRetire[]
   admitted?: AdmittedSubmission
+}
+
+/** A turn-local handle owns its storage and cannot outlive the protected turn. */
+export interface TransientEngine extends Engine {
+  close(): Promise<void>
 }
 
 /** The engine port: the one writer, the only thing that runs a transaction (§5). */
 export interface Engine {
+  /** Absent when this host cannot guarantee a private in-memory lifetime. */
+  transient?(): Promise<TransientEngine>
   configure(conversationId: ConversationId, config: EngineConfig): Promise<void>
   submit(conversationId: ConversationId, input: string, ref: SubmissionRef): Promise<void>
   commit(unit: CommitUnit): Promise<void>
   /** Answers a parked call; the ref names the task and the one-use key (§5). */
   signal(ref: WaitRef, value: unknown): Promise<void>
   watch(conversationId: ConversationId, onChange: () => void): () => void
+  /**
+   * Starts a conversation over (§5): what was said in it before is no longer in its context. A
+   * conversation that is mid-turn starts over at the turn's next boundary.
+   */
+  reset(conversationId: ConversationId): Promise<void>
   /** Transcripts, live state, parked calls and documents the caller reads (§5, §12). */
   readonly reader: EngineReader
   /** Startup recovery: continue what the last process left (§5). */
@@ -218,6 +285,8 @@ export interface HostExecutor {
  * entry and a document together.
  */
 export interface HostDatabase extends HostExecutor {
+  /** A lost storage session must be reopened before it can serve the workspace again. */
+  readonly invalidated?: AbortSignal
   /** Runs the callback in one transaction, rolling it back when the callback rejects. */
   transaction<T>(callback: (transaction: HostExecutor) => Promise<T>): Promise<T>
   close(): Promise<void>

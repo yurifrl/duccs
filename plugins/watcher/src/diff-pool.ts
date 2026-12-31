@@ -42,7 +42,7 @@ export function diffInline(request: DiffRequest): FileDiff {
 }
 
 function spawnWorker(): Worker {
-  return new Worker(new URL("./diff-worker.ts", import.meta.url).href, { type: "module" })
+  return new Worker(new URL("./diff-worker.js", import.meta.url).href, { type: "module" })
 }
 
 export function createDiffer(poolSize: number = DIFF_WORKERS): Differ {

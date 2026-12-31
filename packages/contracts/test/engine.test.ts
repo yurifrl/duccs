@@ -51,6 +51,7 @@ describe("EngineReader", () => {
     const reader: EngineReader = {
       entries: async () => [{ id: "e1", kind: "assistant", content: "hi" }],
       live: async () => ({ text: "", calls: [], running: false }),
+      diagnostics: async () => ({ running: false, nestedCalls: 0, compactions: 0 }),
       pending: async () => [],
       idle: async () => {},
       document: async (kind, id) => ({ kind, id, version: 1, body: {} }),

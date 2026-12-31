@@ -9,6 +9,12 @@ import {
 import {
   FileReadReplySchema,
   FileWriteReplySchema,
+  LibraryFileSchema,
+  isLibraryWorkspaceId,
+  libraryFileId,
+  libraryPath,
+  libraryWorkspace,
+  libraryWorkspaceFileId,
   ToolBashArgsSchema,
   ToolBashResultSchema,
   ToolEditArgsSchema,
@@ -115,5 +121,29 @@ describe("the editor's file commands", () => {
       FileWriteReplySchema.parse({ path: "src/a.ts", bytes: MAX_EDIT_FILE_BYTES + 1 }),
     ).toThrow()
     expect(MAX_TOOL_OUTPUT_BYTES).toBeGreaterThan(0)
+  })
+})
+
+describe("database files", () => {
+  test("the virtual path round-trips its file ID, with no watch or tool grants", () => {
+    const file = { id: crypto.randomUUID(), name: "main.c", roomIds: ["channel"], version: 1 }
+    const entry = libraryWorkspace(file, "channel")
+    expect(entry).toMatchObject({ root: libraryPath(file), watches: [], grants: [], kind: "file" })
+    expect(isLibraryWorkspaceId(entry.id)).toBe(true)
+    expect(isLibraryWorkspaceId(file.id)).toBe(false)
+    expect(libraryWorkspaceFileId(entry.id)).toBe(file.id)
+    expect(libraryFileId(entry.root)).toBe(file.id)
+    expect(libraryFileId(entry.id + "/../main.c")).toBeUndefined()
+    expect(libraryFileId(entry.root + " ")).toBeUndefined()
+    expect(libraryFileId("/workspace/main.c")).toBeUndefined()
+    expect(libraryFileId(entry.id)).toBeUndefined()
+    expect(libraryFileId("ducc:not-an-id/main.c")).toBeUndefined()
+  })
+
+  test("a file name is a single text component", () => {
+    for (const name of ["", "  ", ".", "..", "a/b", "a\\b", "x\0y", "c:test", "\ud800", "x".repeat(256)]) {
+      expect(LibraryFileSchema.shape.name.safeParse(name).success).toBe(false)
+    }
+    expect(LibraryFileSchema.shape.name.parse(" résumé.md ")).toBe("résumé.md")
   })
 })

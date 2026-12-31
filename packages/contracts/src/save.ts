@@ -52,6 +52,8 @@ export type SaveTargetsReply = z.infer<typeof SaveTargetsReplySchema>
  */
 export const SaveRunSchema = z.object({
   target: z.string().min(1),
+  /** When provided, only export an entry belonging to this room. */
+  roomId: z.string().min(1).optional(),
   kind: SaveEntryKindSchema,
   /** The message's id, or the surface's. */
   id: z.string().min(1),
@@ -59,6 +61,10 @@ export const SaveRunSchema = z.object({
   version: z.number().int().nonnegative().optional(),
 })
 export type SaveRun = z.infer<typeof SaveRunSchema>
+
+/** Room exports name one current message or one published page version. */
+export const RoomSaveRunSchema = SaveRunSchema.required({ roomId: true }).strict()
+  .refine(entry => (entry.kind === "surface") === (entry.version !== undefined), "Only pages require a version")
 
 /** What `save.run` answers (§10): where the target wrote it. */
 export const SaveRunReplySchema = z.object({ path: z.string().min(1) })

@@ -1,9 +1,11 @@
-import { CatalogBlockSchema, type MessagePart, type Tool } from "@duck/contracts"
+import { CatalogBlockSchema, type MessagePart, SILENT_REPLY, type Tool } from "@duck/contracts"
 import { z } from "zod"
+
+import { BLOCK_SHAPE } from "./prompt"
 
 export const postBlockParameters = z.object({
   /**
-   * One catalog block: `{ type: "text", text }`, or `{ type: "data-<name>", data: { … } }`.
+   * One catalog block. Prose carries `text` directly and the others carry `data`.
    * Left open so `parseBlock` can answer a misshapen block in words the model can act on;
    * a provider that hands the object back as JSON text is read the same way (§5).
    */
@@ -44,25 +46,24 @@ export function parseBlock(raw: unknown): ParsedBlock {
     .map((issue) => `${issue.path.join(".") || "block"}: ${issue.message}`)
     .join("; ")
   return {
-    error:
-      `post_block needs one catalog block: {"type":"text","text":"…"} for prose, ` +
-      `{"type":"data-<name>","data":{…}} for anything else. Got ${shape(raw)}. ${reason}`,
+    error: `post_block needs one catalog block. ${BLOCK_SHAPE} Got ${shape(raw)}. ${reason}`,
   }
 }
 
 /** The `post_block` tool: one catalog block in, the room's part out (§3, §5). */
 export const postBlock: Tool = {
   name: "post_block",
-  description:
-    "Show one catalog block in the room: prose, a summary, table, stats, grid, code, diff, warning, " +
-    'image, diagram, mermaid, slides, deck, video, source, surface, file or hidden strip. Send ' +
-    '{"type":"text","text":"…"} for prose, {"type":"data-<name>","data":{…}} for anything else.',
+  description: `Show one catalog block in the room. ${BLOCK_SHAPE}`,
   parameters: postBlockParameters,
   afterCrash: "rerun",
   async execute(args) {
     const { block } = postBlockParameters.parse(args)
     const parsed = parseBlock(block)
     if ("error" in parsed) return { output: parsed.error }
-    return { output: `posted a ${parsed.part.type} block`, part: parsed.part }
+    // Said here, where the model reads it having just posted: left to itself it announces the block.
+    return {
+      output: `posted a ${parsed.part.type} block. It is in the chat now, so do not announce or repeat it: if it says all you have to say, answer with exactly ${SILENT_REPLY}.`,
+      part: parsed.part,
+    }
   },
 }

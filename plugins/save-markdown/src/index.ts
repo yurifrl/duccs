@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import type {
-  CoreServices,
-  PluginRegistrations,
-  ProjectPaths,
-  SaveEntry,
-  SaveTarget,
+import {
+  type CoreServices,
+  type PluginRegistrations,
+  type ProjectPaths,
+  requireLocalPaths,
+  type SaveEntry,
+  type SaveTarget,
 } from "@duck/contracts"
 
 import { copyPage } from "./copy-page"
@@ -36,19 +37,15 @@ export function markdownTarget(options: MarkdownTargetOptions): SaveTarget {
     async save(entry) {
       const folder = saveFolder(options.paths, MARKDOWN_TARGET)
       mkdirSync(folder, { recursive: true })
-      const note = uniqueNote(folder, entry.title)
-
-      const body =
-        entry.kind === "message"
+      const path = uniqueNote(folder, entry.title, note => {
+        const page = entry.kind === "surface" ? copyPage(entry.surface, options.paths.pub, note) : undefined
+        if (page === false) return false
+        const body = entry.kind === "message"
           ? renderParts(entry.parts)
-          : renderSurface(
-              entry.surface,
-              new TextDecoder().decode(entry.body),
-              copyPage(entry.surface, options.paths.pub, note),
-            )
-
-      writeFileSync(note, noteFile(entry, body, now()))
-      return { path: note }
+          : renderSurface(entry.surface, new TextDecoder().decode(entry.body), page)
+        return noteFile(entry, body, now())
+      })
+      return { path }
     },
   }
 }
@@ -56,7 +53,7 @@ export function markdownTarget(options: MarkdownTargetOptions): SaveTarget {
 /** The module the host calls (§2): the target, and nothing else. */
 export default function register(services: CoreServices): PluginRegistrations {
   return {
-    saveTargets: [markdownTarget({ paths: services.paths })],
+    saveTargets: [markdownTarget({ paths: requireLocalPaths(services) })],
   }
 }
 
@@ -75,15 +72,29 @@ function noteFile(entry: SaveEntry, body: string, at: Date): string {
   return `${frontMatter(fields)}${body}\n`
 }
 
-/**
- * The note's path: the title's slug, and the first free number after it, so a
- * second save of one title never writes over the first (§10).
- */
-function uniqueNote(folder: string, title: string): string {
+/** Reserve the note before rendering. If the page folder is taken, release only our note and retry. */
+function uniqueNote(folder: string, title: string, render: (note: string) => string | false): string {
   const base = slug(title)
   for (let count = 1; ; count += 1) {
     const name = count === 1 ? `${base}.md` : `${base}-${count}.md`
     const file = join(folder, name)
-    if (!existsSync(file)) return file
+    let fd: number
+    try {
+      fd = openSync(file, "wx")
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue
+      throw error
+    }
+    let written = false
+    try {
+      const contents = render(file)
+      if (contents === false) continue
+      writeFileSync(fd, contents)
+      written = true
+      return file
+    } finally {
+      closeSync(fd)
+      if (!written) unlinkSync(file)
+    }
   }
 }

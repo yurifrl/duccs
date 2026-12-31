@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The canvas duck puts the thread on its page as components, never as a summary.
+
+providers:
+  - id: file://../provider.ts
+    config:
+      name: canvas
+      ducks: [canvas]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: builds the page from the thread
+    vars:
+      send: "We worked out that two number sum can be one pass: remember the values seen, and look up the target minus the current one. Put that on the page."
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [canvas] }
+      - type: javascript
+        value: file://../used.ts
+        config: { tools: [canvas_create] }
+      - type: llm-rubric
+        value: >
+          Built or updated a page about the one-pass idea, or shows its components. It is not
+          only a prose summary of the message.

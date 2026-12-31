@@ -1,0 +1,48 @@
+{"dhatFileVersion":2
+,"mode":"heap","verb":"Allocated"
+,"bklt":true,"bkacc":true
+,"tu":"instrs","Mtu":"Minstr"
+,"tuth":500
+,"cmd":"./allocations"
+,"pid":497
+,"te":110513
+,"tg":101625
+,"pps":
+ [{"tb":64,"tbk":1
+  ,"tl":776
+  ,"mb":64,"mbk":1
+  ,"gb":64,"gbk":1
+  ,"eb":0,"ebk":0
+  ,"rb":0,"wb":1
+  ,"acc":[1,-63,0]
+  ,"fs":[1,2]
+  }
+ ,{"tb":128,"tbk":1
+  ,"tl":8888
+  ,"mb":128,"mbk":1
+  ,"gb":128,"gbk":1
+  ,"eb":128,"ebk":1
+  ,"rb":0,"wb":1
+  ,"acc":[1,-127,0]
+  ,"fs":[3,4]
+  }
+ ,{"tb":32,"tbk":1
+  ,"tl":8127
+  ,"mb":0,"mbk":0
+  ,"gb":0,"gbk":0
+  ,"eb":32,"ebk":1
+  ,"rb":0,"wb":1
+  ,"acc":[1,-31,0]
+  ,"fs":[5,6]
+  }
+ ]
+,"ftbl":
+ ["[root]"
+ ,"0x1087F7: siteA (allocations.c:4)"
+ ,"0x10883B: main (allocations.c:13)"
+ ,"0x10880F: siteB (allocations.c:7)"
+ ,"0x10884F: main (allocations.c:15)"
+ ,"0x108827: siteC (allocations.c:10)"
+ ,"0x10887F: main (allocations.c:18)"
+ ]
+}

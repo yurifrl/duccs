@@ -1,8 +1,12 @@
+import type { DefineOperation } from "./operation"
 import type { z } from "zod"
 
 import type { MessagePart } from "./catalog"
+import type { DeliveryStatus } from "./message"
+import type { ProtectedTurn } from "./message-context"
 import type { DocumentWrite } from "./documents"
 import type { DuckInput, DuckSpec, ModelRef } from "./duck"
+import type { DeliveryDecision } from "./delivery"
 import type { ConversationEntry } from "./engine"
 import type { InstalledPlugin, InstalledSkill, MarketEntry, MarketSource } from "./market"
 import type { SaveRun, SaveRunReply, SaveTargetInfo } from "./save"
@@ -42,6 +46,22 @@ export interface LogPort {
 }
 
 /** One duck call a tool asks the core to run (§5). */
+export interface HandOffRequest {
+  roomId: string
+  /** The caller's conversation: the turn whose event is handed off. */
+  conversationId: string
+  duckIds: readonly string[]
+}
+
+/** The ducks that got the event, or the one line that says why none did. */
+export type HandOffOutcome = { kind: "handed"; duckIds: string[] } | { kind: "refused"; reason: string }
+
+/** A provider's key, for a plugin that calls that provider itself (§11). */
+export interface KeyPort {
+  /** The key saved for one provider; nothing when none is saved or the store cannot answer. */
+  get(providerId: string): Promise<string | undefined>
+}
+
 export interface DuckCallRequest {
   roomId: string
   /** The caller's conversation, which the answer is signalled back to. */
@@ -79,13 +99,47 @@ export interface DuckPort {
    * in the room (§4, §5), so a tool never reads the chain off a conversation id.
    */
   call(request: DuckCallRequest): Promise<DuckCallOutcome>
+  /**
+   * The channel's own agent hands the event it is answering to ducks of the room, which then answer
+   * in the channel. Only that agent's running turn may call it, and a duck handed an event cannot
+   * hand it on, so a chain is the person, the agent, a duck (§4).
+   */
+  handOff(request: HandOffRequest): Promise<HandOffOutcome>
+  /**
+   * Keeps what a quick check found during the caller's running turn, so the room's record can show
+   * why each duck did or did not answer (§8). Nothing is kept when no turn runs there.
+   */
+  explain(request: { roomId: string; conversationId: string; decision: DeliveryDecision }): Promise<void>
   /** One duck's spec by id; undefined when the project has none (§3). */
   get(id: string): Promise<DuckSpec | undefined>
   /**
    * Commits one duck's spec, creating it when the id is new — what an installed
    * `duck` entry lands as, so the market never writes a second table (§3, §9).
    */
-  save(spec: DuckSpec): Promise<void>
+  save(spec: DuckSpec, expectedVersion?: number): Promise<void>
+}
+
+/** One live room link. A detach invalidates this binding even on rapid relink. */
+export interface WorkspaceBinding {
+  readonly signal: AbortSignal
+  identify(relativePath: string): Promise<{ absolute: string; fileId: string }>
+  verify(): Promise<void>
+  release(): void
+}
+
+/** Only the winning grants of a current roster member may authorize private reads. */
+export interface GrantAccess {
+  version: number
+  spec: DuckSpec
+  model?: ModelRef
+  toolSources: Readonly<Record<string, string>>
+}
+
+export interface AccessPort {
+  bind(roomId: string, workspaceId: string, signal: AbortSignal): Promise<WorkspaceBinding>
+  grants(roomId: string, duckId: string): Promise<GrantAccess | undefined>
+  /** Roster removals, grant changes and clearing a log revoke existing authorizations. */
+  subscribe(listener: (change: { duckId?: string; roomId?: string; members?: readonly string[]; logEpoch?: number }) => void): () => void
 }
 
 /** The core's turn machinery: the one way a driver admits a turn (§3 step 5). */
@@ -97,6 +151,15 @@ export interface TurnPort {
    * come back, so a driver keeps no cursor and no ref of its own (§5).
    */
   run(input: DuckInput): Promise<ConversationEntry[]>
+  /** One opt-in failure episode. The issuing plugin owns the consent and evidence lifetime. */
+  suggest?(input: {
+    roomId: string
+    duckId: string
+    eventId: string
+    cause: string
+    logEpoch: number
+    protectedTurn: ProtectedTurn
+  }): Promise<Exclude<DeliveryStatus, "pending">>
 }
 
 /**
@@ -160,7 +223,8 @@ export interface StatePort {
  * The commands no core handler answers (§11). A plugin registers only those:
  * the core keeps its own, and one command is answered by one plugin.
  */
-export interface Commands {
+export interface Commands<Release = void> {
+  define: DefineOperation<Release>
   /**
    * Claims one command. A name in `CORE_COMMAND_NAMES` is refused, and so is a
    * name another plugin already claimed — a second registration of the same
@@ -170,7 +234,7 @@ export interface Commands {
   register<K extends PluginCommandName>(
     name: K,
     handler: (payload: CommandPayloads[K]) => Promise<CommandReplies[K]> | CommandReplies[K],
-  ): void
+  ): Release
 }
 
 /**

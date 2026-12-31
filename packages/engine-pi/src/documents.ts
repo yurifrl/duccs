@@ -8,7 +8,7 @@ import type {
   Storage,
   Tx,
 } from "@earendil-works/pi-durable"
-import type { DocumentKind, DocumentWrite, StoredDocument } from "@duck/contracts"
+import type { DocumentKind, DocumentRetire, DocumentWrite, StoredDocument } from "@duck/contracts"
 
 /**
  * One stored document: the caller's opaque body and the revision it was written at (§12). The revision is the engine's
@@ -28,6 +28,13 @@ export type ConversationLink = {
 }
 
 const families = new Map<DocumentKind, SessionDocFamilyToken<StoredEngineDocument, JsonValue>>()
+
+/** Retires the documents a commit names; a missing document is already retired and left alone (§12). */
+export async function retireDocuments(tx: Tx, retires: readonly DocumentRetire[]): Promise<void> {
+  const last = new Map<string, DocumentRetire>()
+  for (const retire of retires) last.set(`${retire.kind}\u0000${retire.id}`, retire)
+  for (const retire of last.values()) await tx.retireDoc(family(retire.kind), retire.id)
+}
 
 /**
  * The engine document family of one kind (§12): one session-scoped member per document id, the whole body checkpointed

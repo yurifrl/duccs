@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test"
-import type { DocumentEnvelope } from "@duck/contracts"
+import { type DocumentEnvelope, type Message, roomLine } from "@duck/contracts"
 
 import {
   applyPatch,
@@ -7,11 +7,13 @@ import {
   ducks,
   EMPTY_STORE,
   findRoom,
+  isUnread,
   keyOf,
   messagesOfRoom,
+  roomListings,
   rooms,
   unreadOfRoom,
-} from "./store"
+} from "@duck/client"
 
 const room = (version: number, name: string): DocumentEnvelope => ({
   kind: "room",
@@ -30,7 +32,7 @@ const duckSpec: DocumentEnvelope = {
     title: "reads the code and answers",
     description: "the one you talk to",
     color: "duck",
-    origin: "system",
+    origin: "custom",
     instructions: "answer plainly",
     blind: false,
     skills: [],
@@ -222,5 +224,114 @@ describe("store", () => {
     } finally {
       warned.mockRestore()
     }
+  })
+
+  test("the sidebar's count, line and dot come from the room's index, not its messages (§4, §6, §11)", () => {
+    // A room nobody has open: its segments never arrive, so the three values the sidebar paints
+    // are the index's alone — the headers' counts, the summary's line, and its newest time.
+    const quiet = applySnapshot(
+      snap(
+        {
+          kind: "room-log-index",
+          id: "quiet",
+          version: 1,
+          body: {
+            roomId: "quiet",
+            segments: [{ index: 1, count: 3, bytes: 400 }],
+            last: { at: 7, preview: "the line it ends on" },
+          },
+        },
+        {
+          kind: "unread",
+          id: "quiet:quiet-chat",
+          version: 1,
+          body: { roomId: "quiet", tabId: "quiet-chat", at: 5 },
+        },
+      ),
+    )
+
+    expect(roomListings(quiet).get("quiet")).toEqual({
+      count: 3,
+      preview: "the line it ends on",
+      unread: true,
+    })
+
+    // The room's mark has caught up with its newest message, so the dot goes out.
+    const read = applyPatch(quiet, [
+      {
+        kind: "unread",
+        id: "quiet:quiet-chat",
+        version: 2,
+        body: { roomId: "quiet", tabId: "quiet-chat", at: 8 },
+      },
+    ])
+    expect(roomListings(read).get("quiet")?.unread).toBe(false)
+  })
+
+  test("a room with no messages has a count of none and no line to show (§6)", () => {
+    const store = applySnapshot(
+      snap({
+        kind: "room-log-index",
+        id: "empty",
+        version: 1,
+        body: { roomId: "empty", segments: [] },
+      }),
+    )
+
+    expect(roomListings(store).get("empty")).toEqual({ count: 0, unread: false })
+    expect(roomListings(store).get("never-written")).toBeUndefined()
+  })
+
+  test("a room whose messages are at hand reads the same as its index does (§6, §12)", () => {
+    const message = (at: number, author: string, parts: Message["parts"]): Message => ({
+      id: `msg_${at}`,
+      roomId: "busy",
+      author,
+      at,
+      parts,
+    })
+    const messages = [
+      message(4, "you", [{ type: "text", text: "written first" }]),
+      message(5, "duck", [{ type: "data-source", data: { domain: "db", url: "u", quote: "q" } }]),
+      message(6, "system", [{ type: "text", text: "a running card" }]),
+    ]
+    const store = applySnapshot(
+      snap(
+        {
+          kind: "room-log-index",
+          id: "busy",
+          version: 1,
+          body: {
+            roomId: "busy",
+            segments: [{ index: 1, count: messages.length, bytes: 500 }],
+            last: { at: 6, preview: "source" },
+          },
+        },
+        {
+          kind: "room-log-segment",
+          id: "busy:1",
+          version: 1,
+          body: { roomId: "busy", index: 1, messages },
+        },
+        {
+          kind: "unread",
+          id: "busy:busy-chat",
+          version: 1,
+          body: { roomId: "busy", tabId: "busy-chat", at: 4 },
+        },
+      ),
+    )
+
+    const held = messagesOfRoom(store, "busy")
+    const shown = [...held].reverse().find((entry) => entry.author !== "system")
+    const marks = [...unreadOfRoom(store, "busy").values()]
+
+    // What the messages say is what the index says: the same count, the same line for the
+    // newest message a person or duck wrote, the same verdict on the dot.
+    expect(roomListings(store).get("busy")).toEqual({
+      count: held.length,
+      preview: shown === undefined ? undefined : roomLine(shown),
+      unread: marks.some((mark) => isUnread(mark, held.at(-1)?.at)),
+    })
   })
 })

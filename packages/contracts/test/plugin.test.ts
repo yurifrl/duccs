@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import { z } from "zod"
 
-import { DuckSpecSchema } from "../src/duck"
 import {
   type CoreServices,
   type PageServer,
@@ -11,8 +10,8 @@ import {
   PluginManifestSchema,
   PluginRegistrationIdsSchema,
   PluginRegistrationKindSchema,
-  type PluginRegistrations,
   type Renderer,
+  requireLocalPaths,
 } from "../src/plugin"
 
 describe("PluginManifestSchema", () => {
@@ -40,6 +39,37 @@ describe("PluginManifestSchema", () => {
   test("rejects a manifest without the app version range (§2)", () => {
     expect(() => PluginManifestSchema.parse({ id: "x", name: "X", version: "1.0.0" })).toThrow()
   })
+
+  test("refuses an app version that is not a range, naming the field (§2)", () => {
+    const base = { id: "x", name: "X", version: "1.0.0" }
+    for (const appVersion of ["not-a-range", "", ">= ", ">=", ">>1.0.0", "1.0.0 ||", "latest"]) {
+      const parsed = PluginManifestSchema.safeParse({ ...base, appVersion })
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.issues[0]?.path).toEqual(["appVersion"])
+    }
+  })
+
+  test("accepts the range forms a plugin may state (§2)", () => {
+    const base = { id: "x", name: "X", version: "1.0.0" }
+    for (const appVersion of [
+      ">=0.1.0",
+      "^1.0.0",
+      "~1.2.0",
+      "1.0.0",
+      "1.x",
+      "*",
+      ">=1.0.0 <2.0.0",
+      ">=0.1.0 <1.0.0",
+      ">= 0.1.0",
+      ">= 0.1.0 < 1.0.0",
+      "^0.1.0 || >= 1.0.0",
+      ">=1.0.0 || >=2.0.0",
+      "1.2.3 - 2.3.4",
+      "v1.2.3",
+    ]) {
+      expect(PluginManifestSchema.parse({ ...base, appVersion }).appVersion).toBe(appVersion)
+    }
+  })
 })
 
 describe("PLUGIN_REGISTRATION_KINDS", () => {
@@ -48,38 +78,6 @@ describe("PLUGIN_REGISTRATION_KINDS", () => {
       expect(PluginRegistrationKindSchema.parse(kind)).toBe(kind)
     }
     expect(() => PluginRegistrationKindSchema.parse("nonsense")).toThrow()
-  })
-})
-
-describe("ducks registration", () => {
-  test("a plugin may ship duck specs the host seeds as system ducks (§2, §3)", () => {
-    expect(PLUGIN_REGISTRATION_KINDS).toContain("ducks")
-    const spec: PluginRegistrations["ducks"] = [
-      DuckSpecSchema.parse({
-        id: "watcher",
-        name: "Watcher",
-        title: "watches your saves",
-        description: "reacts to saves",
-        color: "amber",
-        origin: "system",
-        driver: "watcher",
-        instructions: "watch",
-        blind: false,
-        skills: [],
-        capabilities: [],
-        caresAbout: ["src/**"],
-        routines: [],
-        tabs: { names: {} },
-        limits: {
-          maxTurns: 1,
-          duckCallDepth: 0,
-          turnTimeoutMs: 1000,
-          budgetUsd: 0,
-          compaction: { reserveTokens: 10, keepRecentTokens: 5 },
-        },
-      }),
-    ]
-    expect(spec?.[0]?.origin).toBe("system")
   })
 })
 
@@ -94,7 +92,7 @@ describe("PageServer", () => {
       },
       preview: (entryId, files) => {
         published.set(`preview:${entryId}`, files)
-        return { kind: "page", url: `/preview/${entryId}`, nonce: "n-1" }
+        return `/preview/${entryId}`
       },
     }
 
@@ -103,7 +101,7 @@ describe("PageServer", () => {
     expect(server.page("room-1", "s1", 4)).toBe("/page/room-1/s1/4")
   })
 
-  test("a market preview is framed before anything is installed, with the nonce it needs (§6, §9)", () => {
+  test("a market preview is served before anything is installed, at an address of its own (§6, §9)", () => {
     const published = new Map<string, Readonly<Record<string, string>>>()
     const server: PageServer = {
       file: (pluginId, path) => `/plugin/${pluginId}/${path}`,
@@ -111,17 +109,21 @@ describe("PageServer", () => {
       publish: () => {},
       preview: (entryId, files) => {
         published.set(entryId, files)
-        return { kind: "page", url: `/preview/${entryId}`, nonce: "n-1" }
+        return `/preview/${entryId}`
       },
     }
 
-    const frame = server.preview("starter-duck", { "index.html": "<html></html>" })
-    expect(frame).toEqual({ kind: "page", url: "/preview/starter-duck", nonce: "n-1" })
+    const url = server.preview("starter-duck", { "index.html": "<html></html>" })
+    expect(url).toBe("/preview/starter-duck")
     expect(published.get("starter-duck")?.["index.html"]).toBe("<html></html>")
   })
 })
 
 describe("CoreServices", () => {
+  test("a deployment gives local plugins no implicit data folder", () => {
+    expect(() => requireLocalPaths({})).toThrow("requires local filesystem access")
+  })
+
   test("a capability reaches the surface store through the core, never a table of its own (§6)", () => {
     const keys: (keyof CoreServices)[] = [
       "engine",

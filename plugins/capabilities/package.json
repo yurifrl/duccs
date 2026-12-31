@@ -3,9 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "files": ["bin/node"],
   "exports": {
     ".": "./src/index.ts",
-    "./blocks": "./src/blocks/index.ts"
+    "./blocks": "./src/blocks/index.ts",
+    "./alternatives": "./src/alternatives.ts",
+    "./testing": "./src/test-support.ts"
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -13,10 +16,6 @@
     "@duck/contracts": "0.0.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
-  },
-  "devDependencies": {
-    "@duck/plugin-render-json-render": "0.0.0",
-    "@duck/plugin-render-openui": "0.0.0"
   },
   "scripts": {
     "test": "bun test src",

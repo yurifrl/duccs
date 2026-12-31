@@ -18,7 +18,7 @@ export function HiddenBlock({
     <View
       marginTop={13}
       borderWidth={1}
-      borderStyle={open ? "solid" : "dashed"}
+      borderStyle="solid"
       borderColor={palette.line2}
       borderRadius={10}
       backgroundColor={open ? palette.card : palette.codeBg}
@@ -35,60 +35,27 @@ export function HiddenBlock({
         aria-expanded={open}
         onPress={() => setOpen(!open)}
       >
-        <Text
-          fontFamily="mono"
-          fontSize={7.5}
-          lineHeight="7.5px"
-          fontWeight="600"
-          letterSpacing={0.75}
-          textTransform="uppercase"
-          color={palette.muted}
-          backgroundColor={palette.card}
-          borderWidth={1}
-          borderColor={palette.line2}
-          borderRadius={4}
-          paddingVertical={3}
-          paddingHorizontal={5}
-        >
-          hidden
-        </Text>
-        <Text
-          flexShrink={1}
-          numberOfLines={1}
-          fontFamily="sans"
-          fontSize={12.5}
-          lineHeight="16.25px"
-          fontWeight="600"
-          color={palette.ink}
-        >
-          {title}
-        </Text>
-        {promise ? (
-          <Text
-            flexShrink={1}
-            numberOfLines={1}
-            fontFamily="mono"
-            fontSize={9.5}
-            lineHeight="9.5px"
-            fontWeight="500"
-            letterSpacing={0.19}
-            color={palette.faint}
-          >
-            {promise}
+        <View flex={1} minWidth={0}>
+          <Text fontFamily="sans" fontSize={13} lineHeight="18px" fontWeight="600" color={palette.ink}>
+            {title}
           </Text>
-        ) : null}
-        <Text
-          marginLeft="auto"
-          fontFamily="mono"
-          fontSize={9}
-          lineHeight="9px"
-          letterSpacing={0.9}
-          fontWeight="600"
-          textTransform="uppercase"
-          color={palette.muted}
+          {promise && (
+            <Text fontFamily="sans" fontSize={12} lineHeight="17px" color={palette.muted}>
+              {promise}
+            </Text>
+          )}
+        </View>
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke={palette.muted}
+          strokeWidth="1.5"
+          aria-hidden="true"
         >
-          {open ? "close" : "open"}
-        </Text>
+          <path d={open ? "M4 10l4-4 4 4" : "M4 6l4 4 4-4"} />
+        </svg>
       </View>
       {open ? (
         <View
@@ -98,7 +65,7 @@ export function HiddenBlock({
           paddingTop={12}
           borderWidth={0}
           borderTopWidth={1}
-          borderStyle="dashed"
+          borderStyle="solid"
           borderTopColor={palette.line2}
         >
           {wraps.map((part, index) => (

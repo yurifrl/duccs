@@ -3,7 +3,7 @@ name = "duck-desktop"
 version = "0.0.0"
 description = "DUCC: the window that starts the core and shows it"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.90"
 
 [lib]
 name = "duck_desktop_lib"
@@ -14,7 +14,15 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
 serde_json = "1"
+
+# The system dialogs the menu's update check answers with. Only macOS has that menu.
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-dialog = "2"
+
+# Signals and the pipe that carries them to the quit path exist on Unix alone.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [profile.dev]

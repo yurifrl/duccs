@@ -2,24 +2,24 @@ import { z } from "zod"
 
 import { DuckBudgetSchema, DuckMemorySchema, DuckSpecSchema } from "./duck"
 import { InstalledPluginSchema, InstalledSkillSchema, MarketCatalogSchema } from "./market"
-import { MessageSchema } from "./message"
+import { LogEpochSchema, MessageSchema } from "./message"
 import { RoomSchema, TabSchema, UnreadSchema, WatchListSchema } from "./room"
 import { SettingsSchema } from "./settings"
 import { SurfaceSchema } from "./surface"
+import {
+  type LibraryFile, LibraryFileBodySchema, WorkspaceChannelSchema, WorkspaceLibrarySchema, WorkspaceSchema,
+} from "./workspace"
 
-/**
- * Every document kind the engine commits and the wire ships (§12): a room log
- * segment and its index, the surface structure, a duck's spec, memories and
- * spend, the room and tab metadata, the room's watch list, an unread mark, the
- * settings, an installed skill and plugin, and the cached catalog.
- */
-export const DOCUMENT_KINDS = [
+/** Kinds the shell may receive through snapshots and patches. File bodies require a scoped read. */
+export const CLIENT_DOCUMENT_KINDS = [
   "room",
   "tab",
   "unread",
   "room-log-segment",
   "room-log-index",
   "room-watch",
+  "workspaces",
+  "library-file",
   "surface",
   "duck-spec",
   "duck-memory",
@@ -30,8 +30,15 @@ export const DOCUMENT_KINDS = [
   "market-catalog",
 ] as const
 
+export const DOCUMENT_KINDS = [...CLIENT_DOCUMENT_KINDS, "library-content"] as const
 export const DocumentKindSchema = z.enum(DOCUMENT_KINDS)
 export type DocumentKind = z.infer<typeof DocumentKindSchema>
+
+const clientKinds = new Set<DocumentKind>(CLIENT_DOCUMENT_KINDS)
+
+export function isClientDocument({ kind }: Pick<DocumentRetire, "kind">): boolean {
+  return clientKinds.has(kind)
+}
 
 /** One log segment's body: the messages it holds, under the header the index lists (§6, §12). */
 export const RoomLogSegmentBodySchema = z.object({
@@ -50,12 +57,30 @@ export const RoomLogSegmentHeaderSchema = z.object({
 export type RoomLogSegmentHeader = z.infer<typeof RoomLogSegmentHeaderSchema>
 
 /**
+ * A room's last line, as the sidebar shows it for a room nobody has open: the time of the room's
+ * newest message, system cards included, which the unread dot compares each tab's mark with, and
+ * the one line of the newest message a person or duck wrote, which the entry shows (§4, §6). The
+ * message that line came from is named too, so an edit or a removal can tell whether it is the
+ * message the line describes (§12).
+ */
+export const RoomLogLastSchema = z.object({
+  at: z.number().int().nonnegative(),
+  preview: z.string().min(1).optional(),
+  messageId: z.string().min(1).optional(),
+})
+export type RoomLogLast = z.infer<typeof RoomLogLastSchema>
+
+/**
  * The log index's body: every segment a room has and what each holds, so a
- * reader opens only the segments it needs (§12).
+ * reader opens only the segments it needs, and the room's last line, so a
+ * connection that has another room open still shows it (§11, §12). The summary
+ * is optional because an index written before it existed has none (§12).
  */
 export const RoomLogIndexBodySchema = z.object({
   roomId: z.string().min(1),
   segments: z.array(RoomLogSegmentHeaderSchema),
+  logEpoch: LogEpochSchema.optional(),
+  last: RoomLogLastSchema.optional(),
 })
 export type RoomLogIndexBody = z.infer<typeof RoomLogIndexBodySchema>
 
@@ -65,6 +90,30 @@ export const RoomWatchBodySchema = z.object({
   watch: WatchListSchema,
 })
 export type RoomWatchBody = z.infer<typeof RoomWatchBodySchema>
+
+// Earlier workspace documents stored individual filenames and one notification choice per chat.
+// Normalize on read in both the core and client. The next ordinary edit writes the current format.
+const PreviousFolder = WorkspaceSchema.omit({ kind: true, channels: true }).extend({
+  channels: z.array(WorkspaceChannelSchema.omit({ watches: true }).extend({
+    files: z.array(z.string().min(1)),
+    notify: z.boolean(),
+  })),
+})
+const StoredWorkspaces = z.union([
+  WorkspaceLibrarySchema,
+  z.object({ folders: z.array(PreviousFolder) }).transform(({ folders }) => ({
+    folders: folders.map(({ channels, ...folder }) => ({
+      ...folder,
+      kind: "dir" as const,
+      channels: channels.map(({ files, notify, ...connection }) => ({
+        ...connection,
+        watches: files.map((path) => ({
+          path, kind: "file" as const, enabled: true, ...(!notify && { quiet: true }),
+        })),
+      })),
+    })),
+  })),
+])
 
 /**
  * The body of every document kind (§12). A writer validates what it commits
@@ -78,6 +127,9 @@ export const DOCUMENT_BODY_SCHEMAS = {
   "room-log-segment": RoomLogSegmentBodySchema,
   "room-log-index": RoomLogIndexBodySchema,
   "room-watch": RoomWatchBodySchema,
+  workspaces: StoredWorkspaces,
+  "library-file": LibraryFileBodySchema,
+  "library-content": z.strictObject({ text: z.string() }),
   surface: SurfaceSchema,
   "duck-spec": DuckSpecSchema,
   "duck-memory": DuckMemorySchema,
@@ -107,6 +159,13 @@ export const DocumentEnvelopeSchema = z.object({
 })
 export type DocumentEnvelope = z.infer<typeof DocumentEnvelopeSchema>
 
+/** A text change also commits the metadata, so its version guards both. */
+export function libraryFile(document: DocumentEnvelope): LibraryFile {
+  const body = LibraryFileBodySchema.parse(document.body)
+  if (document.kind !== "library-file" || document.id !== body.id) throw new Error("Invalid library file identity")
+  return { ...body, version: document.version }
+}
+
 /**
  * One document the engine writes in a commit (§12). The store assigns the
  * version; the writer names the kind, the id and the body.
@@ -117,6 +176,16 @@ export const DocumentWriteSchema = z.strictObject({
   body: z.unknown(),
 })
 export type DocumentWrite = z.infer<typeof DocumentWriteSchema>
+
+/**
+ * One document a commit retires (§12): reads and listings stop returning it,
+ * as though it had never been written. The engine keeps the tombstone.
+ */
+export const DocumentRetireSchema = z.strictObject({
+  kind: DocumentKindSchema,
+  id: z.string().min(1),
+})
+export type DocumentRetire = z.infer<typeof DocumentRetireSchema>
 
 /** The schema version row, so a build refuses a database it cannot read (§12). */
 export const SchemaVersionRowSchema = z.object({

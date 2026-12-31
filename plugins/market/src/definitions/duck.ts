@@ -25,7 +25,7 @@ export const duckReader: DefinitionReader = {
         description: spec.description,
       },
       spec,
-      install: (host) => host.ducks.save(spec),
+      install: (host, expectedVersion) => host.ducks.save(spec, expectedVersion),
     }
   },
 }

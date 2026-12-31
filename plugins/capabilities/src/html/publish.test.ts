@@ -59,7 +59,7 @@ describe("publish", () => {
     const ctx = core.context({ mounts: { "/work": folder } })
 
     await publish.execute({}, ctx)
-    await publish.execute({ placement: "tab" }, ctx)
+    await publish.execute({ placement: "tab", title: "Published" }, ctx)
 
     expect(core.versions.length).toBe(2)
     expect(core.versions[1]?.surface.id).not.toBe(core.versions[0]?.surface.id)

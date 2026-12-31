@@ -11,7 +11,7 @@ let roomId = ""
 const msgs = () => docs("room-log-segment").filter((d) => d.body?.roomId === roomId).sort((a, b) => a.body.index - b.body.index).flatMap((d) => d.body.messages ?? [])
 const duck = (id: string, name: string, description: string, instructions: string, capabilities: any[]) => ({ id, name, title: name, description, color: "#3b6ea5", origin: "custom", instructions, blind: false, skills: [], capabilities, caresAbout: [], routines: [], tabs: { names: {} },
   limits: { maxTurns: 10, duckCallDepth: 2, turnTimeoutMs: 90000, budgetUsd: 1, compaction: { reserveTokens: 0, keepRecentTokens: 0 } } })
-const save = async (spec: any) => { const r = await req("duck.save", { duckId: spec.id, spec }); if (!r.ok) throw new Error("duck.save: " + JSON.stringify(r.error)) }
+const save = async (spec: any) => { const r = await req("duck.save", { duckId: spec.id, spec, expectedVersion: docs("duck-spec").find((doc) => doc.id === spec.id)?.version ?? 0 }); if (!r.ok) throw new Error("duck.save: " + JSON.stringify(r.error)) }
 const dump = () => { console.log("messages:"); for (const m of msgs().slice(-6)) console.log("  ", m.author, JSON.stringify(m.parts).slice(0, 500)) }
 ws.send(JSON.stringify({ v: 1, type: "auth", payload: { token } })); await until(() => frames.find((f) => f.type === "snapshot"), "snapshot")
 const surfaceOf = (owner: string, min: number) => docs("surface").find((d) => d.body?.roomId === roomId && d.body?.ownerDuckId === owner && (d.body?.version ?? 0) >= min && !String(d.id).endsWith("@draft"))

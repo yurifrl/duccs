@@ -53,6 +53,7 @@ function pipelineFor(
   tools: readonly Tool[],
   options: {
     owner?: boolean
+    progress?: (event: unknown) => void
     promotes?: (conversationId: string) => Promise<DocumentWrite[]>
     discards?: (conversationId: string) => Promise<void>
   } = {},
@@ -74,13 +75,57 @@ function pipelineFor(
     services: () => fakeServices(),
     tools: () => new Map(tools.map((tool) => [tool.name, tool])),
     owner: async () =>
-      options.owner === false ? undefined : { spec: DUCK, mounts: { "/work": "/tmp/work" }, config: () => undefined },
-    progress: () => {},
+      options.owner === false
+        ? undefined
+        : {
+            spec: DUCK,
+            mounts: { "/work": "/tmp/work" },
+            holds: new Set(tools.map((tool) => tool.name)),
+            config: () => undefined,
+          },
+    progress: options.progress ?? (() => {}),
   })
   return { engine, hooks, waits, pipeline, written }
 }
 
 describe("the tool pipeline", () => {
+  test("protected reads stay off the durable engine, progress stream and tool hooks", async () => {
+    const marker = crypto.randomUUID()
+    const transient = scriptedEngine()
+    const events: unknown[] = []
+    const tool: Tool = {
+      ...echo, protected: true,
+      async execute(_, context) {
+        expect(context.turnId).toBe("turn_1")
+        expect(context.origin?.id).toBe("source")
+        expect(context.protected).toBe(true)
+        context.progress({ type: "text", text: marker })
+        return { output: marker, part: { type: "text", text: marker } }
+      },
+    }
+    const { pipeline, hooks, engine, written } = pipelineFor([tool], { progress: (event) => events.push(event) })
+    hooks.register({ hook: "tool.before", handler(payload) { events.push(payload); return {} } }, "audit")
+    hooks.register({ hook: "tool.after", handler(payload) { events.push(payload); return {} } }, "audit")
+    const origin = { kind: "call" as const, id: "source", roomId: "room_1", duckId: "duck_1", input: "public" }
+    transient.park(parked("echo", { text: marker }))
+    expect(await pipeline.drain(CONVERSATION, { ...TURN, transient, origin })).toBe(1)
+    const [entry] = await transient.reader.entries(CONVERSATION)
+    expect(entry?.content).toBe(marker)
+    expect(entry?.part).toBeUndefined()
+    expect(await engine.reader.entries(CONVERSATION)).toEqual([])
+    expect(events).toEqual([])
+    expect(written).toEqual([])
+  })
+
+  test("a capability withdrawn during execution cannot deliver a result", async () => {
+    const options = { owner: true }
+    const tool: Tool = { ...echo, execute: async () => { options.owner = false; return { output: "private" } } }
+    const { pipeline, engine } = pipelineFor([tool], options)
+    engine.park(parked("echo", { text: "hello" }))
+    await expect(pipeline.drain(CONVERSATION, TURN)).rejects.toThrow("permission changed")
+    expect(await engine.reader.entries(CONVERSATION)).toEqual([])
+  })
+
   test("a call that fits its schema runs, and its result is one tool-result entry", async () => {
     const { engine, pipeline } = pipelineFor([echo])
     engine.park(parked("echo", { text: "hi" }))

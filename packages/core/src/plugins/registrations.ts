@@ -1,8 +1,8 @@
 import {
+  CapabilityContributionsSchema,
   PLUGIN_REGISTRATION_KINDS,
   type Capability,
   type DuckDriver,
-  type DuckSpec,
   type HookSubscription,
   type MarketSource,
   type PluginRegistrationKind,
@@ -17,6 +17,8 @@ import {
   type TriggerKind,
 } from "@duck/contracts"
 
+import { z } from "zod"
+
 import { isHookName } from "../hooks/bus"
 
 /**
@@ -29,7 +31,6 @@ export interface RegistrationTables {
   drivers: Record<string, DuckDriver>
   tools: Record<string, Tool>
   capabilities: Record<string, Capability>
-  ducks: Record<string, DuckSpec>
   renderers: Record<string, Renderer>
   tabTypes: Record<string, TabType>
   triggers: Record<string, TriggerKind>
@@ -45,7 +46,6 @@ export interface RegistrationIds {
   drivers: string[]
   tools: string[]
   capabilities: string[]
-  ducks: string[]
   renderers: string[]
   tabTypes: string[]
   triggers: string[]
@@ -68,7 +68,6 @@ const KEY_FIELD_BY_KIND: Record<PluginRegistrationKind, "id" | "name" | "rendere
   drivers: "id",
   tools: "name",
   capabilities: "id",
-  ducks: "id",
   renderers: "renderer",
   tabTypes: "id",
   triggers: "id",
@@ -85,7 +84,6 @@ export function createTableSet(): RegistrationTables {
     drivers: {},
     tools: {},
     capabilities: {},
-    ducks: {},
     renderers: {},
     tabTypes: {},
     triggers: {},
@@ -102,7 +100,6 @@ export function emptyIds(): RegistrationIds {
     drivers: [],
     tools: [],
     capabilities: [],
-    ducks: [],
     renderers: [],
     tabTypes: [],
     triggers: [],
@@ -122,6 +119,45 @@ function tableFor(
   return tables[kind] as unknown as Record<string, unknown>
 }
 
+export function configSchemaOf(schema: z.ZodTypeAny): Record<string, unknown> {
+  return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>
+}
+
+/** Validate every contribution while registration is still reversible. */
+function contributionError(capability: Capability, view?: string): string | undefined {
+  const parsed = CapabilityContributionsSchema.safeParse(capability)
+  if (!parsed.success) return parsed.error.message
+  const { actions, groups, settingsEditor, editorExtensions, panels, pageTitles } = parsed.data
+  if (!view && (settingsEditor || panels?.length || editorExtensions?.length)) {
+    return `capability "${capability.id}" needs a plugin view`
+  }
+  const keys = [
+    actions, groups?.map((group) => group.id), groups?.flatMap((group) => group.fields),
+    panels?.map((panel) => panel.id), editorExtensions, pageTitles?.map((rule) => rule.type),
+  ]
+  if (keys.some((list) => list && new Set(list).size !== list.length)) {
+    return `capability "${capability.id}" has a duplicate contribution`
+  }
+  if (!groups?.length && !pageTitles?.length) return
+  const fields = groups?.flatMap((group) => group.fields.map((field) => [field])) ?? []
+  fields.push(...(pageTitles ?? []).map((title) => title.path))
+  try {
+    const config = configSchemaOf(capability.configSchema)
+    for (const path of fields) {
+      let node = config
+      for (const field of path) {
+        const properties = node.properties as Record<string, Record<string, unknown>> | undefined
+        if (!properties || !Object.hasOwn(properties, field)) {
+          return `capability "${capability.id}" lacks config field "${path.join(".")}"`
+        }
+        node = properties[field]
+      }
+    }
+  } catch {
+    return `capability "${capability.id}" has no readable configuration schema`
+  }
+}
+
 /**
  * Everything a plugin returned, checked before one item is committed: a kind
  * nobody knows, a missing key, an unknown hook name or a key another plugin
@@ -130,6 +166,7 @@ function tableFor(
 export function checkRegistrations(
   registrations: PluginRegistrations,
   tables: RegistrationTables,
+  view?: string,
 ): string | undefined {
   if (typeof registrations !== "object" || registrations === null) {
     return "the module returned no registrations object"
@@ -171,6 +208,8 @@ export function checkRegistrations(
         return `a ${kind} entry has no ${keyField}`
       }
       if (kind === "capabilities") {
+        const error = contributionError(item as unknown as Capability, view)
+        if (error) return error
         // A capability's tools register through it, and the tool table is the
         // one namespace the pipeline looks a call up in (§2, §5).
         for (const tool of (item as unknown as Capability).tools ?? []) {

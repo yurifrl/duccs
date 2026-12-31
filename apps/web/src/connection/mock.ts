@@ -1,25 +1,45 @@
 import {
+  CommandError,
+  checkVersion,
   type CommandName,
+  type OperationClient,
+  CommandNameSchema,
+  COMMAND_PAYLOAD_SCHEMAS,
   type CommandPayloads,
+  type DebugAgent,
+  type DebugSnapshot,
   type DocumentEnvelope,
   type DocumentKind,
   type DuckSpec,
   DuckSpecSchema,
   InstalledSkillSchema,
   isEnabled,
-  isSystem,
+  MAX_PARALLEL_TURNS_PER_ROOM,
+  MAX_PATH_CHOICES,
+  MAX_TREE_FILES,
   type Message,
   MessageSchema,
+  messageDigest,
+  RoomLogIndexBodySchema,
+  MODEL_DRIVER_ID,
+  type PathChoice,
+  type ProviderKey,
   type Room,
   RoomSchema,
   SurfaceSchema,
   type Tab,
   TabSchema,
+  updatedPage,
+  updatedRoomLayout,
   tabNameOf,
   type WatchList,
   WatchListSchema,
+  SYSTEM_AUTHOR,
+  YOU_AUTHOR,
   WIRE_VERSION,
   type WireEvent,
+  type WatchEntry,
+  type WatchTree,
 } from "@duck/contracts"
 import { z } from "zod"
 
@@ -30,6 +50,7 @@ import {
   MOCK_HOME,
   MOCK_MARKET_ENTRIES,
   MOCK_PATHS,
+  MOCK_SAVED,
   MOCK_PROVIDERS,
   MOCK_PROVIDER_SOURCES,
   MOCK_REGISTRY_ENTRIES,
@@ -37,9 +58,35 @@ import {
   MOCK_TAB_TYPES,
   MOCK_WATCHES,
   mockDuckSpec,
-  segmentHeader,
+  roomLogIndexBody,
 } from "./fixture"
-import type { Link, LinkState, Reply } from "./socket"
+import type { Link, LinkState, Reply } from "@duck/client"
+
+/** The mark a sample entry carries when it names more than one file (§6). */
+const GLOB_MARK = /[*?[\]{}!]/
+
+/** A sample entry's static prefix: what sits before the first segment that matches anything (§6). */
+function prefixOf(path: string): string {
+  const segments = path.split("/")
+  const magic = segments.findIndex((segment) => GLOB_MARK.test(segment))
+  return magic < 0 ? path : segments.slice(0, magic).join("/")
+}
+
+/** `~/…` as the mock's own disk spells paths: the demo home its sample files sit under (§6, §7). */
+function expandHome(typed: string): string {
+  if (typed === "~") return MOCK_HOME
+  return typed.startsWith("~/") ? `${MOCK_HOME}${typed.slice(1)}` : typed
+}
+
+/** The folders the sample file list implies, so a typed prefix can be drilled into (§7). */
+const MOCK_FOLDERS: readonly string[] = (() => {
+  const folders = new Set<string>()
+  for (const path of MOCK_PATHS) {
+    const segments = path.split("/")
+    for (let at = 2; at < segments.length; at += 1) folders.add(segments.slice(0, at).join("/"))
+  }
+  return [...folders].sort()
+})()
 
 /**
  * A stand-in for the core, for tests and for running the app with no engine
@@ -72,7 +119,7 @@ type SegmentBody = z.infer<typeof SegmentBodySchema>
 
 const WatchBodySchema = z.object({ roomId: z.string(), watch: WatchListSchema })
 
-export type MockLink = Link & {
+export type MockLink = Link & Pick<OperationClient, "invoke"> & {
   /** The watcher's one event: an edit card, an unread mark, then a duck answer. */
   simulateSave(roomId: string): void
 }
@@ -106,6 +153,24 @@ export function openMock(
   // providers page changes what the next read answers instead of doing nothing (§3, §11).
   let stored = MOCK_SETTINGS
   const installed = new Set<string>()
+  // Preview only needs to know whether a control was used. Discard the typed value.
+  const keyIds = new Set<string>()
+  const recordKey = ({ provider, value }: { provider: string; value: string | null }) => {
+    if (value === null) keyIds.delete(provider)
+    else keyIds.add(provider)
+  }
+  /** The variable a sample engine provider would fall back to, as the core's own rows name it (§3, §11). */
+  const sampleKeyEnv: Record<string, string> = {
+    openrouter: "OPENROUTER_API_KEY",
+    gemini: "GEMINI_API_KEY",
+  }
+
+  /** Where a sample provider's key stands: saved by the person, in the environment, or nowhere (§11). */
+  const sampleKey = async (providerId: string): Promise<ProviderKey> => {
+    if (keyIds.has(providerId)) return { saved: true }
+    const source = sampleKeyEnv[providerId]
+    return source === undefined ? { saved: false } : { saved: false, source }
+  }
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let closed = false
   let counter = 0
@@ -152,7 +217,7 @@ export function openMock(
   }
 
   const roomBody = (roomId: string) => {
-    const body = held("room", `room/${roomId}`)?.body
+    const body = held("room", roomId)?.body
     const room = RoomSchema.safeParse(body)
     return room.success ? room.data : undefined
   }
@@ -164,35 +229,162 @@ export function openMock(
       return spec.success ? [spec.data] : []
     })
 
-  /**
-   * The system ducks' place in a room, as the core keeps it (§3): each is a member, and each tab
-   * type its capabilities bring is open from the start.
-   */
-  const withSystemDucks = (room: Room): { room: Room; writes: Held[] } => {
-    const system = ducks().filter(isSystem)
-    const writes: Held[] = []
-    for (const spec of system) {
-      const types = spec.capabilities.flatMap(
-        (grant) =>
-          MOCK_CAPABILITIES.find((capability) => capability.id === grant.id)?.tabTypes ?? [],
-      )
-      for (const type of types) {
-        if (tabsOf(room.id).some((tab) => tab.duckId === spec.id && tab.type === type)) continue
-        const tab: Tab = {
-          id: `tab_${crypto.randomUUID()}`,
+  /** The sample debug snapshot: every room's ducks, with a few active states so the views draw without a core (§8). */
+  const debugSnapshot = (): DebugSnapshot => {
+    const rooms = all().flatMap((document) => {
+      if (document.kind !== "room") return []
+      const parsed = RoomSchema.safeParse(document.body)
+      return parsed.success ? [parsed.data] : []
+    })
+    const specs = new Map(ducks().map((spec) => [spec.id, spec]))
+    const agents: DebugAgent[] = []
+    for (const room of rooms) {
+      for (const duckId of room.duckIds) {
+        const spec = specs.get(duckId)
+        if (spec === undefined) continue
+        const model = spec.model
+        agents.push({
+          conversationId: `${room.id}#${duckId}`,
           roomId: room.id,
-          duckId: spec.id,
-          type,
-          title:
-            tabNameOf(spec, type) ??
-            MOCK_TAB_TYPES.find((known) => known.id === type)?.title ??
-            type,
-        }
-        writes.push(wrote("tab", `tab/${tab.id}`, tab))
+          roomName: room.name,
+          duckId,
+          duckName: spec.name,
+          ...(model === undefined ? {} : { model: `${model.provider}/${model.model}` }),
+          queue: "idle",
+          phase: "idle",
+          timeoutMs: spec.limits.turnTimeoutMs,
+          timings: {},
+          live: { textLength: 0, calls: [], running: false },
+          engine: { running: false, nestedCalls: 0, compactions: 0 },
+          waits: [],
+          trace: [],
+        })
       }
     }
-    const missing = system.map((spec) => spec.id).filter((id) => !room.duckIds.includes(id))
-    return { room: { ...room, duckIds: [...room.duckIds, ...missing] }, writes }
+    // A few active sample agents, so the debug views show every state in the sample build: a
+    // model request that has not answered yet, a running tool, a parked call and a queued turn.
+    const stamp = Date.now()
+    const model = agents[0]
+    if (model !== undefined) {
+      model.queue = "running"
+      model.phase = "model"
+      model.startedAt = stamp - 104_000
+      model.timeoutMs = 120_000
+      model.timings = { event: stamp - 104_000, routed: stamp - 103_600, submitted: stamp - 103_400 }
+      model.live = { textLength: 0, calls: [], running: true }
+      model.engine = { running: true, turns: 0, generationAttempt: 2, nestedCalls: 0, compactions: 0 }
+      model.trace = [
+        { at: stamp - 104_000, source: "routed", text: "event routed · message posted in #one-pass" },
+        { at: stamp - 103_400, source: "engine", text: `submitted to engine · ${model.model ?? "default model"}` },
+        { at: stamp - 103_300, source: "provider", text: "provider refused the turn (model_error: 503) — retry 1" },
+      ]
+    }
+    const tool = agents[1]
+    if (tool !== undefined) {
+      tool.queue = "running"
+      tool.phase = "tool"
+      tool.startedAt = stamp - 12_000
+      tool.timeoutMs = 120_000
+      tool.timings = { event: stamp - 12_000, routed: stamp - 11_800, submitted: stamp - 11_700, firstToken: stamp - 11_500 }
+      tool.live = {
+        textLength: 84,
+        calls: [{ callId: "call-1", name: "grep_files", state: "running" }],
+        running: true,
+      }
+      tool.engine = { running: true, turns: 1, generationAttempt: 1, nestedCalls: 0, compactions: 0 }
+      tool.trace = [
+        { at: stamp - 12_000, source: "routed", text: "event routed · message posted in #one-pass" },
+        { at: stamp - 11_980, source: "engine", text: `submitted to engine · ${tool.model ?? "default model"}` },
+        { at: stamp - 11_500, source: "engine", text: "first token · 84 char(s)" },
+        { at: stamp - 11_400, source: "engine", text: "first call · grep_files" },
+        { at: stamp - 11_300, source: "tool", text: "grep_files started" },
+      ]
+    }
+    const parked = agents[2]
+    if (parked !== undefined) {
+      parked.queue = "running"
+      parked.phase = "parked"
+      parked.startedAt = stamp - 192_000
+      parked.timeoutMs = 120_000
+      parked.timings = { event: stamp - 192_000, routed: stamp - 191_700, submitted: stamp - 191_500, firstToken: stamp - 191_000, firstCall: stamp - 190_800 }
+      parked.live = {
+        textLength: 120,
+        calls: [{ callId: "call-2", name: "wait_for_save", state: "waiting" }],
+        running: true,
+      }
+      parked.engine = { running: true, turns: 1, generationAttempt: 1, nestedCalls: 0, compactions: 0 }
+      parked.waits = [{ callId: "call-2", name: "wait_for_save", until: stamp + 110_000 }]
+      parked.trace = [
+        { at: stamp - 192_000, source: "routed", text: "event routed · message posted in #files" },
+        { at: stamp - 191_980, source: "engine", text: `submitted to engine · ${parked.model ?? "default model"}` },
+        { at: stamp - 190_800, source: "tool", text: "wait_for_save started" },
+        { at: stamp - 190_700, source: "tool", text: "wait_for_save parked" },
+      ]
+    }
+    const queued = agents[3]
+    if (queued !== undefined) {
+      queued.queue = "queued"
+      queued.phase = "queued"
+      queued.startedAt = stamp - 2_000
+      queued.timings = { event: stamp - 2_000, routed: stamp - 1_990 }
+      queued.trace = [
+        { at: stamp - 2_000, source: "routed", text: "event routed · message posted in #one-pass" },
+        { at: stamp - 1_990, source: "core", text: "waiting for a room slot" },
+      ]
+    }
+
+    // One message of the sample channel, routed by its own agent: the check picked one duck and
+    // passed over the rest, and a second duck was handed the message and waits for a place.
+    const routes: DebugSnapshot["routes"] = [
+      {
+        eventId: "sample-route",
+        roomId: agents[0]?.roomId ?? "sample",
+        roomName: agents[0]?.roomName ?? "sample",
+        at: stamp - 4_000,
+        text: "make me a page that shows two pointers walking a sorted array",
+        steps: [
+          {
+            id: "s1", duckId: "channel", duckName: `#${agents[0]?.roomName ?? "sample"}`, cause: "person",
+            why: "the channel decides who answers", state: "ok",
+            decision: { certainty: 0.6, scores: { html: 0.92, canvas: 0.64, duck: 0.55, structures: 0.23, docs: 0.04, channel: 0.41 } },
+          },
+          { id: "s2", duckId: "html", duckName: "HTML Duck", cause: "channel", causedBy: "s1", why: "the channel handed it the message", state: "running" },
+          { id: "s3", duckId: "canvas", duckName: "Canvas Duck", cause: "channel", causedBy: "s1", why: "the channel handed it the message", state: "queued", hold: "about to start" },
+        ],
+      },
+    ]
+
+    return { generatedAt: stamp, roomLimit: MAX_PARALLEL_TURNS_PER_ROOM, agents, routes }
+  }
+
+  /**
+   * The sample list as the files tab draws it (§6). The sample data has no disk behind it, so an
+   * entry's kind and the files it covers are read from the sample file list; the core reads both
+   * from the disk instead.
+   */
+  const mockTree = (roomId: string): WatchTree => {
+    const entries: WatchEntry[] = (watchOf(roomId)?.paths ?? []).map((path) => {
+      const prefix = prefixOf(path)
+      const glob = prefix !== path
+      const covers = [...files.keys()].filter((file) => file.startsWith(`${prefix}/`))
+      const kind: WatchEntry["kind"] = glob
+        ? "glob"
+        : MOCK_PATHS.some((file) => file.startsWith(`${path}/`))
+          ? "folder"
+          : "file"
+      const listed = kind === "file" ? [path] : covers
+      return {
+        path,
+        kind,
+        folder: glob ? prefix : path.replace(/\/[^/]*$/, "") || "/",
+        files: listed.slice(0, MAX_TREE_FILES).map((file) => {
+          const saved = MOCK_SAVED[file]
+          return saved === undefined ? { path: file } : { path: file, at: saved }
+        }),
+        total: listed.length,
+      }
+    })
+    return { roomId, entries }
   }
 
   const tabsOf = (roomId: string): Tab[] => {
@@ -225,17 +417,19 @@ export function openMock(
 
   const messagesOf = (roomId: string): Message[] => segmentOf(roomId)?.body.messages ?? []
 
+  const epochOf = (roomId: string) => {
+    const index = RoomLogIndexBodySchema.safeParse(held("room-log-index", `room-log-index/${roomId}`)?.body)
+    return index.success ? index.data.logEpoch ?? 0 : 0
+  }
+
   /** The segment and the index that lists it, written together so a reader never lags (§12). */
-  const logWrites = (roomId: string, messages: Message[]): Held[] => {
+  const logWrites = (roomId: string, messages: Message[], logEpoch = epochOf(roomId)): Held[] => {
     const segment = segmentOf(roomId)
     const index = segment?.body.index ?? 1
     const id = segment?.document.id ?? `${roomId}:${index}`
     return [
       wrote("room-log-segment", id, { roomId, index, messages }),
-      wrote("room-log-index", `room-log-index/${roomId}`, {
-        roomId,
-        segments: [segmentHeader(index, messages)],
-      }),
+      wrote("room-log-index", `room-log-index/${roomId}`, { ...roomLogIndexBody(roomId, index, messages), logEpoch }),
     ]
   }
 
@@ -328,16 +522,12 @@ export function openMock(
   }
 
   /**
-   * The watcher's path (§4): an edit card now, the marks each tab's cursor
+   * The watcher's path (§4): the system's edit card now, the marks each tab's cursor
    * moves to, and the duck's answer — stats, then code — a breath later.
    */
   const simulateSave = (roomId: string) => {
     const duck = roomBody(roomId)?.duckIds[0] ?? "duck"
-    turn(roomId, duck, [
-      {
-        type: "text",
-        text: "main.go changed. One walk, two lanes — the loop hands you the position and the value on the same step.",
-      },
+    turn(roomId, SYSTEM_AUTHOR, [
       {
         type: "data-edit",
         data: {
@@ -361,6 +551,10 @@ export function openMock(
       timers.delete(timer)
       if (closed) return
       turn(roomId, duck, [
+        {
+          type: "text",
+          text: "main.go changed. One walk, two lanes — the loop hands you the position and the value on the same step.",
+        },
         {
           type: "data-stats",
           data: {
@@ -412,11 +606,21 @@ export function openMock(
     },
   })
 
-  /** One handler per command, each with its own payload type: no casts (§11). */
-  const handlers: { [K in CommandName]: (payload: CommandPayloads[K]) => Reply<K> } = {
+  /** Only commands the fixture can serve need a mock handler (§11). */
+  const handlers: {
+    [K in CommandName]?: (payload: CommandPayloads[K]) => Reply<K> | Promise<Reply<K>>
+  } = {
     auth: () => {
       deliver()
       return { ok: true, payload: null }
+    },
+    "room.list": () => ({ ok: true, payload: { rooms: all().flatMap((doc) =>
+      doc.kind === "room" ? [RoomSchema.parse(doc.body)] : []) } }),
+    "duck.list": () => ({ ok: true, payload: { ducks: ducks().map(({ id, name }) => ({ id, name })) } }),
+    "message.list": ({ roomId, after, limit = 50 }) => {
+      const messages = messagesOf(roomId)
+      const start = messages.findIndex((message) => message.id === after) + 1
+      return { ok: true, payload: { messages: messages.slice(start, start + limit) } }
     },
     "room.create": ({ name, duckIds }) => {
       const created = RoomSchema.safeParse({
@@ -436,13 +640,16 @@ export function openMock(
           error: { code: "invalid", message: created.error.issues[0]?.message ?? "bad room" },
         }
       }
-      const joined = withSystemDucks(created.data)
-      const room = joined.room
+      const room = created.data
       const opened = message(room.id, "duck", [{ type: "text", text: `#${room.name} is open.` }])
       commitAll([
-        wrote("room", `room/${room.id}`, room),
+        wrote("room", room.id, room),
+        // The tabs every channel has by itself, as the core opens them (§6).
+        ...MOCK_TAB_TYPES.filter((type) => type.channel === true).map((type) => {
+          const id = `${room.id}-${type.id}`
+          return wrote("tab", id, { id, roomId: room.id, type: type.id, title: type.title })
+        }),
         ...logWrites(room.id, [opened]),
-        ...joined.writes,
       ])
       return { ok: true, payload: room }
     },
@@ -457,6 +664,32 @@ export function openMock(
       commitAll(unreadWrites(roomId, Date.now()))
       return { ok: true, payload: null }
     },
+    "room.delete": ({ roomId }) => {
+      const retires = all().filter((doc) => doc.kind === "room" && doc.id === roomId ||
+        typeof doc.body === "object" && doc.body !== null && "roomId" in doc.body && doc.body.roomId === roomId)
+        .map(({ kind, id }) => ({ kind, id }))
+      for (const item of retires) documents.delete(`${item.kind}/${item.id}`)
+      onEvent({ v: WIRE_VERSION, type: "patch", payload: { changes: [], retires } })
+      return { ok: true, payload: null }
+    },
+    "room.clear": ({ roomId }) => {
+      commitAll(logWrites(roomId, [], epochOf(roomId) + 1))
+      return { ok: true, payload: null }
+    },
+    "room.layout.set": (update) => {
+      const room = roomBody(update.roomId)
+      if (!room) throw new CommandError("unknown-room", "No room with that id")
+      const layout = updatedRoomLayout(room, update)
+      commit("room", room.id, { ...room, layout })
+      return { ok: true, payload: { revision: layout.revision } }
+    },
+    "room.settings.set": ({ roomId, settings }) => {
+      const room = roomBody(roomId)
+      if (!room) throw new CommandError("unknown-room", "No room with that id")
+      const next: Room = { ...room, ...settings }
+      commit("room", room.id, next)
+      return { ok: true, payload: next }
+    },
     "room.roster.add": ({ roomId, duckId }) => {
       const room = roomBody(roomId)
       if (room === undefined) {
@@ -466,7 +699,7 @@ export function openMock(
         ...room,
         duckIds: room.duckIds.includes(duckId) ? room.duckIds : [...room.duckIds, duckId],
       }
-      commitAll([wrote("room", `room/${roomId}`, next)])
+      commitAll([wrote("room", roomId, next)])
       return { ok: true, payload: next }
     },
     "room.roster.remove": ({ roomId, duckId }) => {
@@ -474,46 +707,55 @@ export function openMock(
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: "no room with that id" } }
       }
-      const leaving = ducks().find((spec) => spec.id === duckId)
-      if (leaving !== undefined && isSystem(leaving)) {
-        return {
-          ok: false,
-          error: {
-            code: "system-duck",
-            message: `${leaving.name} is a system duck: it is part of every channel`,
-          },
-        }
-      }
       const next: Room = { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
-      commit("room", `room/${roomId}`, next)
+      commit("room", roomId, next)
       return { ok: true, payload: next }
     },
-    "message.post": (post) => {
+    "message.post": async (post) => {
       const room = roomBody(post.roomId)
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: `no room "${post.roomId}"` } }
       }
-      const posted = message(room.id, "you", [{ type: "text", text: post.text }])
-      if (post.threadRoot !== undefined) posted.threadRoot = post.threadRoot
+      // The preview has no authenticated window, capture authority or private plugin operations.
+      if (post.contextId || post.ticket) {
+        throw new CommandError("unavailable", "Sharing editor context requires the local app.")
+      }
+      const { sendId, logEpoch } = post
+      const receipt = sendId && logEpoch !== undefined
+        ? { sendId, logEpoch, digest: await messageDigest(post) }
+        : undefined
+      if (receipt && receipt.logEpoch !== epochOf(room.id)) {
+        throw new CommandError("stale", "This chat was cleared. Review the draft before sending again.")
+      }
+      const messages = messagesOf(room.id)
+      if (receipt) {
+        const prior = messages.find((item) => item.receipt?.sendId === receipt.sendId)
+        if (prior && prior.receipt?.digest !== receipt.digest) {
+          throw new CommandError("conflict", "This send ID already belongs to a different message.")
+        }
+        if (prior) return { ok: true, payload: { messageId: prior.id, logEpoch: receipt.logEpoch } }
+      }
+      const posted = message(room.id, YOU_AUTHOR, [{ type: "text", text: post.text }])
+      if (receipt) posted.receipt = receipt
+      if (post.threadRoot !== undefined) {
+        const parent = messages.find(({ id }) => id === post.threadRoot)
+        const root = parent?.threadRoot ? messages.find(({ id }) => id === parent.threadRoot) : parent
+        if (!root || root.threadRoot) throw new CommandError("stale", "This thread no longer exists.")
+        posted.threadRoot = root.id
+      }
       if (post.refs !== undefined) posted.refs = post.refs
       // The post lands with the marks it raises, in the same patch (§4).
       commitMessage(posted, true)
       if (post.threadRoot === undefined) simulateRead(room.id)
-      return { ok: true, payload: null }
+      return { ok: true, payload: receipt ? { messageId: posted.id, logEpoch: receipt.logEpoch } : null }
+    },
+    "duck.get": ({ duckId }) => {
+      const doc = held("duck-spec", duckId)
+      const spec = ducks().find(duck => duck.id === duckId)
+      return { ok: true, payload: doc && spec ? { spec, version: doc.version } : null }
     },
     "duck.save": (save) => {
-      // What a duck is was decided when it was first stored, and a system duck is always on (§3).
-      const stored = ducks().find((held) => held.id === save.duckId)
-      const { enabled, ...rest } = save.spec
-      const settled =
-        stored !== undefined && isSystem(stored)
-          ? { ...rest, origin: "system" as const }
-          : {
-              ...save.spec,
-              origin: stored?.origin ?? (isSystem(save.spec) ? "custom" : save.spec.origin),
-            }
-      void enabled
-      const spec = DuckSpecSchema.safeParse(settled)
+      const spec = DuckSpecSchema.safeParse(save.spec)
       if (!spec.success) {
         return {
           ok: false,
@@ -529,6 +771,7 @@ export function openMock(
           },
         }
       }
+      checkVersion(save.expectedVersion, held("duck-spec", save.duckId)?.version ?? 0)
       const versions = history.get(save.duckId) ?? []
       history.set(save.duckId, [...versions, spec.data])
       // A renamed tab reaches the tabs the duck already opened, as the core does (§6).
@@ -536,19 +779,19 @@ export function openMock(
       for (const document of all()) {
         if (document.kind !== "tab") continue
         const tab = TabSchema.safeParse(document.body)
-        if (!tab.success || tab.data.duckId !== save.duckId) continue
+        if (!tab.success || tab.data.pinned !== undefined || tab.data.duckId !== save.duckId) continue
         const name = tabNameOf(spec.data, tab.data.type)
         if (name === undefined || name === tab.data.title) continue
         renamed.push(wrote("tab", document.id, { ...tab.data, title: name }))
       }
-      commitAll([wrote("duck-spec", `duck-spec/${save.duckId}`, spec.data), ...renamed])
+      commitAll([wrote("duck-spec", save.duckId, spec.data), ...renamed])
       return { ok: true, payload: null }
     },
     "duck.versions": ({ duckId }) => ({
       ok: true,
       payload: { versions: (history.get(duckId) ?? []).map((_, index) => index + 1) },
     }),
-    "duck.rollback": ({ duckId, version }) => {
+    "duck.rollback": async ({ duckId, version, expectedVersion }) => {
       const spec = (history.get(duckId) ?? [])[version - 1]
       if (spec === undefined) {
         return {
@@ -557,12 +800,11 @@ export function openMock(
         }
       }
       // A rollback is a save of an older spec, so it becomes a version too (§3).
-      history.set(duckId, [...(history.get(duckId) ?? []), spec])
-      commit("duck-spec", `duck-spec/${duckId}`, spec)
-      return { ok: true, payload: spec }
+      const saved = await answer("duck.save", { duckId, spec, expectedVersion })
+      return saved.ok ? { ok: true, payload: { spec, version: expectedVersion + 1 } } : saved
     },
     "duck.export": ({ duckId }) => {
-      const spec = DuckSpecSchema.safeParse(held("duck-spec", `duck-spec/${duckId}`)?.body)
+      const spec = DuckSpecSchema.safeParse(held("duck-spec", duckId)?.body)
       if (!spec.success) {
         return {
           ok: false,
@@ -578,7 +820,7 @@ export function openMock(
             name: spec.data.name,
             tagline: spec.data.title,
             description: spec.data.description,
-            author: "you",
+            author: YOU_AUTHOR,
             license: "MIT",
             tags: [],
             tier: "community",
@@ -597,10 +839,14 @@ export function openMock(
       commit("duck-memory", duckId, { duckId, entries: [...entries] })
       return { ok: true, payload: null }
     },
-    "watch.get": ({ roomId }) => ({
-      ok: true,
-      payload: watchOf(roomId) ?? { roomId, paths: [] },
-    }),
+    "watch.get": ({ roomId }) => ({ ok: true, payload: mockTree(roomId) }),
+    "page.update": (update) => {
+      const document = held("tab", update.tabId)
+      checkVersion(update.expectedVersion, document?.version ?? 0)
+      if (!document) return { ok: false, error: { code: "unsupported", message: "Missing page" } }
+      commit("tab", document.id, updatedPage(document.body, update))
+      return { ok: true, payload: null }
+    },
     "watch.set": (set) => {
       // The list is stored exactly as it arrived; the watcher trims nothing (§4).
       commit("room-watch", `room-watch/${set.roomId}`, {
@@ -609,15 +855,26 @@ export function openMock(
       })
       return { ok: true, payload: null }
     },
-    "files.search": (search) => {
-      const watched = watchOf(search.roomId)?.paths ?? MOCK_PATHS
-      const query = search.query.trim().toLowerCase()
-      const matches = (
-        query ? watched.filter((path) => path.toLowerCase().includes(query)) : watched
-      )
-        .slice(0, 12)
-        .map((path) => ({ path }))
-      return { ok: true, payload: { matches } }
+    // The sample disk is the fixture's file list and the folders above it, so a path typed the way
+    // the person types it completes: what sits just below the typed prefix, folders first (§6, §7).
+    "files.complete": ({ prefix }) => {
+      const typed = expandHome(prefix.trim())
+      const cut = typed.lastIndexOf("/")
+      const parent = typed.slice(0, Math.max(cut, 0))
+      const start = typed.slice(cut + 1)
+      const rest = (path: string): string | undefined =>
+        path.startsWith(`${parent}/`) ? path.slice(parent.length + 1) : undefined
+      const below = (paths: readonly string[], kind: "folder" | "file"): PathChoice[] => {
+        const choices: PathChoice[] = []
+        for (const path of paths) {
+          const name = rest(path)
+          if (name === undefined || name.includes("/") || !name.startsWith(start)) continue
+          choices.push({ path, kind })
+        }
+        return choices
+      }
+      const choices = [...below(MOCK_FOLDERS, "folder"), ...below(MOCK_PATHS, "file")]
+      return { ok: true, payload: { choices: choices.slice(0, MAX_PATH_CHOICES) } }
     },
     // The mock has no native dialog to run, so it answers as if one had: the
     // two fixture paths the room is not watching yet, which is what the person
@@ -634,7 +891,10 @@ export function openMock(
       }
       return { ok: true, payload: { path, text, truncated: false } }
     },
-    "file.write": ({ path, text }) => {
+    "file.write": ({ path, text, expected }) => {
+      if (expected !== undefined && (files.get(path) ?? null) !== expected) {
+        return { ok: false, error: { code: "not-found", message: "File changed on disk or already exists." } }
+      }
       files.set(path, text)
       return { ok: true, payload: { path, bytes: new TextEncoder().encode(text).byteLength } }
     },
@@ -644,7 +904,7 @@ export function openMock(
       // resolves with no payload rather than failing the command (§6).
       const roomId = roomOfSurface(comment.surfaceId)
       if (roomId === undefined) return { ok: true, payload: null }
-      const posted = message(roomId, "you", [{ type: "text", text: comment.text }])
+      const posted = message(roomId, YOU_AUTHOR, [{ type: "text", text: comment.text }])
       posted.refs = [{ kind: "surface", id: comment.surfaceId }]
       commitMessage(posted, false)
       return { ok: true, payload: null }
@@ -691,7 +951,6 @@ export function openMock(
     "market.update": () => unsourced("update"),
     // A surface's bytes live with the core's store, so the mock names the gap
     // rather than drawing an empty canvas (§6).
-    "surface.read": () => unanswerable("surface read"),
     "surface.versions": ({ surfaceId }) => ({
       ok: true,
       payload: {
@@ -702,7 +961,6 @@ export function openMock(
         }),
       },
     }),
-    "skill.create": () => unanswerable("skill create"),
     "skill.list": () => ({
       ok: true,
       payload: {
@@ -713,38 +971,51 @@ export function openMock(
         }),
       },
     }),
-    "prompt.resolve": () => unanswerable("prompt resolve"),
     "replay.list": () => ({ ok: true, payload: { changes: [] } }),
-    "replay.run": () => unanswerable("replay"),
     "reactions.list": () => ({ ok: true, payload: { records: [] } }),
-    "routine.run": () => unanswerable("routine run"),
+    "message.steps": () => ({ ok: true, payload: { steps: [] } }),
+    "debug.snapshot": () => ({ ok: true, payload: debugSnapshot() }),
     "settings.get": () => ({ ok: true, payload: stored }),
-    "settings.set": ({ settings }) => {
+    "providers.key.set": key => {
+      recordKey(key)
+      return { ok: true, payload: null }
+    },
+    "settings.set": async ({ settings, key }) => {
+      if (key !== undefined) recordKey(key)
       stored = settings
       return { ok: true, payload: null }
     },
     // The providers the sample project has, plus whatever it installed from the registry (§3).
-    "providers.list": () => ({
-      ok: true,
-      payload: {
-        providers: [
-          ...MOCK_PROVIDERS,
-          ...MOCK_REGISTRY_ENTRIES.filter((entry) => installed.has(entry.id)).map((entry) => ({
-            id: entry.id,
-            name: entry.name,
-            driver: "acp",
-            status: { state: "connected" as const, line: `ACP agent · ${entry.id} acp` },
-            models: [],
-            custom: true,
-          })),
-        ],
-        sources: MOCK_PROVIDER_SOURCES.map((source) =>
-          source.id === "acp"
-            ? { ...source, providers: [...source.providers, ...installed] }
-            : source,
-        ),
-      },
-    }),
+    "providers.list": async () => {
+      const rows = [
+        ...MOCK_PROVIDERS,
+        ...MOCK_REGISTRY_ENTRIES.filter((entry) => installed.has(entry.id)).map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          driver: "acp",
+          status: { state: "connected" as const, line: `ACP agent · ${entry.id} acp` },
+          models: [],
+          custom: true,
+        })),
+      ]
+      return {
+        ok: true,
+        payload: {
+          // A bundled provider runs a model, so its row says where the key stands (§3, §11).
+          providers: await Promise.all(
+            rows.map(async (row) =>
+              row.driver === MODEL_DRIVER_ID ? { ...row, key: await sampleKey(row.id) } : row,
+            ),
+          ),
+          sources: MOCK_PROVIDER_SOURCES.map((source) =>
+            source.id === "acp"
+              ? { ...source, providers: [...source.providers, ...installed] }
+              : source,
+          ),
+          keyStoreAvailable: true,
+        },
+      }
+    },
     "providers.scan": () => ({ ok: true, payload: { providers: MOCK_FOUND_PROVIDERS } }),
     "providers.registry.search": ({ query }) => {
       const needle = query.trim().toLowerCase()
@@ -774,18 +1045,33 @@ export function openMock(
       return { ok: true, payload: provider?.version ?? { version: "0.0.0" } }
     },
     "save.targets": () => ({ ok: true, payload: { targets: [] } }),
-    "save.run": () => unanswerable("save run"),
   }
 
-  const answer = <K extends CommandName>(command: K, payload: CommandPayloads[K]): Reply<K> =>
-    closed
-      ? { ok: false, error: { code: "closed", message: "the mock is closed" } }
-      : handlers[command](payload)
+  const answer = async <K extends CommandName>(
+    command: K,
+    payload: CommandPayloads[K],
+  ): Promise<Reply<K>> => {
+    if (closed) return { ok: false, error: { code: "closed", message: "the mock is closed" } }
+    try {
+      return await (handlers[command]?.(payload) ?? unanswerable(command))
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error
+      return { ok: false, error: { code: error.code, message: error.message } }
+    }
+  }
 
   const tick = setTimeout(deliver, 0)
 
   return {
-    request: (command, payload) => Promise.resolve(answer(command, payload)),
+    async invoke(id, input, signal) {
+      if (signal?.aborted) return { ok: false, error: { code: "cancelled", message: "Request cancelled" } }
+      const name = CommandNameSchema.safeParse(id)
+      if (!name.success) return { ok: false, error: { code: "unavailable", message: "Operation unavailable in mock." } }
+      const parsed = COMMAND_PAYLOAD_SCHEMAS[name.data].safeParse(input)
+      if (!parsed.success) return { ok: false, error: { code: "invalid", message: "Invalid operation input." } }
+      return answer(name.data, parsed.data)
+    },
+    request: answer,
     simulateSave,
     close() {
       closed = true

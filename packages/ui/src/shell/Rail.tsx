@@ -1,4 +1,7 @@
-import { Text, View } from "tamagui"
+import type { ConnectionState } from "@duck/contracts"
+
+import type { ReactNode } from "react"
+import { View } from "tamagui"
 
 import { palette } from "../theme"
 import { pressable } from "./pressable"
@@ -6,19 +9,18 @@ import { pressable } from "./pressable"
 /** The four sections the rail switches between (§11). */
 export type RailSection = "channels" | "library" | "market" | "settings"
 
-/** What the connection module reports; the rail's dot is the only place it shows. */
-export type Connection = "live" | "connecting" | "offline"
-
-const DOT_COLOR: Record<Connection, string> = {
+const DOT_COLOR: Record<ConnectionState, string> = {
   live: palette.dotOn,
   connecting: palette.faint,
   offline: palette.dangerFg,
+  refused: palette.warnFg,
 }
 
-const CONNECTION_LABEL: Record<Connection, string> = {
+const CONNECTION_LABEL: Record<ConnectionState, string> = {
   live: "connected",
   connecting: "connecting",
   offline: "not connected",
+  refused: "refused: the core will not serve this client",
 }
 
 const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
@@ -57,21 +59,33 @@ const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
 ]
 
 /** How tall the rail is when it lies along the top; what sticks under it stops this far down. */
-export const RAIL_BAR_HEIGHT = 56
+export const RAIL_BAR_HEIGHT = 42
 
 /**
  * The icon rail: the app's sections and the one connection light. A column down the left edge,
- * and a bar along the top when the screen is narrow.
+ * and a bar along the top when the screen is narrow. A refused session says what the core gave
+ * as its reason, when it gave one (§11).
  */
 export function Rail({
   section,
   connection,
+  market = true,
+  detail,
   onSection,
+  children,
 }: {
   section: RailSection
-  connection: Connection
+  connection: ConnectionState
+  market?: boolean
+  /** The core's own words for the state it reported, when it reported any (§11). */
+  detail?: string
   onSection: (next: RailSection) => void
+  children?: ReactNode
 }) {
+  const label =
+    connection === "refused" && detail !== undefined && detail !== ""
+      ? `refused: ${detail}`
+      : CONNECTION_LABEL[connection]
   return (
     <View
       role="navigation"
@@ -81,49 +95,28 @@ export function Rail({
       backgroundColor={palette.railBg}
       color={palette.railInk}
       gap={8}
-      paddingTop={8}
-      paddingBottom={{ default: 12, narrow: 8 }}
+      paddingTop={{ default: 6, narrow: 4 }}
+      paddingBottom={{ default: 12, narrow: 4 }}
       width={{ default: 48, narrow: "100%" }}
       paddingHorizontal={{ default: 0, narrow: 12 }}
       position="sticky"
       top={0}
-      height={{ default: "100vh", narrow: RAIL_BAR_HEIGHT }}
+      height={{ default: "100%", narrow: RAIL_BAR_HEIGHT }}
       zIndex={20}
       flexShrink={0}
     >
-      <View
-        alignItems="center"
-        justifyContent="center"
-        width={40}
-        height={40}
-        borderRadius={16}
-        backgroundColor={palette.railLogo}
-        marginBottom={{ default: 8, narrow: 0 }}
-        marginRight={{ default: 0, narrow: 6 }}
-        aria-hidden
-      >
-        <Text
-          fontFamily="sans"
-          fontSize={16}
-          lineHeight="16px"
-          fontWeight="700"
-          color={palette.ink}
-        >
-          d
-        </Text>
-      </View>
 
-      {SECTIONS.map((item) => {
+      {SECTIONS.filter(item => market || item.id !== "market").map((item) => {
         const on = item.id === section
         return (
           <View
             key={item.id}
-            width={40}
-            height={40}
+            width={34}
+            height={34}
             alignItems="center"
             justifyContent="center"
-            borderRadius={on ? 8 : 16}
-            backgroundColor={{ default: on ? palette.railOn : palette.paper, hover: on ? palette.railOn : palette.railHover }}
+            borderRadius={8}
+            backgroundColor={{ default: on ? palette.accent : "transparent", hover: on ? palette.accent : palette.railHover }}
             color={{ default: on ? palette.railOnFg : palette.railFg, hover: on ? palette.railOnFg : palette.railHoverFg }}
             {...pressable(() => onSection(item.id), item.label, on)}
           >
@@ -153,7 +146,7 @@ export function Rail({
         justifyContent="center"
         width={32}
         height={26}
-        aria-label={CONNECTION_LABEL[connection]}
+        aria-label={label}
       >
         <View
           alignItems="center"
@@ -167,6 +160,7 @@ export function Rail({
           <View width={6} height={6} borderRadius={3} backgroundColor={DOT_COLOR[connection]} opacity={1} />
         </View>
       </View>
+      {children}
     </View>
   )
 }

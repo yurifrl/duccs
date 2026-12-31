@@ -1,6 +1,7 @@
 import {
   createModels,
   createProvider,
+  defaultProviderAuthContext,
   envApiKeyAuth,
   type Model,
   type MutableModels,
@@ -13,7 +14,9 @@ import { googleProvider } from "@earendil-works/pi-ai/providers/google"
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai"
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 
-import type { ModelRef } from "@duck/contracts"
+import type { LogPort, ModelRef, SecretStore } from "@duck/contracts"
+
+import { credentialStore } from "./credentials"
 
 /**
  * The model catalog the engine hands the driver at each request (§5, §11): providers, their credentials from the
@@ -44,18 +47,21 @@ export interface OpenAICompatibleProvider {
 }
 
 /**
- * The gateway this build defaults to (§11), its listing read rather than shipped so a model the gateway
- * adds becomes selectable without a release. The seeded entry is the current default, which must keep
- * working when the listing is unreachable.
+ * An OpenAI-compatible gateway, used when a duck or the settings name it (§11). It answers only on a
+ * private network, so no default names it. Its listing is read rather than shipped so a model the
+ * gateway adds becomes selectable without a release; the seeded entries carry what the listing cannot.
  */
 export const AIHUB: OpenAICompatibleProvider = {
   id: "aihub",
   name: "AIHub",
   baseUrl: "https://aihub-gateway.fbrai.dev/v1",
   apiKeys: ["AIHUB_API_KEY", "WORK_AIHUB_API_KEY"],
+  // A reasoning model spends its output limit on thinking first, and an entry that names none gets
+  // the small default, so a turn that writes a page is cut off with nothing to post. The gateway
+  // lists these under other ids, so its listing never fills this in.
   models: [
-    { id: "deepseek-v4.1-flash-1017", reasoning: true },
-    { id: "aihub/claude-haiku-5.5", reasoning: true },
+    { id: "deepseek-v4.1-flash-1017", reasoning: true, maxTokens: 65_536 },
+    { id: "aihub/claude-haiku-5.5", reasoning: true, maxTokens: 65_536 },
   ],
   listModels: true,
 }
@@ -74,19 +80,17 @@ export const AIHUB: OpenAICompatibleProvider = {
  * own gemini loops instead of stopping after its block, so it is not here.
  */
 export const DEFAULT_REACTION_MODEL: ModelRef = {
-  provider: "aihub",
-  model: "deepseek-v4.1-flash-1017",
+  provider: "openrouter",
+  model: "deepseek/deepseek-v4.1-flash-1017",
   thinking: "medium",
 }
 
 /**
- * The chain after the default, tried in order (§11). DeepSeek on the AIHub gateway is the author's
- * choice of default (2026-12-07). The gateway leads because it is the account that is funded: on 2026-12-06 the OpenRouter account ran out of credits, and a provider whose key is set
- * but whose requests answer 402 would otherwise be picked first. Its two models stay as fallbacks for
- * a machine without the gateway's key.
+ * The chain after the default, tried in order (§11). DeepSeek on OpenRouter is the author's choice of
+ * default (2026-12-30), and no step goes through the AIHub gateway. A step is picked by its key being
+ * set, so an OpenRouter account out of credits answers 402 and the chain does not move on.
  */
 export const REACTION_FALLBACKS: readonly ModelRef[] = [
-  { provider: "aihub", model: "aihub/claude-haiku-5.5", thinking: "medium" },
   { provider: "openrouter", model: "deepseek/deepseek-v4-flash", thinking: "medium" },
   { provider: "openrouter", model: "google/gemini-3.1-flash-lite", thinking: "medium" },
   { provider: "google", model: "gemini-3.5-flash-lite", thinking: "medium" },
@@ -144,13 +148,25 @@ export async function availableModels(catalog: EngineModels): Promise<readonly A
   }
   return available
 }
-
 /**
  * The catalog this build ships with (§11): every provider whose key is present, each with the models it
  * serves — pi-ai's own catalog where it has one, the gateway's listing where it does not.
+ *
+ * `secrets` is where the person's saved keys live. Handed over, a saved key owns its provider and the
+ * environment answers only when nothing is saved; left out, the environment is the only source, which
+ * is what a catalog built with nobody to ask for keys does. A store that cannot answer is said once
+ * per provider in `log`, and the environment answers for it (§11).
  */
-export function createModelCatalog(): EngineModels {
-  const catalog = createModels()
+export function createModelCatalog(secrets?: SecretStore, log?: LogPort): EngineModels {
+  const catalog = createModels({
+    credentials: secrets === undefined ? undefined : credentialStore(secrets, log),
+    // Only the injected store and environment may supply credentials. Even a new provider
+    // asking Pi to discover a profile cannot inspect the deployment host's home directory.
+    authContext: {
+      env: defaultProviderAuthContext().env,
+      async fileExists() { return false },
+    },
+  })
   for (const provider of [
     openaiProvider(),
     openrouterProvider(),

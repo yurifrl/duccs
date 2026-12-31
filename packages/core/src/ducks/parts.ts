@@ -1,4 +1,4 @@
-import type { Message, MessagePart, WireEvent } from "@duck/contracts"
+import type { Engine, Message, MessagePart, QuerySummary, WakeEvent, WireEvent } from "@duck/contracts"
 
 /**
  * The text a part carries (§6). Only a text part has any; a block, a tool call
@@ -30,6 +30,20 @@ export type LivePart = Extract<WireEvent, { type: "progress" }>["payload"]
 export interface TurnRef {
   id: string
   cursor?: string
+  origin?: WakeEvent
+  signal?: AbortSignal
+  authorize?: () => Promise<void>
+  /** A protected model turn owns an isolated engine. A disposable driver calls the harness directly. */
+  transient?: Engine | "driver"
+  actions?: QuerySummary[]
   /** Set on a workshop replay, so its streamed parts never land in the room (§8). */
   replay?: boolean
+  /** The model reached its output limit while writing the turn's last reply (§5). */
+  cutOff?: boolean
+}
+
+/** Never fall back to durable storage for a protected driver. */
+export function turnEngine(turn: TurnRef, durable: Engine): Engine {
+  if (turn.transient === "driver") throw new Error("A disposable driver cannot use the engine.")
+  return turn.transient ?? durable
 }

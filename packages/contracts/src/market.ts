@@ -1,6 +1,8 @@
 import { z } from "zod"
 
-import { type DuckSpec, DuckSpecSchema } from "./duck"
+import {
+  DuckDefinitionSchema, duckFromDefinition, DuckInstallIdSchema, DuckInstallSpecSchema, type DuckSpec, DuckSpecSchema,
+} from "./duck"
 
 /** The three kinds a catalog lists (§9). */
 export const MARKET_ENTRY_KINDS = ["skill", "duck", "plugin"] as const
@@ -96,9 +98,18 @@ export type MarketQuery = z.infer<typeof MarketQuerySchema>
  * What an install names (§9): a catalog row, or the link a person pasted, which
  * resolves to a row by fetching it. One of the two, never both.
  */
+const byEntry = z.strictObject({ entryId: z.string().min(1) })
+const byLink = z.strictObject({ source: z.string().min(1) })
+export const ExpectedDuckVersionSchema = z.number().int().nonnegative()
+
+/** Duck imports always name a base. Other installs default to create-only. */
+export const DuckImportSchema = z.union([
+  byEntry.extend({ expectedVersion: ExpectedDuckVersionSchema }),
+  byLink.extend({ expectedVersion: ExpectedDuckVersionSchema }),
+])
 export const MarketTargetSchema = z.union([
-  z.object({ entryId: z.string().min(1) }).strict(),
-  z.object({ source: z.string().min(1) }).strict(),
+  byEntry.extend({ expectedVersion: ExpectedDuckVersionSchema.optional(), expectedCommit: z.string().trim().min(1).optional() }),
+  byLink.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() }),
 ])
 export type MarketTarget = z.infer<typeof MarketTargetSchema>
 
@@ -115,6 +126,12 @@ const MarketInspectionFields = {
   entryId: z.string().min(1).optional(),
   /** The pinned commit the source resolved to. */
   commit: z.string().min(1),
+  /** A source can commit the exact reviewed catalog revision. */
+  reviewable: z.boolean().optional(),
+  /** What this catalog ID currently owns, absent on first install. */
+  installedCommit: z.string().min(1).optional(),
+  /** The duck or starter duck whose live version must be checked. */
+  duckId: DuckInstallIdSchema.optional(),
   /** What installing it needs, found while inspecting it (§9). */
   needs: z.array(z.string()),
   /**
@@ -217,6 +234,44 @@ export const DuckExportSchema = z.object({
 })
 export type DuckExport = z.infer<typeof DuckExportSchema>
 
+/** Optional card fields shared by native definition files and the folder catalog. */
+export const MarketBlockSchema = DuckEntryDraftSchema.pick({
+  tagline: true, author: true, license: true, tags: true,
+}).partial().strict()
+
+export const DuckFileSchema = DuckDefinitionSchema.extend({
+  kind: z.literal("duck").optional(),
+  market: MarketBlockSchema.nullish(),
+  addOnFirstStart: z.boolean().optional(),
+})
+
+/** Both editors and the CLI import a personal copy. Only the host can install a bundled duck. */
+export function duckForImport(input: unknown, fallbackId = ""): DuckSpec {
+  if (typeof input === "object" && input !== null && ("spec" in input || "origin" in input)) {
+    const spec = "spec" in input ? DuckExportSchema.parse(input).spec : DuckSpecSchema.strict().parse(input)
+    const { bundled: _bundled, ...personal } = spec
+    return DuckInstallSpecSchema.parse({ ...personal, origin: "custom" })
+  }
+  const { kind, market, addOnFirstStart, ...definition } = DuckFileSchema.parse(input)
+  const id = DuckInstallIdSchema.parse(definition.id ?? fallbackId)
+  return DuckInstallSpecSchema.parse(duckFromDefinition(definition, id, "custom"))
+}
+
+/**
+ * Both forms of `get duck` carry the version that a later CLI apply must check.
+ * A browser import uses only the validated personal definition to start a new draft.
+ */
+export function readDuckDefinition(input: unknown, fallbackId = ""): { spec: DuckSpec; version?: number } {
+  const body = typeof input === "object" && input !== null && "ok" in input && input.ok === true && "payload" in input
+    ? input.payload
+    : input
+  if (typeof body === "object" && body !== null && "version" in body && "spec" in body) {
+    return { spec: duckForImport(body.spec), version: ExpectedDuckVersionSchema.parse(body.version) }
+  }
+  // Both clients pass the file stem. reviewer.duck.yaml and reviewer.yaml share an ID.
+  return { spec: duckForImport(body, fallbackId.replace(/\.duck$/i, "")) }
+}
+
 export interface MarketSource {
   /** The source's id: the key the host registers it under (§2, §9). */
   id: string
@@ -234,7 +289,7 @@ export interface MarketSource {
   /** Installs at the resolved commit and reports what the source needed (§9). */
   install(target: MarketTarget): Promise<InstallReport>
   /** Removes what an install put in place; the documents that named it go too (§9). */
-  uninstall(entryId: string): Promise<void>
+  uninstall(entryId: string, expectedCommit?: string): Promise<void>
   /** Re-fetches a pinned source and installs what moved since (§9). */
-  update(entryId: string): Promise<InstallReport>
+  update(entryId: string, expectedVersion?: number, expectedCommit?: string): Promise<InstallReport>
 }

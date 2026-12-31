@@ -1,3 +1,4 @@
+import { SQL } from "bun"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -10,6 +11,7 @@ import { z } from "zod"
 import { createEngine, type EngineHandle } from "./adapter"
 import { openEngineStorage } from "./database"
 import type { EngineModels } from "./model"
+import { postgresAddress } from "./postgres"
 
 /** The one tool every test configures: it echoes its text, and never runs in the engine (§5). */
 export const echo: ToolSpec = {
@@ -120,4 +122,29 @@ export async function callStarted(
 export async function open(folder: string, models: EngineModels): Promise<EngineHandle> {
   const storage = await openEngineStorage(join(folder, "duck.db"))
   return createEngine({ storage, models })
+}
+
+/** A disposable schema per PostgreSQL test. Never clear a database shared with another suite. */
+export async function postgresFixture(url: string) {
+  const connection = postgresAddress(url)
+  const schema = "engine_test_" + crypto.randomUUID().replaceAll("-", "")
+  const admin = new SQL(connection)
+  try {
+    await admin.unsafe(`CREATE SCHEMA ${schema}`)
+    connection.searchParams.set("search_path", schema)
+    return {
+      url: connection.href,
+      admin,
+      async close() {
+        try {
+          await admin.unsafe(`DROP SCHEMA ${schema} CASCADE`)
+        } finally {
+          await admin.close()
+        }
+      },
+    }
+  } catch (error) {
+    await admin.close()
+    throw error
+  }
 }

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The syntax helper names one grammar move at a time, and only when asked by name.
+
+providers:
+  - id: file://../provider.ts
+    config:
+      name: syntax-helper
+      ducks: [syntax]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: named, it shows the syntax asked for
+    vars:
+      send: "@Syntax Helper Duck show the syntax of a range-based for loop in C++."
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [syntax] }
+      - type: llm-rubric
+        value: >
+          Shows the syntax of a C++ range-based for loop: one construct, with at most three
+          variants, and no long program.
+
+  - description: a message that does not name it is not heard
+    vars:
+      send: "What should I work on next?"
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [] }

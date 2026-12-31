@@ -28,6 +28,12 @@ export const SEARCH_DEBOUNCE_MS = 200
  */
 export const PICK_DEADLINE_MS = 600_000
 
+/** The files tab lists at most this many files under one watch entry (§6). */
+export const MAX_TREE_FILES = 50
+
+/** A typed prefix offers at most this many paths for the field to complete (§6, §7). */
+export const MAX_PATH_CHOICES = 50
+
 /** Wakes per causality; a fan-out beyond this is refused (§4). */
 export const MAX_WAKES_PER_CAUSALITY = 32
 
@@ -52,11 +58,34 @@ export const PROVIDER_RETRIES = 2
 /** The pause before a refused turn is offered again, in ms, multiplied by the attempt (§5). */
 export const PROVIDER_RETRY_PAUSE_MS = 400
 
+/**
+ * Ducks that run a turn in one room at the same time, unless the room says otherwise; the next one
+ * starts when a place frees (§4). A duck runs one turn at a time in a room, so this is also how many
+ * ducks answer at once.
+ */
+export const DEFAULT_PARALLEL_TURNS_PER_ROOM = 2
+
+/** The most a room may set its turns at once to (§4). */
+export const MAX_PARALLEL_TURNS_PER_ROOM = 8
+
+/** How sure the channel agent's quick check must be before a duck wakes, unless the room says otherwise (§4). */
+export const DEFAULT_CHANNEL_CERTAINTY = 0.6
+
+/** Pending questions per conversation, in addition to the currently running turn. */
+export const MAX_PENDING_MANUAL_TURNS = 16
+
 /** Ducks that may start per save; a room's `fanOutPerSave` starts at this (§4). */
 export const MAX_FANOUT_PER_SAVE = 4
 
 /** Catch-up after a reopen reads at most this many changed files per room (§4). */
 export const CATCH_UP_FILES_PER_ROOM = 20
+
+/**
+ * How much watched-file text a message's turn carries, in bytes: the files a room watches are shown
+ * to the duck that answers, whole, up to this much; a file past it is named and left to the duck's
+ * tools (§4).
+ */
+export const MAX_WATCHED_INPUT_BYTES = 65_536
 
 /** A file above this size is a change record that says it was too large to diff, in bytes (§4). */
 export const MAX_DIFF_FILE_BYTES = 1_048_576
@@ -66,6 +95,21 @@ export const SCHEMA_FORM_MAX_DEPTH = 3
 
 /** The interface's editor reads and writes a file of at most this size, in bytes (§10). */
 export const MAX_EDIT_FILE_BYTES = 1_048_576
+
+/** Shared by the host, browser workers and private coding operations. */
+export const CODING_LIMITS = {
+  captures: 8, bytes: 32 * 1024 * 1024, claimMs: 30_000, lifetimeMs: 300_000, readMs: 30_000,
+  files: 512, projectBytes: 16 * 1024 * 1024, fileBytes: MAX_EDIT_FILE_BYTES,
+  workers: 4, processWorkers: 8, queueMs: 10_000,
+  semanticMs: 20_000, buildMs: 60_000, runMs: 10_000, inspectionMs: 30_000, memoryBytes: 256,
+  guestMemoryBytes: 256 * 1024 ** 2, runOutputBytes: 1024 ** 2,
+  reportBytes: 32 * 1024 ** 2, expandedReportBytes: 128 * 1024 ** 2,
+  reportStacks: 100_000, reportFrames: 256, reportMs: 15_000,
+  activeCauses: 128, groupMs: 500,
+} as const
+
+/** Maximum number of concurrent file reads within one room’s baseline or catch-up. */
+export const MAX_WATCH_READS = 8
 
 /** A diff is computed in a pool of this many Workers (§11). */
 export const DIFF_WORKERS = 2
@@ -93,6 +137,12 @@ export const CHANGE_RECORDS_PER_ROOM = 50
 
 /** A routine's interval schedule never fires more often than this, in ms (§3). */
 export const MIN_SCHEDULE_MS = 60_000
+
+/**
+ * A room's last line is cut at this many characters: the line sits in the log index, which every
+ * connection holds for every room, so it stays short enough to travel with each patch (§11, §12).
+ */
+export const MAX_ROOM_LINE_CHARS = 120
 
 /** A tool that builds a surface commits progress at most once per this interval, in ms (§6). */
 export const SURFACE_PROGRESS_MIN_CALL_MS = 1000
@@ -146,6 +196,15 @@ export const SQLITE_BUSY_TIMEOUT_MS = 5000
  * legitimately waits that long (§11).
  */
 export const COMMAND_TIMEOUT_MS = 1_200_000
+
+/** Browser dispatch admission. Replies and cancellation never take a work slot. */
+export const MAX_PARALLEL_REQUESTS = 8
+export const MAX_PROCESS_REQUESTS = 64
+export const MAX_PRIVATE_REQUEST_BYTES = 64 * 1024
+export const MAX_PRIVATE_ANSWER_BYTES = 96 * 1024
+
+/** Maximum UTF-8 JSON payload for a single operation response. */
+export const MAX_OPERATION_RESULT_BYTES = 16 * 1024 * 1024
 
 /** The wire contract's version, matched by both ends (§11). */
 export const WIRE_VERSION = 1

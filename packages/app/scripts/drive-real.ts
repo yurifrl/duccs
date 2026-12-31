@@ -25,12 +25,12 @@ const msgs = () => {
   }
   return [...newest.values()].sort((a, b) => a.index - b.index).flatMap((body) => body.messages ?? [])
 }
-send("auth", { token }); await until(() => frames.find((f) => f.type === "snapshot"), "snapshot")
+send("auth", { token }); const snapshot = await until(() => frames.find((f) => f.type === "snapshot"), "snapshot")
 const spec = { id: "loop", name: "Loop Duck", title: "loops", description: "Helps you see how a loop walks a collection.", color: "#8a5a1c", origin: "custom",
   instructions: "When a watched Go file changes, look at the diff and help the person think about the loop. Never write the corrected code. Use post_block once with a 'stats' or 'table' block that shows what the loop reads on each step, then one short question that nudges. Pass post_block's block argument as a JSON object such as {\"type\":\"data-table\",\"data\":{...}}, never as a JSON string.",
   blind: false, skills: [], capabilities: [{ id: "blocks", config: {} }], caresAbout: ["**/*.go"], routines: [], tabs: { names: {} },
   limits: { maxTurns: 8, duckCallDepth: 1, turnTimeoutMs: 60000, budgetUsd: 1, compaction: { reserveTokens: 0, keepRecentTokens: 0 } } }
-console.log("duck.save", JSON.stringify(await req("duck.save", { duckId: spec.id, spec })).slice(0, 160))
+console.log("duck.save", JSON.stringify(await req("duck.save", { duckId: spec.id, spec, expectedVersion: snapshot.payload.documents.find((doc: any) => doc.kind === "duck-spec" && doc.id === spec.id)?.version ?? 0 })).slice(0, 160))
 const room = await req("room.create", { name: "one-pass", duckIds: ["watcher", "loop"] }); console.log("room.create", JSON.stringify(room).slice(0, 160))
 roomId = room.payload.id
 console.log("watch.set", JSON.stringify(await req("watch.set", { roomId, paths: ["src/**"] })).slice(0, 120))

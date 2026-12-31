@@ -69,11 +69,3 @@ export function readPageFiles(folder: string, inside: string): Record<string, st
   }
   return files
 }
-
-/** The page's own title, when the caller names none: its `<title>`, else the entry's name. */
-export function titleOf(files: Readonly<Record<string, string>>): string {
-  const entry = files[PAGE_ENTRY] ?? ""
-  const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(entry)
-  const title = match?.[1]?.trim() ?? ""
-  return title.length > 0 ? title : "Page"
-}

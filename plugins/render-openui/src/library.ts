@@ -2,7 +2,10 @@ import {
   CATALOG_COMPONENT_DESCRIPTIONS,
   CATALOG_DRAWABLE_NAMES,
   CATALOG_PROPS_SCHEMAS,
+  catalogPart,
   isCatalogLayout,
+  type CatalogBlock,
+  type CatalogComponentName,
   type CatalogDrawableName,
 } from "@duck/contracts"
 import {
@@ -40,6 +43,15 @@ export function catalogName(element: string): CatalogDrawableName | undefined {
   return DRAWN.find((name) => elementName(name) === element)
 }
 
+/** A non-record schema takes one named argument in OpenUI, e.g. Image({ kind, url }). */
+function singleArgument(name: CatalogComponentName) {
+  return !(CATALOG_PROPS_SCHEMAS[name] instanceof z.ZodObject)
+}
+
+export function openuiPart(name: CatalogComponentName, props: Record<string, unknown>): CatalogBlock {
+  return catalogPart(name, singleArgument(name) ? props[name] : props)
+}
+
 /**
  * One element's props, in the order a program passes them. A container's
  * children are the one thing it cannot be without, so they come before its own
@@ -49,9 +61,8 @@ export function catalogName(element: string): CatalogDrawableName | undefined {
 function langProps(name: CatalogDrawableName, child: z.ZodTypeAny): z.ZodObject<z.ZodRawShape> {
   const shared = CATALOG_PROPS_SCHEMAS[name]
   if (!isCatalogLayout(name)) {
-    // A leaf whose props are one value rather than a record keeps that type's
-    // name as its only argument: `Image(url, caption, alt)` takes a URL or bytes.
-    return shared instanceof z.ZodObject ? shared : z.object({ [name]: shared })
+    if (singleArgument(name)) return z.object({ [name]: shared })
+    return shared as z.ZodObject<z.ZodRawShape>
   }
   const shape = (shared as z.ZodObject<z.ZodRawShape>).shape
   // A field is required when it refuses to be absent; zod answers that by

@@ -1,27 +1,42 @@
+import type { ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
 import { Avatar, type Tint } from "./Avatar"
+import { NAME, NOTE } from "./page-parts"
 import { pressable, switchable } from "./pressable"
+
+export type DuckRowItem = { id: string; name: string; title: string; tint: Tint; bundled?: true }
+
+export type LibraryDuck = DuckRowItem & { description: string }
+
+/** The sidebar and the library offer the same two groups in the same order. */
+export function libraryGroups<T extends LibraryDuck>(ducks: readonly T[]) {
+  return {
+    builtIn: ducks.filter((duck) => duck.bundled),
+    personal: ducks.filter((duck) => !duck.bundled),
+  }
+}
 
 /**
  * One duck as a list row: avatar, name and title, and a switch when the row has one.
- * A row with nothing to press (a system duck in the create-channel dialog) keeps the
- * same body but is not drawn as a button.
+ * A row with nothing to press keeps the same body but is not drawn as a button.
  */
 export function DuckRow({
   duck,
   onPress,
   pressLabel,
   toggle,
+  action,
 }: {
-  duck: { id: string; name: string; title: string; tint: Tint }
+  duck: DuckRowItem
   /** Pressing the avatar/name area. Left out when the row has nothing to press. */
   onPress?: () => void
   /** What pressing the avatar/name area is called. */
   pressLabel?: string
-  /** Left out for a row with no switch (a system duck). */
+  /** Left out for a row with no switch, which has its one action instead. */
   toggle?: { on: boolean; label: string; onToggle: () => void }
+  action?: ReactNode
 }) {
   return (
     <View
@@ -43,24 +58,18 @@ export function DuckRow({
         {...(onPress === undefined ? {} : pressable(onPress, pressLabel ?? `open ${duck.name}`))}
       >
         <Avatar name={duck.name} tint={duck.tint} />
-        <View minWidth={0}>
-          <Text display="block" fontSize={11.5} lineHeight="15px" fontWeight="600" color={palette.ink}>
+        <View minWidth={0} flex={1}>
+          <Text {...NAME} numberOfLines={1}>
             {duck.name}
           </Text>
-          <Text
-            display="block"
-            fontSize={10}
-            lineHeight="14px"
-            color={palette.faint}
-            whiteSpace="nowrap"
-            overflow="hidden"
-            textOverflow="ellipsis"
-          >
+          <Text display="block" {...NOTE} whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis">
             {duck.title}
           </Text>
         </View>
       </View>
-      {toggle === undefined ? null : (
+      {toggle === undefined ? (
+        action
+      ) : (
         <View
           width={26}
           height={15}
@@ -73,7 +82,12 @@ export function DuckRow({
           paddingHorizontal={2}
           {...switchable(toggle.onToggle, toggle.label, toggle.on)}
         >
-          <View width={9} height={9} borderRadius={5} backgroundColor={toggle.on ? palette.accent : palette.faint} />
+          <View
+            width={9}
+            height={9}
+            borderRadius={5}
+            backgroundColor={toggle.on ? palette.accent : palette.faint}
+          />
         </View>
       )}
     </View>

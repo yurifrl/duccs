@@ -1,9 +1,19 @@
+/** A place in a page an address can name, and where its words start. */
+export interface PageSection {
+  /** The element's `id`: what follows `#` in an address. */
+  id: string
+  /** The index in the page's text where the section begins. */
+  at: number
+}
+
 /** A page as `docs_fetch` keeps it: the heading it gave itself, and its readable words. */
 export interface PageText {
   /** The page's `<title>`, when it has one. */
   title?: string
   /** The page's words, tags gone and whitespace collapsed to single spaces. */
   text: string
+  /** The headings and definitions that have an address of their own, when the page has any. */
+  sections?: PageSection[]
 }
 
 /**
@@ -48,6 +58,15 @@ const TAG = /<[^>]*>/g
 /** A `<title>` and its text, as the page wrote it. */
 const TITLE = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i
 
+/** The opening of a heading or definition an address can name, up to the value of its `id`. */
+const NAMED = "<(?:h[1-6]|section|dt)\\b[^>]*?\\sid\\s*=\\s*[\"']"
+
+/** Just before each of those, so a page splits into its sections. */
+const SECTION_START = new RegExp(`(?=${NAMED})`, "i")
+
+/** The `id` of the section a piece of a split page opens with. */
+const SECTION_ID = new RegExp(`^${NAMED}([^"']+)["']`, "i")
+
 /** A character reference: named, decimal, or hexadecimal. */
 const REFERENCE = /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi
 
@@ -80,6 +99,25 @@ function textOf(html: string): string {
 export function htmlToText(html: string): PageText {
   const quiet = html.replace(/<!--[\s\S]*?-->/g, " ").replace(SILENT, " ")
   const title = textOf(TITLE.exec(quiet)?.[1] ?? "")
-  const text = textOf(quiet.replace(TITLE, " "))
-  return title === "" ? { text } : { title, text }
+
+  let text = ""
+  const sections: PageSection[] = []
+  /** A section with no words of its own, such as a wrapper, begins where the next words do. */
+  let opened: string[] = []
+  for (const piece of quiet.replace(TITLE, " ").split(SECTION_START)) {
+    const id = SECTION_ID.exec(piece)?.[1]
+    if (id !== undefined) opened.push(id)
+    const words = textOf(piece)
+    if (words === "") continue
+    if (text !== "") text += " "
+    sections.push(...opened.map((name) => ({ id: name, at: text.length })))
+    opened = []
+    text += words
+  }
+
+  return {
+    ...(title === "" ? {} : { title }),
+    text,
+    ...(sections.length === 0 ? {} : { sections }),
+  }
 }

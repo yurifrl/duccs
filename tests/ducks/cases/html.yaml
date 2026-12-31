@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The HTML duck writes one self-contained page.
+
+providers:
+  - id: file://../provider.ts
+    config:
+      name: html
+      ducks: [html]
+      # A page is written in one long reply, which takes the default model two to three minutes.
+      timeoutMs: 420000
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: writes the page asked for
+    vars:
+      send: "Make a page that shows how a stack grows and shrinks."
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [html] }
+      - type: llm-rubric
+        value: >
+          Wrote a web page about how a stack grows and shrinks, or shows that page. It did not
+          only describe what such a page would contain.

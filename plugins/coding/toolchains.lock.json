@@ -1,0 +1,1140 @@
+{
+  "format": 1,
+  "packages": {
+    "wasm-idle": {
+      "version": "1.8.0",
+      "target": "wasm32-wasi",
+      "profiles": [
+        "c",
+        "cpp"
+      ],
+      "dependencies": [
+        "wamr-license",
+        "saxes-notice",
+        "streamparser-notice",
+        "producer-records"
+      ],
+      "licenses": [
+        "licenses/llvm.txt",
+        "licenses/emscripten.txt",
+        "licenses/wasm-idle.txt",
+        "licenses/wamr.txt",
+        "licenses/fflate.txt",
+        "licenses/wasi.txt",
+        "licenses/memfs-stb_sprintf.txt",
+        "licenses/memfs-llvm.txt",
+        "licenses/wasi-libc.txt",
+        "licenses/pprof.txt",
+        "licenses/pprof-notice.txt",
+        "licenses/pprof-third-party.txt",
+        "licenses/wasm-memprof.txt",
+        "licenses/xmlchars.txt",
+        "licenses/jsonrpc.txt",
+        "licenses/jsonrpc-third-party.txt"
+      ],
+      "revision": "d302d1bcd893cca4062441c09434cccd9568abc7",
+      "files": [
+        {
+          "path": "clang/bin/clang.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/bin/clang.wasm.gz",
+          "bytes": 13124999,
+          "sha256": "cc7b6b229af392f439a1ca89dbb8d5e016792264a0a6ee59608ff24e269be982",
+          "encoding": "gzip",
+          "expandedBytes": 35597829,
+          "expandedSha256": "fe7c40c2369d4a1b91d87cd2a38b1a5be11cd7f381373b7888be0b5f209e2d5b",
+          "output": "clang/bin/clang.wasm.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/bin/lld.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/bin/lld.wasm.gz",
+          "bytes": 6421841,
+          "sha256": "798ce825f3e3cf9a695b6a049f157ba28d38731a3dc5e699ccdf23d69d3a5c20",
+          "encoding": "gzip",
+          "expandedBytes": 16136490,
+          "expandedSha256": "77949fed32d5481979b8ebe6081009e3ec69c7219cb355e3f388a316746ea9b7",
+          "output": "clang/bin/lld.wasm.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/bin/memfs.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/bin/memfs.wasm.gz",
+          "bytes": 16111,
+          "sha256": "a3e43451bc15ae69a7f113009e2ee82ab4db711625c1782cd45d0d3c4d38175a",
+          "encoding": "gzip",
+          "expandedBytes": 38071,
+          "expandedSha256": "5b741e03dd3502bcfd80e4e5055232b5d633604e1461752efed0189f93407dc3",
+          "output": "clang/bin/memfs.wasm.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/bin/sysroot.tar.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/bin/sysroot.tar.gz",
+          "bytes": 6780412,
+          "sha256": "6188b500fa7af2dceadcbd6dcf2619b6935fa94c224c1c2078426666ebea1d50",
+          "encoding": "gzip",
+          "expandedBytes": 35594240,
+          "expandedSha256": "fb6d8a8786ec395009d44f62ff24a5bf09ff8672340b7dae9f48e28cf1569cba",
+          "output": "clang/bin/sysroot.tar.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clangd/clangd.js",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clangd/clangd.js",
+          "bytes": 97002,
+          "sha256": "92dce989f2623a6e8930369dd205301c2815d70cf81312c64de1c47a16302b27",
+          "encoding": "identity",
+          "expandedBytes": 97002,
+          "expandedSha256": "92dce989f2623a6e8930369dd205301c2815d70cf81312c64de1c47a16302b27",
+          "output": "clangd/clangd.js",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clangd/clangd.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clangd/clangd.wasm.gz",
+          "bytes": 16722963,
+          "sha256": "17a447dff61020664c23dd8c8516e2cd6bdb93cf244a4e6ee19078b0948fe566",
+          "encoding": "gzip",
+          "expandedBytes": 78993689,
+          "expandedSha256": "f712eb98cba42f560121a09b655567a5fbc900e6568a29a9c6949d81a17fec5c",
+          "output": "clangd/clangd.wasm.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-debug-private/lldb-private.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-debug-private/lldb-private.js.bin",
+          "bytes": 165227,
+          "sha256": "99a3a8abb073f176dc32120774ebab10a3ebf95e29b49199b8d1e9cf1c351a75",
+          "encoding": "identity",
+          "expandedBytes": 165227,
+          "expandedSha256": "99a3a8abb073f176dc32120774ebab10a3ebf95e29b49199b8d1e9cf1c351a75",
+          "output": "wasm-debug-private/lldb-private.js.bin",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-debug-private/lldb-private.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-debug-private/lldb-private.wasm.gz",
+          "bytes": 14781883,
+          "sha256": "a14970fe7c10d7f6db88553241da8b4c8bf665bf65a48c33dd600e7789fe7cfc",
+          "encoding": "gzip",
+          "expandedBytes": 42718586,
+          "expandedSha256": "0c25f519741a0336e4820b585dff63b1e898aa2ad5adf4fb5755216e02f6d88a",
+          "output": "wasm-debug-private/lldb-private.wasm.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-debug-private/runtime-manifest.v2.json",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-debug-private/runtime-manifest.v2.json",
+          "bytes": 2834,
+          "sha256": "44a7e9ccf42cbd8a9ae117ef5ea3756c417886955d8c09751d6a52ca456de0c6",
+          "encoding": "identity",
+          "expandedBytes": 2834,
+          "expandedSha256": "44a7e9ccf42cbd8a9ae117ef5ea3756c417886955d8c09751d6a52ca456de0c6",
+          "output": "wasm-debug-private/runtime-manifest.v2.json",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-debug-private/wamr-private.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-debug-private/wamr-private.js.bin",
+          "bytes": 115004,
+          "sha256": "1a04a2a4d8164a65d53b4f3069addf6d2d9868864281b119309dd37521797bd7",
+          "encoding": "identity",
+          "expandedBytes": 115004,
+          "expandedSha256": "1a04a2a4d8164a65d53b4f3069addf6d2d9868864281b119309dd37521797bd7",
+          "output": "wasm-debug-private/wamr-private.js.bin",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-debug-private/wamr-private.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-debug-private/wamr-private.wasm.gz",
+          "bytes": 100643,
+          "sha256": "c056c40a0d5646133ad2f5b6a06eda0e407ba69b829c4fe118d1a14e3e75554f",
+          "encoding": "gzip",
+          "expandedBytes": 284693,
+          "expandedSha256": "f94b46b1a4aad70c7aaa23de2765cf4caa96224d1a94b4fc0e9f87f7a4ac67e0",
+          "output": "wasm-debug-private/wamr-private.wasm.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/runtime-manifest.v1.json",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/runtime-manifest.v1.json",
+          "bytes": 967,
+          "sha256": "0b854bc6b41924420cfcc840509ecbe03af3c63ca3edd4940897917e32c8d8ad",
+          "encoding": "identity",
+          "expandedBytes": 967,
+          "expandedSha256": "0b854bc6b41924420cfcc840509ecbe03af3c63ca3edd4940897917e32c8d8ad",
+          "output": "clang/runtime-manifest.v1.json",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/LICENSE.memfs-stb_sprintf.txt",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/LICENSE.memfs-stb_sprintf.txt",
+          "bytes": 1133,
+          "sha256": "88420bf461670fb7b9d6c3d3dd4a50f9a653361ee1e0eafc079ba715b1944e72",
+          "encoding": "identity",
+          "expandedBytes": 1133,
+          "expandedSha256": "88420bf461670fb7b9d6c3d3dd4a50f9a653361ee1e0eafc079ba715b1944e72",
+          "output": "licenses/memfs-stb_sprintf.txt",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/LICENSE.memfs-llvm.txt",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/LICENSE.memfs-llvm.txt",
+          "bytes": 3192,
+          "sha256": "24b67da19b1422a819395738cb83ea34eee3fdce52870b0d1758524ba1615069",
+          "encoding": "identity",
+          "expandedBytes": 3192,
+          "expandedSha256": "24b67da19b1422a819395738cb83ea34eee3fdce52870b0d1758524ba1615069",
+          "output": "licenses/memfs-llvm.txt",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/LICENSE.wasi-libc.txt",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/LICENSE.wasi-libc.txt",
+          "bytes": 9057,
+          "sha256": "abcde4d7e4b54b62e83f36756b23c741a160c3822222c20e2afb11453e7eac18",
+          "encoding": "identity",
+          "expandedBytes": 9057,
+          "expandedSha256": "abcde4d7e4b54b62e83f36756b23c741a160c3822222c20e2afb11453e7eac18",
+          "output": "licenses/wasi-libc.txt",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "wamr-license": {
+      "version": "1",
+      "target": "wasm32-wasi",
+      "profiles": [],
+      "dependencies": [],
+      "licenses": [
+        "licenses/wamr.txt"
+      ],
+      "revision": "25bd7eb63e828e4bd242cc9b38d260b4b31c6605",
+      "files": [
+        {
+          "path": "LICENSE",
+          "url": "https://raw.githubusercontent.com/bytecodealliance/wasm-micro-runtime/25bd7eb63e828e4bd242cc9b38d260b4b31c6605/LICENSE",
+          "bytes": 12242,
+          "sha256": "0a274df3755e61b169266fba62d842489378bc9a6e9a63fe24f02ee6f5de419f",
+          "encoding": "identity",
+          "expandedBytes": 12242,
+          "expandedSha256": "0a274df3755e61b169266fba62d842489378bc9a6e9a63fe24f02ee6f5de419f",
+          "output": "licenses/wamr.txt",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "rust-license": {
+      "version": "1.99.0",
+      "target": "wasm32-wasip1",
+      "profiles": [],
+      "dependencies": [],
+      "licenses": [
+        "licenses/rust.txt"
+      ],
+      "revision": "48c2cee70232ecc3a6a8e285b2e15620b39f82a7",
+      "files": [
+        {
+          "path": "LICENSE-MIT",
+          "url": "https://raw.githubusercontent.com/rust-lang/rust/48c2cee70232ecc3a6a8e285b2e15620b39f82a7/LICENSE-MIT",
+          "bytes": 1068,
+          "sha256": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1",
+          "encoding": "identity",
+          "expandedBytes": 1068,
+          "expandedSha256": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1",
+          "output": "licenses/rust.txt",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "rust": {
+      "version": "1.99.0",
+      "target": "wasm32-wasip1",
+      "profiles": [
+        "rust"
+      ],
+      "dependencies": [
+        "rust-license",
+        "wasm-idle"
+      ],
+      "licenses": [
+        "licenses/rust.txt",
+        "licenses/wasm-idle.txt",
+        "licenses/wasi.txt"
+      ],
+      "revision": "d302d1bcd893cca4062441c09434cccd9568abc7",
+      "files": [
+        {
+          "path": "wasm-rust/runtime/runtime-manifest.v3.json",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime/runtime-manifest.v3.json",
+          "bytes": 6543,
+          "sha256": "dd7a068829b7c786b3bc350afe1ac5061797c1d7166577c0636b92505a217bf3",
+          "encoding": "identity",
+          "expandedBytes": 6543,
+          "expandedSha256": "dd7a068829b7c786b3bc350afe1ac5061797c1d7166577c0636b92505a217bf3",
+          "output": "wasm-rust/runtime/runtime-manifest.v3.json",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-rust/asset-url.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/asset-url.js.bin",
+          "bytes": 300,
+          "sha256": "0cfc9638ca814251f9ddf117a5cef1832a1ee1c5035226f6538cdf739c55772a",
+          "encoding": "identity",
+          "expandedBytes": 300,
+          "expandedSha256": "0cfc9638ca814251f9ddf117a5cef1832a1ee1c5035226f6538cdf739c55772a",
+          "output": "wasm-rust/asset-url.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/browser-component-tools.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/browser-component-tools.js.bin",
+          "bytes": 13681,
+          "sha256": "9770d2fffb914557ec2728728271ce7c66794fd4e8b8e3f93c7a9cba4fa3bc9f",
+          "encoding": "identity",
+          "expandedBytes": 13681,
+          "expandedSha256": "9770d2fffb914557ec2728728271ce7c66794fd4e8b8e3f93c7a9cba4fa3bc9f",
+          "output": "wasm-rust/browser-component-tools.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/browser-execution.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/browser-execution.js.bin",
+          "bytes": 13463,
+          "sha256": "877464ecc52c0b936c7a5c138ca7afd989b0c7f8c20904c9bcf6c97938ea0f0f",
+          "encoding": "identity",
+          "expandedBytes": 13463,
+          "expandedSha256": "877464ecc52c0b936c7a5c138ca7afd989b0c7f8c20904c9bcf6c97938ea0f0f",
+          "output": "wasm-rust/browser-execution.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/browser-linker.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/browser-linker.js.bin",
+          "bytes": 13014,
+          "sha256": "e01a93da60e7901416a57dfdbd71b299f92aa42382ded5371bf1a9ff8a33d009",
+          "encoding": "identity",
+          "expandedBytes": 13014,
+          "expandedSha256": "e01a93da60e7901416a57dfdbd71b299f92aa42382ded5371bf1a9ff8a33d009",
+          "output": "wasm-rust/browser-linker.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/browser-stdin.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/browser-stdin.js.bin",
+          "bytes": 1943,
+          "sha256": "940e152613c0f7a6fc2bdf0cfbee8ecb447e1e7208201ae972271322ce68e29b",
+          "encoding": "identity",
+          "expandedBytes": 1943,
+          "expandedSha256": "940e152613c0f7a6fc2bdf0cfbee8ecb447e1e7208201ae972271322ce68e29b",
+          "output": "wasm-rust/browser-stdin.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/compiler-preload.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/compiler-preload.js.bin",
+          "bytes": 7446,
+          "sha256": "8bcfe3a288fcd7f84196afbc6e6e5c591adae5f8e19f36168554401488d20e5f",
+          "encoding": "identity",
+          "expandedBytes": 7446,
+          "expandedSha256": "8bcfe3a288fcd7f84196afbc6e6e5c591adae5f8e19f36168554401488d20e5f",
+          "output": "wasm-rust/compiler-preload.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/compiler-runtime.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/compiler-runtime.js.bin",
+          "bytes": 3418,
+          "sha256": "86f2b34128ce97c050f8c9245781b211e229073cef6a3ed4c6cfef92652902c7",
+          "encoding": "identity",
+          "expandedBytes": 3418,
+          "expandedSha256": "86f2b34128ce97c050f8c9245781b211e229073cef6a3ed4c6cfef92652902c7",
+          "output": "wasm-rust/compiler-runtime.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/compiler-support.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/compiler-support.js.bin",
+          "bytes": 5819,
+          "sha256": "8933c8f043fb3dbee28d4f61d8a3ea16a372b2c833b1071a6531071388fed730",
+          "encoding": "identity",
+          "expandedBytes": 5819,
+          "expandedSha256": "8933c8f043fb3dbee28d4f61d8a3ea16a372b2c833b1071a6531071388fed730",
+          "output": "wasm-rust/compiler-support.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/compiler-worker.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/compiler-worker.js.bin",
+          "bytes": 27035,
+          "sha256": "0d853913b673a5c4be63d7374d59b861ee17408f7c8279c0bbd2b9e576f5f7fc",
+          "encoding": "identity",
+          "expandedBytes": 27035,
+          "expandedSha256": "0d853913b673a5c4be63d7374d59b861ee17408f7c8279c0bbd2b9e576f5f7fc",
+          "output": "wasm-rust/compiler-worker.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/compiler.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/compiler.js.bin",
+          "bytes": 42481,
+          "sha256": "c5516814857c750151ef61cdc83ed732ed56d5a768f0917b66f41f26484698ce",
+          "encoding": "identity",
+          "expandedBytes": 42481,
+          "expandedSha256": "c5516814857c750151ef61cdc83ed732ed56d5a768f0917b66f41f26484698ce",
+          "output": "wasm-rust/compiler.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/cooperative-rustc.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/cooperative-rustc.js.bin",
+          "bytes": 4262,
+          "sha256": "851ae2d4c28202117eb84ad973ae45c65483acd9326fff6fc3255e35814b2430",
+          "encoding": "identity",
+          "expandedBytes": 4262,
+          "expandedSha256": "851ae2d4c28202117eb84ad973ae45c65483acd9326fff6fc3255e35814b2430",
+          "output": "wasm-rust/cooperative-rustc.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/index.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/index.js.bin",
+          "bytes": 4055,
+          "sha256": "4d3e122259c17411fcb356bdfb2c97996a84302a5742c487870d5cceeaad1d83",
+          "encoding": "identity",
+          "expandedBytes": 4055,
+          "expandedSha256": "4d3e122259c17411fcb356bdfb2c97996a84302a5742c487870d5cceeaad1d83",
+          "output": "wasm-rust/index.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/module-worker.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/module-worker.js.bin",
+          "bytes": 104,
+          "sha256": "317eee43c55be3923ffc9630342deeac9ff1030abb2cb2d222e1036ca796b3fc",
+          "encoding": "identity",
+          "expandedBytes": 104,
+          "expandedSha256": "317eee43c55be3923ffc9630342deeac9ff1030abb2cb2d222e1036ca796b3fc",
+          "output": "wasm-rust/module-worker.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/retryable-failure-kind.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/retryable-failure-kind.js.bin",
+          "bytes": 1432,
+          "sha256": "32d49e791d1c35329e8aa8dc16cc372ee0c52ba8570c7488c7f7a5a99e1e003c",
+          "encoding": "identity",
+          "expandedBytes": 1432,
+          "expandedSha256": "32d49e791d1c35329e8aa8dc16cc372ee0c52ba8570c7488c7f7a5a99e1e003c",
+          "output": "wasm-rust/retryable-failure-kind.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime-asset-cache-service.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-asset-cache-service.js.bin",
+          "bytes": 7031,
+          "sha256": "10b01ffd98193be3e7506586fc8886f881b7a3459cbbbc4311b51e1485f4f917",
+          "encoding": "identity",
+          "expandedBytes": 7031,
+          "expandedSha256": "10b01ffd98193be3e7506586fc8886f881b7a3459cbbbc4311b51e1485f4f917",
+          "output": "wasm-rust/runtime-asset-cache-service.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime-asset-cache.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-asset-cache.js.bin",
+          "bytes": 997,
+          "sha256": "47d7369975b19ef51a0c85da30638b995c9c5ba40b6cabe2979ec2d2b7ba8fef",
+          "encoding": "identity",
+          "expandedBytes": 997,
+          "expandedSha256": "47d7369975b19ef51a0c85da30638b995c9c5ba40b6cabe2979ec2d2b7ba8fef",
+          "output": "wasm-rust/runtime-asset-cache.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime-asset-store.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-asset-store.js.bin",
+          "bytes": 16751,
+          "sha256": "95278dcb0e836d460c657bffcd8ae429e7e8e0508e60665d377a69aaa27e10b4",
+          "encoding": "identity",
+          "expandedBytes": 16751,
+          "expandedSha256": "95278dcb0e836d460c657bffcd8ae429e7e8e0508e60665d377a69aaa27e10b4",
+          "output": "wasm-rust/runtime-asset-store.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime-asset.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-asset.js.bin",
+          "bytes": 25746,
+          "sha256": "5f09c428431e3f3226673b537fc1277ba71dc42bdaf2937e18275a8844e044f8",
+          "encoding": "identity",
+          "expandedBytes": 25746,
+          "expandedSha256": "5f09c428431e3f3226673b537fc1277ba71dc42bdaf2937e18275a8844e044f8",
+          "output": "wasm-rust/runtime-asset.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime-delivery-budget.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-delivery-budget.js.bin",
+          "bytes": 10189,
+          "sha256": "53958cfcfd2091408694825055e277f71057ec3c7d0cb7276b10262da19d8fda",
+          "encoding": "identity",
+          "expandedBytes": 10189,
+          "expandedSha256": "53958cfcfd2091408694825055e277f71057ec3c7d0cb7276b10262da19d8fda",
+          "output": "wasm-rust/runtime-delivery-budget.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime-manifest.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-manifest.js.bin",
+          "bytes": 50164,
+          "sha256": "b9737acf6e1768e83d74f6879f973a91972526b75d14be7eb31a02cfe4baf4ad",
+          "encoding": "identity",
+          "expandedBytes": 50164,
+          "expandedSha256": "b9737acf6e1768e83d74f6879f973a91972526b75d14be7eb31a02cfe4baf4ad",
+          "output": "wasm-rust/runtime-manifest.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/rustc-module-service.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/rustc-module-service.js.bin",
+          "bytes": 9313,
+          "sha256": "61c6806aedef576cc38bbb2492122d036faf13996b21f69f60c7cd2960c06740",
+          "encoding": "identity",
+          "expandedBytes": 9313,
+          "expandedSha256": "61c6806aedef576cc38bbb2492122d036faf13996b21f69f60c7cd2960c06740",
+          "output": "wasm-rust/rustc-module-service.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/rustc-module.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/rustc-module.js.bin",
+          "bytes": 711,
+          "sha256": "81dee74032dd10187e9b576f2d2fe9291cee1ea6a829d0db37429dabd06c0d1e",
+          "encoding": "identity",
+          "expandedBytes": 711,
+          "expandedSha256": "81dee74032dd10187e9b576f2d2fe9291cee1ea6a829d0db37429dabd06c0d1e",
+          "output": "wasm-rust/rustc-module.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/rustc-runtime.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/rustc-runtime.js.bin",
+          "bytes": 23578,
+          "sha256": "37fc8e58f552e731b7744c92bf963b003a8ed1eae129ce010109a6e7e9cb22fc",
+          "encoding": "identity",
+          "expandedBytes": 23578,
+          "expandedSha256": "37fc8e58f552e731b7744c92bf963b003a8ed1eae129ce010109a6e7e9cb22fc",
+          "output": "wasm-rust/rustc-runtime.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/rustc-thread-worker.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/rustc-thread-worker.js.bin",
+          "bytes": 12578,
+          "sha256": "0b41ccb2c0053b860ac4297545e5f3ffcbb4a11525dfca6f495bd43b7e2a7bb6",
+          "encoding": "identity",
+          "expandedBytes": 12578,
+          "expandedSha256": "0b41ccb2c0053b860ac4297545e5f3ffcbb4a11525dfca6f495bd43b7e2a7bb6",
+          "output": "wasm-rust/rustc-thread-worker.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/shared-workspace.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/shared-workspace.js.bin",
+          "bytes": 16122,
+          "sha256": "a522f740cac9d237cedb54ad4aaeb68e595a08073259a1e603f5dec3d7274469",
+          "encoding": "identity",
+          "expandedBytes": 16122,
+          "expandedSha256": "a522f740cac9d237cedb54ad4aaeb68e595a08073259a1e603f5dec3d7274469",
+          "output": "wasm-rust/shared-workspace.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/thread-startup.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/thread-startup.js.bin",
+          "bytes": 2096,
+          "sha256": "2c407a04ed387991ff4c770d3ba8af6f493217ba48c57df381ab13909799e258",
+          "encoding": "identity",
+          "expandedBytes": 2096,
+          "expandedSha256": "2c407a04ed387991ff4c770d3ba8af6f493217ba48c57df381ab13909799e258",
+          "output": "wasm-rust/thread-startup.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/thread-worker-budget.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/thread-worker-budget.js.bin",
+          "bytes": 3634,
+          "sha256": "3e188eda32c36119716a85164da79451a3283574464db0bfbd8016363c5f5129",
+          "encoding": "identity",
+          "expandedBytes": 3634,
+          "expandedSha256": "3e188eda32c36119716a85164da79451a3283574464db0bfbd8016363c5f5129",
+          "output": "wasm-rust/thread-worker-budget.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/debug.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/debug.js.bin",
+          "bytes": 414,
+          "sha256": "a91848ee180529e2a60c05dfb9584cad19cd4e1c6f391fdb76a938bcae4c0328",
+          "encoding": "identity",
+          "expandedBytes": 414,
+          "expandedSha256": "a91848ee180529e2a60c05dfb9584cad19cd4e1c6f391fdb76a938bcae4c0328",
+          "output": "wasm-rust/vendor/browser_wasi_shim/debug.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/fd.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/fd.js.bin",
+          "bytes": 1906,
+          "sha256": "9e82e1fc1bfd3e3573f64349dc42b4b624ed61d24e5c553f2bb4d041444f166c",
+          "encoding": "identity",
+          "expandedBytes": 1906,
+          "expandedSha256": "9e82e1fc1bfd3e3573f64349dc42b4b624ed61d24e5c553f2bb4d041444f166c",
+          "output": "wasm-rust/vendor/browser_wasi_shim/fd.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/fs_mem.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/fs_mem.js.bin",
+          "bytes": 12206,
+          "sha256": "85dbc9e0ee784d9ff8b55452644e00bf7058e32355aab974f8b71d7d85772324",
+          "encoding": "identity",
+          "expandedBytes": 12206,
+          "expandedSha256": "85dbc9e0ee784d9ff8b55452644e00bf7058e32355aab974f8b71d7d85772324",
+          "output": "wasm-rust/vendor/browser_wasi_shim/fs_mem.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/fs_opfs.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/fs_opfs.js.bin",
+          "bytes": 2280,
+          "sha256": "4b96aaeb5ac5986cf802cbf22b975c656682d22a38248160c96fc2ded5644869",
+          "encoding": "identity",
+          "expandedBytes": 2280,
+          "expandedSha256": "4b96aaeb5ac5986cf802cbf22b975c656682d22a38248160c96fc2ded5644869",
+          "output": "wasm-rust/vendor/browser_wasi_shim/fs_opfs.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/index.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/index.js.bin",
+          "bytes": 316,
+          "sha256": "7e2fd52ee3f728bb0b1d6e449724e0f13e3d586bb25bde6e02a66366175b5605",
+          "encoding": "identity",
+          "expandedBytes": 316,
+          "expandedSha256": "7e2fd52ee3f728bb0b1d6e449724e0f13e3d586bb25bde6e02a66366175b5605",
+          "output": "wasm-rust/vendor/browser_wasi_shim/index.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/strace.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/strace.js.bin",
+          "bytes": 318,
+          "sha256": "ece435d3784d928d02bff4d015b7cb686f8c06de8536ff9f8ebc38a8f403a3be",
+          "encoding": "identity",
+          "expandedBytes": 318,
+          "expandedSha256": "ece435d3784d928d02bff4d015b7cb686f8c06de8536ff9f8ebc38a8f403a3be",
+          "output": "wasm-rust/vendor/browser_wasi_shim/strace.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/wasi.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/wasi.js.bin",
+          "bytes": 16429,
+          "sha256": "168eb977a826f75ab0c39f9322f78cc58dbd5b233019ad1d6a7e940af8a7c4aa",
+          "encoding": "identity",
+          "expandedBytes": 16429,
+          "expandedSha256": "168eb977a826f75ab0c39f9322f78cc58dbd5b233019ad1d6a7e940af8a7c4aa",
+          "output": "wasm-rust/vendor/browser_wasi_shim/wasi.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/browser_wasi_shim/wasi_defs.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/browser_wasi_shim/wasi_defs.js.bin",
+          "bytes": 9027,
+          "sha256": "0db0f42ba330749a7b05095ea1fd0ff63fd2b30e84cead30fe4c28359d15f194",
+          "encoding": "identity",
+          "expandedBytes": 9027,
+          "expandedSha256": "0db0f42ba330749a7b05095ea1fd0ff63fd2b30e84cead30fe4c28359d15f194",
+          "output": "wasm-rust/vendor/browser_wasi_shim/wasi_defs.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/jco/obj/js-component-bindgen-component.js.gz.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/jco/obj/js-component-bindgen-component.js.gz.bin",
+          "bytes": 41401,
+          "sha256": "7b5f36771a9bbcb47576d45d00629c59e9046166e5c6b686a2e3b77f0058e612",
+          "encoding": "gzip",
+          "expandedBytes": 358340,
+          "expandedSha256": "bf5ea764275866171fe564ea92a78f9289ef7ff47746534887b882235a6e780c",
+          "output": "wasm-rust/vendor/jco/obj/js-component-bindgen-component.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/jco/obj/wasm-tools.js.gz.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/jco/obj/wasm-tools.js.gz.bin",
+          "bytes": 42464,
+          "sha256": "9bf222d2dfc2006ee0ffe2a79f5d0d15816f44938458e0e0f6eec4ba820b0ff0",
+          "encoding": "gzip",
+          "expandedBytes": 376425,
+          "expandedSha256": "b34e3766db2e82991f9c531e8f7d30533f1907f6ddb3b873517100a2ce66bbfb",
+          "output": "wasm-rust/vendor/jco/obj/wasm-tools.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/jco/src/browser.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/jco/src/browser.js.bin",
+          "bytes": 404,
+          "sha256": "7d8d056dedc4327245520d7b3b2ce1930953f017fe0335902899e8aa5dbd3f8e",
+          "encoding": "identity",
+          "expandedBytes": 404,
+          "expandedSha256": "7d8d056dedc4327245520d7b3b2ce1930953f017fe0335902899e8aa5dbd3f8e",
+          "output": "wasm-rust/vendor/jco/src/browser.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/cli.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/cli.js.bin",
+          "bytes": 2826,
+          "sha256": "fc73e8c872db6e100522ae1b41c1b7ae5160ac97629610cae53eb2bc2d320266",
+          "encoding": "identity",
+          "expandedBytes": 2826,
+          "expandedSha256": "fc73e8c872db6e100522ae1b41c1b7ae5160ac97629610cae53eb2bc2d320266",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/cli.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/clocks.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/clocks.js.bin",
+          "bytes": 1170,
+          "sha256": "3a44508f62ce3cd3fb2adbabf8cc70be0c3fd962bb0e77cbc8125b6d5bba3f35",
+          "encoding": "identity",
+          "expandedBytes": 1170,
+          "expandedSha256": "3a44508f62ce3cd3fb2adbabf8cc70be0c3fd962bb0e77cbc8125b6d5bba3f35",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/clocks.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/config.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/config.js.bin",
+          "bytes": 110,
+          "sha256": "ef5271f78522c5ecb7fee3579f73f12a43e85874f6bfcb24d449d0d6e1c9e813",
+          "encoding": "identity",
+          "expandedBytes": 110,
+          "expandedSha256": "ef5271f78522c5ecb7fee3579f73f12a43e85874f6bfcb24d449d0d6e1c9e813",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/config.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/environment.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/environment.js.bin",
+          "bytes": 434,
+          "sha256": "6a755f21d705e98caede66bb86e5aa880deff71c1721c39a641a59d287123298",
+          "encoding": "identity",
+          "expandedBytes": 434,
+          "expandedSha256": "6a755f21d705e98caede66bb86e5aa880deff71c1721c39a641a59d287123298",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/environment.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/filesystem.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/filesystem.js.bin",
+          "bytes": 11570,
+          "sha256": "083e8c1be5c4b11264c3be7e15477fc37894723a649445daeaabfb973460acc5",
+          "encoding": "identity",
+          "expandedBytes": 11570,
+          "expandedSha256": "083e8c1be5c4b11264c3be7e15477fc37894723a649445daeaabfb973460acc5",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/filesystem.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/http.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/http.js.bin",
+          "bytes": 17055,
+          "sha256": "270e10d75628add4d96878b705dbf0ce3121648540c2c8df331796f809c7d84a",
+          "encoding": "identity",
+          "expandedBytes": 17055,
+          "expandedSha256": "270e10d75628add4d96878b705dbf0ce3121648540c2c8df331796f809c7d84a",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/http.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/io.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/io.js.bin",
+          "bytes": 6348,
+          "sha256": "c2429defe2de286efe7579c76e17a627d68846fb9c100260b1f5ea4ddb370096",
+          "encoding": "identity",
+          "expandedBytes": 6348,
+          "expandedSha256": "c2429defe2de286efe7579c76e17a627d68846fb9c100260b1f5ea4ddb370096",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/io.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/random.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/random.js.bin",
+          "bytes": 1531,
+          "sha256": "10ca591c575a43051f205ef953861e2bcba3a917e1ffbb40d74c0bc6985c4eb2",
+          "encoding": "identity",
+          "expandedBytes": 1531,
+          "expandedSha256": "10ca591c575a43051f205ef953861e2bcba3a917e1ffbb40d74c0bc6985c4eb2",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/random.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/vendor/preview2-shim/lib/browser/sockets.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/vendor/preview2-shim/lib/browser/sockets.js.bin",
+          "bytes": 1370,
+          "sha256": "a9a6ba4c7847c8109924447d36ec3087d410237e0728832f1de14625d03969e3",
+          "encoding": "identity",
+          "expandedBytes": 1370,
+          "expandedSha256": "a9a6ba4c7847c8109924447d36ec3087d410237e0728832f1de14625d03969e3",
+          "output": "wasm-rust/vendor/preview2-shim/lib/browser/sockets.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/worker-status.js.bin",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/worker-status.js.bin",
+          "bytes": 3841,
+          "sha256": "8c345945f87eb1305fca69d4b99cca7a3df90a8f5b4ac334cd04e5d5b5be7041",
+          "encoding": "identity",
+          "expandedBytes": 3841,
+          "expandedSha256": "8c345945f87eb1305fca69d4b99cca7a3df90a8f5b4ac334cd04e5d5b5be7041",
+          "output": "wasm-rust/worker-status.js",
+          "serveAs": "decoded"
+        },
+        {
+          "path": "wasm-rust/runtime/packs/sysroot/wasm32-wasip1.index.json.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime/packs/sysroot/wasm32-wasip1.index.json.gz",
+          "bytes": 1126,
+          "sha256": "d3846ecae39b774300272f883e3d85a7e986214584a6ca23d15b9b55c6024cb4",
+          "encoding": "gzip",
+          "expandedBytes": 6986,
+          "expandedSha256": "2f05e809be7df5f92b91eb8493a63091574cecb249f3de376e4c8f3aea81b05c",
+          "output": "wasm-rust/runtime/packs/sysroot/wasm32-wasip1.index.json.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-rust/runtime/packs/sysroot/wasm32-wasip1.pack.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime/packs/sysroot/wasm32-wasip1.pack.gz",
+          "bytes": 24626071,
+          "sha256": "c98393f3ab41a009fe6d36b9afacea7d47aa282b88c93c171b1d5a924ce18f96",
+          "encoding": "gzip",
+          "expandedBytes": 75268153,
+          "expandedSha256": "c77bbafd0d7496731810296f91f34cf02be47f8708a6a669172c97963d12a5cb",
+          "output": "wasm-rust/runtime/packs/sysroot/wasm32-wasip1.pack.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-rust/runtime/rustc/rustc-private.wasm.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime/rustc/rustc-private.wasm.gz",
+          "bytes": 20603500,
+          "sha256": "4657e3939ef39e12f2e17d25f7c6f89233264aedf39868a4e42d0ab266e896c2",
+          "encoding": "gzip",
+          "expandedBytes": 69442217,
+          "expandedSha256": "08a4e56a2189162e872c41990e20892c7d8768330dbe7b6804ff7322cc7c8453",
+          "output": "wasm-rust/runtime/rustc/rustc-private.wasm.gz",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "zig": {
+      "version": "0.17.0",
+      "target": "wasm32-wasi",
+      "profiles": [
+        "zig"
+      ],
+      "dependencies": [
+        "wasm-idle",
+        "zig-worker"
+      ],
+      "licenses": [
+        "licenses/zig.txt"
+      ],
+      "revision": "137a9f194a5031db3a41c572ab7f2c3eacf97056",
+      "files": [
+        {
+          "path": "artifacts/zig-browser/zig.wasm",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-llvm/137a9f194a5031db3a41c572ab7f2c3eacf97056/artifacts/zig-browser/zig.wasm",
+          "bytes": 4934128,
+          "sha256": "82a101fd16c4cee7925ffc8fa51ccd713b23f32b13591531de383444e1060fd9",
+          "encoding": "identity",
+          "expandedBytes": 4934128,
+          "expandedSha256": "82a101fd16c4cee7925ffc8fa51ccd713b23f32b13591531de383444e1060fd9",
+          "output": "wasm-zig/zig_small.wasm",
+          "serveAs": "stored"
+        },
+        {
+          "path": "artifacts/zig-browser/lib.tar.gz",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-llvm/137a9f194a5031db3a41c572ab7f2c3eacf97056/artifacts/zig-browser/lib.tar.gz",
+          "bytes": 30362437,
+          "sha256": "a4f8b9403dfb0e0a826444f2a4a7eeb6b86403c79c650b93e34be95104bcb88c",
+          "encoding": "gzip",
+          "expandedBytes": 217466880,
+          "expandedSha256": "63a671ed94b5b3f41cca3f7cde7ab237c9b2e72aae682bbfadf09799fa803397",
+          "output": "wasm-zig/std.tar.gz",
+          "serveAs": "stored"
+        },
+        {
+          "path": "artifacts/zig-browser/LICENSE",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-llvm/137a9f194a5031db3a41c572ab7f2c3eacf97056/artifacts/zig-browser/LICENSE",
+          "bytes": 1080,
+          "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+          "encoding": "identity",
+          "expandedBytes": 1080,
+          "expandedSha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+          "output": "licenses/zig.txt",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "zig-worker": {
+      "version": "1.8.0",
+      "target": "wasm32-wasi",
+      "profiles": [
+        "zig"
+      ],
+      "dependencies": [
+        "wasm-idle"
+      ],
+      "licenses": [
+        "licenses/wasm-idle.txt"
+      ],
+      "revision": "d1a748dcb64a319d680a39b20062f274eb6c333e",
+      "files": [
+        {
+          "path": "src/lib/playground/worker/zig.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/worker/zig.ts",
+          "bytes": 29476,
+          "sha256": "ade8ce85307a4f55092fd320473c04157ac36ef98c861b15d5b3b4d388bb544d",
+          "encoding": "identity",
+          "expandedBytes": 29476,
+          "expandedSha256": "ade8ce85307a4f55092fd320473c04157ac36ef98c861b15d5b3b4d388bb544d",
+          "output": "zig-source/worker/zig.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/worker/programInput.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/worker/programInput.ts",
+          "bytes": 1164,
+          "sha256": "edbe86a51ab920f34c48894daf5fed880d8c94186cea1f9f8f4e4bb1c47b85c0",
+          "encoding": "identity",
+          "expandedBytes": 1164,
+          "expandedSha256": "edbe86a51ab920f34c48894daf5fed880d8c94186cea1f9f8f4e4bb1c47b85c0",
+          "output": "zig-source/worker/programInput.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/worker/runtimeAssetFetch.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/worker/runtimeAssetFetch.ts",
+          "bytes": 13652,
+          "sha256": "d04de6e59451d2ca27b9d289943df0e88355dee8b59214d0972c108691e8bcd1",
+          "encoding": "identity",
+          "expandedBytes": 13652,
+          "expandedSha256": "d04de6e59451d2ca27b9d289943df0e88355dee8b59214d0972c108691e8bcd1",
+          "output": "zig-source/worker/runtimeAssetFetch.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/worker/zigDebug.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/worker/zigDebug.ts",
+          "bytes": 7215,
+          "sha256": "53c0d7d5363a71306607185a5afbfb2535a66dd14cdeb638e3481fbfa58c9985",
+          "encoding": "identity",
+          "expandedBytes": 7215,
+          "expandedSha256": "53c0d7d5363a71306607185a5afbfb2535a66dd14cdeb638e3481fbfa58c9985",
+          "output": "zig-source/worker/zigDebug.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/stdinBuffer.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/stdinBuffer.ts",
+          "bytes": 5076,
+          "sha256": "a6023bf13d494844a1b9753a00fca0de4152f4d563f2415fdd218a8ac16504d0",
+          "encoding": "identity",
+          "expandedBytes": 5076,
+          "expandedSha256": "a6023bf13d494844a1b9753a00fca0de4152f4d563f2415fdd218a8ac16504d0",
+          "output": "zig-source/stdinBuffer.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/zigAssets.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/zigAssets.ts",
+          "bytes": 2699,
+          "sha256": "e6f454fa3b685491854f0de873c03fb253878abfcb7b0f61667fb02de3a55723",
+          "encoding": "identity",
+          "expandedBytes": 2699,
+          "expandedSha256": "e6f454fa3b685491854f0de873c03fb253878abfcb7b0f61667fb02de3a55723",
+          "output": "zig-source/zigAssets.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/sharedBuffer.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/sharedBuffer.ts",
+          "bytes": 1341,
+          "sha256": "b441cd496cd5f702678718c1bae8c08eaa1cccf7759d20ad99698079246c0efa",
+          "encoding": "identity",
+          "expandedBytes": 1341,
+          "expandedSha256": "b441cd496cd5f702678718c1bae8c08eaa1cccf7759d20ad99698079246c0efa",
+          "output": "zig-source/sharedBuffer.ts",
+          "serveAs": "stored"
+        },
+        {
+          "path": "src/lib/playground/syncWorkerChannel.ts",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d1a748dcb64a319d680a39b20062f274eb6c333e/src/lib/playground/syncWorkerChannel.ts",
+          "bytes": 53,
+          "sha256": "ec2779027d77088df56295d175f47b1d12c54fc62f316983ff1ff2c4bcb99234",
+          "encoding": "identity",
+          "expandedBytes": 53,
+          "expandedSha256": "ec2779027d77088df56295d175f47b1d12c54fc62f316983ff1ff2c4bcb99234",
+          "output": "zig-source/syncWorkerChannel.ts",
+          "serveAs": "stored"
+        }
+      ],
+      "buildOnly": true
+    },
+    "saxes-notice": {
+      "version": "6.0.0",
+      "target": "browser",
+      "profiles": [],
+      "dependencies": [],
+      "licenses": [
+        "licenses/saxes.txt"
+      ],
+      "revision": "211fa0ebec9b628affc09219199639887174bfc3",
+      "files": [
+        {
+          "path": "LICENSE",
+          "url": "https://raw.githubusercontent.com/lddubeau/saxes/211fa0ebec9b628affc09219199639887174bfc3/LICENSE",
+          "bytes": 3011,
+          "sha256": "0fac2374380621b22e6b50451057721a9c52935b02d16d106a9f04897f061d0e",
+          "encoding": "identity",
+          "expandedBytes": 3011,
+          "expandedSha256": "0fac2374380621b22e6b50451057721a9c52935b02d16d106a9f04897f061d0e",
+          "output": "licenses/saxes.txt",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "streamparser-notice": {
+      "version": "0.0.22",
+      "target": "browser",
+      "profiles": [],
+      "dependencies": [],
+      "licenses": [
+        "licenses/streamparser.txt"
+      ],
+      "revision": "09195922f2e43280a5c45e557d4e21bdbe110616",
+      "files": [
+        {
+          "path": "LICENSE",
+          "url": "https://raw.githubusercontent.com/juanjoDiaz/streamparser-json/09195922f2e43280a5c45e557d4e21bdbe110616/LICENSE",
+          "bytes": 1068,
+          "sha256": "b0022ea53a62be6b1f54f89f80d9271e395df2d12a63b4f8f0bf1a916a4e8094",
+          "encoding": "identity",
+          "expandedBytes": 1068,
+          "expandedSha256": "b0022ea53a62be6b1f54f89f80d9271e395df2d12a63b4f8f0bf1a916a4e8094",
+          "output": "licenses/streamparser.txt",
+          "serveAs": "stored"
+        }
+      ]
+    },
+    "producer-records": {
+      "version": "1.8.0",
+      "target": "browser",
+      "profiles": [],
+      "dependencies": [],
+      "licenses": [
+        "licenses/wasm-idle.txt"
+      ],
+      "revision": "d302d1bcd893cca4062441c09434cccd9568abc7",
+      "files": [
+        {
+          "path": "wasm-rust/runtime-executable-graph.v1.json",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-rust/runtime-executable-graph.v1.json",
+          "bytes": 44885,
+          "sha256": "55268823022444ced518edc7864a44869df9bc273741dd93f2ac5239a98ccd41",
+          "encoding": "identity",
+          "expandedBytes": 44885,
+          "expandedSha256": "55268823022444ced518edc7864a44869df9bc273741dd93f2ac5239a98ccd41",
+          "output": "wasm-rust/runtime-executable-graph.v1.json",
+          "serveAs": "stored"
+        },
+        {
+          "path": "wasm-zig/runtime-build.json",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/wasm-zig/runtime-build.json",
+          "bytes": 3338,
+          "sha256": "56e54cb5c15a476a370a3e8bbf6e06a2986b7d7e21b2fe7cbfa58a66da8a581c",
+          "encoding": "identity",
+          "expandedBytes": 3338,
+          "expandedSha256": "56e54cb5c15a476a370a3e8bbf6e06a2986b7d7e21b2fe7cbfa58a66da8a581c",
+          "output": "wasm-zig/runtime-build.json",
+          "serveAs": "stored"
+        },
+        {
+          "path": "clang/runtime-build.json",
+          "url": "https://raw.githubusercontent.com/seo-rii/wasm-idle/d302d1bcd893cca4062441c09434cccd9568abc7/clang/runtime-build.json",
+          "bytes": 14313,
+          "sha256": "a1c0cfd4b29918ea5a6b63ef15facaeaf57d19d129b497b5ab3c91498433d51c",
+          "encoding": "identity",
+          "expandedBytes": 14313,
+          "expandedSha256": "a1c0cfd4b29918ea5a6b63ef15facaeaf57d19d129b497b5ab3c91498433d51c",
+          "output": "clang/runtime-build.json",
+          "serveAs": "stored"
+        }
+      ],
+      "buildOnly": true
+    },
+    "zls": {
+      "version": "0.17.1",
+      "target": "wasm32-wasi",
+      "profiles": [
+        "zig"
+      ],
+      "dependencies": [
+        "zig"
+      ],
+      "licenses": [
+        "licenses/zls.txt"
+      ],
+      "revision": "7ca5d2f35aeb996c7ced24213145bdffa48dd2f1",
+      "files": [
+        {
+          "path": "zls-wasm32-wasi.tar.xz",
+          "url": "https://github.com/zigtools/zls/releases/download/0.17.1/zls-wasm32-wasi.tar.xz",
+          "bytes": 2471004,
+          "sha256": "f1d0196edbe5042284beb88fa071d0061802b5bf2bef2714d4e8f00c527272bd",
+          "encoding": "identity",
+          "expandedBytes": 2471004,
+          "expandedSha256": "f1d0196edbe5042284beb88fa071d0061802b5bf2bef2714d4e8f00c527272bd",
+          "output": "zls-wasm32-wasi.tar.xz",
+          "serveAs": "stored",
+          "archive": {
+            "format": "tar.xz",
+            "bytes": 11407360,
+            "sha256": "9929d0b3aa68d05b0c679564844f913f79a229a09db4c408a20c1e13cbdda551",
+            "members": [
+              {
+                "name": "zls.wasm",
+                "output": "zls/zls.wasm",
+                "bytes": 11396134,
+                "sha256": "c5f15396ac7fcfb7339e9bf3a838063adb617eab7aab055f073c7bc4e78d8e4f"
+              },
+              {
+                "name": "LICENSE",
+                "output": "licenses/zls.txt",
+                "bytes": 1068,
+                "sha256": "e0ef11f84a052c6a36c838a920dd0d852222b78e34c95bfc45ac7867de1a13ee"
+              },
+              {
+                "name": "README.md",
+                "bytes": 2338,
+                "sha256": "eaed093814060afc0095d54bdb12d84e367f9798ff4b80399c4424ff911ce447"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

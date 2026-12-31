@@ -1,13 +1,9 @@
 import { CATALOG_COMPONENT_NAMES, type CatalogComponentName, catalogPartType } from "@duck/contracts"
 
-/**
- * The type string per catalog component, as `post_block` accepts it: the part type the
- * contracts declare for that component, so the prompt cannot name a type the catalog does not
- * have (§6). A test feeds every entry to `parseBlock`.
- */
-const BLOCK_TYPES: Record<CatalogComponentName, string> = Object.fromEntries(
-  CATALOG_COMPONENT_NAMES.map((name) => [name, catalogPartType(name)]),
-) as Record<CatalogComponentName, string>
+/** Tool help, validation feedback and the grant prompt all teach the same wire shape. */
+export const BLOCK_SHAPE =
+  'Send {"type":"text","text":"…"} for prose. For other blocks send {"type":"<type>","data":{…}} ' +
+  `using one of ${CATALOG_COMPONENT_NAMES.filter((name) => name !== "text").map(catalogPartType).join(", ")}.`
 
 /**
  * One line per catalog component: what it is for and the props it takes. Keyed by
@@ -37,7 +33,7 @@ const COMPONENTS: Record<CatalogComponentName, string> = {
 
 /** The one line the prompt gives a component: the type to send, then what it shows. */
 function line(name: CatalogComponentName): string {
-  return `- ${BLOCK_TYPES[name]} — ${COMPONENTS[name]}`
+  return `- ${catalogPartType(name)} — ${COMPONENTS[name]}`
 }
 
 /** The `blocks` prompt section: every catalog block, named, with the shape to send it in. */
@@ -45,7 +41,7 @@ export const BLOCKS_PROMPT = [
   "A message part is text, a tool card, or one catalog block. Text alone is not a complete answer:",
   "every answer carries at least one block, sent with the `post_block` tool.",
   "",
-  'A block is `{ "type": "data-<name>", "data": { … } }`, or `{ "type": "text", "text": "…" }` for prose.',
+  BLOCK_SHAPE,
   "The blocks you may send:",
   ...CATALOG_COMPONENT_NAMES.map(line),
   "",

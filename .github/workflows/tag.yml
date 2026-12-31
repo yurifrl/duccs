@@ -1,0 +1,53 @@
+name: Tag
+
+# Changing the VERSION file on main creates the tag vX.Y.Z and starts what a
+# version tag starts: the release, and the image the chart deploys. A tag
+# pushed with the workflow's own token starts no workflow by itself, so both
+# are started here by name.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Tag the commit and start what the tag starts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(bun scripts/version.ts stable)"
+          TAG="v$VERSION"
+          # An annotated tag lists the commit it names last, as `^{}`; a plain one lists only that.
+          tagged="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -1 | cut -f1)"
+          if [[ -z "$tagged" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "DUCC $VERSION"
+            git push origin "$TAG"
+          elif [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::$TAG already names ${tagged:0:8}, so this commit needs another VERSION" >&2
+            exit 1
+          fi
+          # A run that failed below is run again with the tag in place. The image goes first
+          # because building it again from the same tag is harmless. The release goes last,
+          # so a run that failed did not leave one building that this would start twice.
+          gh workflow run image.yml --ref "$TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG is already released."
+          else
+            gh workflow run release.yml --ref "$TAG" -f tag="$TAG"
+          fi

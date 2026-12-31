@@ -1,11 +1,6 @@
 import { HOME_MOUNT } from "@duck/contracts"
-import { resolve } from "node:path"
-
-/**
- * The folder holding the `node` shim this plugin ships (§7). Resolved from this module, not from
- * the working folder: a command's cwd is the duck's /work, never the app's own install.
- */
-export const SHELL_BIN_DIR = resolve(import.meta.dir, "../../bin")
+import { SHELL_BIN_DIR } from "../bin"
+export { SHELL_BIN_DIR }
 
 /**
  * The environment name for a mount (§7): `/work` is `DUCC_WORK`, `/skills/node-docs` is
@@ -18,17 +13,35 @@ export function mountEnvName(mount: string): string {
 }
 
 /**
- * The environment one `bash` call runs in (§7): the core's own environment, plus every folder the
- * duck earned under its mount name, plus the shim folder at the front of `PATH` and the Bun the
- * core runs on named for that shim — so `node` is Bun even when the command's own `PATH` names no
- * Node at all.
+ * What a duck's shell inherits from the app's environment (§7), and all it inherits: a command needs
+ * to know where it is, who it is, what language it speaks and what time zone it is in. Every other
+ * variable belongs to the person who started the core — the provider keys the model catalog reads
+ * among them — and a shell a duck writes must never see them.
+ */
+export const SHELL_ENV_INHERITED = [
+  "PATH",
+  "HOME",
+  "USER",
+  "SHELL",
+  "LANG",
+  "TERM",
+  "TMPDIR",
+  "TZ",
+] as const
+
+/**
+ * The environment one `bash` call runs in (§7): the variables above, taken from the app's
+ * environment where it has them, plus every folder the duck earned under its mount name, plus the
+ * shim folder at the front of `PATH` and the Bun the core runs on named for that shim — so `node`
+ * is Bun even when the command's own `PATH` names no Node at all.
  */
 export function shellEnv(
   mounts: Readonly<Record<string, string>>,
   base: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const [name, value] of Object.entries(base)) {
+  for (const name of SHELL_ENV_INHERITED) {
+    const value = base[name]
     if (value !== undefined) env[name] = value
   }
   for (const [mount, hostDir] of Object.entries(mounts)) env[mountEnvName(mount)] = hostDir

@@ -4,7 +4,7 @@ import { z } from "zod"
 
 import { VALID_BLOCKS } from "./fixtures"
 import { BLOCKS_PROMPT } from "./prompt"
-import { parseBlock } from "./post-block"
+import { parseBlock, postBlock } from "./post-block"
 
 const blockType = z.object({ type: z.string() })
 
@@ -15,6 +15,8 @@ describe("the blocks prompt", () => {
       // The type the prompt names is the type a real block of that component carries,
       // and post_block accepts that same block.
       expect(type).toBe(catalogPartType(name))
+      expect(postBlock.description).toContain(type)
+      expect(postBlock.description).not.toContain("data-<name>")
       expect(BLOCKS_PROMPT).toContain(`- ${type} —`)
       expect("part" in parseBlock(VALID_BLOCKS[name])).toBe(true)
     }

@@ -2,17 +2,21 @@ import {
   type ChangeRecord,
   type DuckSpec,
   MAX_DIFF_FILE_BYTES,
+  MAX_WATCHED_INPUT_BYTES,
   type WakeEvent,
   type WatchList,
 } from "@duck/contracts"
 
-import { partText } from "./parts"
+import { messageText } from "./parts"
+import { mentions } from "./router"
 
 /**
  * What a duck is told happened (§3, §4). One pure function, so the rule lives in
- * one place: a blind duck hears only that something matched its routines, and a
- * duck that is not blind hears the message, or the save — its path, its stat, its
- * diff and the file's text when the room still remembers it.
+ * one place: a blind duck hears a message sent to it by name, or else only that something
+ * matched its routines, and a
+ * duck that is not blind hears the message with the files the room watches, or
+ * the save — its path, its stat, its diff and the file's text when the room still
+ * remembers it.
  */
 
 /** A file event's own material: the record the watcher grouped, and the text it kept (§4). */
@@ -22,23 +26,50 @@ export interface ChangeContext {
   content?: string
 }
 
-/** What a blind duck hears: that something happened, not what, where or what was said (§3). */
+/** A file the room watches, with the text the watch kept: absent when too large, binary or unreadable (§4). */
+export interface WatchedFile {
+  path: string
+  content?: string
+}
+
+/**
+ * What a blind duck hears: that something happened, not what, where or what was said (§3). The one
+ * exception is a message that names it: those words are addressed to it, so they are its
+ * instruction. It still gets no files, no room history and no digest. A turn another duck's turn
+ * woke it for is not that: the message is not being sent to it again.
+ */
 const BLIND = "Something happened in this room that matches your routines."
 
 /** The input one turn carries, built from the event and the duck's own setting (§3, §4). */
 export function turnInput(
   spec: DuckSpec,
   event: WakeEvent,
-  context: { watch?: WatchList; change?: ChangeContext } = {},
+  context: {
+    watch?: WatchList
+    change?: ChangeContext
+    files?: readonly WatchedFile[]
+    mentions?: readonly WatchedFile[]
+    publicInput?: string
+    omitPath?: string
+    /** Set when another duck's turn woke this one, rather than the event itself. */
+    secondhand?: boolean
+  } = {},
 ): string {
-  if (spec.blind) return BLIND
+  if (spec.blind) {
+    const named = !context.secondhand && event.kind === "message" && mentions(event.message, spec)
+    return named ? context.publicInput ?? messageText(event.message) : BLIND
+  }
+  if (context.publicInput !== undefined && event.kind !== "message") return context.publicInput
   switch (event.kind) {
     case "file":
       return context.change === undefined
         ? fileNote(event.change, context.watch)
         : changeInput(context.change, context.watch)
     case "message":
-      return event.message.parts.map(partText).join("\n")
+      return [
+        context.publicInput ?? messageText(event.message),
+        ...watchedInput((context.files ?? []).filter(({ path }) => path !== context.omitPath), context.mentions),
+      ].join("\n\n")
     case "comment":
       return `A comment on surface ${event.comment.surfaceId}, element ${event.comment.elementId}: ${event.comment.text}`
     case "call":
@@ -46,7 +77,7 @@ export function turnInput(
     case "schedule":
       return `Your routine "${event.routineId}" fired.`
     case "turn":
-      return event.message.parts.map(partText).join("\n")
+      return messageText(event.message)
     case "action":
       return `An action on surface ${event.action.surfaceId}.`
     case "app":
@@ -80,6 +111,41 @@ export function changeInput(change: ChangeContext, watch: WatchList | undefined)
     lines.push(`This room watches: ${watch.paths.join(", ")}`)
   }
   return lines.join("\n")
+}
+
+/**
+ * The files a room watches, as a message's turn shows them (§4): a question about the code is
+ * answered by a duck that has the code in front of it, as a save's turn is. Each file is whole
+ * until the room's share is spent; the rest are named, for the duck's tools to read.
+ */
+function watchedInput(files: readonly WatchedFile[], mentions: readonly WatchedFile[] = []): string[] {
+  let left = MAX_WATCHED_INPUT_BYTES
+  const explicit = mentions.map(({ path, content = "" }) => {
+    const name = path.split("/").at(-1)!
+    const bytes = Buffer.from(content)
+    const text = bytes.subarray(0, left).toString("utf8")
+    const cut = bytes.length > left ? "\n[The file was cut at the message limit.]" : ""
+    left = Math.max(0, left - bytes.length)
+    return `${name}:\n${fence(languageOf(name), text)}${cut}`
+  })
+  const shown: string[] = []
+  const named: string[] = []
+  for (const file of files) {
+    const size = file.content === undefined ? undefined : Buffer.byteLength(file.content, "utf8")
+    if (file.content === undefined || size === undefined || size > left) {
+      named.push(file.path)
+      continue
+    }
+    left -= size
+    shown.push(`${file.path}:\n${fence(languageOf(file.path), file.content)}`)
+  }
+  return [
+    ...(explicit.length ? ["Files attached to this message:", ...explicit] : []),
+    ...(shown.length === 0 ? [] : ["The files this room watches, as they are now:", ...shown]),
+    ...(named.length === 0
+      ? []
+      : [`This room also watches these, whose text is not here; read one with your tools if you need it:\n${named.map((path) => `- ${path}`).join("\n")}`]),
+  ]
 }
 
 /**

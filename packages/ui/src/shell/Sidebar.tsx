@@ -1,8 +1,10 @@
+import type { StorageMode } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { palette, marks } from "../theme"
-import type { Tint } from "./Avatar"
-import { DuckRow } from "./DuckRow"
+import { DuckActions, type DuckActionsProps } from "./DuckActions"
+import { NAME, NOTE as PREVIEW } from "./page-parts"
+import { DuckRow, libraryGroups, type LibraryDuck } from "./DuckRow"
 import { MARKET_LIST_KINDS, type MarketListKind } from "./market"
 import { pressable } from "./pressable"
 import type { RailSection } from "./Rail"
@@ -19,13 +21,7 @@ export type SidebarRoom = {
 }
 
 /** A duck as the library lists it: name, title, family tint, and whether it is switched on (§3). */
-export type SidebarDuck = {
-  id: string
-  name: string
-  title: string
-  tint: Tint
-  /** A system duck is part of the app: always on, in every channel (§3). */
-  system: boolean
+export type SidebarDuck = LibraryDuck & {
   /** Whether the duck joins a new channel by itself; a channel's own ducks are managed in the channel. */
   enabled: boolean
 }
@@ -49,6 +45,9 @@ const ACROSS = {
   gap: { default: 2, narrow: 6 },
 } as const
 
+/** A list lying down the column, where the sidebar has its full height: a column or a drawer. */
+const DOWN = { flexDirection: "column", overflowX: "visible", gap: 2 } as const
+
 /** A note under a heading: explained in the column, dropped in the narrow band. */
 const NOTE = { display: { default: "block", narrow: "none" } } as const
 
@@ -65,14 +64,16 @@ function Chats({
   activeRoomId,
   onOpenRoom,
   onCreateRoom,
+  drawer,
 }: {
   rooms: readonly SidebarRoom[]
   activeRoomId?: string
   onOpenRoom: (roomId: string) => void
   onCreateRoom: () => void
+  drawer: boolean
 }) {
   return (
-    <View marginTop={{ default: 18, narrow: 0 }}>
+    <View minWidth={0}>
       <View
         flexDirection="row"
         alignItems="center"
@@ -92,14 +93,14 @@ function Chats({
           justifyContent="center"
           {...pressable(onCreateRoom, "create a channel")}
         >
-          <Text fontFamily="mono" fontSize={13} lineHeight="15px" fontWeight="600" color={palette.faint}>
+          <Text fontFamily="sans" fontSize={13} lineHeight="15px" fontWeight="600" color={palette.faint}>
             +
           </Text>
         </View>
       </View>
-      <View role="navigation" aria-label="channels" {...ACROSS}>
+      <View role="navigation" aria-label="channels" {...(drawer ? DOWN : ACROSS)}>
         {rooms.length === 0 ? (
-          <Text fontFamily="mono" fontSize={10.5} color={palette.faint} paddingHorizontal={8}>
+          <Text fontFamily="sans" fontSize={11} color={palette.faint} paddingHorizontal={8}>
             no channels yet
           </Text>
         ) : (
@@ -108,20 +109,27 @@ function Chats({
             return (
               <View
                 key={room.id}
-                width={{ default: "100%", narrow: 196 }}
+                width={drawer ? "100%" : { default: "100%", narrow: 252 }}
                 flexShrink={0}
                 paddingVertical={8}
                 paddingLeft={10}
                 paddingRight={9}
                 borderRadius={8}
-                backgroundColor={{ default: on ? palette.card : "transparent", hover: palette.hoverRow }}
-                {...pressable(() => onOpenRoom(room.id), `open ${room.name}${room.unread ? ", unread" : ""}`, on)}
+                backgroundColor={{
+                  default: on ? palette.accentSoft : "transparent",
+                  hover: palette.hoverRow,
+                }}
+                {...pressable(
+                  () => onOpenRoom(room.id),
+                  `open ${room.name}${room.unread ? ", unread" : ""}`,
+                  on,
+                )}
               >
-                <View flexDirection="row" alignItems="center" gap={6}>
-                  <Text fontFamily="mono" fontSize={11} lineHeight="16px" color={palette.faint}>
+                <View flexDirection="row" alignItems="center" gap={4}>
+                  <Text fontFamily="sans" fontSize={14} lineHeight="18px" color={palette.faint}>
                     #
                   </Text>
-                  <Text fontSize={12.5} lineHeight="19.4px" fontWeight="600" letterSpacing={0.1} color={palette.ink}>
+                  <Text {...NAME} flexShrink={1} numberOfLines={1}>
                     {room.name}
                   </Text>
                   {room.unread ? (
@@ -136,8 +144,8 @@ function Chats({
                   ) : null}
                   <Text
                     marginLeft="auto"
-                    fontFamily="mono"
-                    fontSize={9.5}
+                    fontFamily="sans"
+                    fontSize={11}
                     lineHeight="12px"
                     fontWeight="500"
                     color={palette.faint}
@@ -152,13 +160,11 @@ function Chats({
                 <Text
                   display="block"
                   marginTop={3}
-                  marginLeft={17}
-                  fontSize={10.5}
-          lineHeight="16.3px"
-                  color={palette.faint}
-                  whiteSpace="nowrap"
-                  overflow="hidden"
-                  textOverflow="ellipsis"
+                  marginLeft={16}
+                  {...PREVIEW}
+                  fontSize={12}
+                  lineHeight="17px"
+                  numberOfLines={2}
                 >
                   {room.preview}
                 </Text>
@@ -175,77 +181,55 @@ function Library({
   ducks,
   onOpenDuck,
   onCreateDuck,
+  onImportDuck,
   onToggleDuck,
-}: {
+}: DuckActionsProps & {
   ducks: readonly SidebarDuck[]
   onOpenDuck: (duckId: string) => void
-  onCreateDuck: () => void
   onToggleDuck: (duckId: string) => void
 }) {
+  const { builtIn, personal } = libraryGroups(ducks)
+
+  const row = (duck: SidebarDuck) => (
+    <DuckRow
+      key={duck.id}
+      duck={duck}
+      onPress={() => onOpenDuck(duck.id)}
+      pressLabel={`open ${duck.name} settings`}
+      toggle={duck.bundled ? undefined : {
+        on: duck.enabled,
+        label: duck.enabled
+          ? `${duck.name} is on: it joins new channels. Switch it off`
+          : `${duck.name} is off: it does not join new channels. Switch it on`,
+        onToggle: () => onToggleDuck(duck.id),
+      }}
+    />
+  )
+
   return (
     <View flexDirection="column" {...FILL}>
-      <View flexDirection="row" alignItems="center" justifyContent="space-between" gap={8} paddingHorizontal={8} paddingBottom={6}>
-        <PanelKicker>ducks</PanelKicker>
-        <View
-          width={22}
-          height={22}
-          borderRadius={6}
-          borderWidth={1}
-          borderColor={palette.line2}
-          backgroundColor={palette.card}
-          alignItems="center"
-          justifyContent="center"
-          {...pressable(onCreateDuck, "create a duck")}
-        >
-          <Text fontFamily="mono" fontSize={13} lineHeight="13px" fontWeight="600" color={palette.muted}>
-            +
+      <DuckActions onCreateDuck={onCreateDuck} onImportDuck={onImportDuck} />
+      <View {...ACROSS} gap={12}>
+        {builtIn.length > 0 && (
+          <View gap={4}>
+            <View paddingHorizontal={8}><PanelKicker>Built-in</PanelKicker></View>
+            <View role="list" aria-label="built-in ducks" {...ACROSS}>
+              {builtIn.map(row)}
+            </View>
+          </View>
+        )}
+        <View gap={4}>
+          <View paddingHorizontal={8}><PanelKicker>My ducks</PanelKicker></View>
+          <View role="list" aria-label="your ducks" {...ACROSS}>
+            {personal.map(row)}
+          </View>
+          <Text {...PREVIEW} {...NOTE} marginHorizontal={8}>
+            {personal.length
+              ? "Switch a duck on to include it in new channels."
+              : "Create a duck, import JSON or YAML, or customize a built-in duck."}
           </Text>
         </View>
       </View>
-      <Text {...NOTE} marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
-        Your ducks. A duck that is on joins each new channel; a channel's own ducks are added and removed in the channel. Open a row to edit it.
-      </Text>
-      <View role="list" aria-label="your ducks" {...ACROSS}>
-        {ducks
-          .filter((duck) => !duck.system)
-          .map((duck) => (
-            <DuckRow
-              key={duck.id}
-              duck={duck}
-              onPress={() => onOpenDuck(duck.id)}
-              pressLabel={`open ${duck.name} settings`}
-              toggle={{
-                on: duck.enabled,
-                label: duck.enabled
-                  ? `${duck.name} is on: it joins new channels. Switch it off`
-                  : `${duck.name} is off: it does not join new channels. Switch it on`,
-                onToggle: () => onToggleDuck(duck.id),
-              }}
-            />
-          ))}
-      </View>
-      {ducks.some((duck) => duck.system) ? (
-        <>
-          <View paddingHorizontal={8} paddingTop={{ default: 18, narrow: 10 }} paddingBottom={6}>
-            <PanelKicker>system</PanelKicker>
-          </View>
-          <Text {...NOTE} marginHorizontal={8} marginBottom={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
-            Part of the app. Always on and in every channel.
-          </Text>
-          <View role="list" aria-label="system ducks" {...ACROSS}>
-            {ducks
-              .filter((duck) => duck.system)
-              .map((duck) => (
-                <DuckRow
-                  key={duck.id}
-                  duck={duck}
-                  onPress={() => onOpenDuck(duck.id)}
-                  pressLabel={`open ${duck.name} settings`}
-                />
-              ))}
-          </View>
-        </>
-      ) : null}
     </View>
   )
 }
@@ -264,10 +248,16 @@ function Market({
       <View paddingHorizontal={8} paddingBottom={6}>
         <PanelKicker>marketplace</PanelKicker>
       </View>
-      <Text {...NOTE} marginHorizontal={8} fontSize={10.5} lineHeight="15px" color={palette.faint}>
+      <Text {...NOTE} marginHorizontal={8} fontSize={11} lineHeight="15px" color={palette.faint}>
         Ducks and skills publish from a marketplace source; entries install into this project.
       </Text>
-      <View role="group" aria-label="what the marketplace lists" {...ACROSS} gap={{ default: 1, narrow: 6 }} marginTop={{ default: 16, narrow: 2 }}>
+      <View
+        role="group"
+        aria-label="what the marketplace lists"
+        {...ACROSS}
+        gap={{ default: 1, narrow: 6 }}
+        marginTop={{ default: 16, narrow: 2 }}
+      >
         {MARKET_LIST_KINDS.map((next) => {
           const on = next === kind
           const label = next === "duck" ? "ducks" : "skills"
@@ -282,13 +272,29 @@ function Market({
               paddingVertical={5}
               paddingHorizontal={8}
               borderRadius={8}
-              backgroundColor={{ default: on ? palette.card : "transparent", hover: on ? palette.card : palette.hoverRow }}
+              backgroundColor={{
+                default: on ? palette.card : "transparent",
+                hover: on ? palette.card : palette.hoverRow,
+              }}
             >
-              <View width={5} height={5} borderRadius={2.5} backgroundColor={on ? palette.accent : palette.faint} />
-              <Text flex={1} fontFamily="mono" fontSize={10} lineHeight="14px" fontWeight="500" letterSpacing={0.6} color={on ? palette.ink : palette.muted}>
+              <View
+                width={5}
+                height={5}
+                borderRadius={2.5}
+                backgroundColor={on ? palette.accent : palette.faint}
+              />
+              <Text
+                flex={1}
+                fontFamily="sans"
+                fontSize={10}
+                lineHeight="14px"
+                fontWeight="500"
+                letterSpacing={0.6}
+                color={on ? palette.ink : palette.muted}
+              >
                 {label}
               </Text>
-              <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" color={palette.faint}>
+              <Text fontFamily="sans" fontSize={11} lineHeight="13px" color={palette.faint}>
                 {counts[next]}
               </Text>
             </View>
@@ -299,8 +305,11 @@ function Market({
   )
 }
 
-/** The sidebar: brand, the view the rail picked, then the local foot. */
+/** The sidebar: brand, the view the rail picked, then the storage mode. */
 export function Sidebar({
+  collapsed = false,
+  drawer = false,
+  storageMode = "local",
   section,
   rooms,
   ducks,
@@ -309,11 +318,16 @@ export function Sidebar({
   onCreateRoom,
   onOpenDuck,
   onCreateDuck,
+  onImportDuck,
   onToggleDuck,
   marketKind,
   marketCounts,
   onMarketKind,
-}: {
+}: DuckActionsProps & {
+  collapsed?: boolean
+  /** The sidebar fills a drawer: it keeps its column shape however narrow the screen is. */
+  drawer?: boolean
+  storageMode?: StorageMode
   section: RailSection
   rooms: readonly SidebarRoom[]
   ducks: readonly SidebarDuck[]
@@ -321,42 +335,53 @@ export function Sidebar({
   onOpenRoom: (roomId: string) => void
   onCreateRoom: () => void
   onOpenDuck: (duckId: string) => void
-  onCreateDuck: () => void
   onToggleDuck: (duckId: string) => void
   marketKind: MarketListKind
   marketCounts: Record<MarketListKind, number>
   onMarketKind: (kind: MarketListKind) => void
 }) {
   return (
+    <>
+      {collapsed && section === "channels" && (
+        <nav className="collapsed-channels" aria-label="Channels">
+          {rooms.map((room) => (
+            <button
+              type="button"
+              key={room.id}
+              title={room.name}
+              aria-label={`Go to ${room.name}${room.unread ? ", unread" : ""}`}
+              aria-current={room.id === activeRoomId ? "page" : undefined}
+              onClick={() => onOpenRoom(room.id)}
+            >
+              {Array.from(room.name)[0]?.toUpperCase() ?? "#"}
+            </button>
+          ))}
+          <button type="button" title="New chat" aria-label="New chat" onClick={onCreateRoom}>+</button>
+        </nav>
+      )}
     <View
+      id="channel-library"
+      className="section-sidebar"
       role="complementary"
       aria-label="library"
       flexDirection="column"
       // Narrow, the column is a band under the rail holding only the section's list: the rail
-      // already carries the mark and the connection light, and a section with no list has no band.
-      display={{ default: "flex", narrow: section === "settings" ? "none" : "flex" }}
-      borderRightWidth={{ default: 1, narrow: 0 }}
-      borderBottomWidth={{ default: 0, narrow: 1 }}
+      // already carries the connection light, and a section with no list has no band.
+      display={collapsed ? "none" : { default: "flex", narrow: section === "settings" ? "none" : "flex" }}
+      borderRightWidth={drawer ? 0 : { default: 1, narrow: 0 }}
+      borderBottomWidth={drawer ? 0 : { default: 0, narrow: 1 }}
       borderColor={palette.line}
       backgroundColor={palette.paper2}
-      paddingTop={{ default: 18, narrow: 14 }}
+      paddingTop={12}
       paddingBottom={14}
-      paddingHorizontal={{ default: 14, narrow: 12 }}
-      minHeight={{ default: "100vh", narrow: 0 }}
-      width={{ default: 244, narrow: "100%" }}
-      flexShrink={0}
+      paddingHorizontal={{ default: 9, narrow: 12 }}
+      minHeight={0}
+      height={drawer ? "auto" : { default: "100%", narrow: "auto" }}
+      overflowY="auto"
+      width={drawer ? "100%" : { default: 236, narrow: "100%" }}
+      flexGrow={drawer ? 1 : 0}
+      flexShrink={drawer ? 1 : 0}
     >
-      <View display={{ default: "flex", narrow: "none" }} paddingHorizontal={8} paddingTop={2} paddingBottom={14}>
-        <View flexDirection="row" alignItems="baseline" aria-label="duck">
-          <Text fontFamily="sans" fontSize={27} lineHeight="27px" fontWeight="700" letterSpacing={-0.27} color={palette.ink}>
-            duck
-          </Text>
-          <Text fontFamily="sans" fontSize={27} lineHeight="27px" fontWeight="700" color={palette.accent}>
-            .
-          </Text>
-        </View>
-      </View>
-
       <View flexDirection="column" {...FILL}>
         {section === "channels" ? (
           <Chats
@@ -364,9 +389,16 @@ export function Sidebar({
             activeRoomId={activeRoomId}
             onOpenRoom={onOpenRoom}
             onCreateRoom={onCreateRoom}
+            drawer={drawer}
           />
         ) : section === "library" ? (
-          <Library ducks={ducks} onOpenDuck={onOpenDuck} onCreateDuck={onCreateDuck} onToggleDuck={onToggleDuck} />
+          <Library
+            ducks={ducks}
+            onOpenDuck={onOpenDuck}
+            onCreateDuck={onCreateDuck}
+            onImportDuck={onImportDuck}
+            onToggleDuck={onToggleDuck}
+          />
         ) : section === "market" ? (
           <Market kind={marketKind} counts={marketCounts} onKind={onMarketKind} />
         ) : undefined}
@@ -380,12 +412,26 @@ export function Sidebar({
           paddingHorizontal={8}
           paddingBottom={2}
         >
-          <View width={5} height={5} borderRadius={2.5} backgroundColor={palette.accent} boxShadow={`0 0 0 3px ${palette.accentSoft}`} />
-          <Text fontFamily="mono" fontSize={9.5} lineHeight="13px" fontWeight="500" letterSpacing={0.38} color={palette.faint}>
-            local
+          <View
+            width={5}
+            height={5}
+            borderRadius={2.5}
+            backgroundColor={palette.accent}
+            boxShadow={`0 0 0 3px ${palette.accentSoft}`}
+          />
+          <Text
+            fontFamily="sans"
+            fontSize={11}
+            lineHeight="13px"
+            fontWeight="500"
+            letterSpacing={0.38}
+            color={palette.faint}
+          >
+            {storageMode === "production" ? "Production · PostgreSQL" : "Local workspace · SQLite"}
           </Text>
         </View>
       </View>
     </View>
+    </>
   )
 }

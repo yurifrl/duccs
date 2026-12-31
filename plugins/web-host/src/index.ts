@@ -14,6 +14,7 @@ export default function register(): PluginRegistrations {
 
 export {
   createWebHost,
+  createPageStore,
   type HostConnection,
   type HostLog,
   type HostMount,
@@ -22,3 +23,6 @@ export {
   type WebHost,
   type WebHostOptions,
 } from "./server"
+
+export { createEmbeddedHost, type EmbeddedRelease } from "./embedded"
+export type { AppAddress, WebAccess } from "./app-server"

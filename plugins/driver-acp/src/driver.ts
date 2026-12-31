@@ -11,6 +11,7 @@ import {
   type SystemPromptMode,
 } from "@agentclientprotocol/sdk"
 import {
+  requireLocalPaths,
   turnText,
   type CoreServices,
   type CustomAgent,
@@ -56,12 +57,13 @@ type Placement = { where: "session"; mode: SystemPromptMode } | { where: "messag
  * says comes back as parts, shown live as they arrive and returned at the end.
  */
 export function createAcpDriver(services: CoreServices, pool: AgentPool): DuckDriver {
+  const paths = requireLocalPaths(services)
   return {
     id: ACP_DRIVER_ID,
     async run(input): Promise<MessagePart[]> {
       const turn = await services.harness.open(input)
-      const agent = agentOf(services, input)
-      const cwd = cwdFor(services.paths, input, turn.mounts)
+      const agent = agentOf(paths, input)
+      const cwd = cwdFor(paths, input, turn.mounts)
       const runtime = await pool.open(agent, cwd)
       if (runtime.capabilities.mcpCapabilities?.http !== true) {
         throw new Error(
@@ -90,12 +92,12 @@ export function createAcpDriver(services: CoreServices, pool: AgentPool): DuckDr
 }
 
 /** The agent the duck's model names, or the line that says why there is none (§3). */
-function agentOf(services: CoreServices, input: DuckInput): CustomAgent {
+function agentOf(paths: Pick<ProjectPaths, "settingsFile">, input: DuckInput): CustomAgent {
   const provider = input.spec.model?.provider
   if (provider === undefined) {
     throw new Error("the duck names no model, so there is no agent to run its turn")
   }
-  const agent = configuredAgents(services.paths).find((configured) => configured.id === provider)
+  const agent = configuredAgents(paths).find((configured) => configured.id === provider)
   if (agent === undefined) {
     throw new Error(`"${provider}" is not a custom ACP agent: add it again, or give the duck another model`)
   }

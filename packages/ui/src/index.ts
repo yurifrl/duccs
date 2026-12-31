@@ -4,7 +4,7 @@
  * pure component per catalog block. Nothing here talks to a socket or holds
  * state; a later task adds a component by adding a file and a line here.
  */
-export { Text, View, TextArea } from "tamagui"
+export { Text, View, TextArea, useMedia } from "tamagui"
 export {
   media,
   pageBleed,
@@ -84,28 +84,35 @@ export {
   type LayoutSlot,
 } from "./blocks/Layout"
 
-export { Avatar, initials, TINT_COLORS, type Tint } from "./shell/Avatar"
+export { Avatar, initials, TINT_COLORS, tintOf, type Tint } from "./shell/Avatar"
 export { pressable } from "./shell/pressable"
-export { Rail, RAIL_BAR_HEIGHT, type RailSection, type Connection } from "./shell/Rail"
+export { Rail, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
 export {
   Sidebar,
   type SidebarRoom,
   type SidebarDuck,
 } from "./shell/Sidebar"
-export { RoomHeader } from "./shell/RoomHeader"
-export { TabStrip, type RoomTab, type TabStatus } from "./shell/TabStrip"
+export { RoomHeader, PanelToggle, restorePanelFocus } from "./shell/RoomHeader"
+export { Drawer } from "./shell/Drawer"
+export { TabStrip, TabButton, type RoomTab, type TabStatus } from "./shell/TabStrip"
 export { Composer, type ComposerRef, type MentionDuck } from "./shell/Composer"
-export { Message, SystemLine, type MessageAuthorView } from "./shell/Message"
-export { FileDock } from "./shell/FileDock"
+export { authorOf, authorTitle, Message, SystemLine, type MessageAuthorView } from "./shell/Message"
 export { EmptyState } from "./shell/EmptyState"
 export { ThinkingLine, thinkingText } from "./shell/ThinkingLine"
 export { DuckSheet, type DuckDraft, type DuckSheetProps } from "./shell/DuckSheet"
-export { FilesPane, type FileRow, type FileSuggestion } from "./shell/FilesPane"
-export { namesAPath, shortPath } from "./shell/short-path"
+export {
+  UnsavedDuckChangesDialog,
+  type UnsavedDuckChangesDialogProps,
+} from "./shell/UnsavedDuckChangesDialog"
+export { namesAPath, shortPath, tailOfPath } from "./shell/short-path"
+export { BrowseFiles, FileDialog } from "./shell/BrowseFiles"
+export { FileGlyph } from "./shell/FileGlyph"
+export type { TreeRow } from "./shell/watch-tree"
+export { FileRows, FilesTree, type FilesTreeProps } from "./shell/FilesTree"
 export { THREAD_PANEL_WIDTH, ThreadPanel, type ThreadReply } from "./shell/ThreadPanel"
+export { clock } from "./shell/clock"
 export { PageHero } from "./shell/PageHero"
-export { PluginTab, ViewBoundary, viewModuleUrl, type PluginTabProps } from "./shell/PluginTab"
-export { FilesView, type FilesViewProps } from "./shell/FilesView"
+export { PluginTab, PluginViews, Drawn, usePluginModule, ViewBoundary, viewModuleUrl, type PluginTabProps } from "./shell/PluginTab"
 export { SaveMenu, type SaveMenuProps } from "./shell/SaveMenu"
 export { LibraryPane, type LibraryPaneProps } from "./shell/LibraryPane"
 export { MarketPane, type MarketPaneProps } from "./shell/MarketPane"
@@ -119,11 +126,14 @@ export {
   splitArguments,
 } from "./shell/CustomAgentDialog"
 export { SurfaceFrame, type SurfaceFrameProps } from "./shell/SurfaceFrame"
+export { CapabilitySettings, type CapabilitySettingsProps } from "./shell/CapabilitySettings"
 export { SchemaForm } from "./shell/SchemaForm"
 export { Workshop, type WorkshopProps } from "./shell/Workshop"
-export { useSurface, type FindSurfaceFn, type RequestFn } from "./shell/useSurface"
+export { useSurface, useSurfaceRead, usePluginSurface, useCanvas, type FindSurfaceFn, type RequestFn } from "./shell/useSurface"
 export { InlineSurface } from "./blocks/InlineSurface"
 export { ChannelDucks, type ChannelDuck } from "./shell/ChannelDucks"
 export { CreateChannel, type CreateChannelProps } from "./shell/CreateChannel"
 export { DebugDot, type DebugAction } from "./shell/DebugDot"
+export { UpdateControl, type UpdateControlProps } from "./shell/UpdateControl"
+export { DebugWorkspace, type DebugView, type DebugWorkspaceProps } from "./shell/DebugWorkspace"
 export { debounce, type Debounced, type Timer } from "./shell/debounce"

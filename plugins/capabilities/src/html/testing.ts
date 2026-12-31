@@ -1,4 +1,7 @@
 import {
+  PageNamingSchema,
+  pageUrl,
+  previewUrl,
   type CoreServices,
   type DocumentWrite,
   type PageServer,
@@ -63,6 +66,7 @@ function surfaceOf(
     ownerDuckId: input.duckId,
     renderer: input.renderer,
     placement: input.placement,
+    ...PageNamingSchema.parse(input),
     title: input.title ?? "",
     version,
     sourceHash,
@@ -137,15 +141,17 @@ export function fakePageCore(seed: DocumentWrite[] = []): FakePageCore {
     },
   }
 
+  /** The origin a stub page answers on: absolute, on the port pages live on (§6). */
+  const PAGES_ORIGIN = "http://127.0.0.1:9"
   const pages: PageServer = {
     file: (pluginId, path) => `/plugin/${pluginId}/${path}`,
-    page: (roomId, surfaceId, version) => `/page/${roomId}/${surfaceId}/${version}`,
+    page: (roomId, surfaceId, version) => pageUrl(PAGES_ORIGIN, roomId, surfaceId, version),
     publish(surfaceId, version, files) {
       published.set(`${surfaceId}/v${version}`, files)
     },
     preview(entryId, files) {
       published.set(`preview/${entryId}`, files)
-      return { kind: "page", url: `/page/preview/${entryId}`, nonce: `preview-${entryId}` }
+      return previewUrl(PAGES_ORIGIN, entryId)
     },
   }
 
@@ -159,7 +165,7 @@ export function fakePageCore(seed: DocumentWrite[] = []): FakePageCore {
     published,
     state,
     context(overrides: Partial<ToolContext> = {}) {
-      return callContext(core, { services, ...overrides })
+      return callContext(core, { services, capabilityId: "html", ...overrides })
     },
   }
 }

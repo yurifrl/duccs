@@ -1,0 +1,19 @@
+<!-- The app's icon: the mark the app's own header draws (packages/ui/src/shell/RoomHeader.tsx) on
+     the box it draws it in (.room-title .home in apps/web/src/workspace.css), at the size and corner
+     radius macOS gives an app icon. Every other file in this folder is generated from this one:
+     bun run tauri icon src-tauri/icons/icon.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="box" x1="0.1585" y1="-0.0915" x2="0.8415" y2="1.0915">
+      <stop offset="0" stop-color="#b086ef"/>
+      <stop offset="1" stop-color="#6152bf"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#box)"/>
+  <g transform="translate(116.5 116.5) scale(24.72)">
+    <path fill="#fff" d="M6 16q4 1 7-1a8 8 0 1 1 12 2c3 13-18 15-21 2l-1-5z"/>
+    <circle cx="21" cy="10" r="1.6" fill="#303338"/>
+    <path fill="#ffc269" d="m25 11 6 2-6 2z"/>
+    <path d="M9 20q6 6 11 0" stroke="#bbc4ff" stroke-width="2" fill="none"/>
+  </g>
+</svg>

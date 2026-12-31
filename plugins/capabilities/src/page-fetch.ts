@@ -1,4 +1,8 @@
 import { PAGE_FETCH_TIMEOUT_MS } from "@duck/contracts"
+import { z } from "zod"
+
+/** Bun also accepts file URLs. Page tools can only fetch web pages. */
+export const WebAddressSchema = z.url({ protocol: /^https?$/ })
 
 /**
  * One page off the network, under the policy every read tool shares: redirects are followed, so a
@@ -7,7 +11,7 @@ import { PAGE_FETCH_TIMEOUT_MS } from "@duck/contracts"
  * cites is (§5, §7).
  */
 export async function fetchPage(url: string): Promise<Response> {
-  return await globalThis.fetch(url, {
+  return await globalThis.fetch(WebAddressSchema.parse(url), {
     redirect: "follow",
     signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
   })

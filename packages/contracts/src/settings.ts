@@ -92,10 +92,13 @@ export function providerEntry(settings: Settings, providerId: string): ProviderE
   return stored.success ? stored.data : ProviderEntrySchema.parse({})
 }
 
-/** A key written beside the document, for one provider (§11). */
-export const SettingsKeyWriteSchema = z.object({
+export const MAX_PROVIDER_KEY_LENGTH = 16384
+export const ProviderKeyValueSchema = z.string().trim().min(1).max(MAX_PROVIDER_KEY_LENGTH).regex(/^[^\s\x00-\x1f\x7f]+$/)
+
+/** A null value removes the key for this provider. */
+export const SettingsKeyWriteSchema = z.strictObject({
   provider: z.string().min(1),
-  value: z.string().min(1),
+  value: ProviderKeyValueSchema.nullable(),
 })
 export type SettingsKeyWrite = z.infer<typeof SettingsKeyWriteSchema>
 

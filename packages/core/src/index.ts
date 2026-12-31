@@ -1,4 +1,4 @@
-export { type Core, type CoreOptions, createCore } from "./core"
+export { type Core, type CoreOptions, type ProductionCoreOptions, createCore } from "./core"
 
 export {
   createLogger,
@@ -7,6 +7,7 @@ export {
   type Logger,
   type LoggerOptions,
   type LogLevel,
+  scopedLog,
 } from "./log"
 
 export { type DocumentStore, type DocumentStoreOptions, openDocumentStore } from "./storage/documents"
@@ -14,6 +15,7 @@ export {
   acquireLock,
   type LockOwner,
   readLockOwner,
+  liveLockOwner,
   type StorageLock,
   StorageLockError,
 } from "./storage/lock"
@@ -37,9 +39,12 @@ export {
   type PluginFailure,
   type PluginHost,
   type PluginHostOptions,
+  type BundledPlugin,
   type PluginOrigin,
 } from "./plugins/host"
 export { createTableSet, type RegistrationIds, type RegistrationTables } from "./plugins/registrations"
+/** The gate the composition root checks its own bundled manifests against before shipping (§2). */
+export { satisfiesBuildVersion } from "./plugins/manifest"
 
 export {
   type ClientConnection,

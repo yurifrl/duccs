@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import type { ReactNode } from "react"
+import { act, type ReactNode } from "react"
 import { renderToString } from "react-dom/server"
-import type { Surface } from "@duck/contracts"
+import type { PluginView, Surface, SurfaceReadReply } from "@duck/contracts"
 
-import { FindSurfaceFn, RequestFn, useSurface } from "./useSurface"
+import { FindSurfaceFn, RequestFn, useSurface, useSurfaceRead } from "./useSurface"
 
 /** A mocked request that returns the given surface as its version history. */
 function fakeRequest(versions: Surface[]): RequestFn {
@@ -63,6 +63,58 @@ describe("useSurface", () => {
     expect(html).toContain("test surface")
     expect(html).toContain("0")
   })
+})
+
+test("an exact read survives new drafts and refuses stale, foreign and unpublished replies", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
+  await GlobalRegistrator.register()
+  const { createRoot } = await import("react-dom/client")
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  const published: Surface = {
+    id: "chart", roomId: "one", renderer: "json-render", ownerDuckId: "duck",
+    placement: "tab", title: "original", sourceHash: "a", version: 1,
+  }
+  const newer = { ...published, title: "newer", version: 2, sourceHash: "b" }
+  const draft = { ...newer, draft: { sourceHash: "c", at: 1 } }
+  const reads: unknown[] = []
+  const pending: Array<(reply: SurfaceReadReply) => void> = []
+  const send = ((command: string, payload: unknown) => {
+    reads.push([command, payload])
+    return new Promise<SurfaceReadReply>((resolve) => pending.push(resolve))
+  }) as PluginView["send"]
+  function Render({ member, version }: { member?: Surface; version: number }) {
+    const { reply, error } = useSurfaceRead(send, member, version)
+    return <span>{reply?.surface.title ?? error ?? "pending"}</span>
+  }
+  const show = (member: Surface | undefined, version: number) =>
+    act(async () => root.render(<Render member={member} version={version} />))
+  const answer = (index: number, surface: Surface) =>
+    act(async () => pending[index]!({ surface, source: {}, elementIds: [] }))
+  try {
+    await show(undefined, 1)
+    expect(reads).toHaveLength(0)
+    await show(newer, 1)
+    await answer(0, published)
+    await show(draft, 1)
+    expect(container.textContent).toBe("original")
+    expect(reads).toEqual([["surface.read", { surfaceId: "chart", version: 1 }]])
+    await show(newer, 2)
+    expect(container.textContent).toBe("pending")
+    await show(newer, 1)
+    await answer(2, { ...published, roomId: "foreign" })
+    await answer(1, newer)
+    expect(container.textContent).toContain("unavailable")
+    await show(newer, 2)
+    await answer(3, draft)
+    expect(container.textContent).toContain("unavailable")
+    await show(newer, 1)
+    await answer(4, newer)
+    expect(container.textContent).toContain("unavailable")
+  } finally {
+    await act(async () => root.unmount())
+    await GlobalRegistrator.unregister()
+  }
 })
 
 function SurfaceConsumer({

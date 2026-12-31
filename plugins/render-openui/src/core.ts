@@ -16,6 +16,11 @@ import { CONTAINER, DRAWN, ROOT_STATEMENT, openuiLibrary, openuiPrompt } from ".
 // The core never draws: the element names stand in for components it does not own.
 const library = openuiLibrary<string>((element) => element)
 const parser = createParser(library.toJSONSchema(), CONTAINER)
+
+/** Static parsing only. Rendering never executes statements or evaluates expressions. */
+export function parseProgram(source: string): ParseResult {
+  return parser.parse(source)
+}
 const prompt = openuiPrompt(library)
 
 /** A statement line at the top level: `name = …`, but not `name == …`. */
@@ -39,7 +44,7 @@ function reason(cause: unknown): string {
 function programErrors(program: string): string[] {
   let result: ParseResult
   try {
-    result = parser.parse(program)
+    result = parseProgram(program)
   } catch (cause) {
     return [`the program could not be parsed: ${reason(cause)}`]
   }

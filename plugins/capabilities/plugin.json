@@ -2,5 +2,6 @@
   "id": "capabilities",
   "name": "Capabilities",
   "version": "0.1.0",
-  "appVersion": ">=0.0.0"
+  "production": "src/production.ts",
+  "appVersion": ">=0.1.0"
 }

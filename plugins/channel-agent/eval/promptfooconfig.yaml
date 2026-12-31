@@ -1,0 +1,81 @@
+# What the channel agent's Jev call looks like, as a runnable check.
+#   OPENROUTER_API_KEY=... npx promptfoo@latest eval -c "$PWD/plugins/channel-agent/eval/promptfooconfig.yaml"
+# The path is absolute because npx runs from the package root, not from this folder.
+#   npx promptfoo@latest view
+description: Channel agent phase 2 — which ducks does Jev pick for a message?
+
+prompts:
+  - "{{message}}"
+
+providers:
+  - id: file://provider.ts
+    label: jev certainty 0.6
+    config:
+      certainty: 0.6
+
+defaultTest:
+  vars:
+    channel: A channel for working through C++ and Rust exercises.
+    # Strings, not lists: promptfoo runs one test per item of a list variable.
+    rules: ""
+    history: ""
+  assert:
+    - type: javascript
+      metric: under one second
+      value: output.ms < 1000
+
+tests:
+  - description: a C++ syntax question goes to the C++ tutor
+    vars:
+      message: where do i declare a std::vector for the test in c++?
+    assert:
+      - type: javascript
+        value: output.picked.includes("cpp")
+      - type: javascript
+        value: "!output.picked.includes('html') && !output.picked.includes('docs')"
+
+  - description: asking for a page goes to the HTML duck
+    vars:
+      message: make me an html page that shows how two pointers walk over a sorted array
+    assert:
+      - type: javascript
+        value: output.picked.includes("html")
+
+  - description: a data structure question goes to the data structure duck
+    vars:
+      message: should i keep the numbers i have already seen in a hash set or sort the array first?
+    assert:
+      - type: javascript
+        value: output.picked.includes("structures")
+
+  - description: asking what the docs say goes to the docs duck
+    vars:
+      message: what does the Go spec say about the range clause of a for statement? quote it
+    assert:
+      - type: javascript
+        value: output.picked.includes("docs")
+
+  - description: a greeting is the channel's to answer
+    vars:
+      message: hey, what is this channel for?
+    assert:
+      - type: javascript
+        value: output.fullAnswer === true
+
+  - description: a follow-up needs the history to route
+    vars:
+      message: and why is that faster?
+      history: |
+        you: should i keep the numbers i have already seen in a hash set or sort the array first?
+        Data Structure Duck: what do you need to carry from one step to the next?
+    assert:
+      - type: javascript
+        value: output.picked.includes("structures")
+
+  - description: a channel rule sends test questions to the pair programmer
+    vars:
+      message: my test fails with an off by one
+      rules: Questions about failing tests go to duck, the pair programmer.
+    assert:
+      - type: javascript
+        value: output.picked.includes("duck")

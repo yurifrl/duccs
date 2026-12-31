@@ -1,4 +1,5 @@
 import {
+  PageNamingSchema,
   type Commands,
   type CommitUnit,
   type ConversationId,
@@ -135,6 +136,7 @@ function memorySurfaces(): SurfacePort {
           ownerDuckId: input.duckId,
           renderer: input.renderer,
           placement: input.placement,
+          ...PageNamingSchema.parse(input),
           title: input.title ?? "Untitled",
           version: 1,
           sourceHash: "sha256:1",
@@ -250,6 +252,9 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     async live() {
       return { text: "", calls: [], running: false }
     },
+    async diagnostics() {
+      return { running: false, nestedCalls: 0, compactions: 0 }
+    },
     async pending() {
       return []
     },
@@ -268,8 +273,10 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     async commit(unit: CommitUnit) {
       commits.push(unit)
       for (const document of unit.documents ?? []) write(document)
+      for (const retire of unit.retires ?? []) documents.delete(documentKey(retire.kind, retire.id))
     },
     async signal() {},
+    async reset() {},
     watch() {
       return () => {}
     },
@@ -296,7 +303,6 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
     drivers: [],
     tools: [],
     capabilities: [],
-    ducks: [],
     renderers: [],
     tabTypes: [],
     triggers: [],
@@ -309,6 +315,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
   }
 
   const commands: Commands = {
+    define() { throw new Error("no operation registration in this test") },
     register() {
       throw new Error("no command registration in this test")
     },
@@ -332,6 +339,8 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
       },
       ducks: {
         roster: async () => roster(),
+        handOff: async () => ({ kind: "refused" as const, reason: "no channel agent in this test" }),
+        explain: async () => {},
         async get(duckId) {
           return roster().find((spec) => spec.id === duckId)
         },
@@ -369,7 +378,7 @@ export function fakeCore(seed: DocumentWrite[] = [], options: FakeCoreOptions = 
         file: () => "",
         page: () => "",
         publish: () => {},
-        preview: (entryId) => ({ kind: "page", url: `preview://${entryId}`, nonce: "nonce-1" }),
+        preview: () => "",
       },
       surfaces: memorySurfaces(),
       state,

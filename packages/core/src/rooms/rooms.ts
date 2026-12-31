@@ -4,8 +4,14 @@ import {
   MAX_FANOUT_PER_SAVE,
   type Room,
   RoomSchema,
+  type RoomLayoutUpdate,
+  type RoomSettingsUpdate,
+  type StoredRoomLayout,
+  updatedRoomLayout,
   type Tab,
   TabSchema,
+  isChannelTab,
+  tabsInOrder,
   type Unread,
   UnreadSchema,
 } from "@duck/contracts"
@@ -19,8 +25,9 @@ import { unreadDocumentId } from "./log"
  * The unread document is a cursor, not a flag: it holds the time a message
  * raised the tab, and reading the tab moves it to the reading time, so a tab is
  * unread while its newest message is newer than its cursor. That keeps the
- * store append-only — the engine port has no document delete — and keeps the
- * mark and the message in one commit.
+ * mark and the message in one commit. A tab and its unread mark are retired only
+ * when an old duck-owned copy of a channel tab is reconciled with the channel's
+ * own (§6).
  */
 
 export interface CreateRoomInput {
@@ -31,10 +38,11 @@ export interface CreateRoomInput {
 
 export interface CreateTabInput {
   roomId: string
+  /** The duck that owns the tab; left out for a tab the channel has by itself (§6). */
+  duckId?: string
   /** `canvas.json-render`, `canvas.openui`, `html`, `markdown` or `files` (§6). */
   type: string
   title: string
-  duckId?: string
 }
 
 export interface RoomStoreOptions {
@@ -46,31 +54,40 @@ export interface RoomStore {
   create(input: CreateRoomInput): Promise<Room>
   get(roomId: string): Promise<Room | undefined>
   list(): Promise<Room[]>
+  setLayout(update: RoomLayoutUpdate): Promise<StoredRoomLayout>
+  /** Writes the settings named and leaves the rest as they are. */
+  setSettings(update: RoomSettingsUpdate): Promise<Room>
   addDuck(roomId: string, duckId: string): Promise<Room>
   removeDuck(roomId: string, duckId: string): Promise<Room>
   createTab(input: CreateTabInput): Promise<Tab>
-  /** The duck's tab of one type, created on the first call and renamed when the title changed (§6). */
-  openTab(input: CreateTabInput & { duckId: string }): Promise<Tab>
+  /** The channel's own tab of one type, made the first time it is asked for and never twice (§6). */
+  openChannelTab(input: Omit<CreateTabInput, "duckId">): Promise<Tab>
   tabs(roomId: string): Promise<Tab[]>
   unread(roomId: string): Promise<Unread[]>
   /** Moves every tab's cursor of one room to now. */
   markRead(roomId: string, tabId?: string): Promise<Unread[]>
 }
 
+/** A label and its edit revision must come from the same document read. */
+export async function roomTabs(documents: Pick<DocumentStore, "list">, roomId: string) {
+  const stored = await documents.list("tab")
+  return tabsInOrder(stored.map(({ body, version }) => ({ ...TabSchema.parse(body), version }))
+    .filter(tab => tab.roomId === roomId))
+}
+
 export function openRoomStore(options: RoomStoreOptions): RoomStore {
   const { documents } = options
   const now = options.now ?? Date.now
 
-  async function require(roomId: string): Promise<Room> {
-    const document = await documents.read("room", roomId)
-    if (document === undefined) throw new Error(`no room "${roomId}"`)
-    return RoomSchema.parse(document.body)
-  }
-
-  async function save(room: Room): Promise<Room> {
-    const parsed = RoomSchema.parse(room)
-    await documents.write([{ kind: "room", id: parsed.id, body: parsed }])
-    return parsed
+  function update<T extends Room>(roomId: string, change: (room: Room) => T): Promise<T> {
+    const key = { kind: "room" as const, id: roomId }
+    return documents.mutate([key], ([document]) => {
+      if (!document) throw new Error(`no room "${roomId}"`)
+      const current = RoomSchema.parse(document.body)
+      const result = change(current)
+      if (result === current) return { result }
+      return { unit: { documents: [{ ...key, body: result }] }, result }
+    })
   }
 
   async function writeCursor(roomId: string, tabId: string, at: number): Promise<Unread> {
@@ -79,10 +96,7 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
     return unread
   }
   async function tabsOf(roomId: string): Promise<Tab[]> {
-    const stored = await documents.list("tab")
-    return stored
-      .map((document) => TabSchema.parse(document.body))
-      .filter((tab) => tab.roomId === roomId)
+    return (await roomTabs(documents, roomId)).map(({ version: _version, ...tab }) => tab)
   }
 
   return {
@@ -93,7 +107,11 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
         duckIds: input.duckIds ?? [],
         fanOutPerSave: input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE,
       })
-      return save(room)
+      const key = { kind: "room" as const, id: room.id }
+      return documents.mutate([{ ...key, expectedVersion: 0 }], () => ({
+        unit: { documents: [{ ...key, body: room }] },
+        result: room,
+      }))
     },
 
     async get(roomId) {
@@ -106,38 +124,77 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
       return stored.map((document) => RoomSchema.parse(document.body))
     },
 
-    async addDuck(roomId, duckId) {
-      const room = await require(roomId)
-      if (room.duckIds.includes(duckId)) return room
-      return save({ ...room, duckIds: [...room.duckIds, duckId] })
+    async setLayout(input) {
+      const next = await update(input.roomId, (room) => ({
+        ...room, layout: updatedRoomLayout(room, input),
+      }))
+      return next.layout
     },
 
-    async removeDuck(roomId, duckId) {
-      const room = await require(roomId)
-      return save({ ...room, duckIds: room.duckIds.filter((id) => id !== duckId) })
+    setSettings({ roomId, settings }) {
+      return update(roomId, (room) => ({ ...room, ...settings }))
+    },
+
+    addDuck(roomId, duckId) {
+      return update(roomId, (room) => room.duckIds.includes(duckId)
+        ? room
+        : { ...room, duckIds: [...room.duckIds, duckId] })
+    },
+
+    removeDuck(roomId, duckId) {
+      return update(roomId, (room) => room.duckIds.includes(duckId)
+        ? { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
+        : room)
     },
 
     async createTab(input) {
       const tab = TabSchema.parse({
         id: `tab_${randomUUID()}`,
         roomId: input.roomId,
+        duckId: input.duckId,
         type: input.type,
         title: input.title,
-        ...(input.duckId === undefined ? {} : { duckId: input.duckId }),
       })
       await documents.write([{ kind: "tab", id: tab.id, body: tab }])
       return tab
     },
 
-    async openTab(input) {
-      const held = (await tabsOf(input.roomId)).find(
-        (tab) => tab.duckId === input.duckId && tab.type === input.type && tab.surfaceId === undefined,
-      )
-      if (held === undefined) return this.createTab(input)
-      if (held.title === input.title) return held
-      const renamed = TabSchema.parse({ ...held, title: input.title })
-      await documents.write([{ kind: "tab", id: renamed.id, body: renamed }])
-      return renamed
+    async openChannelTab(input) {
+      const tabs = (await documents.list("tab"))
+        .map((document) => TabSchema.parse(document.body))
+        .filter((tab) => tab.roomId === input.roomId && tab.type === input.type)
+      const held = tabs.find(isChannelTab)
+      if (held !== undefined) {
+        const legacy = tabs.filter((tab) => !isChannelTab(tab))
+        if (legacy.length > 0) {
+          await documents.commit({
+            retires: legacy.flatMap((tab) => [
+              { kind: "tab" as const, id: tab.id },
+              { kind: "unread" as const, id: unreadDocumentId(input.roomId, tab.id) },
+            ]),
+          })
+        }
+        return held
+      }
+      const [legacy, ...obsolete] = tabs
+      if (legacy !== undefined) {
+        // A duck-owned tab made before the channel owned this tab type becomes the channel's own (§6).
+        const { duckId: _owner, ...rest } = legacy
+        const adopted = TabSchema.parse(rest)
+        await documents.commit({
+          documents: [{ kind: "tab", id: adopted.id, body: adopted }],
+          ...(obsolete.length === 0
+            ? {}
+            : {
+                retires: obsolete.flatMap((tab) => [
+                  { kind: "tab" as const, id: tab.id },
+                  { kind: "unread" as const, id: unreadDocumentId(input.roomId, tab.id) },
+                ]),
+              }),
+        })
+        return adopted
+      }
+      return this.createTab(input)
     },
 
     tabs: tabsOf,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { MAX_TOOL_READ_BYTES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from "@duck/contracts"
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -16,11 +16,10 @@ let work: string
 let skills: string
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "duck-workspace-"))
+  root = await realpath(await mkdtemp(join(tmpdir(), "duck-workspace-")))
   work = join(root, "work")
   skills = join(root, "skills")
-  await mkdir(work, { recursive: true })
-  await mkdir(skills, { recursive: true })
+  await Promise.all([mkdir(work), mkdir(skills)])
 })
 
 afterEach(async () => {
@@ -272,4 +271,24 @@ describe("parameters", () => {
     expect(editParameters.safeParse({ path: "/work/a.md", old: "", new: "x" }).success).toBe(false)
     expect(editParameters.safeParse({ path: "/work/a.md", old: "a", new: "b" }).success).toBe(true)
   })
+})
+
+test("workspace tools recheck read, write and revocation on every call", async () => {
+  // A real /home/user/project sits under the virtual /home mount on Linux.
+  // Use the test directory's parent to exercise the same overlap on any machine.
+  const ctx = callContext(fakeCore(), { mounts: { [tmpdir()]: work } })
+  const file = join(root, "example.zig")
+  await writeFile(file, "original")
+  const grant = { duckId: ctx.duckId, access: "read" as "read" | "write", context: false, wake: false }
+  const project = { id: "zig", name: "zig", root, kind: "dir" as const, roomId: ctx.roomId, grants: [grant], watches: [] }
+  const roots = [project]
+  ctx.services.workspaces = { forDuck: async () => roots }
+  expect((await read.execute({ path: file }, ctx)).output).toBe("original")
+  expect((await write.execute({ path: file, content: "no" }, ctx)).output).toContain("read-only")
+  expect(await readFile(file, "utf8")).toBe("original")
+  grant.access = "write"
+  await edit.execute({ path: file, old: "original", new: "edited" }, ctx)
+  expect(await readFile(file, "utf8")).toBe("edited")
+  roots.length = 0
+  expect((await read.execute({ path: file }, ctx)).output).not.toContain("edited")
 })

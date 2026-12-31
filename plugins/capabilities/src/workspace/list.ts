@@ -1,4 +1,5 @@
 import { MAX_TOOL_LIST_ENTRIES, type Tool, type ToolContext } from "@duck/contracts"
+import { isInternal } from "@duck/contracts/watch-paths"
 import { z } from "zod"
 import { readdir, stat } from "node:fs/promises"
 
@@ -23,14 +24,17 @@ export async function runList(
   path: string | undefined,
   mounts: ToolContext["mounts"],
   maxEntries: number = MAX_TOOL_LIST_ENTRIES,
+  ctx?: ToolContext,
 ): Promise<{ output: string }> {
   if (path === undefined) {
-    const named = Object.keys(mounts).sort()
+    const shared = ctx ? await ctx.services.workspaces?.forDuck(ctx.roomId, ctx.duckId) : undefined
+    const named = [...Object.keys(mounts).map((name) => name + "/"),
+      ...(shared ?? []).map((item) => item.root + (item.kind === "dir" ? "/" : ""))].sort()
     if (named.length === 0) return { output: "This duck has no folders mounted." }
-    return { output: named.map((mount) => `${mount}/`).join("\n") }
+    return { output: named.join("\n") }
   }
 
-  const found = await resolveMountPath(mounts, path)
+  const found = await resolveMountPath(mounts, path, { ctx })
   if ("error" in found) return { output: found.error }
 
   try {
@@ -39,6 +43,7 @@ export async function runList(
     const entries = await readdir(found.absolute, { withFileTypes: true })
     if (entries.length === 0) return { output: `${path} is empty.` }
     const lines = entries
+      .filter((entry) => !found.exclude || (!entry.isSymbolicLink() && !isInternal(found.exclude, found.absolute + "/" + entry.name)))
       .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
       .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
     const kept = lines.slice(0, maxEntries)
@@ -64,6 +69,6 @@ export const list: Tool = {
   parameters: listParameters,
   afterCrash: "rerun",
   async execute(args, ctx) {
-    return await runList(listParameters.parse(args).path, ctx.mounts)
+    return await runList(listParameters.parse(args).path, ctx.mounts, MAX_TOOL_LIST_ENTRIES, ctx)
   },
 }

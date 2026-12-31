@@ -3,9 +3,9 @@ import { join } from "node:path"
 
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux"
 
-import type { ConversationEntry } from "@duck/contracts"
+import { bounded, type ConversationEntry, MAX_TOOL_OUTPUT_BYTES } from "@duck/contracts"
 
-import { createEngine, openEngineStorage, type EngineHandle } from "./adapter"
+import { createEngine, openEngineStorage, openTransientEngine, type EngineHandle } from "./adapter"
 import {
   changes,
   config,
@@ -35,6 +35,89 @@ function texts(entries: readonly ConversationEntry[]): string[] {
 }
 
 describe("a model turn", () => {
+  test("a private submission, parked call and answer live in one disposable engine", async () => {
+    const { faux, models, model } = scripted()
+    const marker = crypto.randomUUID()
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("echo", { text: marker }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("published answer"),
+    ])
+    const room = "room-1:duck-1"
+    const publicEngine = await open(scratch(), models)
+    const turn = await openTransientEngine(models)
+    try {
+      await turn.configure(room, config(model))
+      await turn.submit(room, marker, "private")
+      const [call] = await parkedCalls(turn, room)
+      expect(call?.args).toEqual({ text: marker })
+      await turn.signal(call!.wait, { output: marker })
+      await turn.reader.idle(room)
+      expect(texts(await turn.reader.entries(room))).toContain(marker)
+      expect(await publicEngine.reader.entries(room)).toEqual([])
+      expect(await publicEngine.reader.pending(room)).toEqual([])
+    } finally {
+      await Promise.all([turn.close(), publicEngine.close()])
+    }
+    const next = await openTransientEngine(models)
+    try {
+      expect(await next.reader.entries(room)).toEqual([])
+    } finally {
+      await next.close()
+    }
+  }, 20_000)
+
+  test("a reply cut off at the output limit is read as cut off, and a finished one is not", async () => {
+    const { faux, models, model } = scripted()
+    faux.setResponses([
+      fauxAssistantMessage("half a sent", { stopReason: "length" }),
+      fauxAssistantMessage("a whole one"),
+    ])
+    const engine = await open(scratch(), models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config(model))
+
+    await engine.submit(room, "one", "ref-1")
+    await untilAnswered(engine, room)
+    await engine.submit(room, "two", "ref-2")
+    await engine.reader.idle(room)
+
+    const replies = (await engine.reader.entries(room)).filter((entry) => entry.kind === "assistant")
+    expect(replies.map((entry) => [entry.content, entry.cutOff])).toEqual([
+      ["half a sent", true],
+      ["a whole one", undefined],
+    ])
+  })
+
+  test("a tool result is cut by bytes at the core's limit, however its lines fall", async () => {
+    /** What the model is given when a tool answers `output`. */
+    async function read(output: string): Promise<string | undefined> {
+      const { faux, models, model } = scripted()
+      faux.setResponses([
+        fauxAssistantMessage(fauxToolCall("echo", { text: "page" }), { stopReason: "toolUse" }),
+        fauxAssistantMessage("read it"),
+      ])
+      const engine = await open(scratch(), models)
+      const room = "room-1:duck-1"
+      await engine.configure(room, config(model))
+      await engine.submit(room, "read the page", "ref-1")
+      const [call] = await parkedCalls(engine, room)
+      await engine.signal(call!.wait, { output })
+      await engine.reader.idle(room)
+      return (await engine.reader.entries(room)).find((entry) => entry.kind === "tool-result")?.content
+    }
+
+    // What a tool already cut, its notice included, and a page of many short lines pass whole.
+    const cut = bounded("w".repeat(2 * MAX_TOOL_OUTPUT_BYTES))
+    expect(await read(cut)).toBe(cut)
+    const lines = "a line\n".repeat(5_000) + "the last"
+    expect(await read(lines)).toBe(lines)
+    // One line far over the limit is cut, not dropped.
+    const long = (await read("w".repeat(4 * MAX_TOOL_OUTPUT_BYTES))) ?? ""
+    expect(long).toStartWith("w".repeat(MAX_TOOL_OUTPUT_BYTES))
+    expect(long).toContain("[output truncated at")
+    expect(long.length).toBeLessThan(MAX_TOOL_OUTPUT_BYTES + 2048)
+  }, 20_000)
+
   test("a tool call parks, the core answers it, and the answer lands in order", async () => {
     const { faux, models, model } = scripted()
     faux.setResponses([
@@ -130,6 +213,38 @@ describe("a commit", () => {
     await engine.close()
   }, 20_000)
 
+  test("retires a document so neither reads nor listings return it after a reopen", async () => {
+    const { models } = scripted()
+    const folder = scratch()
+    const engine = await open(folder, models)
+    const room = "room-1:duck-1"
+    await engine.configure(room, config({ provider: "faux", model: "faux" }))
+
+    await engine.commit({
+      conversation: room,
+      documents: [
+        {
+          kind: "tab",
+          id: "tab-old",
+          body: { id: "tab-old", roomId: "r", type: "files", title: "files" },
+        },
+      ],
+    })
+    await engine.commit({
+      conversation: room,
+      retires: [{ kind: "tab", id: "tab-old" }],
+    })
+
+    expect(await engine.reader.document("tab", "tab-old")).toBeUndefined()
+    expect((await engine.reader.documents("tab")).items).toEqual([])
+    await engine.close()
+
+    const reopened = await open(folder, models)
+    expect(await reopened.reader.document("tab", "tab-old")).toBeUndefined()
+    expect((await reopened.reader.documents("tab")).items).toEqual([])
+    await reopened.close()
+  }, 20_000)
+
   test("admits its submission in that transaction, so the turn exists only if the commit landed", async () => {
     const { faux, models, model } = scripted()
     faux.setResponses([fauxAssistantMessage("first"), fauxAssistantMessage("second")])
@@ -183,9 +298,7 @@ describe("the one database", () => {
     })
     expect(await engine.reader.document("room", "room-1")).toMatchObject({ body: { title: "kept" } })
 
-    // The engine's commit joins the host's transaction, so its rollback takes the engine's write with it (§12). What
-    // the engine already read into its session is its own copy, so durability is what is checked: reopening the file
-    // is what proves the document is gone rather than merely unread.
+    // A mixed rollback invalidates Pi's in-memory copy. Reopening must also prove durability (§12).
     await expect(
       storage.host.transaction(async (tx) => {
         await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n2", "lost")
@@ -197,6 +310,7 @@ describe("the one database", () => {
       }),
     ).rejects.toThrow("boom")
     expect(await storage.host.get("SELECT body FROM core_note WHERE id = ?", "n2")).toBeUndefined()
+    await expect(engine.reader.document("room", "room-2")).rejects.toThrow(/closed|closing/)
     await engine.close()
 
     const reopened = await createEngine({
@@ -208,6 +322,68 @@ describe("the one database", () => {
     })
     expect(await reopened.reader.document("room", "room-2")).toBeUndefined()
     await reopened.close()
+  }, 20_000)
+})
+
+describe("the one database, used by several turns at once", () => {
+  test("commits and reads that overlap all land, and the engine stays healthy", async () => {
+    const { models } = scripted()
+    const storage = await openEngineStorage(join(scratch(), "duck.db"))
+    const engine = await createEngine({ storage, models })
+    const rooms = ["room-1:a", "room-1:b", "room-1:c", "room-1:d"]
+    for (const room of rooms) await engine.configure(room, config({ provider: "faux", model: "faux" }))
+
+    // Four turns at once, each writing documents and reading them back, as ducks that answer together do.
+    await Promise.all(
+      rooms.map(async (room, index) => {
+        for (let round = 0; round < 10; round += 1) {
+          await engine.commit({
+            conversation: room,
+            documents: [{ kind: "room", id: `doc-${index}`, body: { round } }],
+          })
+          await engine.reader.document("room", `doc-${(index + 1) % rooms.length}`)
+        }
+      }),
+    )
+
+    for (let index = 0; index < rooms.length; index += 1) {
+      expect(await engine.reader.document("room", `doc-${index}`)).toMatchObject({ body: { round: 9 } })
+    }
+    await engine.close()
+  }, 20_000)
+
+  test("a commit from another turn does not join a core transaction that is open, and both land", async () => {
+    const { models } = scripted()
+    const storage = await openEngineStorage(join(scratch(), "duck.db"))
+    const engine = await createEngine({ storage, models })
+    const room = "room-1:duck-1"
+    await engine.configure(room, config({ provider: "faux", model: "faux" }))
+    await storage.host.exec("CREATE TABLE core_note (id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+
+    let other: Promise<void> = Promise.resolve()
+    await storage.host.transaction(async (tx) => {
+      await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n1", "kept")
+      // Other turns commit while this transaction is open, and read meanwhile.
+      other = Promise.all(
+        ["room-9", "room-8", "room-7", "room-6"].map(async (id) => {
+          for (let round = 0; round < 5; round += 1) {
+            await engine.commit({
+              conversation: room,
+              documents: [{ kind: "room", id, body: { title: "other", round } }],
+            })
+            await engine.reader.document("room", id)
+            await engine.reader.documents("room")
+          }
+        }),
+      ).then(() => undefined)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await tx.run("INSERT INTO core_note (id, body) VALUES (?, ?)", "n2", "kept")
+    })
+    await other
+
+    expect(await storage.host.get("SELECT body FROM core_note WHERE id = ?", "n2")).toMatchObject({ body: "kept" })
+    expect(await engine.reader.document("room", "room-9")).toMatchObject({ body: { title: "other" } })
+    await engine.close()
   }, 20_000)
 })
 

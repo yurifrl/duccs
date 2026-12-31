@@ -1,9 +1,10 @@
-import type {
-  CoreServices,
-  CustomAgent,
-  Provider,
-  ProviderSource,
-  ProviderStatus,
+import {
+  type CoreServices,
+  type CustomAgent,
+  type Provider,
+  type ProviderSource,
+  type ProviderStatus,
+  requireLocalPaths,
 } from "@duck/contracts"
 
 import { ACP_PROVIDER_SOURCE_ID, configuredAgents, seenFacts } from "./agents"
@@ -24,10 +25,11 @@ export const OWN_TOOLS_NOTE = "it may use tools of its own, which the app cannot
  * provider is called on every turn and must start no process and make no request.
  */
 export function createAcpSource(services: CoreServices, pool: AgentPool): ProviderSource {
+  const paths = requireLocalPaths(services)
   return {
     id: ACP_PROVIDER_SOURCE_ID,
     async list(): Promise<Provider[]> {
-      const agents = configuredAgents(services.paths)
+      const agents = configuredAgents(paths)
       return Promise.all(agents.map((agent) => row(services, pool, agent)))
     },
     async restart(providerId?: string): Promise<void> {

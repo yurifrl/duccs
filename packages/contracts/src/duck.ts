@@ -1,10 +1,23 @@
 import { z } from "zod"
 
 import type { MessagePart } from "./message"
-import type { Tool } from "./tools"
+import type { HarnessTurn } from "./services"
+import type { HOME_MOUNT, Tool, WORK_MOUNT } from "./tools"
+import type { StorageMode } from "./wire"
 
 /** A duck's id. Ducks are addressed by id everywhere: roster, messages, wakes. */
 export type DuckId = string
+
+/** Values that form part of a local mount must stay within that mount. */
+function folderName(value: string): boolean {
+  return !!value && value === value.trim() && value !== "." && value !== ".." && value.isWellFormed()
+    && !/[/\\:\x00-\x1f\x7f]/u.test(value)
+}
+
+/** A live ID must also be distinct from a conversation or a historical document. */
+export const DuckInstallIdSchema = z.string()
+  .min(1, "A duck needs an ID. Set id in the definition or use a named file.")
+  .refine((id) => folderName(id) && !/[@#]/.test(id), "Use a duck ID without paths, # or the version separator @.")
 
 /** A provider, a model id and how hard it thinks; falls back to the app default (§3). */
 export const ModelRefSchema = z.object({
@@ -32,6 +45,11 @@ export const TriggerSchema = z.union([
 ])
 export type Trigger = z.infer<typeof TriggerSchema>
 
+/** Only a local workspace emits file changes. Autosaves never wake a duck. */
+export function isTriggerAvailable(kind: Trigger["kind"], storageMode: StorageMode = "local"): boolean {
+  return kind !== "file" || storageMode === "local"
+}
+
 /** A named instruction with a trigger (§3). */
 export const RoutineSchema = z.object({
   id: z.string().min(1),
@@ -40,6 +58,9 @@ export const RoutineSchema = z.object({
   on: TriggerSchema,
 })
 export type Routine = z.infer<typeof RoutineSchema>
+
+/** Plugin triggers can carry private configuration. Omit their entire routine from public copies. */
+export const publicRoutine = ({ on }: Routine) => !("config" in on)
 
 /**
  * What the duck calls the tabs it opens, by tab type (§3, §6). A duck owns no tab until one of its
@@ -77,6 +98,13 @@ export const GrantedCapabilitySchema = z.object({
 })
 export type GrantedCapability = z.infer<typeof GrantedCapabilitySchema>
 
+/** Only changes in membership require a grant confirmation. Editing a field keeps the same grant. */
+export function grantChanges(before: readonly GrantedCapability[], after: readonly GrantedCapability[]): string[] {
+  const previous = new Set(before.map(grant => grant.id))
+  const next = new Set(after.map(grant => grant.id))
+  return [...new Set([...previous, ...next])].filter(id => previous.has(id) !== next.has(id))
+}
+
 /** A duck, as one versioned document: data, not code (§3). */
 export const DuckSpecSchema = z.object({
   id: z.string().min(1),
@@ -84,7 +112,9 @@ export const DuckSpecSchema = z.object({
   title: z.string(),
   description: z.string(),
   color: z.string(),
-  origin: z.enum(["system", "installed", "custom"]),
+  origin: z.enum(["installed", "custom"]),
+  /** Set exclusively by the host when it reconciles the ducks shipped with the app. */
+  bundled: z.literal(true).optional(),
   /**
    * Whether the duck joins a new channel by itself (§3). Left out means enabled: a duck you have is
    * on until you switch it off in the library. A disabled duck stays in the library and in the
@@ -98,12 +128,12 @@ export const DuckSpecSchema = z.object({
   wakesOnDucks: z.boolean().optional(),
   /**
    * Whether what this duck posts may wake the ducks that listen for others (§3, §4). Left out means
-   * no. The file duck sets it, which is how a save reaches the ducks that listen.
+   * no.
    */
   wakesDucks: z.boolean().optional(),
   /**
-   * The driver that runs this duck, for a duck that is code rather than a model: the file watcher
-   * names its own. A duck without one runs on the driver its model's provider names (§3).
+   * The driver that runs this duck, for a duck that is code rather than a model. A duck without one
+   * runs on the driver its model's provider names (§3).
    */
   driver: z.string().min(1).optional(),
   instructions: z.string(),
@@ -115,10 +145,16 @@ export const DuckSpecSchema = z.object({
   /** The default routine's file patterns. */
   caresAbout: z.array(z.string()),
   routines: z.array(RoutineSchema),
-  tabs: DuckTabsSchema,
+  tabs: DuckTabsSchema.default({ names: {} }),
   limits: DuckLimitsSchema,
 })
 export type DuckSpec = z.infer<typeof DuckSpecSchema>
+
+/** Validate writable definitions without losing read access to older documents. */
+export const DuckInstallSpecSchema = DuckSpecSchema.extend({
+  id: DuckInstallIdSchema,
+  skills: z.array(z.string().refine(folderName, "A skill name must be one folder name.")),
+})
 
 /** The loop bounds a duck gets when nothing says otherwise (§3). */
 export const DEFAULT_DUCK_LIMITS: DuckLimits = {
@@ -209,13 +245,72 @@ export function turnText(input: Pick<DuckInput, "blind" | "digest" | "instructio
 }
 
 /** How a duck runs: the bundled model loop, or code a plugin registers (§2, §3). */
+/** What a code driver answers to hand its turn to the model (§3). */
+export const PASS_TO_MODEL: unique symbol = Symbol("pass-to-model")
+
 export interface DuckDriver {
   id: string
-  run(input: DuckInput): Promise<MessagePart[]>
+  /**
+   * The parts the duck posts. A code driver that has decided this turn needs a model after all
+   * answers `PASS_TO_MODEL`, and the turn goes on as a model duck's would, with the spec's own
+   * instructions, tools and model.
+   */
+  run(input: DuckInput): Promise<MessagePart[] | typeof PASS_TO_MODEL>
+  /** Opt in only when the driver can keep one turn out of logs, storage and resume state. */
+  transient?(turn: TransientHarnessTurn): Promise<TransientDriver>
 }
 
+/** Protected calls reach the owning browser. There is no live progress or mounted filesystem. */
+export type TransientHarnessTurn = Pick<HarnessTurn, "system" | "tools" | "model" | "call"> & {
+  signal: AbortSignal
+}
+
+/** One isolated run. Only returned text parts are public. Close releases all in-memory state. */
+export interface TransientDriver extends Pick<DuckDriver, "run"> {
+  close(): Promise<void>
+}
+
+/** Only serializable contributions appear in a registration header. */
+const key = z.string().min(1).refine((value) => value.trim() === value).refine((value) => !Object.hasOwn(Object.prototype, value)
+  && value !== "prototype", "Choose a distinct contribution name")
+
+/** A module owns the mapping from a legacy tab type to one of its grant settings. */
+export const PageTitleRuleSchema = z.object({ type: key, path: z.array(key).min(1) })
+export type PageTitleRule = z.infer<typeof PageTitleRuleSchema>
+
+export function settingAt(value: unknown, path: readonly string[]): unknown {
+  for (const key of path) {
+    if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined
+    value = (value as Record<string, unknown>)[key]
+  }
+  return value
+}
+
+/** Copy only the edited path. Never replace an opaque intermediate value. */
+export function withSetting(value: unknown, path: readonly string[], next: unknown): unknown {
+  const [key, ...rest] = path
+  if (key === undefined) return next
+  if (value !== undefined && (!value || typeof value !== "object" || Array.isArray(value))) return value
+  const copy: Record<string, unknown> = { ...value }
+  const child = withSetting(settingAt(value, [key]), rest, next)
+  if (child === undefined) delete copy[key]
+  else return { ...copy, [key]: child }
+  return copy
+}
+
+export const CapabilityContributionsSchema = z.object({
+  actions: z.array(key).optional(),
+  groups: z.array(z.object({ id: key, title: key, fields: z.array(key).min(1) })).optional(),
+  settingsEditor: key.optional(),
+  panels: z.array(z.object({ id: key, title: key, view: key, order: z.number().int().optional() })).optional(),
+  editorExtensions: z.array(key).optional(),
+  pageTitles: z.array(PageTitleRuleSchema).optional(),
+})
+
+export type CapabilityContributions = z.infer<typeof CapabilityContributionsSchema>
+
 /** A package of tools, a prompt section and optionally tab types (§3). */
-export interface Capability {
+export interface Capability extends CapabilityContributions {
   id: string
   /** The one line a duck's sheet shows for it (§3, §11). */
   description: string
@@ -225,11 +320,15 @@ export interface Capability {
    * capability's fields in advance.
    */
   configSchema: z.ZodTypeAny
+  /** Top-level config fields safe to publish and edit as defaults without a browser session. */
+  publicSettings?: readonly string[]
   /**
    * Its tools; §5 lists every one the app ships. They register through the
    * capability alone — a plugin does not also list them flat as `tools` (§2).
    */
   tools: Tool[]
+  /** Logical folders requested by an active grant. Only the host assigns physical paths. */
+  mounts?: readonly (typeof WORK_MOUNT | typeof HOME_MOUNT)[]
   /**
    * What the duck is told it can do: one text for every duck, or a function of
    * the config this duck granted the capability (§3). The core resolves it once
@@ -283,28 +382,17 @@ export const DuckBudgetSchema = z.object({
 export type DuckBudget = z.infer<typeof DuckBudgetSchema>
 
 /**
- * Whether a duck is a system duck (§3): part of the app rather than one of yours. A plugin ships it
- * (the file watcher is one), and the core holds three rules for it that no other duck has: it is in
- * every channel and cannot be removed from one, it cannot be switched off, and its tabs stand from
- * the moment a channel exists instead of waiting for it to write. Every other duck, made by you or
- * installed, is a normal duck.
+ * Whether a duck joins a new channel by itself (§3): on unless it was switched off. A dropped duck
+ * stays in the library and in the channels it is already in.
  */
-export function isSystem(spec: Pick<DuckSpec, "origin">): boolean {
-  return spec.origin === "system"
-}
-
-/**
- * Whether a duck joins a new channel by itself (§3): on unless it was switched off. A system duck
- * is always on.
- */
-export function isEnabled(spec: Pick<DuckSpec, "enabled" | "origin">): boolean {
-  return isSystem(spec) || spec.enabled !== false
+export function isEnabled(spec: Pick<DuckSpec, "enabled">): boolean {
+  return spec.enabled !== false
 }
 
 /**
  * Whether one duck wakes on what another posts (§3, §4): the listener asked to hear other ducks,
  * and the speaker lets its messages wake them. Both are off until set, so ducks do not answer each
- * other by default. This is the one rule; a save is the file duck speaking.
+ * other by default. This is the one rule.
  */
 export function hearsDuck(
   listener: Pick<DuckSpec, "id" | "wakesOnDucks">,

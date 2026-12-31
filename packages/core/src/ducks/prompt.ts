@@ -5,6 +5,7 @@ import {
   type MessagePart,
   type PromptSection,
   type PromptSectionSource,
+  SILENT_REPLY,
 } from "@duck/contracts"
 
 import type { SkillEntry } from "./skills"
@@ -15,7 +16,7 @@ import type { SkillEntry } from "./skills"
  * session joins what the bus returns — nothing here reads the hook bus.
  */
 
-/** The rules every duck runs on (§3, the product statement in PLAN.md). */
+/** The rules every duck runs on (§3 step 1, the product rules in docs/design.md). */
 export const BASE_RULES = [
   "You are a rubber duck in a room with the person whose code this is.",
   "Your job is to help them think, not to think for them.",
@@ -25,9 +26,6 @@ export const BASE_RULES = [
   "Break a hard problem into smaller pieces and let them carry each piece.",
   "Say what you are unsure about instead of filling the gap with a guess.",
 ].join(" ")
-
-/** What a duck answers when it has nothing to say; the session posts nothing for it. */
-export const SILENT_REPLY = "[silent]"
 
 /** How a duck decides whether a message is its to answer: the one home of that rule (§4). */
 export const REPLY_RULES = [
@@ -41,7 +39,7 @@ export const REPLY_RULES = [
 
 /** The parts a turn posts: what it wrote, without the reply that only says it stays silent. */
 export function spokenParts(parts: readonly MessagePart[]): MessagePart[] {
-  return parts.filter((part) => !(part.type === "text" && part.text.trim() === SILENT_REPLY))
+  return parts.filter((part) => !(part.type === "text" && "text" in part && part.text.trim() === SILENT_REPLY))
 }
 
 export interface PromptInput {

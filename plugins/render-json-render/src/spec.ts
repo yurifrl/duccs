@@ -19,6 +19,12 @@ export const ClickSchema = z.object({
   params: z.unknown().optional(),
 })
 
+/** A click's `params` is always an object on the wire. */
+export function paramsOf(value: unknown): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return {}
+  return { ...value }
+}
+
 const ElementSchema = z
   .object({
     type: z.enum(CATALOG_DRAWABLE_NAMES, {

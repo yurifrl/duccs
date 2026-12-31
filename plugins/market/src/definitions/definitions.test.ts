@@ -121,3 +121,27 @@ describe("a marketplace that is a set of folders (§9)", () => {
     expect(inspection.spec?.instructions).toBe("Trace.")
   })
 })
+
+test("the four bundled page names install on the producing grant", async () => {
+  const cases = [
+    ["canvas", "canvas", "walkthrough"], ["cpp-tutor", "canvas", "exercise"],
+    ["explainer", "markdown", "notes"], ["html", "html", "sketch"],
+  ] as const
+  await Promise.all(cases.map(async ([id, producer, title]) => {
+    const { host, savedDucks } = made.host()
+    await readDefinition(join(SHIPPED, "ducks", id + ".yaml")).install(host)
+    const saved = savedDucks[0]
+    expect(saved.tabs.names).toEqual({})
+    const expected = producer === "canvas"
+      ? { renderer: "json-render", titles: { "json-render": title } }
+      : { pageTitle: title }
+    expect(saved.capabilities.find((grant) => grant.id === producer)?.config).toEqual(expected)
+    const key = producer === "canvas" ? "canvas.json-render" : producer
+    const legacy = made.folder({ "legacy.yaml": [
+      "name: Previous", "instructions: Show a page.", "capabilities:", "  - " + producer,
+      "tabs:", "  names:", "    " + key + ": " + title, "",
+    ].join("\n") })
+    await readDefinition(join(legacy, "legacy.yaml")).install(host)
+    expect(savedDucks[1]?.tabs.names[key]).toBe(title)
+  }))
+})

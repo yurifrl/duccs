@@ -11,11 +11,13 @@ import {
   type ToolResult,
 } from "@duck/contracts"
 
+import { isDeepStrictEqual } from "node:util"
+import type { DebugTrace } from "../debug/trace"
 import type { WaitTable } from "../engine/waits"
 import type { HookBus } from "../hooks/bus"
 import { describeError, type Logger } from "../log"
-import type { LivePart, TurnRef } from "./parts"
-import { parseConversation } from "./resolve"
+import { type LivePart, type TurnRef, turnEngine } from "./parts"
+import { type DuckGrant, parseConversation } from "./resolve"
 
 /**
  * The tool pipeline (§5). Every call the engine parks is run here, once:
@@ -32,15 +34,24 @@ import { parseConversation } from "./resolve"
  * arrives, and `answer` signals it. There is no permission step anywhere.
  */
 
+/** Advertise exactly the calls that can run, including a tool-free automatic suggestion. */
+export function toolAvailable(tool: Pick<Tool, "protected">, turn: TurnRef, spec: DuckSpec): boolean {
+  if (!tool.protected) return !turn.transient
+  return !!turn.transient && !turn.replay && !!turn.origin && !spec.blind
+}
+
 /** What a call's conversation resolves to: the duck that made it and what it may reach. */
 export interface ToolOwner {
   spec: DuckSpec
   mounts: Record<string, string>
+  /** The tool names this duck holds, as its own grants resolved them (§3, §5). */
+  holds: ReadonlySet<string>
   /**
    * The config of the capability that granted a tool: the duck's own grant, not
    * the app's defaults, so a tool reads what this duck configured (§3, §5).
    */
   config: (toolName: string) => unknown
+  grant?: (toolName: string) => DuckGrant | undefined
 }
 /**
  * A tool that writes documents (a surface version, say) returns them beside its
@@ -71,6 +82,8 @@ export interface ToolPipelineOptions {
   progress(live: LivePart): void
   /** Writes the documents a directly answered call produced (§5, §12). */
   write(writes: DocumentWrite[]): Promise<void>
+  /** The recent lines of each conversation's trace, for the debug views (§8). */
+  trace?: DebugTrace
 }
 
 /** One call to run: what the engine parked, or what a driver's own loop asked for. */
@@ -92,7 +105,7 @@ export interface DirectAnswer {
 type Performed =
   | { kind: "failed"; output: string }
   | { kind: "held"; until?: number }
-  | { kind: "done"; result: ToolResultWithWrites; stream: (part: MessagePart) => void }
+  | { kind: "done"; result: ToolResultWithWrites; stream: (part: MessagePart) => void; authorize: () => Promise<void> }
 
 /** The wait reference of a call no engine task holds: its answer resolves a promise instead. */
 const DIRECT_WAIT = { taskId: "direct", key: "direct" } as const
@@ -122,7 +135,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   /** How many parts the turn has written, which is the slot the next one keeps (§11). */
   async function slotOf(conversationId: string, turn: TurnRef): Promise<number> {
     const options = turn.cursor === undefined ? {} : { after: turn.cursor }
-    const entries = await engine.reader.entries(conversationId, options)
+    const entries = await turnEngine(turn, engine).reader.entries(conversationId, options)
     return partsOf(entries, options).length
   }
 
@@ -132,6 +145,8 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
    * handed straight back — is the caller's.
    */
   async function perform(call: CallRequest, turn: TurnRef, nextSlot: () => number): Promise<Performed> {
+    turn.signal?.throwIfAborted()
+    await turn.authorize?.()
     const owner = await options.owner(call.conversationId)
     if (owner === undefined) {
       return { kind: "failed", output: `No duck runs in conversation ${call.conversationId}.` }
@@ -139,11 +154,37 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     const { roomId, duckId } = parseConversation(call.conversationId)
 
     const tool = options.tools().get(call.name)
+    const privateTurn = turn.transient !== undefined
+    if (!toolAvailable(tool ?? {}, turn, owner.spec)) {
+      return { kind: "failed", output: "This tool is unavailable for this turn." }
+    }
     if (tool === undefined) {
       return { kind: "failed", output: `There is no tool named "${call.name}" in this build.` }
     }
+    // The tool table holds every tool the build registered; a duck answers only for the
+    // ones its own capabilities granted it, so a name it never held reaches nothing (§3, §5).
+    if (!owner.holds.has(call.name)) {
+      return {
+        kind: "failed",
+        output: `The duck does not hold a tool named "${call.name}": none of its capabilities grants it.`,
+      }
+    }
 
-    const before = await hooks.emit("tool.before", {
+    const grant = owner.grant?.(call.name)
+    const config = grant ? grant.config : owner.config(call.name)
+    // A grant can be replaced while a hook, a plugin or a remote reader has control.
+    const authorize = async () => {
+      turn.signal?.throwIfAborted()
+      await turn.authorize?.()
+      const live = await options.owner(call.conversationId)
+      const current = live?.grant?.(call.name)
+      if (!live?.holds.has(call.name) || options.tools().get(call.name) !== tool ||
+          current?.capability !== grant?.capability ||
+          !isDeepStrictEqual(current ? current.config : live.config(call.name), config)) {
+        throw new Error("Tool permission changed during the turn.")
+      }
+    }
+    const before = privateTurn ? {} : await hooks.emit("tool.before", {
       name: call.name,
       args: call.args,
       duck: owner.spec,
@@ -157,10 +198,11 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     if (!validated.success) {
       return {
         kind: "failed",
-        output: `The call's arguments are not valid for "${call.name}": ${validated.error.message}`,
+        output: privateTurn ? "Invalid private tool input." : `The call's arguments are not valid for "${call.name}": ${validated.error.message}`,
       }
     }
-    const stream = (part: MessagePart): void =>
+    const stream = (part: MessagePart): void => {
+      if (privateTurn || turn.signal?.aborted) return
       options.progress({
         roomId,
         duckId,
@@ -169,7 +211,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         part,
         ...(turn.replay === true ? { replay: true } : {}),
       })
+    }
     let result: ToolResultWithWrites
+    await authorize()
     try {
       result = await tool.execute(validated.data, {
         roomId,
@@ -177,11 +221,20 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
         conversationId: call.conversationId,
         callId: call.callId,
         mounts: owner.mounts,
-        config: owner.config(call.name),
+        config,
+        capabilityId: grant?.capability.id,
+        turnId: turn.id,
+        signal: turn.signal,
+        origin: turn.replay || owner.spec.blind ? undefined : turn.origin,
+        protected: privateTurn,
         progress: stream,
         services: options.services(call.name),
       })
     } catch (error) {
+      if (privateTurn) {
+        turn.actions?.push({ name: tool.name, outcome: turn.signal?.aborted ? "revoked" : "failed" })
+        return { kind: "failed", output: "Private request failed." }
+      }
       log.error("tools", "a tool threw and its call is answered with the failure", {
         tool: call.name,
         callId: call.callId,
@@ -190,6 +243,17 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       return { kind: "failed", output: `The tool "${call.name}" failed: ${describeError(error)}` }
     }
 
+    try {
+      await authorize()
+    } catch (error) {
+      turn.actions?.push({ name: tool.name, outcome: "revoked" })
+      throw error
+    }
+    if (privateTurn) {
+      // The model alone sees the answer. Explicit publication goes through the room log.
+      turn.actions?.push({ name: tool.name, outcome: "ok" })
+      return { kind: "done", stream, authorize, result: { output: result.output, park: result.park } }
+    }
     const after = await hooks.emit("tool.after", {
       call: { id: call.callId, name: call.name, args },
       result,
@@ -197,6 +261,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     return {
       kind: "done",
       stream,
+      authorize,
       result: {
         ...result,
         output: after.output ?? result.output,
@@ -206,26 +271,47 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
   }
 
   async function runOne(call: ParkedCall, turn: TurnRef): Promise<void> {
+    const startedAt = Date.now()
+    if (!turn.transient) options.trace?.note(call.conversationId, "tool", `${call.name} started`)
     let slot = await slotOf(call.conversationId, turn)
     const performed = await perform(call, turn, () => slot++)
     if (performed.kind === "failed") {
-      await settle(call, performed.output)
+      if (!turn.transient) options.trace?.note(call.conversationId, "error", `${call.name} failed · ${performed.output}`)
+      await settle(call, performed.output, turn)
       return
     }
-    const held = { conversationId: call.conversationId, callId: call.callId, wait: call.wait }
+    const current = turnEngine(turn, engine)
+    const held = {
+      conversationId: call.conversationId, callId: call.callId, wait: call.wait,
+      authorize: performed.kind === "done" ? performed.authorize : turn.authorize,
+      signal: (value: unknown) => current.signal(call.wait, value),
+    }
     if (performed.kind === "held") {
+      options.trace?.note(
+        call.conversationId,
+        "tool",
+        `${call.name} held${performed.until === undefined ? "" : ` until ${new Date(performed.until).toISOString()}`}`,
+      )
       waits.park({ ...held, ...(performed.until === undefined ? {} : { until: performed.until }) })
       return
     }
     const { result, stream } = performed
     if (result.park !== undefined) {
+      if (!turn.transient) options.trace?.note(
+        call.conversationId,
+        "tool",
+        `${call.name} parked${result.park.until === undefined ? "" : ` until ${new Date(result.park.until).toISOString()}`}`,
+      )
       waits.park(
         { ...held, ...(result.park.until === undefined ? {} : { until: result.park.until }) },
         result.park.wait,
       )
       return
     }
-    await commitResult(call, result, stream, await options.promotes(call.conversationId))
+    const promoted = turn.transient ? [] : await options.promotes(call.conversationId)
+    await performed.authorize()
+    if (!turn.transient) options.trace?.note(call.conversationId, "tool", `${call.name} done in ${Date.now() - startedAt}ms`)
+    await commitResult(call, result, stream, promoted, current)
   }
 
   /**
@@ -235,8 +321,17 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
    * waits here, in memory, for `answer`: such a wait does not outlive the process.
    */
   async function direct(call: CallRequest, turn: TurnRef, nextSlot: () => number): Promise<DirectAnswer> {
+    const startedAt = Date.now()
+    if (!turn.transient) options.trace?.note(call.conversationId, "tool", `${call.name} started`)
     const performed = await perform(call, turn, nextSlot)
+    if (turn.transient) {
+      await turn.authorize?.()
+      if (performed.kind !== "done" || performed.result.park) return { output: "Private request failed.", failed: true }
+      await performed.authorize()
+      return { output: performed.result.output }
+    }
     if (performed.kind === "failed") {
+      options.trace?.note(call.conversationId, "error", `${call.name} failed · ${performed.output}`)
       await options.discards(call.conversationId)
       return { output: performed.output, failed: true }
     }
@@ -261,14 +356,17 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
           "wait" in park ? park.wait : undefined,
         )
       })
+      if (performed.kind === "done") await performed.authorize()
       // The part that asked stays in the room beside the answer the model reads.
       return asked === undefined || answered.part !== undefined ? answered : { ...answered, part: asked }
     }
     if (performed.kind !== "done") return { output: "The call is waiting.", failed: true }
     const { result, stream } = performed
     const writes = [...(result.documents ?? []), ...(await options.promotes(call.conversationId))]
+    await performed.authorize()
     if (writes.length > 0) await options.write(writes)
     if (result.part !== undefined) stream(result.part)
+    options.trace?.note(call.conversationId, "tool", `${call.name} done in ${Date.now() - startedAt}ms`)
     return { output: result.output, ...(result.part === undefined ? {} : { part: result.part }) }
   }
 
@@ -276,9 +374,10 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
    * A call that failed leaves no version: the drafts it wrote are dropped, and
    * only the result that says it failed lands (§6 steps 3–4).
    */
-  async function settle(call: ParkedCall, output: string): Promise<void> {
-    await options.discards(call.conversationId)
-    await commitResult(call, { output }, undefined, [])
+  async function settle(call: ParkedCall, output: string, turn: TurnRef): Promise<void> {
+    if (!turn.transient) await options.discards(call.conversationId)
+    await turn.authorize?.()
+    await commitResult(call, { output }, undefined, [], turnEngine(turn, engine))
   }
 
   async function commitResult(
@@ -286,6 +385,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
     result: ToolResultWithWrites,
     stream: ((part: MessagePart) => void) | undefined,
     promoted: DocumentWrite[],
+    engine: Engine,
   ): Promise<void> {
     // The drafts this call wrote are promoted by the result's commit, so a
     // version never lands without the call that made it (§5 step 4, §6 step 4).
@@ -316,7 +416,9 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       })
       return false
     }
+    await parked.authorize?.()
     if (parked.resolve !== undefined) parked.resolve(value)
+    else if (parked.signal) await parked.signal(value)
     else await engine.signal(parked.wait, value)
     return true
   }
@@ -327,7 +429,7 @@ export function createToolPipeline(options: ToolPipelineOptions): ToolPipeline {
       // until that answer is signalled. Running it again would ask the person, or call the other
       // duck, once per poll; only the calls no wait is held for are new work.
       const waiting = new Set(waits.held(conversationId).map((held) => held.callId))
-      const calls = (await engine.reader.pending(conversationId)).filter((call) => !waiting.has(call.callId))
+      const calls = (await turnEngine(turn, engine).reader.pending(conversationId)).filter((call) => !waiting.has(call.callId))
       for (const call of calls) await runOne(call, turn)
       return calls.length
     },

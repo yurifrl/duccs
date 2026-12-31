@@ -1,3 +1,4 @@
+import { emptySettings } from "@duck/contracts/settings-file"
 import { createModels } from "@earendil-works/pi-ai/models"
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux"
 
@@ -27,11 +28,7 @@ const running = await start({
   dataDir,
   models,
   settings: {
-    providers: {},
-    capabilityDefaults: {},
-    mcp: { servers: {} },
-    saveFolders: {},
-    definitionFolders: [],
+    ...emptySettings(),
     defaultModel: model,
   },
 })

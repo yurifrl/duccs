@@ -11,6 +11,7 @@ import {
   CatalogBlockSchema,
   CodePropsSchema,
   ColumnsPropsSchema,
+  catalogPart,
   catalogPartType,
   DiffPropsSchema,
   isCatalogLayout,
@@ -35,6 +36,16 @@ describe("catalog", () => {
       },
     }
     expect(CatalogBlockSchema.parse(block)).toEqual(block)
+  })
+
+  test("decodes the correct wire shape and refuses invalid props without coercion", () => {
+    expect(catalogPart("text", { text: "flat", type: "data-image" })).toEqual({ type: "text", text: "flat" })
+    const file = { filename: "a.md", mediaType: "text/markdown", url: "local" }
+    expect(catalogPart("file", file)).toEqual({ type: "file", data: file })
+    const edit = { file: "main.ts", stat: "+1", hunks: [] }
+    expect(catalogPart("diff", edit)).toEqual({ type: "data-edit", data: edit })
+    expect(() => catalogPart("text", { text: 0 })).toThrow()
+    expect(() => catalogPart("diff", { file: "main.ts" })).toThrow()
   })
 
   test("names the part type each component leaves as (§6)", () => {

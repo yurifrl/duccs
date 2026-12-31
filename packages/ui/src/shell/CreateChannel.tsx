@@ -8,7 +8,7 @@ import { pressable, switchable } from "./pressable"
 
 /** Everything the create-channel dialog needs: your ducks, the ones that start on, and how to create. */
 export type CreateChannelProps = {
-  /** Every duck you have, system ducks included. */
+  /** Every duck you have. */
   ducks: readonly ChannelDuck[]
   /** The ducks that start switched on: the ones enabled in the library. */
   initialDuckIds: readonly string[]
@@ -26,7 +26,7 @@ const CHECK = "M3.6 8.4 6.4 11.2 12.4 5.2"
 /**
  * The create-channel dialog: a name, then the ducks that start in it, found by name or title.
  * The ducks switched on in the library start chosen; each can be switched off here to leave it
- * out. The system ducks are in every channel by themselves, so they are not listed here.
+ * out.
  */
 export function CreateChannel({
   ducks,
@@ -41,9 +41,8 @@ export function CreateChannel({
   const [error, setError] = useState<string | undefined>(undefined)
   const [focused, setFocused] = useState(false)
 
-  const mine = ducks.filter((duck) => !duck.system)
   const wanted = search.trim().toLowerCase()
-  const shown = mine.filter(
+  const shown = ducks.filter(
     (duck) =>
       wanted.length === 0 ||
       duck.name.toLowerCase().includes(wanted) ||
@@ -77,7 +76,7 @@ export function CreateChannel({
     setError(undefined)
     const failure = await onCreate(
       trimmed,
-      mine.filter((duck) => chosen.has(duck.id)).map((duck) => duck.id),
+      ducks.filter((duck) => chosen.has(duck.id)).map((duck) => duck.id),
     )
     setBusy(false)
     if (failure !== undefined) setError(failure)
@@ -247,7 +246,7 @@ export function CreateChannel({
             </View>
 
             <View marginTop={6}>
-              {mine.length === 0 ? (
+              {ducks.length === 0 ? (
                 <Text fontSize={12.5} lineHeight="18px" color={palette.faint}>
                   You have no ducks yet. Create or install one in the library.
                 </Text>

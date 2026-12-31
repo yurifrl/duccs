@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { TextPartSchema, ToolPartSchema } from "./part"
+import type { SurfaceRenderer, SurfaceSite } from "./surface"
 
 /**
  * The catalog of §6: one Zod definition per drawable type, producing the
@@ -117,6 +118,13 @@ export const VideoPropsSchema = z.object({
   duration: z.number().nonnegative(),
   url: z.string(),
 })
+
+/** Video durations are in seconds. Both poster and text views show whole seconds. */
+export function videoClock(duration: number): string {
+  const minutes = Math.floor(duration / 60)
+  const seconds = Math.floor(duration % 60)
+  return `${minutes}:${String(seconds).padStart(2, "0")}`
+}
 
 export const SourcePropsSchema = z.object({
   domain: z.string(),
@@ -340,6 +348,15 @@ export const CATALOG_COMPONENT_DESCRIPTIONS: Record<CatalogDrawableName, string>
   card: "one card: a heading, a detail and the elements it holds",
 }
 
+export const CATALOG_LAYOUT_SCHEMAS = {
+  section: SectionPropsSchema,
+  band: BandPropsSchema,
+  stack: StackPropsSchema,
+  row: RowPropsSchema,
+  columns: ColumnsPropsSchema,
+  card: CardPropsSchema,
+} satisfies Record<CatalogLayoutName, z.ZodTypeAny>
+
 /** The props schema per drawable type; a renderer is handed these to build its catalog. */
 export const CATALOG_PROPS_SCHEMAS: Record<CatalogDrawableName, z.ZodTypeAny> = {
   text: TextPropsSchema,
@@ -360,12 +377,7 @@ export const CATALOG_PROPS_SCHEMAS: Record<CatalogDrawableName, z.ZodTypeAny> = 
   surface: SurfaceRefPropsSchema,
   file: FilePropsSchema,
   hidden: HiddenPropsSchema,
-  section: SectionPropsSchema,
-  band: BandPropsSchema,
-  stack: StackPropsSchema,
-  row: RowPropsSchema,
-  columns: ColumnsPropsSchema,
-  card: CardPropsSchema,
+  ...CATALOG_LAYOUT_SCHEMAS,
 }
 
 /** Every block a duck may send as one message part (§6), the text component included. */
@@ -390,6 +402,31 @@ export const CatalogBlockSchema = z.discriminatedUnion("type", [
   HiddenBlockSchema,
 ])
 export type CatalogBlock = z.infer<typeof CatalogBlockSchema>
+
+/** Decode a canvas leaf using the same wire schema as an inline block. */
+export function catalogPart(name: CatalogComponentName, props: unknown): CatalogBlock {
+  const type = catalogPartType(name)
+  if (type === "text") return { type, ...TextPropsSchema.parse(props) }
+  return CatalogBlockSchema.parse({ type, data: props })
+}
+
+/** Only the client decides when to descend into a layout. Children retain source order. */
+export interface SurfaceVisitor {
+  leaf(id: string, part: CatalogBlock): void
+  layout(
+    id: string,
+    name: CatalogLayoutName,
+    props: z.infer<typeof CardPropsSchema> & Pick<z.infer<typeof BandPropsSchema>, "tone">,
+    visitChildren: () => void,
+  ): void
+  unavailable(id: string): void
+}
+
+/** A renderer-owned, read-only projection. No tools, host services or UI objects cross it. */
+export interface SurfaceAlternative {
+  renderer: SurfaceRenderer
+  visit(source: unknown, visitor: SurfaceVisitor, frame?: SurfaceSite): void
+}
 
 /**
  * One part of a message (§6): text, a `tool-<name>` part, or a catalog block.

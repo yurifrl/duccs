@@ -3,13 +3,17 @@ import type {
   Provider,
   ProviderCatalog,
   ProviderRegistry,
+  ProviderRows,
   ProviderSource,
   ProviderVerb,
   ProviderVersion,
   RegistryEntry,
+  SecretStore,
+  SettingsKeyWrite,
 } from "@duck/contracts"
 
 import { CommandRefusedError } from "../client/commands"
+import { writeKey as intoStore } from "./keys"
 
 /**
  * The providers as the interface sees it (§3): every provider the registered sources offer now, each
@@ -39,8 +43,8 @@ function verbsOf(source: ProviderSource): ProviderVerb[] {
 export async function catalogOf(
   sources: readonly ProviderSource[],
   report: (sourceId: string, error: unknown) => void,
-): Promise<ProviderCatalog> {
-  const catalog: ProviderCatalog = { providers: [], sources: [] }
+): Promise<ProviderRows> {
+  const catalog: ProviderRows = { providers: [], sources: [] }
   const seen = new Set<string>()
   for (const source of sources) {
     let listed: readonly Provider[]
@@ -112,6 +116,8 @@ export interface ProviderOptions {
   sources: () => ProviderSource[]
   /** A source that could not answer, so one broken source is reported and not thrown. */
   report: (sourceId: string, error: unknown) => void
+  /** Where a provider's key is kept, asked whether this computer has one at all (§11). */
+  secrets: SecretStore
 }
 
 export interface Providers {
@@ -126,6 +132,12 @@ export interface Providers {
   registryInstall(source: string, entryId: string): Promise<void>
   /** Takes back out what an install put in; the source that listed the row does the removing. */
   registryRemove(source: string, entryId: string): Promise<void>
+  /**
+   * Puts a key the person typed in the store, or takes the saved one out, for a provider whose row
+   * reports where its key is (§11). A provider whose source reports no key takes none: the store is
+   * left alone and the command is refused, so no page can save a key nothing would ever read.
+   */
+  writeKey(write: SettingsKeyWrite): Promise<void>
   /** Restarts every runtime that can be restarted, or the one behind a provider. */
   restart(providerId?: string): Promise<void>
   checkUpdate(providerId: string): Promise<ProviderVersion>
@@ -138,11 +150,17 @@ export function openProviders(options: ProviderOptions): Providers {
     return sources
   }
 
-  /** The source that lists a provider; the first one wins, as a row two sources list does. */
-  async function ownerOf(providerId: string): Promise<ProviderSource> {
+  /**
+   * The source that lists a provider and the row it lists it as; the first source wins, as a row
+   * two sources list does. A provider no source offers is refused, as is a row with no key to write.
+   */
+  async function offeringOf(
+    providerId: string,
+  ): Promise<{ source: ProviderSource; row: Provider }> {
     for (const source of loaded()) {
       const rows = await source.list().catch(() => [])
-      if (rows.some((row) => row.id === providerId)) return source
+      const row = rows.find((entry) => entry.id === providerId)
+      if (row !== undefined) return { source, row }
     }
     throw new CommandRefusedError(`no provider source offers "${providerId}"`)
   }
@@ -159,7 +177,12 @@ export function openProviders(options: ProviderOptions): Providers {
   }
 
   return {
-    catalog: () => catalogOf(options.sources(), options.report),
+    async catalog() {
+      return {
+        ...(await catalogOf(options.sources(), options.report)),
+        keyStoreAvailable: await options.secrets.available(),
+      }
+    },
     async scan() {
       return fromSources(
         options.sources(),
@@ -182,9 +205,18 @@ export function openProviders(options: ProviderOptions): Providers {
     async registryRemove(source, entryId) {
       await registryOf(source).remove(entryId)
     },
+    async writeKey(write) {
+      const { row } = await offeringOf(write.provider)
+      if (row.key === undefined) {
+        throw new CommandRefusedError(
+          `"${write.provider}" takes no key: its source reports no key for it`,
+        )
+      }
+      await intoStore(options.secrets, write)
+    },
     async restart(providerId) {
       if (providerId !== undefined) {
-        const source = await ownerOf(providerId)
+        const { source } = await offeringOf(providerId)
         if (source.restart === undefined) {
           throw new CommandRefusedError(
             `provider source "${source.id}" cannot restart "${providerId}"`,
@@ -196,7 +228,7 @@ export function openProviders(options: ProviderOptions): Providers {
       for (const source of options.sources()) await source.restart?.()
     },
     async checkUpdate(providerId) {
-      const source = await ownerOf(providerId)
+      const { source } = await offeringOf(providerId)
       if (source.checkUpdate === undefined) {
         throw new CommandRefusedError(`provider source "${source.id}" cannot check for updates`)
       }

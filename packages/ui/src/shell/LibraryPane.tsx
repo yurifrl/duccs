@@ -1,148 +1,56 @@
 import type { InstalledPlugin, InstalledSkill } from "@duck/contracts"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
-import { pressable } from "./pressable"
+import { Avatar } from "./Avatar"
+import { libraryGroups, type LibraryDuck } from "./DuckRow"
+import { Card, CardRow, Chevron, EMPTY, FIELD, META, MONO, NOTE, Pill, PrimaryButton, Section, TITLE, Verb } from "./page-parts"
 
 export type LibraryPaneProps = {
+  ducks: readonly LibraryDuck[]
+  onOpenDuck: (id: string) => void
   skills: readonly InstalledSkill[]
   plugins: readonly InstalledPlugin[]
   busy: boolean
-  onCreateSkill: (name: string, description: string) => void
+  onCreateSkill?: (name: string, description: string) => void
 }
 
-const KICKER = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12.35px",
-  fontWeight: "600",
-  letterSpacing: 1.4,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const NOTE = {
-  fontSize: 10.5,
-  lineHeight: "15.2px",
-  color: palette.faint,
-} as const
-
-const DIM = {
-  fontSize: 10,
-  lineHeight: "14px",
-  color: palette.faint,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-} as const
-
-const MONO = {
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "15px",
-  fontWeight: "600",
-  color: palette.ink,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-} as const
-
-const META = {
-  fontFamily: "mono",
-  fontSize: 9,
-  lineHeight: "13px",
-  letterSpacing: 0.36,
-  color: palette.faint,
-} as const
-
-const CHIP = {
-  fontFamily: "mono",
-  fontSize: 7.5,
-  lineHeight: "7.5px",
-  fontWeight: "600",
-  letterSpacing: 0.6,
-  textTransform: "uppercase",
-  color: palette.faint,
-} as const
-
-const LINK = {
-  fontFamily: "mono",
-  fontSize: 9.5,
-  lineHeight: "12px",
-  fontWeight: "600",
-  letterSpacing: 0.38,
-  color: palette.muted,
-} as const
-
-const EMPTY = {
-  paddingVertical: 12,
-  paddingHorizontal: 8,
-  fontSize: 11.5,
-  lineHeight: "16px",
-  color: palette.faint,
-} as const
-
-const FIELD = {
-  minHeight: 30,
-  paddingVertical: 6,
-  paddingHorizontal: 9,
-  backgroundColor: palette.card,
-  borderWidth: 1,
-  borderColor: palette.line2,
-  borderRadius: 7,
-  color: palette.ink,
-  placeholderTextColor: palette.placeholder,
-  fontFamily: "mono",
-  fontSize: 11.5,
-  lineHeight: "17px",
-  outline: "none",
-} as const
-
-
-/** A dim state word: `system`, `installed`, `off`. */
-function Tag({ label }: { label: string }) {
+function DuckChoices({
+  heading, ducks, onOpenDuck,
+}: Pick<LibraryPaneProps, "ducks" | "onOpenDuck"> & { heading: string }) {
+  if (!ducks.length) return null
   return (
-    <View
-      alignSelf="flex-start"
-      borderWidth={1}
-      borderColor={palette.line}
-      borderRadius={4}
-      paddingVertical={2}
-      paddingHorizontal={4}
-    >
-      <Text {...CHIP}>{label}</Text>
-    </View>
-  )
-}
-
-/** One icon-only control of a row; `active` makes it a toggle in the tree. */
-/** A section of the pane: a mono kicker with one optional action, then its rows. */
-function Section({ kicker, action, children }: { kicker: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <View marginTop={18}>
+    <Section kicker={heading}>
       <View
-        flexDirection="row"
-        alignItems="center"
-        justifyContent="space-between"
-        gap={8}
-        paddingHorizontal={8}
-        marginBottom={8}
+        role="list"
+        aria-label={heading}
+        display="grid"
+        gridTemplateColumns={{ default: "repeat(2, minmax(0, 1fr))", narrow: "minmax(0, 1fr)" }}
+        gap={12}
       >
-        <Text {...KICKER}>{kicker}</Text>
-        {action}
+        {ducks.map((duck) => (
+          <Card key={duck.id}>
+            <CardRow first press={{ label: `View ${duck.name}`, run: () => onOpenDuck(duck.id) }}>
+              <Avatar size="profile" name={duck.name} tint={duck.tint} />
+              <View flex={1} minWidth={0} gap={4}>
+                <Text {...TITLE} numberOfLines={1}>{duck.name}</Text>
+                <Text {...NOTE} color={palette.muted} fontSize={12} lineHeight="18px" numberOfLines={3}>
+                  {duck.description.trim() || duck.title}
+                </Text>
+              </View>
+              <Chevron />
+            </CardRow>
+          </Card>
+        ))}
       </View>
-      {children}
-    </View>
+    </Section>
   )
 }
 
-/**
- * The library pane (§3, §9): the skills installed and the plugins loaded. The ducks themselves are
- * listed beside it, in the sidebar, where each is opened and switched on or off; which ducks a
- * channel runs is managed in that channel.
- */
-export function LibraryPane({ skills, plugins, busy, onCreateSkill }: LibraryPaneProps) {
+/** Pick a duck by what it does. Each channel manages its own roster. */
+export function LibraryPane({ ducks, onOpenDuck, skills, plugins, busy, onCreateSkill }: LibraryPaneProps) {
+  const { builtIn, personal } = libraryGroups(ducks)
   const [creating, setCreating] = useState(false)
   const [skillName, setSkillName] = useState("")
   const [skillDescription, setSkillDescription] = useState("")
@@ -150,36 +58,34 @@ export function LibraryPane({ skills, plugins, busy, onCreateSkill }: LibraryPan
   const createSkill = () => {
     const name = skillName.trim()
     if (name === "") return
-    onCreateSkill(name, skillDescription.trim())
+    onCreateSkill?.(name, skillDescription.trim())
     setSkillName("")
     setSkillDescription("")
     setCreating(false)
   }
 
   return (
-    <View flexDirection="column" flex={1} minHeight={0}>
-      <Text {...KICKER} marginHorizontal={8} marginBottom={6}>
-        library
+    <View flexDirection="column" paddingBottom={32}>
+      <Text role="heading" aria-level={1} {...TITLE} fontSize={24} lineHeight="32px">
+        Duck library
       </Text>
-      <Text {...NOTE} marginHorizontal={8} marginBottom={8}>
-        What your ducks can be taught and what the app is extended with. Ducks are in their own list, under “ducks”.
+      <Text {...NOTE} fontSize={13} lineHeight="19px" marginTop={6} color={palette.muted}>
+        {builtIn.length > 0
+          ? "Open a built-in duck to see its instructions or customize a copy. Choose who joins each channel in Channel ducks."
+          : "Create a duck or import a JSON or YAML definition. Choose who joins each channel in Channel ducks."}
       </Text>
+      <DuckChoices heading="Built-in ducks" ducks={builtIn} onOpenDuck={onOpenDuck} />
+      <DuckChoices heading="My ducks" ducks={personal} onOpenDuck={onOpenDuck} />
 
-      <Section
+      {(onCreateSkill || skills.length > 0) && <Section
         kicker="skills"
-        action={
-          <View
-            {...pressable(() => setCreating((open) => !open), creating ? "close the skill form" : "new skill", creating)}
-            borderRadius={5}
-            paddingVertical={3}
-            paddingHorizontal={5}
-            backgroundColor={{ hover: palette.line }}
-          >
-            <Text {...LINK} color={creating ? palette.accentDark : palette.muted}>
-              {creating ? "close" : "+ skill"}
-            </Text>
-          </View>
-        }
+        action={onCreateSkill && (
+          <Verb
+            label={creating ? "close the skill form" : "new skill"}
+            disabled={busy}
+            onPress={() => setCreating((open) => !open)}
+          />
+        )}
       >
         <View role="list" aria-label="installed skills">
           {skills.length === 0 ? (
@@ -195,9 +101,9 @@ export function LibraryPane({ skills, plugins, busy, onCreateSkill }: LibraryPan
                 borderTopWidth={index === 0 ? 0 : 1}
                 borderTopColor={palette.line}
               >
-                <Text {...MONO}>{skill.name}</Text>
+                <Text {...MONO} numberOfLines={1}>{skill.name}</Text>
                 {skill.description === "" ? null : (
-                  <Text {...DIM} marginTop={1}>
+                  <Text {...NOTE} numberOfLines={1} marginTop={1}>
                     {skill.description}
                   </Text>
                 )}
@@ -226,56 +132,24 @@ export function LibraryPane({ skills, plugins, busy, onCreateSkill }: LibraryPan
               rows={1}
               width="100%"
             />
-            <View flexDirection="row" alignItems="center" gap={8}>
-              <View
-                {...pressable(() => {
-                  if (!busy) createSkill()
-                }, "create the skill")}
-                aria-disabled={busy}
-                borderWidth={1}
-                borderColor={{ default: palette.accentLine, hover: palette.accent }}
-                borderRadius={7}
-                backgroundColor={palette.accentSoft}
-                paddingVertical={6}
-                paddingHorizontal={9}
-                opacity={busy ? 0.5 : 1}
-              >
-                <Text {...CHIP} fontSize={9} lineHeight="9px" color={palette.accentDark}>
-                  create
-                </Text>
-              </View>
-            </View>
+            <PrimaryButton label="Create skill" disabled={busy || !skillName.trim()} onPress={createSkill} />
           </View>
         ) : null}
-      </Section>
+      </Section>}
 
-      <Section kicker="plugins">
-        <View role="list" aria-label="loaded plugins">
-          {plugins.length === 0 ? (
-            <Text {...EMPTY}>no plugins installed</Text>
-          ) : (
-            plugins.map((plugin, index) => (
-              <View
-                key={plugin.id}
-                role="listitem"
-                flexDirection="row"
-                alignItems="center"
-                gap={6}
-                paddingVertical={5}
-                paddingHorizontal={8}
-                borderTopWidth={index === 0 ? 0 : 1}
-                borderTopColor={palette.line}
-              >
-                <Text {...MONO} flexShrink={1}>
-                  {plugin.id}
-                </Text>
+      {plugins.length > 0 && (
+        <Section kicker="plugins">
+          <Card list="loaded plugins">
+            {plugins.map((plugin, index) => (
+              <CardRow key={plugin.id} first={index === 0}>
+                <Text {...MONO} flexShrink={1} numberOfLines={1}>{plugin.id}</Text>
                 <Text {...META}>{plugin.version}</Text>
-                {plugin.enabled ? null : <Tag label="off" />}
-              </View>
-            ))
-          )}
-        </View>
-      </Section>
+                {!plugin.enabled && <Pill label="off" />}
+              </CardRow>
+            ))}
+          </Card>
+        </Section>
+      )}
     </View>
   )
 }

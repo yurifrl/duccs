@@ -1,20 +1,14 @@
 import { CanvasCreateArgsSchema, CanvasWriteResultSchema, type Tool } from "@duck/contracts"
 
+import { newPageTitle } from "../page-title"
+import { canvasTitlePath } from "./config"
 import { refused } from "./refused"
 import { asRendererInput, rendererOf } from "./renderer"
-import { canvasOf, createCanvas, draftCanvas } from "./write"
+import { createCanvas } from "./write"
 
-/**
- * `canvas_create` (§5, §6): builds the duck's canvas tab, or replaces it when the
- * duck already has one — a canvas is revised, never posted twice. The renderer's
- * own schema decides what a source is, so a bad one writes no version and comes
- * back as readable lines the duck fixes and resends.
- */
 export const canvasCreate: Tool = {
   name: "canvas_create",
-  description:
-    "Write the canvas tab this duck owns, validated by the renderer it draws with. " +
-    "Call it once to build the canvas, then edit it with canvas_patch instead of creating a second one.",
+  description: "Create a named canvas page. Use canvas_patch with its surfaceId to edit.",
   parameters: CanvasCreateArgsSchema,
   afterCrash: "rerun",
   async execute(args, ctx) {
@@ -27,11 +21,9 @@ export const canvasCreate: Tool = {
     const errors = found.renderer.validate(source)
     if (errors.length > 0) return refused(errors)
 
-    const current = await canvasOf(ctx, found.renderer.renderer)
-    const written =
-      current === undefined
-        ? await createCanvas(ctx, found.renderer.renderer, title, source)
-        : await draftCanvas(ctx, current, source, title)
+    const name = newPageTitle(ctx, "canvas", title, canvasTitlePath(renderer.renderer))
+    if (!name) return { output: "Give the new canvas page a title." }
+    const written = await createCanvas(ctx, renderer.renderer, name, source)
 
     const result = CanvasWriteResultSchema.parse({
       ok: true,
@@ -42,7 +34,7 @@ export const canvasCreate: Tool = {
     if (!result.ok) return refused(result.errors)
     return {
       output:
-        `wrote the canvas "${title}" as ${result.surfaceId} v${result.version}; ` +
+        `wrote the canvas "${name.title}" as ${result.surfaceId} v${result.version}; ` +
         `its elements are ${result.elementIds.join(", ")}`,
       part: written.part,
     }

@@ -23,6 +23,16 @@ describe("document store", () => {
     expect(await store.read("room", "r1")).toMatchObject({ body: ROOM })
   })
 
+  test("a mutation returns the revision from its own commit before a queued edit", async () => {
+    const documents = openDocumentStore({ engine: scriptedEngine() })
+    const key = { kind: "room" as const, id: ROOM.id }
+    const write = () => documents.mutate([key], () => ({
+      unit: { documents: [{ ...key, body: ROOM }] },
+      committed: ([doc]) => doc?.version,
+    }))
+    expect(await Promise.all([write(), write()])).toEqual([1, 2])
+  })
+
   test("a write refuses a body its kind's schema rejects", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })
@@ -64,6 +74,55 @@ describe("document store", () => {
     await expect(store.list("duck-spec")).rejects.toBeInstanceOf(DocumentStoreError)
   })
 
+  test("overlapping writes and retires wait for preparation, independent keys proceed", async () => {
+    const store = openDocumentStore({ engine: scriptedEngine() })
+    const first = { kind: "room" as const, id: ROOM.id }
+    const second = { ...first, id: "other" }
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const pending = store.mutate([first, second], async () => {
+      entered.resolve()
+      await resume.promise
+      return { unit: { documents: [{ ...first, body: ROOM }] }, result: "committed" }
+    })
+    await entered.promise
+    const queued = store.mutate([second, first], ([, doc]) => ({ result: doc?.version }))
+    const write = store.write([{ ...first, body: { ...ROOM, name: "next" } }])
+    const retire = store.commit({ retires: [first] })
+    await store.write([{ ...first, id: "free", body: { ...ROOM, id: "free" } }])
+    expect(await store.read("room", first.id)).toBeUndefined()
+    resume.resolve()
+    expect(await pending).toBe("committed")
+    expect(await queued).toBe(1)
+    expect(await write).toMatchObject([{ version: 2 }])
+    await retire
+    expect(await store.read("room", first.id)).toBeUndefined()
+  })
+
+  test("an unreserved write is rejected and a failed preparation releases the keys", async () => {
+    const store = openDocumentStore({ engine: scriptedEngine() })
+    const key = { kind: "room" as const, id: ROOM.id }
+    await expect(store.mutate([key], () => ({
+      unit: { documents: [{ ...key, id: "other", body: ROOM }] },
+      result: null,
+    }))).rejects.toThrow("reserve")
+    expect(await store.list("room")).toHaveLength(0)
+    await store.write([{ ...key, body: ROOM }])
+    await expect(store.mutate([{ ...key, expectedVersion: 0 }], () => ({ result: null })))
+      .rejects.toMatchObject({ code: "stale" })
+    expect(await store.read("room", key.id)).toMatchObject({ version: 1 })
+  })
+
+  test("retiring a document announces its removal", async () => {
+    const store = openDocumentStore({ engine: scriptedEngine() })
+    const seen: string[] = []
+    store.subscribe((_changes, retires) => seen.push(...retires.map(({ id }) => id)))
+    await store.write([{ kind: "room", id: "r1", body: ROOM }])
+    await store.commit({ retires: [{ kind: "room", id: "r1" }] })
+    expect(seen).toEqual(["r1"])
+    expect(await store.read("room", "r1")).toBeUndefined()
+  })
+
   test("every commit announces what it changed", async () => {
     const engine = scriptedEngine()
     const store = openDocumentStore({ engine })
@@ -74,11 +133,17 @@ describe("document store", () => {
       { kind: "room", id: "r1", body: ROOM },
       {
         kind: "tab",
-        id: "r1-files",
-        body: { id: "r1-files", roomId: "r1", type: "files", title: "Files" },
+        id: "r1-notes",
+        body: {
+          id: "r1-notes",
+          roomId: "r1",
+          duckId: "explainer",
+          type: "markdown",
+          title: "notes",
+        },
       },
     ])
 
-    expect(seen).toEqual(["r1", "r1-files"])
+    expect(seen).toEqual(["r1", "r1-notes"])
   })
 })

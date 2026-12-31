@@ -9,6 +9,9 @@ import {
   type DuckSpec,
   type Engine,
   MAX_DUCK_CALL_DEPTH,
+  CommandError,
+  isEnabled,
+  MODEL_DRIVER_ID,
   type HarnessPort,
   type TurnPort,
 } from "@duck/contracts"
@@ -33,8 +36,12 @@ export interface DuckPortsOptions {
   log: Logger
   /** The room's roster, each spec parsed (§3). */
   roster(roomId: string): Promise<DuckSpec[]>
+  authorizeConversation(roomId: string, duckId: string, logEpoch?: number): Promise<void>
   /** Duck spec registry for reading and saving (§3). */
   registry: DuckRegistry
+  /** The channel agent's hand-off, which the core that runs the turns carries out (§4). */
+  handOff: DuckPort["handOff"]
+  explain: DuckPort["explain"]
 }
 
 export interface DuckPorts {
@@ -50,10 +57,12 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
 
   const ducks: DuckPort = {
     roster: options.roster,
+    handOff: options.handOff,
+    explain: options.explain,
     get: (id) => registry.get(id),
 
-    async save(spec: DuckSpec): Promise<void> {
-      await registry.save(spec)
+    async save(spec, expectedVersion) {
+      await registry.save(spec, expectedVersion)
     },
 
     async call(request: DuckCallRequest): Promise<DuckCallOutcome> {
@@ -79,6 +88,34 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
   }
 
   const turns: TurnPort = {
+    async suggest({ roomId, duckId, eventId, cause, logEpoch, protectedTurn }) {
+      const authorize = async (spec: DuckSpec) => {
+        if (!isEnabled(spec) || spec.blind || (spec.driver && spec.driver !== MODEL_DRIVER_ID)) {
+          throw new CommandError("revoked", "This duck cannot receive automatic suggestions.")
+        }
+        await options.authorizeConversation(roomId, duckId, logEpoch)
+      }
+      try {
+        const spec = await registry.get(duckId)
+        if (!spec || !eventId || !cause || !engine.transient || protectedTurn.signal.aborted) {
+          throw new CommandError("revoked", "This suggestion is unavailable.")
+        }
+        await authorize(spec)
+        await protectedTurn.authorize(spec)
+      } catch {
+        protectedTurn.release()
+        return "revoked"
+      }
+      // No message origin means no tools, even if a model tries to invent a call.
+      const result = await session.run({
+        roomId, duckId, logEpoch, protectedTurn, authorize,
+        lane: { suggestion: cause },
+        instruction: "Offer one concise suggestion about this failure. Do not quote private inputs.",
+        ref: `suggest_${randomUUID()}`,
+      })
+      return result.stop ?? (result.parts.length ? "replied" : "silent")
+    },
+
     async run(input: DuckInput): Promise<ConversationEntry[]> {
       const before = await lastEntryId(input.conversationId)
       await session.run({
@@ -109,11 +146,14 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
         roomId: request.roomId,
         duckId: target.id,
         instruction: request.question,
+        lane: "manual",
+        authorize: () => options.authorizeConversation(request.roomId, target.id),
         digest: "",
         ref: `call_${randomUUID()}`,
       })
       const said = report.parts.map(partText).join("\n\n").trim()
-      answer = said === "" ? `"${target.name}" answered with nothing` : said
+      answer = report.stop ? `"${target.name}" could not answer (${report.stop})`
+        : said === "" ? `"${target.name}" answered with nothing` : said
     } catch (error) {
       answer = `"${target.name}" failed: ${describe(error)}`
     }

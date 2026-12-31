@@ -5,6 +5,8 @@ import {
   type DuckPort,
   type InstallReport,
   type MarketEntry,
+  type MarketInspection,
+  CommandError,
   type PageServer,
   type PluginPort,
   type ProjectPaths,
@@ -13,8 +15,7 @@ import {
 } from "@duck/contracts"
 
 import { inspectEntry } from "./inspect"
-import { linkIdentity } from "./link"
-import { createRecords } from "./records"
+import { createRecords, type InstallRecord } from "./records"
 
 /**
  * What installing reaches on the host (§2, §9). Every one of these is a port the
@@ -29,6 +30,24 @@ export interface InstallHost {
   skills: SkillPort
   plugins: PluginPort
   pages: PageServer
+}
+
+/** A link with the same name is never a catalog install. */
+export function reviewedEntry(entry: MarketEntry, detail: MarketInspection, record?: InstallRecord): MarketInspection {
+  const duckId = detail.spec?.id ?? entry.starterDuck?.id
+  const reviewable = !record || (record.link === undefined && record.entryId === entry.id && record.kind === entry.kind
+    && record.source.git === entry.source.git && record.source.path === entry.source.path)
+  return {
+    ...detail, reviewable,
+    ...(duckId ? { duckId } : {}),
+    ...(reviewable && record ? { installedCommit: record.commit } : {}),
+  }
+}
+
+export function checkCommit(expected: string | undefined, actual: string | undefined) {
+  if (expected !== undefined && expected !== actual) {
+    throw new CommandError("stale", "Marketplace revision changed. Inspect it again.")
+  }
 }
 
 /** What an install left: its report, and the id of the duck it created when it made one (§9). */
@@ -49,20 +68,20 @@ export async function installEntry(
   commit: string,
   host: InstallHost,
   link?: string,
+  expectedVersion?: number,
 ): Promise<Installed> {
   const records = createRecords(host.state)
-  const key = link === undefined ? entry.id : linkIdentity(dir, entry.kind).id
+  const { id, inspection } = inspectEntry(entry, dir, commit, {}, link === undefined ? entry.id : undefined)
+  const key = link === undefined ? entry.id : id
   const previous = await records.get(key)
   let duckId: string | undefined
 
-  const { inspection } = inspectEntry(entry, dir, commit, {}, link === undefined ? entry.id : undefined)
-
   switch (inspection.kind) {
     case "skill": {
+      const starter = entry.starterDuck
+      if (starter !== undefined) await host.ducks.save(starter, expectedVersion)
       replaceFolder(dir, join(host.paths.skills, inspection.name))
       host.skills.changed(inspection.name)
-      const starter = entry.starterDuck
-      if (starter !== undefined) await host.ducks.save(starter)
       await records.save({
         entryId: key,
         name: inspection.name,
@@ -77,7 +96,7 @@ export async function installEntry(
       break
     }
     case "plugin": {
-      const target = join(host.paths.plugins, inspection.name)
+      const target = join(host.paths.plugins, id)
       replaceFolder(dir, target)
       const report = await host.plugins.load(target)
       if (!report.ok) {
@@ -92,7 +111,7 @@ export async function installEntry(
         commit,
         installedAt: Date.now(),
         ...(link === undefined ? {} : { link }),
-        plugin: inspection.name,
+        plugin: id,
       })
       break
     }
@@ -101,7 +120,7 @@ export async function installEntry(
       // entry is never parsed twice.
       const spec = inspection.spec
       if (spec === undefined) throw new Error(`${entry.id} has no spec to install`)
-      await host.ducks.save(spec)
+      await host.ducks.save(spec, expectedVersion)
       duckId = spec.id
       await records.save({
         entryId: key,
@@ -132,9 +151,10 @@ export async function installEntry(
  * host owns and exposes no removal for, so an installed duck is refused by name
  * rather than left behind by a removal that silently did nothing.
  */
-export async function uninstallEntry(entryId: string, host: InstallHost): Promise<void> {
+export async function uninstallEntry(entryId: string, host: InstallHost, expectedCommit?: string): Promise<void> {
   const records = createRecords(host.state)
   const record = await records.get(entryId)
+  checkCommit(expectedCommit, record?.link === undefined ? record?.commit : undefined)
   if (record === undefined) throw new Error(`nothing is installed as ${entryId}`)
 
   switch (record.kind) {
@@ -167,10 +187,11 @@ export async function installUpdate(
   commit: string,
   host: InstallHost,
   link?: string,
+  expectedVersion?: number,
 ): Promise<Installed> {
   const records = createRecords(host.state)
   const previous = await records.get(entryId)
-  const installed = await installEntry(entry, dir, commit, host, link)
+  const installed = await installEntry(entry, dir, commit, host, link, expectedVersion)
   if (previous !== undefined && installed.report.commit === previous.commit) {
     const { previousCommit: _replaced, ...rest } = installed.report
     return { ...installed, report: rest }

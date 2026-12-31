@@ -5,17 +5,35 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && bun scripts/build-shared.ts",
-    "preview": "vite preview"
+    "build": "bun ../../scripts/build-web.ts",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/lang-rust": "6.0.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/lsp-client": "6.3.2",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
+    "@duck/client": "0.0.0",
     "@duck/contracts": "0.0.0",
     "@duck/ui": "0.0.0",
+    "@exercism/codemirror-lang-zig": "1.0.3",
+    "@lezer/highlight": "1.2.5",
+    "@tauri-apps/api": "2.13.0",
+    "dockview-core": "8.11.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",

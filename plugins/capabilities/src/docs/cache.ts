@@ -2,13 +2,11 @@ import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, type StatePort } from "@duck/con
 
 import { fetchPage } from "../page-fetch"
 
-import { htmlToText } from "./html-to-text"
+import { htmlToText, type PageText } from "./html-to-text"
 
-/** A page as the docs tools keep it: the address it answered for, its heading, and its words. */
-export interface FetchedDoc {
+/** A page as the docs tools keep it: the address it answered for, and what was read there. */
+export interface FetchedDoc extends PageText {
   url: string
-  title?: string
-  text: string
 }
 
 /** What a read gives back: the page, or the one line saying why there is none (§5). */
@@ -79,12 +77,11 @@ export function createDocCache(options: DocCacheOptions = {}): DocCache {
       return { error: `cannot read ${url}: ${error instanceof Error ? error.message : String(error)}` }
     }
 
-    const { title, text } = htmlToText(html)
-    if (text === "") {
+    const page: FetchedDoc = { url, ...htmlToText(html) }
+    if (page.text === "") {
       return { error: `${url} has no readable text — the page is empty or drawn by scripts.` }
     }
 
-    const page: FetchedDoc = title === undefined ? { url, text } : { url, title, text }
     await store(state, url, page)
     return { page }
   }

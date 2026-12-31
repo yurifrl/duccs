@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import {
   CustomAgentSchema,
   hiddenIdsAfter,
@@ -8,7 +8,7 @@ import {
   type ProviderSourceInfo,
   type Settings,
 } from "@duck/contracts"
-import type { ReactNode } from "react"
+import { act, type ReactNode } from "react"
 import { renderToString } from "react-dom/server"
 
 import { UiProvider } from "../provider"
@@ -51,7 +51,7 @@ const SETTINGS: Settings = {
 }
 
 function catalogOf(providers: readonly Provider[], sources: readonly ProviderSourceInfo[]): ProviderCatalog {
-  return { providers: [...providers], sources: [...sources] }
+  return { providers: [...providers], sources: [...sources], keyStoreAvailable: true }
 }
 
 function paneProps(catalog: ProviderCatalog, overrides: Partial<ProvidersPaneProps> = {}): ProvidersPaneProps {
@@ -75,6 +75,7 @@ function paneProps(catalog: ProviderCatalog, overrides: Partial<ProvidersPanePro
     onAddAgent: () => {},
     onEditAgent: () => {},
     onDeleteAgent: () => {},
+    onKey: () => Promise.resolve(true),
     ...overrides,
   }
 }
@@ -199,7 +200,7 @@ describe("duck sheet model row", () => {
       model: { provider: "claude", model: "claude-haiku-5-5", thinking: "high" },
       skills: [],
       capabilities: [],
-      tabNames: {},
+      legacyTabs: { names: {} },
       caresAbout: [],
       wakesOnDucks: false,
       wakesDucks: false,
@@ -216,8 +217,8 @@ describe("duck sheet model row", () => {
       draft,
       capabilities: [],
       skills: [],
-      tabTypes: [],
       providers,
+      capabilityDefaults: {},
       versions: [],
       memories: [],
       onMemories: () => {},
@@ -235,5 +236,203 @@ describe("duck sheet model row", () => {
 
     expect(html).toContain("Claude Haiku 5.5 · High")
     expect(html).not.toContain("claude-haiku-5-5")
+  })
+})
+
+describe("a provider's key", () => {
+  /** The engine's own provider: it always reports a key, saved or not, so its page can save one. */
+  const OPENROUTER: Provider = {
+    id: "openrouter",
+    name: "OpenRouter",
+    driver: "engine",
+    status: { state: "connected", line: "2 models" },
+    models: [{ id: "qwen-3", name: "Qwen 3" }],
+    key: { saved: false },
+  }
+
+  test("the provider row shows one model count and the source of the active key", () => {
+    const provider = { ...OPENROUTER, key: { saved: false, source: "OPENROUTER_API_KEY" } }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog)} />)
+    expect(html.match(/2 models/g)).toHaveLength(1)
+    expect(html).toContain("Environment key")
+  })
+
+  test("says a saved key is saved and offers to remove it", () => {
+    const provider = { ...OPENROUTER, key: { saved: true } }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain("Key saved")
+    expect(html).toContain("remove key")
+    expect(html).toContain("replace key")
+  })
+
+  test("names the variable a key came from and still lets one be saved over it", () => {
+    const provider = { ...OPENROUTER, key: { saved: false, source: "OPENROUTER_API_KEY" } }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain("Using OPENROUTER_API_KEY")
+    expect(html).toContain("save key")
+    expect(html).not.toContain("remove key")
+  })
+
+  test("production provides a masked paste box and file picker without a plaintext environment editor", () => {
+    const catalog = catalogOf([OPENROUTER], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const options = { open: "openrouter", storageMode: "production" as const }
+    const html = render(<ProvidersPane {...paneProps(catalog, options)} />)
+    expect(html).toContain("Encrypted in PostgreSQL")
+    expect(html).toContain("Configured")
+    expect(html).toContain('type="password"')
+    expect(html).toContain('type="file"')
+    expect(html).not.toContain("add variable")
+    const locked = render(<ProvidersPane {...paneProps({ ...catalog, keyStoreAvailable: false }, options)} />)
+    expect(locked).toContain("DUCC_SECRETS_KEY")
+    expect(locked).not.toContain("save key")
+    expect(locked).not.toContain("keychain unavailable")
+  })
+
+  test("says the keychain is unavailable instead of drawing an input that cannot work", () => {
+    const catalog = {
+      ...catalogOf([OPENROUTER], [{ id: "engine", providers: ["openrouter"], verbs: [] }]),
+      keyStoreAvailable: false,
+    }
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain("keychain unavailable")
+    expect(html).toContain("from the environment only")
+    expect(html).not.toContain("save key")
+  })
+
+  test("draws no key section on a page whose provider reports no key", () => {
+    const catalog = catalogOf([CLAUDE], [{ id: "claude", providers: ["claude"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "claude" })} />)
+    const noStore = { ...catalog, keyStoreAvailable: false }
+    const bare = render(<ProvidersPane {...paneProps(noStore, { open: "claude" })} />)
+
+    // The page drew, and says nothing about a key: a provider that reports none takes none.
+    expect(html).toContain("signed in on this machine")
+    expect(html).not.toContain("save key")
+    expect(bare).not.toContain("keychain unavailable")
+  })
+
+  test("draws the key straight under the provider's name, above its runtime and its models", () => {
+    const provider: Provider = {
+      ...OPENROUTER,
+      version: { version: "1.0.0", installedBy: "you" },
+    }
+    const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    const key = html.indexOf("Stored in your system keychain")
+    const runtime = html.indexOf("1.0.0")
+    const models = html.indexOf("models show in the model picker")
+
+    expect(key).toBeGreaterThan(-1)
+    expect(key).toBeLessThan(runtime)
+    expect(runtime).toBeLessThan(models)
+  })
+})
+
+describe("a key typed into the provider page", () => {
+  /**
+   * The engine's own provider, drawn in a real document so the box and its button can be used: the
+   * saved key is what the page shows, so a press that lands is a press whose box can be cleared.
+   */
+  const OPENROUTER: Provider = {
+    id: "openrouter",
+    name: "OpenRouter",
+    driver: "engine",
+    status: { state: "connected", line: "2 models" },
+    models: [{ id: "qwen-3", name: "Qwen 3" }],
+    key: { saved: false },
+  }
+
+  let unregister: () => Promise<void>
+
+  beforeAll(async () => {
+    // Registered before `react-dom/client`, which reads the document once when it loads.
+    const { GlobalRegistrator } = await import("@happy-dom/global-registrator")
+    await GlobalRegistrator.register()
+    unregister = () => GlobalRegistrator.unregister()
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
+  })
+
+  afterAll(async () => {
+    await unregister()
+  })
+
+  /** The page with the provider open, mounted under the theme every other view draws with. */
+  async function mount(
+    onKey: ProvidersPaneProps["onKey"],
+  ): Promise<{ container: HTMLElement; close: () => Promise<void> }> {
+    // Static import cannot work: this module is read at load, before the document exists.
+    const { createRoot } = await import("react-dom/client")
+    const catalog = catalogOf([OPENROUTER], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const container = document.createElement("div")
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <UiProvider>
+          <ProvidersPane {...paneProps(catalog, { open: "openrouter", onKey })} />
+        </UiProvider>,
+      )
+    })
+    return {
+      container,
+      close: async () => {
+        await act(async () => root.unmount())
+        container.remove()
+      },
+    }
+  }
+
+  /** Pastes into the key box the way a person does: the text lands through an input event. */
+  async function paste(container: HTMLElement, value: string): Promise<HTMLInputElement> {
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="key"]')
+    if (input === null) throw new Error("the page drew no key box")
+    const write = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+    await act(async () => {
+      write?.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    return input
+  }
+
+  /** Presses a control the page drew, and lets the save it started come back. */
+  async function press(container: HTMLElement, label: string): Promise<void> {
+    const control = container.querySelector<HTMLElement>(`[role="button"][aria-label="${label}"]`)
+    if (control === null) throw new Error(`the page drew no "${label}"`)
+    await act(async () => {
+      control.click()
+      await Promise.resolve()
+    })
+  }
+
+  test("keeps what was typed when the store refuses the save (§11)", async () => {
+    const page = await mount(async () => false)
+    try {
+      const box = await paste(page.container, "sk-refused")
+      await press(page.container, "save key")
+
+      // The key is not stored, so it is still only in the box: clearing it would lose it.
+      expect(box.value).toBe("sk-refused")
+    } finally {
+      await page.close()
+    }
+  })
+
+  test("clears the box once the key landed, because the saved key is what the page shows (§11)", async () => {
+    const page = await mount(async () => true)
+    try {
+      const box = await paste(page.container, "sk-saved")
+      await press(page.container, "save key")
+
+      expect(box.value).toBe("")
+    } finally {
+      await page.close()
+    }
   })
 })

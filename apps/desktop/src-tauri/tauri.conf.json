@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DUCC",
-  "version": "0.0.0",
   "identifier": "dev.ducc.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -15,11 +14,23 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
-    "icon": ["icons/icon.png", "icons/icon.icns"],
-    "resources": ["core"],
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "Ducks Under Central Command",
-    "longDescription": "A group of ducks that helps you think through your own code."
+    "longDescription": "A group of ducks that helps you think through your own code.",
+    "homepage": "https://github.com/yurifrl/duccs",
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
   }
 }

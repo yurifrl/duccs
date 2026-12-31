@@ -2,8 +2,10 @@ import { createHash, randomUUID } from "node:crypto"
 
 import {
   type CanvasTab,
+  CommandError,
   type DocumentWrite,
   type HostDatabase,
+  PageNamingSchema,
   type StoredSurface,
   type Surface,
   SurfaceSchema,
@@ -35,6 +37,15 @@ import { unreadDocumentId } from "./log"
  * (§6).
  */
 
+/** A scoped reference can only resolve to a published version of the named page in its room. */
+export function checkReference(ref: { roomId?: string; surfaceId: string; version?: number }, surface: Surface): void {
+  if (ref.roomId === undefined) return
+  if (surface.roomId !== ref.roomId || surface.id !== ref.surfaceId || surface.draft
+    || (ref.version !== undefined && surface.version !== ref.version)) {
+    throw new CommandError("refused", "Surface version unavailable in this room.")
+  }
+}
+
 /** The document id of one surface version. */
 export function surfaceDocumentId(surfaceId: string, version: number): string {
   return `${surfaceId}@${version}`
@@ -61,7 +72,7 @@ export function surfaceDraftId(surfaceId: string): string {
 }
 
 /** The tab a surface is drawn in, as the client lists it (§6). */
-function tabOf(surface: Surface, name: string | undefined): Tab {
+function tabOf(surface: Surface): Tab {
   return TabSchema.parse({
     id: surfaceTabId(surface.id),
     roomId: surface.roomId,
@@ -69,7 +80,9 @@ function tabOf(surface: Surface, name: string | undefined): Tab {
     type: tabTypeOf(surface.renderer),
     renderer: surface.renderer,
     surfaceId: surface.id,
-    title: name ?? surface.title,
+    ...PageNamingSchema.parse(surface),
+    title: surface.title,
+    pinned: false,
   })
 }
 
@@ -77,11 +90,6 @@ export interface SurfaceStoreOptions {
   documents: DocumentStore
   host: HostDatabase
   now?: () => number
-  /**
-   * The name the owning duck's config gives a tab of this type (§3, §6). Left out, or answering
-   * undefined, the tab takes the title of the surface it shows.
-   */
-  tabName?: (duckId: string, type: string) => Promise<string | undefined>
 }
 
 /**
@@ -90,6 +98,7 @@ export interface SurfaceStoreOptions {
  * next call in the conversation to publish (§6 steps 2–4).
  */
 export interface SurfaceStore extends SurfacePort {
+  published(roomId: string): Promise<Surface[]>
   discard(conversationId: string): Promise<void>
 }
 
@@ -97,6 +106,30 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
   const { documents, host } = options
   const now = options.now ?? Date.now
   const drafted = new Map<string, Set<string>>()
+
+  async function published(roomId: string): Promise<Surface[]> {
+    const newest = new Map<string, Surface>()
+    for (const document of await documents.list("surface")) {
+      const surface = SurfaceSchema.parse(document.body)
+      if (surface.roomId !== roomId) continue
+      // A draft document names no version, so it is never a room's newest (§6).
+      if (!isVersion(surface.id, document.id)) continue
+      const previous = newest.get(surface.id)
+      if (previous === undefined || previous.version < surface.version) {
+        newest.set(surface.id, surface)
+      }
+    }
+    return Promise.all([...newest.values()].sort((a, b) => a.id.localeCompare(b.id)).map(liveTitle))
+  }
+
+  /** A page rename changes the tab. A read by version must still return the original title. */
+  async function liveTitle(surface: Surface): Promise<Surface> {
+    if (surface.placement !== "tab") return surface
+    const document = await documents.read("tab", surfaceTabId(surface.id))
+    const tab = TabSchema.safeParse(document?.body).data
+    if (tab?.surfaceId !== surface.id || tab.roomId !== surface.roomId) return surface
+    return { ...surface, ...PageNamingSchema.parse(tab), title: tab.title }
+  }
 
   async function putSource(source: unknown): Promise<string> {
     const hash = digest(source)
@@ -138,7 +171,8 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
   }
 
   async function latest(surfaceId: string): Promise<Surface | undefined> {
-    return (await versionsOf(surfaceId)).at(-1)
+    const latest = (await versionsOf(surfaceId)).at(-1)
+    return latest && liveTitle(latest)
   }
 
   /** The draft document, when it holds a draft; the version's own body when not (§6). */
@@ -146,7 +180,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
     const document = await documents.read("surface", surfaceDraftId(surfaceId))
     if (document === undefined) return undefined
     const held = SurfaceSchema.parse(document.body)
-    return held.draft === undefined ? undefined : held
+    return held.draft === undefined ? undefined : liveTitle(held)
   }
 
   /** The unread mark a version raises on the tab that shows it (§4, §6). */
@@ -160,15 +194,14 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
       { kind: "surface", id: surfaceDocumentId(surface.id, surface.version), body: surface },
     ]
     if (surface.placement === "tab") {
-      const tab = tabOf(
-        surface,
-        await options.tabName?.(surface.ownerDuckId, tabTypeOf(surface.renderer)),
-      )
-      writes.push({ kind: "tab", id: tab.id, body: tab })
+      const tabId = surfaceTabId(surface.id)
+      if (surface.version === 1) {
+        writes.push({ kind: "tab", id: tabId, body: tabOf(surface) })
+      }
       writes.push({
         kind: "unread",
-        id: unreadDocumentId(surface.roomId, tab.id),
-        body: markOf(surface.roomId, tab.id, at),
+        id: unreadDocumentId(surface.roomId, tabId),
+        body: markOf(surface.roomId, tabId, at),
       })
     }
     return writes
@@ -193,7 +226,8 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
           ownerDuckId: input.duckId,
           renderer: input.renderer,
           placement: input.placement,
-          title: input.title ?? "",
+          ...PageNamingSchema.parse(input),
+          title: input.title?.trim() ?? "",
           version: 1,
           ...(input.frame === undefined ? {} : { frame: input.frame }),
         },
@@ -206,14 +240,9 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
       if (current === undefined) throw new Error(`no surface "${surfaceId}" to write`)
       return commitVersion(
         {
-          id: current.id,
-          roomId: current.roomId,
-          ownerDuckId: current.ownerDuckId,
-          renderer: current.renderer,
-          placement: current.placement,
-          title: input.title ?? current.title,
+          ...current,
+          title: current.placement === "tab" ? current.title : input.title ?? current.title,
           version: current.version + 1,
-          ...(current.frame === undefined ? {} : { frame: current.frame }),
         },
         input,
       )
@@ -235,7 +264,7 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
       if (current === undefined) throw new Error(`no surface "${surfaceId}" to draft`)
       const surface = SurfaceSchema.parse({
         ...current,
-        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(current.placement === "inline" && input.title !== undefined ? { title: input.title } : {}),
         draft: { sourceHash: await putSource(input.source), at: now() },
       })
       await documents.write([{ kind: "surface", id: surfaceDraftId(surfaceId), body: surface }])
@@ -310,21 +339,9 @@ export function openSurfaceStore(options: SurfaceStoreOptions): SurfaceStore {
 
     versions: versionsOf,
 
+    published,
     async list(roomId) {
-      const newest = new Map<string, Surface>()
-      for (const document of await documents.list("surface")) {
-        const surface = SurfaceSchema.parse(document.body)
-        if (surface.roomId !== roomId) continue
-        // A draft document names no version, so it is never a room's newest (§6).
-        if (!isVersion(surface.id, document.id)) continue
-        const previous = newest.get(surface.id)
-        if (previous === undefined || previous.version < surface.version) {
-          newest.set(surface.id, surface)
-        }
-      }
-      const stored: StoredSurface[] = []
-      for (const surface of newest.values()) stored.push(await hydrate(surface))
-      return stored.sort((a, b) => a.surface.id.localeCompare(b.surface.id))
+      return Promise.all((await published(roomId)).map(hydrate))
     },
   }
 }

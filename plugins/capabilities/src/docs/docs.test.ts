@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, type Capability, type Tool } from "@duck/contracts"
+import { DOC_CACHE_MAX_PAGES, DOC_CACHE_TTL_MS, MAX_TOOL_OUTPUT_BYTES, type Capability, type Tool } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
 import { type DocsFetch, createDocCache, fetchHtml } from "./cache"
@@ -66,6 +66,46 @@ describe("docs_fetch", () => {
 
     const beside = await read.execute({ url: "https://example.com/blog/page" }, ctx)
     expect(beside.output).toContain("not under one of this duck's documentation sources")
+  })
+
+  test("a source that names a place in a page covers the whole page, and no other", async () => {
+    const read = toolOf(docsWith(async () => PAGE), "docs_fetch")
+    const ctx = ctxWith(["https://example.com/ref/spec#For_statements"])
+
+    for (const url of ["https://example.com/ref/spec", "https://example.com/ref/spec#For_range"]) {
+      expect((await read.execute({ url }, ctx)).output).toContain(QUOTE)
+    }
+    const beside = await read.execute({ url: "https://example.com/ref/mem" }, ctx)
+    expect(beside.output).toContain("not under one of this duck's documentation sources")
+  })
+
+  test("a page too long for one read lists its sections, and reads from the one an address names", async () => {
+    const long = `<h2 id="first">First</h2><p>${"a ".repeat(MAX_TOOL_OUTPUT_BYTES)}</p><h2 id="last">Last</h2><p>the end</p>`
+    let fetched = 0
+    const read = toolOf(docsWith(async () => (fetched++, long)), "docs_fetch")
+    const ctx = ctxWith(["https://docs.example.com"])
+    const at = async (url: string) => (await read.execute({ url }, ctx)).output
+
+    const whole = await at("https://docs.example.com/page")
+    expect(whole).toContain("#first #last")
+    expect(whole).not.toContain("the end")
+
+    const last = await at("https://docs.example.com/page#last")
+    expect(last).toBe("https://docs.example.com/page#last\n\nLast the end")
+    expect(await at("https://docs.example.com/page#gone")).toContain("There is no section #gone")
+    // Not valid percent-encoding: a section the page does not have, rather than a failed tool.
+    expect(await at("https://docs.example.com/page#%E0%A4%A")).toContain("There is no section #%E0%A4%A")
+    expect(fetched).toBe(1)
+  })
+
+  test("fetches the very address it allowed, so a fragment cannot walk out of a source", async () => {
+    const fetched: string[] = []
+    const read = toolOf(docsWith(async (url) => (fetched.push(url), PAGE)), "docs_fetch")
+
+    await read.execute({ url: "https://example.com/docs/.. #x" }, ctxWith(["https://example.com/docs"]))
+
+    // `..` then a space is a folder name. Trimmed, it would be the parent of the source.
+    expect(fetched).toEqual(["https://example.com/docs/..%20"])
   })
 
   test("reads a configured page and turns its HTML into text", async () => {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -38,7 +38,9 @@ export interface TempProject {
 }
 
 export function tempProject(): TempProject {
-  const root = mkdtempSync(join(tmpdir(), "duck-core-"))
+  // The real path: macOS reaches its temp folder through a link, and a workspace refuses a path
+  // that does, so a test would be refused for where the computer keeps scratch files.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "duck-core-")))
   return { root, done: () => rmSync(root, { recursive: true, force: true }) }
 }
 
@@ -109,10 +111,12 @@ export function fakeEngine(): Engine {
     commit: async () => {},
     signal: async () => {},
     watch: () => () => {},
+    reset: async () => {},
     resume: async () => {},
     reader: {
       entries: async () => [],
       live: async () => ({ text: "", calls: [], running: false }),
+      diagnostics: async () => ({ running: false, nestedCalls: 0, compactions: 0 }),
       pending: async () => [],
       idle: async () => {},
       document: async () => undefined,
@@ -142,6 +146,8 @@ export interface ScriptedEngine extends Engine {
   readonly stored: Map<string, StoredDocument>
   /** What the next turn of one conversation says. */
   say(conversationId: string, text: string): void
+  /** Makes the next turn of one conversation end at the model's output limit, having said this. */
+  cutOff(conversationId: string, text: string): void
   /** Parks one call for the next drain of its conversation. */
   park(call: ScriptedCall): void
   /** Makes the next commit fail, as a rolled-back transaction does (§12). */
@@ -162,6 +168,7 @@ export function scriptedEngine(): ScriptedEngine {
   const entries = new Map<string, ConversationEntry[]>()
   const parked = new Map<string, { call: Required<ScriptedCall>; wait: WaitRef }[]>()
   const scripts = new Map<string, string>()
+  const cutOffs = new Set<string>()
   let counter = 0
 
   function append(conversationId: string, entry: Omit<ConversationEntry, "id">): void {
@@ -206,6 +213,11 @@ export function scriptedEngine(): ScriptedEngine {
       scripts.set(conversationId, text)
     },
 
+    cutOff(conversationId, text) {
+      scripts.set(conversationId, text)
+      cutOffs.add(conversationId)
+    },
+
     park(call) {
       counter += 1
       const list = parked.get(call.conversationId) ?? []
@@ -224,7 +236,11 @@ export function scriptedEngine(): ScriptedEngine {
       turns.push({ conversation: conversationId, input, ref })
       const text = scripts.get(conversationId) ?? "ok"
       scripts.delete(conversationId)
-      append(conversationId, { kind: "assistant", content: text })
+      append(conversationId, {
+        kind: "assistant",
+        content: text,
+        ...(cutOffs.delete(conversationId) ? { cutOff: true } : {}),
+      })
     },
 
     failNextCommit(reason = "the commit was rolled back") {
@@ -253,6 +269,9 @@ export function scriptedEngine(): ScriptedEngine {
         versions.set(key, version)
         stored.set(key, { kind: write.kind, id: write.id, version, body: write.body })
       }
+      for (const retire of unit.retires ?? []) {
+        stored.delete(`${retire.kind}\u0000${retire.id}`)
+      }
       if (unit.entry !== undefined) {
         append(unit.conversation, {
           kind: unit.entry.kind,
@@ -278,6 +297,10 @@ export function scriptedEngine(): ScriptedEngine {
     },
 
     watch: () => () => {},
+    // Starting over drops what the conversation held, as the engine's new context does (§5).
+    reset: async (conversationId) => {
+      entries.delete(conversationId)
+    },
     resume: async () => {},
 
     reader: {
@@ -290,6 +313,9 @@ export function scriptedEngine(): ScriptedEngine {
       },
       async live() {
         return { text: "", calls: [], running: false }
+      },
+      async diagnostics() {
+        return { running: false, nestedCalls: 0, compactions: 0 }
       },
       async pending(conversationId) {
         return (parked.get(conversationId) ?? []).map((held) => ({
@@ -315,13 +341,13 @@ export function scriptedEngine(): ScriptedEngine {
   }
 }
 
-/** Page URLs for a plugin's files and a published page; `publish` has nothing to write to. */
+/** Page URLs for a plugin's files, a published page and a preview; `publish` writes nothing. */
 export function fakePages(): PageServer {
   return {
     file: (pluginId, path) => `core://${pluginId}/${path}`,
     page: (roomId, surfaceId, version) => `core://${roomId}/${surfaceId}/${version}`,
     publish: () => {},
-    preview: () => ({ kind: "page", url: "core://preview/test", nonce: "test-nonce" }),
+    preview: (entryId) => `core://preview/${entryId}`,
   }
 }
 
@@ -382,7 +408,6 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       drivers: [],
       tools: [],
       capabilities: [],
-      ducks: [],
       renderers: [],
       tabTypes: [],
       triggers: [],
@@ -421,6 +446,8 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
     ducks: {
       roster: async () => [],
       call: async () => ({ kind: "refused", reason: "no ducks in this test" }),
+      handOff: async () => ({ kind: "refused", reason: "no ducks in this test" }),
+      explain: async () => {},
       get: async () => undefined,
       save: async () => {},
     },
@@ -444,7 +471,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       delete: async () => {},
       list: async () => [],
     },
-    commands: { register: () => {} },
+    commands: { define: () => {}, register: () => {} },
     save: {
       targets: () => [],
       run: async () => ({ path: "" }),
@@ -528,6 +555,7 @@ export function engineSource(providerIds: readonly string[]): ProviderSource {
         id,
         name: id,
         driver: MODEL_DRIVER_ID,
+        key: { saved: false },
         status: { state: "connected" as const, line: "test provider" },
         models: [],
       }))

@@ -1,8 +1,9 @@
-import { CATALOG_DRAWABLE_NAMES, type Renderer } from "@duck/contracts"
+import { CATALOG_DRAWABLE_NAMES, type DeclaredSurfaceAction, type Renderer } from "@duck/contracts"
+import { jsonRenderView } from "./alternatives"
 
 import { PatchInputSchema, applyPatch } from "./patch"
 import { JSON_RENDER_PROMPT } from "./prompt"
-import { SpecSchema, sourceErrors } from "./spec"
+import { paramsOf, SpecSchema, sourceErrors } from "./spec"
 
 /**
  * The core half of the `json-render` renderer (§6): the source a canvas stores,
@@ -29,4 +30,20 @@ export const jsonRenderCore: Renderer = {
   validate: sourceErrors,
   patch: applyPatch,
   elementIds,
+  actions(source) {
+    const spec = SpecSchema.safeParse(source)
+    if (!spec.success) return []
+    const actions: DeclaredSurfaceAction[] = []
+    function collect(elementId: string) {
+      const click = spec.data?.elements[elementId]?.on?.click
+      if (click) actions.push({ elementId, name: click.action, params: paramsOf(click.params) })
+    }
+    // A patch may stage elements outside the visible tree. Only drawn nodes are actionable.
+    jsonRenderView.visit(spec.data, {
+      leaf: collect,
+      layout(id, _type, _layout, children) { collect(id); children() },
+      unavailable() {},
+    })
+    return actions
+  },
 }

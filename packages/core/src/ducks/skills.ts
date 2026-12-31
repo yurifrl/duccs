@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs"
+import type { InstalledSkill } from "@duck/contracts"
+import { readdirSync, statSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 /**
@@ -61,4 +62,14 @@ function unquote(value: string): string {
     }
   }
   return trimmed
+}
+
+/** The same folder index powers prompt assembly and the installed skill list. */
+export function installedSkills(dir: string): InstalledSkill[] {
+  const names = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
+  return readSkillIndex(names, dir).map((entry) => {
+    const path = join(dir, entry.name)
+    return { ...entry, path, installedAt: Math.floor(statSync(path).birthtimeMs) }
+  })
 }

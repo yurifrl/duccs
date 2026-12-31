@@ -28,11 +28,14 @@ export interface InspectContext {
   drivers?: readonly string[]
 }
 
+export const folderName = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
 /**
  * What inspecting one entry found (§9): the row it would install, and the
  * inspection the core answers `market.inspect` with.
  */
 export interface Inspected {
+  id: string
   entry: MarketEntry
   inspection: MarketInspection
 }
@@ -63,19 +66,22 @@ export function inspectEntry(
       const header = readSkill(dir)
       return {
         entry,
+        id: header.name,
         inspection: { kind: "skill", name: header.name, ...row, commit, needs: skillNeeds(dir) },
       }
     }
     case "plugin": {
       const manifest = readManifest(dir)
+      if (!folderName.test(manifest.id)) throw new Error("Invalid plugin folder name")
       return {
         entry,
+        id: manifest.id,
         inspection: {
           kind: "plugin",
           name: manifest.name,
           ...row,
           commit,
-          needs: pluginNeeds(dir),
+          needs: pluginNeeds(dir, manifest),
         },
       }
     }
@@ -83,12 +89,13 @@ export function inspectEntry(
       const spec = readSpec(specOf(dir))
       return {
         entry,
+        id: spec.id,
         inspection: {
           kind: "duck",
           name: spec.name,
           ...row,
           commit,
-          needs: duckNeeds(entry, dir, context),
+          needs: duckNeeds(entry, spec, context),
           spec,
         },
       }
@@ -105,7 +112,7 @@ export function readSkill(folder: string): SkillHeader {
   const name = header.name ?? basename(folder)
   const description = header.description
   if (description === undefined) throw new Error(`${file} states no description in its header`)
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
+  if (!folderName.test(name)) {
     throw new Error(`${file} names a skill that is not a folder name: ${name}`)
   }
   return { name, description }
@@ -178,8 +185,7 @@ export function readManifest(dir: string): PluginManifest {
   return PluginManifestSchema.parse(JSON.parse(readFileSync(file, "utf8")))
 }
 
-function pluginNeeds(dir: string): string[] {
-  const manifest = readManifest(dir)
+function pluginNeeds(dir: string, manifest: PluginManifest): string[] {
   const needs = [
     `runs code inside the core process as \`${manifest.id}\``,
     `requires app version ${manifest.appVersion}`,
@@ -190,8 +196,7 @@ function pluginNeeds(dir: string): string[] {
   return needs
 }
 
-function duckNeeds(entry: MarketEntry, dir: string, context: InspectContext): string[] {
-  const spec = readSpec(specOf(dir))
+export function duckNeeds(entry: MarketEntry, spec: DuckSpec, context: InspectContext): string[] {
   const needs = [`adds the duck \`${spec.name}\` as \`${spec.id}\``]
   const grants = spec.capabilities.map((grant) => grant.id)
   if (grants.length > 0) needs.push(`uses capabilities: ${grants.join(", ")}`)

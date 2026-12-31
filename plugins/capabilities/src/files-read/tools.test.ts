@@ -1,20 +1,26 @@
-import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, type ToolContext } from "@duck/contracts"
+import { MAX_TOOL_LIST_ENTRIES, MAX_TOOL_SEARCH_MATCHES, requireLocalPaths, type ToolContext } from "@duck/contracts"
 
 import { callContext, fakeCore } from "../test-support"
 import { listFiles, readFile, searchFiles } from "./tools"
 
+const temporary: string[] = []
+afterEach(async () => {
+  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
 /** A throwaway folder holding `{ "src/a.ts": "text" }` entries. */
 async function project(files: Record<string, string>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "duck-files-read-"))
-  for (const [path, text] of Object.entries(files)) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "duck-files-read-")))
+  temporary.push(root)
+  await Promise.all(Object.entries(files).map(async ([path, text]) => {
     const absolute = join(root, path)
     await mkdir(dirname(absolute), { recursive: true })
     await writeFile(absolute, text, "utf8")
-  }
+  }))
   return root
 }
 
@@ -29,7 +35,7 @@ function overProject(root: string, paths: string[], roomId = "room-1"): ToolCont
     roomId,
     services: {
       ...core.services,
-      paths: { ...core.services.paths, dataDir: join(root, ".data") },
+      paths: { ...requireLocalPaths(core.services), dataDir: join(root, ".data") },
       watch: {
         ...core.services.watch,
         lists: async () => [{ roomId, watch: { roomId, paths } }],
@@ -37,6 +43,15 @@ function overProject(root: string, paths: string[], roomId = "room-1"): ToolCont
     },
   })
 }
+
+test("files.read refuses a host without local paths before querying the watch list", async () => {
+  const core = fakeCore()
+  const { paths: _paths, ...services } = core.services
+  const ctx = callContext(core, { services })
+  await expect(readFile.execute({ path: "/tmp/main.c" }, ctx)).rejects.toMatchObject({ code: "unavailable" })
+  await expect(searchFiles.execute({ pattern: "a" }, ctx)).rejects.toMatchObject({ code: "unavailable" })
+  await expect(listFiles.execute({}, ctx)).rejects.toMatchObject({ code: "unavailable" })
+})
 
 describe("read_file", () => {
   test("returns a watched file's text", async () => {
@@ -65,7 +80,7 @@ describe("read_file", () => {
   })
 
   test("refuses an absolute path the room does not watch, even when the file exists", async () => {
-    const base = await mkdtemp(join(tmpdir(), "duck-files-read-"))
+    const base = await project({})
     const root = join(base, "project")
     await mkdir(root)
     await writeFile(join(base, "outside.txt"), "not watched\n", "utf8")
@@ -148,6 +163,22 @@ describe("list_files", () => {
 })
 
 describe("search_files", () => {
+  test("a loose file grant is a literal filename, even when it contains glob characters", async () => {
+    const root = await project({ "[ab].c": "needle yes\n", "a.c": "needle no\n" })
+    const path = join(root, "[ab].c")
+    const ctx = overProject(root, [])
+    ctx.services.workspaces = {
+      forDuck: async (roomId, duckId) => [{
+        root: path, name: "[ab].c", id: "file", roomId, kind: "file", watches: [],
+        grants: [{ duckId, access: "read", context: false, wake: false }],
+      }],
+    }
+    const found = await searchFiles.execute({ pattern: "needle" }, ctx)
+    expect(found.output).toBe(path + ":1: needle yes")
+    const sibling = await readFile.execute({ path: join(root, "a.c") }, ctx)
+    expect(sibling.output).not.toContain("needle no")
+  })
+
   test("finds a match with its full path and line", async () => {
     const root = await project({ "src/a.ts": "const a = 1\nconst b = 2\n" })
     const file = join(root, "src/a.ts")

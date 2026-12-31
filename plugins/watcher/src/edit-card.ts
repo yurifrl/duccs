@@ -72,11 +72,11 @@ function titleOf(change: ChangeRecord): string {
 
 /** The one line of why: the file, and what this build could and could not draw. */
 function blurbOf(change: ChangeRecord): string {
-  if (change.deleted) return `${change.path} was deleted.`
-  if (change.tooLarge) return `${change.path} is larger than 1 MB, so its card carries no diff.`
-  if (!change.diff) return `${change.path} is not text; the card carries its name only.`
-  if (wholeFile(change.diff)) return `${change.path} had no baseline, so the card carries all of it.`
-  return `${change.path} changed; the hunks are what moved.`
+  if (change.deleted) return "Removed from disk."
+  if (change.tooLarge) return "This file exceeds the 1 MB diff limit."
+  if (!change.diff) return "No text preview available."
+  if (wholeFile(change.diff)) return "First recorded version."
+  return "Saved changes on disk."
 }
 
 /** Whether a patch adds a whole file, which is what a first sight of one looks like. */

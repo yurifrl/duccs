@@ -1,23 +1,28 @@
-import type {
-  CustomAgent,
-  DocumentEnvelope,
-  FoundProvider,
-  DuckSpec,
-  MarketEntry,
-  Message,
-  Provider,
-  ProviderSourceInfo,
-  RegisteredCapability,
-  RegisteredTabType,
-  RegistryEntry,
-  RoomLogSegmentHeader,
-  Settings,
+import {
+  type CustomAgent,
+  type DocumentEnvelope,
+  type DuckSpec,
+  FILES_TAB_TYPE,
+  type FoundProvider,
+  type MarketEntry,
+  type Message,
+  type Provider,
+  type ProviderSourceInfo,
+  type RegisteredCapability,
+  type RegisteredTabType,
+  type RegistryEntry,
+  type RoomLogIndexBody,
+  type RoomLogSegmentHeader,
+  type Settings,
+  roomLast,
+  SYSTEM_AUTHOR,
+  YOU_AUTHOR,
 } from "@duck/contracts"
 
 /** The demo's home folder, so every path the fixture names is absolute (§7). */
 export const MOCK_HOME = "/Users/you"
 
-/** Absolute repo paths `files.search` answers from, under one demo home. */
+/** Absolute repo paths the sample file list holds, under one demo home (§7). */
 export const MOCK_PATHS: string[] = [
   `${MOCK_HOME}/src/duck/main.go`,
   `${MOCK_HOME}/src/duck/notes/loop.md`,
@@ -31,7 +36,12 @@ export const MOCK_PATHS: string[] = [
 
 /** The watch list each room opens with, as the mock's watcher holds it. */
 export const MOCK_WATCHES: Record<string, string[]> = {
-  "one-pass": [`${MOCK_HOME}/src/duck/main.go`, `${MOCK_HOME}/src/duck/notes/loop.md`],
+  // One of each kind: a file, a folder whose whole subtree it covers, and a glob (§6, §7).
+  "one-pass": [
+    `${MOCK_HOME}/src/duck/main.go`,
+    `${MOCK_HOME}/src/duck/notes`,
+    `${MOCK_HOME}/src/duck/internal/*.go`,
+  ],
   "messages-catalog": [`${MOCK_HOME}/src/duck/docs/catalog.md`],
 }
 
@@ -39,6 +49,12 @@ const BASE = 1765000000000
 const STEP = 60000
 /** The mock clock: one message per minute from a fixed base, so `at(n)` reads as "the nth minute". */
 const at = (n: number): number => BASE + STEP * n
+
+/** When the sample room last recorded a save in a file, for the ones it has (§4, §6). */
+export const MOCK_SAVED: Record<string, number> = {
+  [`${MOCK_HOME}/src/duck/main.go`]: at(8),
+  [`${MOCK_HOME}/src/duck/internal/limits.go`]: at(5),
+}
 
 /**
  * One log segment's header as the index lists it (§12): how many messages the
@@ -52,6 +68,21 @@ export const segmentHeader = (index: number, messages: Message[]): RoomLogSegmen
     (total, message) => total + new TextEncoder().encode(JSON.stringify(message)).length,
     0,
   ),
+})
+
+/**
+ * One room's index body (§11, §12): the one segment it lists, and the room's last line, so a
+ * connection that has another room open still paints this one's count and preview. The mock and
+ * the demo fixture both write through it, so neither invents a summary the core would not make.
+ */
+export const roomLogIndexBody = (
+  roomId: string,
+  index: number,
+  messages: Message[],
+): RoomLogIndexBody => ({
+  roomId,
+  segments: [segmentHeader(index, messages)],
+  last: roomLast(messages),
 })
 
 const DUCK_LIMITS = {
@@ -139,12 +170,12 @@ const ONEPASS_MESSAGES: Message[] = [
   {
     id: "m-one-pass-1",
     roomId: "one-pass",
-    author: "system",
+    author: SYSTEM_AUTHOR,
     at: at(1),
     parts: [
       {
         type: "text",
-        text: "7 ducks in #one-pass — pair programmer, syntax helper, data structure, canvas, explainer, docs, html · always here: file watcher",
+        text: "7 ducks in #one-pass — pair programmer, syntax helper, data structure, canvas, explainer, docs, html",
       },
     ],
   },
@@ -210,7 +241,7 @@ const ONEPASS_MESSAGES: Message[] = [
   {
     id: "m-one-pass-4",
     roomId: "one-pass",
-    author: "you",
+    author: YOU_AUTHOR,
     at: at(4),
     parts: [
       {
@@ -337,7 +368,7 @@ const ONEPASS_MESSAGES: Message[] = [
   {
     id: "m-one-pass-8",
     roomId: "one-pass",
-    author: "watch",
+    author: SYSTEM_AUTHOR,
     at: at(8),
     parts: [
       {
@@ -349,7 +380,7 @@ const ONEPASS_MESSAGES: Message[] = [
   {
     id: "m-one-pass-9",
     roomId: "one-pass",
-    author: "you",
+    author: YOU_AUTHOR,
     at: at(9),
     parts: [
       { type: "text", text: "the blank is a promise. don't write it and then reach back anyway." },
@@ -378,7 +409,7 @@ const CATALOG_MESSAGES: Message[] = [
   {
     id: "m-messages-catalog-1",
     roomId: "messages-catalog",
-    author: "system",
+    author: SYSTEM_AUTHOR,
     at: at(1),
     parts: [
       {
@@ -390,7 +421,7 @@ const CATALOG_MESSAGES: Message[] = [
   {
     id: "m-messages-catalog-2",
     roomId: "messages-catalog",
-    author: "you",
+    author: YOU_AUTHOR,
     at: at(2),
     parts: [
       {
@@ -722,7 +753,7 @@ const CATALOG_MESSAGES: Message[] = [
   {
     id: "m-messages-catalog-18",
     roomId: "messages-catalog",
-    author: "you",
+    author: YOU_AUTHOR,
     at: at(18),
     parts: [
       {
@@ -799,7 +830,7 @@ const CATALOG_MESSAGES: Message[] = [
   },
 ]
 
-const ROSTER = ["duck", "syntax", "structures", "canvas", "watch", "docs", "explainer", "html"]
+const ROSTER = ["duck", "syntax", "structures", "canvas", "docs", "explainer", "html"]
 
 /**
  * The documentation duck's whole definition. It is named once because two things read it: the
@@ -837,20 +868,20 @@ const DOCS_DUCK: DuckSpec = {
 export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   {
     kind: "room",
-    id: "room/one-pass",
+    id: "one-pass",
     version: 1,
     body: { id: "one-pass", name: "one-pass", duckIds: ROSTER, fanOutPerSave: 4 },
   },
   {
     kind: "room",
-    id: "room/messages-catalog",
+    id: "messages-catalog",
     version: 1,
     body: { id: "messages-catalog", name: "messages-catalog", duckIds: ROSTER, fanOutPerSave: 4 },
   },
 
   {
     kind: "duck-spec",
-    id: "duck-spec/duck",
+    id: "duck",
     version: 1,
     body: {
       id: "duck",
@@ -891,7 +922,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/syntax",
+    id: "syntax",
     version: 1,
     body: {
       id: "syntax",
@@ -915,7 +946,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/structures",
+    id: "structures",
     version: 1,
     body: {
       id: "structures",
@@ -940,7 +971,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/canvas",
+    id: "canvas",
     version: 1,
     body: {
       id: "canvas",
@@ -964,45 +995,20 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/watch",
-    version: 1,
-    body: {
-      id: "watch",
-      name: "File Watcher Duck",
-      title: "watcher",
-      description:
-        "Owns the files tab. Publishes what the room may read; /files edits that list from the composer.",
-      color: "#7a5a24",
-      origin: "system",
-      instructions:
-        "Publish the list of files the room may read. One instruction in, the same list out, whenever it changes.",
-      replyStyle: "List is current. Nothing else moved.",
-      model: MODEL,
-      blind: false,
-      skills: [],
-      capabilities: [{ id: "files.watch", config: {} }],
-      caresAbout: [`${MOCK_HOME}/src/duck/main.go`, `${MOCK_HOME}/src/duck/notes/loop.md`],
-      routines: [],
-      tabs: { names: { files: "files" } },
-      limits: DUCK_LIMITS,
-    },
-  },
-  {
-    kind: "duck-spec",
-    id: "duck-spec/docs",
+    id: "docs",
     version: 1,
     body: DOCS_DUCK,
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/explainer",
+    id: "explainer",
     version: 1,
     body: {
       id: "explainer",
       name: "Explainer Duck",
       title: "markdown explainer",
       description:
-        "A system duck that owns a markdown tab: one idea per page, short prose and a list, no diagrams, no recap.",
+        "A duck that owns a markdown tab: one idea per page, short prose and a list, no diagrams, no recap.",
       color: "#6b4a86",
       origin: "custom",
       instructions:
@@ -1020,14 +1026,14 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "duck-spec",
-    id: "duck-spec/html",
+    id: "html",
     version: 1,
     body: {
       id: "html",
       name: "HTML Duck",
       title: "html page",
       description:
-        "A system duck that owns a raw HTML tab: one self-contained page, and every element on it can be commented like a diff.",
+        "A duck that owns a raw HTML tab: one self-contained page, and every element on it can be commented like a diff.",
       color: "#8a4a6b",
       origin: "custom",
       instructions:
@@ -1046,10 +1052,28 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
 
   {
     kind: "tab",
-    id: "tab/one-pass-canvas",
+    id: "one-pass-files",
+    version: 1,
+    body: { id: "one-pass-files", roomId: "one-pass", type: FILES_TAB_TYPE, title: "files" },
+  },
+  {
+    kind: "tab",
+    id: "messages-catalog-files",
+    version: 1,
+    body: {
+      id: "messages-catalog-files",
+      roomId: "messages-catalog",
+      type: FILES_TAB_TYPE,
+      title: "files",
+    },
+  },
+  {
+    kind: "tab",
+    id: "one-pass-canvas",
     version: 1,
     body: {
       id: "one-pass-canvas",
+      surfaceId: "one-pass-canvas",
       roomId: "one-pass",
       duckId: "canvas",
       type: "canvas.json-render",
@@ -1058,22 +1082,11 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/one-pass-files",
-    version: 1,
-    body: {
-      id: "one-pass-files",
-      roomId: "one-pass",
-      duckId: "watch",
-      type: "files",
-      title: "files",
-    },
-  },
-  {
-    kind: "tab",
-    id: "tab/one-pass-explain",
+    id: "one-pass-explain",
     version: 1,
     body: {
       id: "one-pass-explain",
+      text: "The walk, in plain words.",
       roomId: "one-pass",
       duckId: "explainer",
       type: "markdown",
@@ -1082,10 +1095,11 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/one-pass-page",
+    id: "one-pass-page",
     version: 1,
     body: {
       id: "one-pass-page",
+      surfaceId: "one-pass-page",
       roomId: "one-pass",
       duckId: "html",
       type: "html",
@@ -1094,10 +1108,11 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-canvas",
+    id: "messages-catalog-canvas",
     version: 1,
     body: {
       id: "messages-catalog-canvas",
+      surfaceId: "messages-catalog-canvas",
       roomId: "messages-catalog",
       duckId: "canvas",
       type: "canvas.json-render",
@@ -1106,22 +1121,11 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-files",
-    version: 1,
-    body: {
-      id: "messages-catalog-files",
-      roomId: "messages-catalog",
-      duckId: "watch",
-      type: "files",
-      title: "files",
-    },
-  },
-  {
-    kind: "tab",
-    id: "tab/messages-catalog-explain",
+    id: "messages-catalog-explain",
     version: 1,
     body: {
       id: "messages-catalog-explain",
+      text: "One block per message.",
       roomId: "messages-catalog",
       duckId: "explainer",
       type: "markdown",
@@ -1130,10 +1134,11 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
   },
   {
     kind: "tab",
-    id: "tab/messages-catalog-page",
+    id: "messages-catalog-page",
     version: 1,
     body: {
       id: "messages-catalog-page",
+      surfaceId: "messages-catalog-page",
       roomId: "messages-catalog",
       duckId: "html",
       type: "html",
@@ -1153,24 +1158,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "Walk it once, with both hands.",
       version: 3,
-      contentHash: "a3f2",
-      bodyHash: "7c19",
-    },
-  },
-  {
-    kind: "surface",
-    id: "surface/one-pass-explain",
-    version: 1,
-    body: {
-      id: "one-pass-explain",
-      roomId: "one-pass",
-      ownerDuckId: "explainer",
-      renderer: "openui",
-      placement: "tab",
-      title: "The walk, in plain words.",
-      version: 1,
-      contentHash: "0d4e",
-      bodyHash: "b815",
+      sourceHash: "7c19",
     },
   },
   {
@@ -1185,8 +1173,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "One HTML page, written by the HTML Duck.",
       version: 2,
-      contentHash: "6e1b",
-      bodyHash: "39af",
+      sourceHash: "39af",
     },
   },
   {
@@ -1201,24 +1188,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "One block per message.",
       version: 1,
-      contentHash: "c7a0",
-      bodyHash: "2f63",
-    },
-  },
-  {
-    kind: "surface",
-    id: "surface/messages-catalog-explain",
-    version: 1,
-    body: {
-      id: "messages-catalog-explain",
-      roomId: "messages-catalog",
-      ownerDuckId: "explainer",
-      renderer: "openui",
-      placement: "tab",
-      title: "One block per message.",
-      version: 1,
-      contentHash: "84be",
-      bodyHash: "5d27",
+      sourceHash: "2f63",
     },
   },
   {
@@ -1233,8 +1203,7 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
       placement: "tab",
       title: "One HTML page, written by the HTML Duck.",
       version: 2,
-      contentHash: "fa35",
-      bodyHash: "91c4",
+      sourceHash: "91c4",
     },
   },
 
@@ -1261,13 +1230,13 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     kind: "room-log-index",
     id: "room-log-index/one-pass",
     version: 1,
-    body: { roomId: "one-pass", segments: [segmentHeader(1, ONEPASS_MESSAGES)] },
+    body: roomLogIndexBody("one-pass", 1, ONEPASS_MESSAGES),
   },
   {
     kind: "room-log-index",
     id: "room-log-index/messages-catalog",
     version: 1,
-    body: { roomId: "messages-catalog", segments: [segmentHeader(1, CATALOG_MESSAGES)] },
+    body: roomLogIndexBody("messages-catalog", 1, CATALOG_MESSAGES),
   },
 
   {
@@ -1301,11 +1270,7 @@ export const MOCK_CAPABILITIES: RegisteredCapability[] = [
   ["docs", "Read and quote the documentation its config names."],
   ["workspace", "Your own folders: read, write, edit, list and search files."],
   ["files.read", "Read the room's watched files, read-only."],
-  [
-    "files.watch",
-    "Watch files anywhere on the computer and tell the room what changed.",
-    ["files"],
-  ],
+  ["files.watch", "Watch files anywhere on the computer and tell the room what changed."],
   ["shell", "Run shell commands in the duck's /work folder."],
   ["save", "Save a message or a surface into the person's folder through a save target."],
   ["mcp", "Call the tools an MCP server offers."],
@@ -1322,7 +1287,7 @@ export const MOCK_TAB_TYPES: RegisteredTabType[] = [
   { id: "canvas.openui", title: "OpenUI canvas", renderer: "openui" },
   { id: "html", title: "page", renderer: "html" },
   { id: "markdown", title: "markdown", renderer: "markdown" },
-  { id: "files", title: "files" },
+  { id: FILES_TAB_TYPE, title: "files", channel: true },
 ]
 
 /**

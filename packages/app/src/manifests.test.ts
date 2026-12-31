@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 
-import { repoRoot } from "./compose"
+import { PluginManifestSchema } from "@duck/contracts"
+import { satisfiesBuildVersion } from "@duck/core"
+
+import { APP_VERSION, repoRoot } from "./compose"
 
 /**
  * Where the app believes it is (F25): the root it derives must answer the
@@ -76,7 +79,10 @@ function packageRootOf(file: string): string {
   return dir
 }
 
-const SPECIFIERS = [/from\s+["']([^"']+)["']/g, /^\s*import\s+["']([^"']+)["']/gm]
+// Match the bare import keyword, including type queries. A property, identifier
+// or a directive such as @import in an embedded example names no JS dependency.
+const DYNAMIC_IMPORT = /(?<![.$@\w])import\s*\(\s*["']([^"']+)["']/g
+const SPECIFIERS = [DYNAMIC_IMPORT, /from\s+["']([^"']+)["']/g, /^\s*import\s+["']([^"']+)["']/gm]
 
 /** Every module a file names, as it is written there. */
 function specifiersIn(file: string): string[] {
@@ -93,6 +99,36 @@ function specifiersIn(file: string): string[] {
  * since neither ships.
  */
 describe("the dependencies a package declares (F25)", () => {
+  test("dynamic imports include type queries and exclude prefixed names in examples", () => {
+    const source = [
+      'const lazy = import ("node:fs")',
+      'type Path = typeof import("node:path")',
+      'object.import("member")',
+      '$import("identifier")',
+      'const example = `const std = @import("std");`',
+    ].join("\n")
+    expect([...source.matchAll(DYNAMIC_IMPORT)].map(match => match[1])).toEqual(["node:fs", "node:path"])
+  })
+
+  test("client adapters cannot reach domain stores and the core cannot import adapters", () => {
+    const forbidden: Record<string, RegExp> = {
+      "packages/core": /^@(?:modelcontextprotocol\/|duck\/(?!contracts(?:\/|$)))/,
+      "packages/client": /^@duck\/(?!contracts(?:\/|$))/,
+    }
+    const crossings = workspacePackages().flatMap((dir) => {
+      const path = relative(repoRoot(), dir)
+      const denied = path.startsWith("apps/")
+        ? /^@duck\/(?:core|engine-|plugin-|app(?!\/runtime$))/
+        : forbidden[path]
+      if (!denied) return []
+      return sourcesOf(dir).flatMap(({ file, development }) =>
+        development ? [] : specifiersIn(file).filter((spec) => denied.test(spec))
+          .map((spec) => `${relative(repoRoot(), file)} imports ${spec}`),
+      )
+    })
+    expect(crossings).toEqual([])
+  })
+
   test("every module a package imports is one it declares", () => {
     const undeclared = workspacePackages().flatMap((dir) => {
       const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
@@ -136,5 +172,48 @@ describe("the dependencies a package declares (F25)", () => {
       ),
     )
     expect(crossings).toEqual([])
+  })
+})
+
+/** The version the root `VERSION` file declares, read the way a person opening the file would. */
+function declaredVersion(): string {
+  const file = join(repoRoot(), "VERSION")
+  const version = readFileSync(file, "utf8").trim()
+  if (version.length === 0) throw new Error(`${relative(repoRoot(), file)} declares no version`)
+  return version
+}
+
+/** Every manifest the build ships: one `plugin.json` per folder beside the app (§2). */
+function bundledManifests(): string[] {
+  const root = join(repoRoot(), "plugins")
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(root, entry.name, "plugin.json"))
+    .filter((file) => existsSync(file))
+}
+
+/**
+ * The versions the build declares (§2): the app's own is the root `VERSION` file's, and every plugin
+ * the build ships asks for a version this build meets. A gate that compares a version nobody bumps
+ * refuses nothing, and a manifest this build does not satisfy would be refused by its own release.
+ */
+describe("the versions the app and its plugins declare (§2)", () => {
+  test("the build's version is the one the root VERSION file declares", () => {
+    expect(APP_VERSION).toBe(declaredVersion())
+  })
+
+  test("every plugin the build ships asks for a version this build meets", () => {
+    const files = bundledManifests()
+    expect(files.length).toBeGreaterThan(0)
+
+    const refused = files
+      .map((file) => ({
+        file,
+        manifest: PluginManifestSchema.parse(JSON.parse(readFileSync(file, "utf8"))),
+      }))
+      .filter(({ manifest }) => !satisfiesBuildVersion(APP_VERSION, manifest.appVersion))
+      .map(({ file, manifest }) => `${relative(repoRoot(), file)}: needs ${manifest.appVersion}`)
+
+    expect(refused).toEqual([])
   })
 })

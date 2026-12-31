@@ -1,5 +1,7 @@
 import type { ToolContext } from "@duck/contracts"
 import { z } from "zod"
+import { WebAddressSchema } from "../page-fetch"
+import { PageConfigSchema } from "../page-title"
 
 /**
  * The `website` capability's config (§3): the site the duck knows, the pages it
@@ -7,13 +9,13 @@ import { z } from "zod"
  * The config is data on the duck's spec, so a duck that knows a site is an
  * ordinary duck with this capability switched on and filled in.
  */
-export const WebsiteCapabilityConfigSchema = z.object({
+export const WebsiteCapabilityConfigSchema = PageConfigSchema.extend({
   /** The site's own address, `https://…`; every page path resolves against it. */
-  site: z.string().min(1),
+  site: WebAddressSchema,
   /** Pages the duck may name, path to title. */
   pages: z.record(z.string(), z.string()).optional(),
   /** The sitemap that lists every page; the site's own `/sitemap.xml` when absent. */
-  sitemap: z.string().min(1).optional(),
+  sitemap: WebAddressSchema.optional(),
   /** The paths that read as text instead of a frame, such as a docs page. */
   embedPattern: z.string().min(1).optional(),
 })

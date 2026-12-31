@@ -1,8 +1,16 @@
 import {
+  CHANNEL_AGENT_ID,
+  type DeliveryCause,
+  hasChannelAgent,
+  leadingAddress,
   MAX_FANOUT_PER_SAVE,
+  SYSTEM_AUTHOR,
+  YOU_AUTHOR,
   MAX_WAKES_PER_CAUSALITY,
   MAX_WAKE_DEPTH,
   hearsDuck,
+  markedGrant,
+  type ChannelWorkspace,
   type DuckSpec,
   type Message,
   type Room,
@@ -17,9 +25,9 @@ import { partText } from "./parts"
  * From an event to the ducks that answer it (§4). The router reads the event and
  * the roster and nothing else: a message reaches every duck that sees the channel,
  * and each decides for itself whether to reply (the prompt's reply rules say how);
- * what a duck posts reaches the ducks that listen for others when the speaker allows it, and a file
- * change is the file duck speaking (`caresAbout` narrows a listener to some files); a routine fires on its own trigger,
- * and a call names its duck. It decides *who* answers; what each duck is told is
+ * what a duck posts reaches the ducks that listen for others when the speaker allows it, and a save
+ * is the system speaking, so `caresAbout` alone decides which ducks it wakes; a routine fires on its
+ * own trigger, and a call names its duck. It decides *who* answers; what each duck is told is
  * the input builder's job (`input.ts`), so there is one place for that rule.
  */
 
@@ -29,6 +37,9 @@ export interface RouteInput {
   specs: readonly DuckSpec[]
   /** The room's watch list, for a `file` event: without one the room asked for nothing (§4). */
   watch?: WatchList
+  workspaces?: readonly ChannelWorkspace[]
+  /** The ducks that wrote in the thread a message replies in; see `threadDucks` (§4). */
+  thread?: readonly string[]
   /** The room's own fan-out, inside the design's cap (§4). */
   fanOutPerSave?: number
 }
@@ -39,12 +50,16 @@ export interface RoutedWake {
   why: string
   /** What the duck is told, when the router knows it better than the event does: what another duck said. */
   input?: string
+  /** What made the wake, when it is not the event itself: the channel's agent handing it off. */
+  cause?: DeliveryCause
 }
 
 /** The ducks one event wakes, in roster order, inside the design's bounds (§4). */
 export function routeEvent(input: RouteInput): RoutedWake[] {
   // A room that turns fan-out off wakes nobody for a save; a call still arrives (§4).
   if (input.fanOutPerSave === 0 && input.event.kind !== "call") return []
+  const addressed = addressedTo(input)
+  if (addressed) return addressed
 
   const visited = new Set<string>()
   const candidates = candidatesFor(input).filter((spec) => !visited.has(spec.id))
@@ -55,6 +70,35 @@ export function routeEvent(input: RouteInput): RoutedWake[] {
       : Math.max(1, Math.min(input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE, MAX_WAKES_PER_CAUSALITY))
 
   return candidates.slice(0, cap).map((spec) => ({ duckId: spec.id, why: whyCause(input.event, spec) }))
+}
+
+/**
+ * Who a message goes to in a channel that has its own agent (§4), decided without a model: the
+ * ducks the message opens by naming, else the ducks of the thread it replies in, else the channel's
+ * agent, which chooses. Nothing in a channel without one: there every duck reads every message.
+ */
+function addressedTo({ event, room, specs, thread }: RouteInput): RoutedWake[] | undefined {
+  if (event.kind !== "message" || !hasChannelAgent(room)) return undefined
+  const address = leadingAddress(event.message.parts.map(partText).join("\n"), specs)
+  if (address.everyone) {
+    return specs.map((spec) => ({ duckId: spec.id, why: "the message opens with @everyone" }))
+  }
+  if (address.duckIds.length > 0) {
+    return address.duckIds.map((duckId) => ({ duckId, why: "the message opens by naming it" }))
+  }
+  const inThread = (thread ?? []).filter((duckId) => specs.some((spec) => spec.id === duckId))
+  if (inThread.length > 0) return inThread.map((duckId) => ({ duckId, why: "it wrote in this thread" }))
+  return [{ duckId: CHANNEL_AGENT_ID, why: "the channel decides who answers" }]
+}
+
+/** The ducks that wrote in one thread, its first message included, once each and in order (§4). */
+export function threadDucks(messages: readonly Message[], threadRoot: string | undefined): string[] {
+  if (threadRoot === undefined) return []
+  const authors = messages
+    .filter((message) => message.id === threadRoot || message.threadRoot === threadRoot)
+    .map((message) => message.author)
+    .filter((author) => author !== YOU_AUTHOR && author !== SYSTEM_AUTHOR)
+  return [...new Set(authors)]
 }
 
 /** The wakes a `*.wake` hook asked for, kept to ducks in the room and not yet woken (§2, §4). */
@@ -69,10 +113,10 @@ export function routeWakes(
   for (const request of requests) {
     if (kept.length >= MAX_WAKES_PER_CAUSALITY) break
     if (visited.has(request.duckId)) continue
-    const inRoom = options.specs.some((spec) => spec.id === request.duckId)
-    if (!inRoom) continue
+    const spec = options.specs.find((candidate) => candidate.id === request.duckId)
+    if (!spec) continue
     visited.add(request.duckId)
-    kept.push({ duckId: request.duckId, why: "a hook asked for it" })
+    kept.push({ duckId: request.duckId, why: "a hook asked for it", ...(!spec.blind && { input: request.input }) })
   }
   return kept
 }
@@ -102,11 +146,9 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
     case "message":
       return specs.filter((spec) => !spec.blind || mentions(event.message, spec))
     case "file": {
-      // The watcher only reports watched paths, so an event with a watch list
-      // is one this room asked for (§4). The duck that draws the card for a
-      // change is not one of its reactors: it produced the card already.
+      // Each workspace opts ducks in separately. Loose watches retain pattern routing.
       if (watch === undefined) return []
-      return fileListeners(specs, [event.change.path])
+      return fileListeners(specs, [event.change.path], input.workspaces)
     }
     case "call":
       return specs.filter((spec) => spec.id === event.duckId)
@@ -122,6 +164,7 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
       return fileListeners(
         specs,
         event.changes.map((change) => change.path),
+        input.workspaces,
       )
     case "turn":
       return specs.filter((spec) => spec.id === event.message.author)
@@ -129,14 +172,19 @@ function candidatesFor(input: RouteInput): DuckSpec[] {
 }
 
 /**
- * The ducks a save wakes (§4). The card for a save is the file duck's message, so the rule is the
- * one every duck's message follows: the file duck lets its messages wake others, and the listener
- * asked to hear other ducks. A listener that names file patterns hears only the saves they cover.
+ * The ducks a save wakes (§4): those whose file patterns cover the saved path. A duck that names
+ * no file pattern is not woken by saves, and a save is the system speaking, so `wakesOnDucks` and
+ * `wakesDucks` take no part here.
  */
-function fileListeners(specs: readonly DuckSpec[], paths: readonly string[]): DuckSpec[] {
-  const fileDuck = specs.find(drawsFileCards)
-  if (fileDuck === undefined) return []
-  return specs.filter((spec) => hearsDuck(spec, fileDuck) && coversFiles(spec, paths))
+function fileListeners(
+  specs: readonly DuckSpec[],
+  paths: readonly string[],
+  workspaces: readonly ChannelWorkspace[] = [],
+): DuckSpec[] {
+  return specs.filter((spec) => paths.some((path) => {
+    const grant = markedGrant(workspaces, path, spec.id)
+    return grant === undefined ? coversFiles(spec, [path]) : grant?.wake === true
+  }))
 }
 
 /**
@@ -157,13 +205,8 @@ export function routeSpoken(options: {
     .map((spec) => ({
       duckId: spec.id,
       why: `${options.speaker.name} spoke, and it listens for other ducks`,
-      input: `${options.speaker.name} said:\n\n${options.text}`,
+      ...(!spec.blind && { input: `${options.speaker.name} said:\n\n${options.text}` }),
     }))
-}
-
-/** True for the code duck that draws edit cards: it names its own driver, holds `files.watch`, and no model runs it (§4). */
-export function drawsFileCards(spec: DuckSpec): boolean {
-  return spec.driver !== undefined && spec.capabilities.some((grant) => grant.id === "files.watch")
 }
 
 /** Why the router chose one duck, in the words the reaction record shows (§8). */
@@ -176,7 +219,7 @@ function whyCause(event: WakeEvent, spec: DuckSpec): string {
         : `the message names ${mention}`
     }
     case "file":
-      return `the file duck posted ${event.change.path}, and it listens for other ducks`
+      return `${event.change.path} matched its file patterns`
     case "call":
       return "it was called"
     case "schedule":
@@ -188,11 +231,11 @@ function whyCause(event: WakeEvent, spec: DuckSpec): string {
     case "turn":
       return "it wrote the message"
     case "app":
-      return `the file duck caught up on ${event.changes.length} change${event.changes.length === 1 ? "" : "s"}, and it listens for other ducks`
+      return `it caught up on ${event.changes.length} change${event.changes.length === 1 ? "" : "s"} matching its file patterns`
   }
 }
 
-/** Whether a listener hears a save of these paths: every one when it names no pattern (§4). */
+/** Whether a duck's file patterns cover one of these paths (§4). No patterns, no wake. */
 function coversFiles(spec: DuckSpec, paths: readonly string[]): boolean {
   const patterns = [...spec.caresAbout]
   for (const routine of spec.routines) {
@@ -201,7 +244,6 @@ function coversFiles(spec: DuckSpec, paths: readonly string[]): boolean {
       patterns.push(routine.on.pattern)
     }
   }
-  if (patterns.length === 0) return true
   return paths.some((path) => patterns.some((pattern) => matches(pattern, path)))
 }
 
@@ -210,7 +252,7 @@ function caresAboutSurface(spec: DuckSpec, surfaceId: string): boolean {
 }
 
 /** True when the message names this duck, by id or by name, whatever its case (§4). */
-function mentions(message: Message, spec: DuckSpec): boolean {
+export function mentions(message: Message, spec: DuckSpec): boolean {
   return mentionOf(message, spec) !== undefined
 }
 

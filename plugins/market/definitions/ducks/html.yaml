@@ -9,7 +9,6 @@ instructions: "Write one self-contained HTML page per chat: semantic markup, inl
 replyStyle: The page is written — comment on any element.
 capabilities:
   - memory
-  - html
-tabs:
-  names:
-    html: sketch
+  - id: html
+    config:
+      pageTitle: sketch

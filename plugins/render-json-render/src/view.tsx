@@ -1,21 +1,17 @@
 import {
-  MessagePartSchema,
-  SurfaceSchema,
-  catalogPartType,
+  catalogPart,
   isCatalogLayout,
   type CatalogComponentName,
   type CommandName,
   type CommandPayloads,
   type CommandReplies,
-  type DocumentEnvelope,
-  type MessagePart,
   type PluginView,
   type Surface,
 } from "@duck/contracts"
-import { LayoutView, PartView, Text, View, palette, pressable } from "@duck/ui"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { LayoutView, PartView, Text, View, palette, pressable, useCanvas } from "@duck/ui"
+import type { ReactNode } from "react"
 
-import { SpecSchema, type JsonElement, type JsonSpec } from "./spec"
+import { paramsOf, SpecSchema, type JsonElement, type JsonSpec } from "./spec"
 
 /**
  * The view half of the `json-render` canvas (§6). A tab asks the wire for the
@@ -33,25 +29,6 @@ export type SurfaceSend = <K extends CommandName>(
   type: K,
   payload: CommandPayloads[K],
 ) => Promise<CommandReplies[K]>
-
-function recordOf(props: unknown): Record<string, unknown> {
-  if (props === null || typeof props !== "object" || Array.isArray(props)) return {}
-  return { ...props }
-}
-
-/** The part a catalog leaf leaves as; only prose is its own part type (§6). */
-function partOf(name: CatalogComponentName, props: unknown): MessagePart {
-  const type = catalogPartType(name)
-  const data = recordOf(props)
-  if (type !== "text") return MessagePartSchema.parse({ type, data })
-  const { text } = data
-  return MessagePartSchema.parse({ type, text: typeof text === "string" ? text : "" })
-}
-
-/** `params` is an object on the wire; anything else is the empty one. */
-function paramsOf(value: unknown): Record<string, unknown> {
-  return recordOf(value)
-}
 
 /**
  * The handler an element's `on.click` becomes: it reports the action, its
@@ -84,13 +61,17 @@ interface Drawing {
 
 /** One catalog leaf, drawn by the component the app already has for it (§6). */
 function Leaf({ name, element }: { name: CatalogComponentName; element: JsonElement }) {
-  return <PartView part={partOf(name, element.props)} />
+  try {
+    return <PartView part={catalogPart(name, element.props)} />
+  } catch {
+    return <Note line={`${name} unavailable`} />
+  }
 }
 
 /** One element and, through its layout, everything it arranges. */
 function Element({ id, drawing }: { id: string; drawing: Drawing }): ReactNode {
   const element = drawing.spec.elements[id]
-  if (element === undefined) return null
+  if (element === undefined) return <Note line="Element unavailable" />
   const binding = element.on?.click
   const onPress =
     binding === undefined ? undefined : clickAction(drawing.send, drawing.place, id, binding)
@@ -131,103 +112,6 @@ export function Canvas({
   send: SurfaceSend
 }): ReactNode {
   return <Element id={spec.root} drawing={{ spec, place: { surfaceId, version }, send }} />
-}
-
-/** One answer from `surface.read`: the source, the version, and whether it is a draft. */
-interface Read {
-  surfaceId: string
-  source?: unknown
-  version: number
-  draft: boolean
-  error?: string
-}
-
-/** The one canvas tab a surface draws: the duck's own, in this room, on the tab (§6). */
-function canvasSurfaceOf(surfaces: readonly Surface[], view: PluginView): Surface | undefined {
-  // A surface the host names is drawn as it is, wherever it is placed: an inline one in a message.
-  if (view.surfaceId !== undefined) {
-    return surfaces
-      .filter((surface) => surface.id === view.surfaceId)
-      .sort((a, b) => a.version - b.version)
-      .at(-1)
-  }
-  return surfaces
-    .filter(
-      (surface) =>
-        surface.roomId === view.room.id &&
-        surface.renderer === "json-render" &&
-        surface.placement === "tab" &&
-        surface.ownerDuckId === view.tab.duckId,
-    )
-    .sort((a, b) => a.version - b.version)
-    .at(-1)
-}
-
-/** The surfaces the wire has shipped so far, newest body per surface id (§11). */
-function useSurfaces(view: PluginView): Surface[] {
-  const [byId, setById] = useState<Record<string, Surface>>({})
-
-  useEffect(() => {
-    const absorb = (documents: readonly DocumentEnvelope[]): void => {
-      const next: Record<string, Surface> = {}
-      for (const document of documents) {
-        if (document.kind !== "surface") continue
-        const parsed = SurfaceSchema.safeParse(document.body)
-        if (parsed.success) next[parsed.data.id] = parsed.data
-      }
-      if (Object.keys(next).length === 0) return
-      setById((current) => ({ ...current, ...next }))
-    }
-    const offSnapshot = view.subscribe("snapshot", (payload) => absorb(payload.documents))
-    const offPatch = view.subscribe("patch", (payload) => absorb(payload.changes))
-    return () => {
-      offSnapshot()
-      offPatch()
-    }
-  }, [view])
-
-  return useMemo(() => Object.values(byId), [byId])
-}
-
-/**
- * The source one surface currently holds: read once per state it reaches, so a
- * draft a progress commit wrote is drawn as soon as its mark arrives (§6).
- */
-function useRead(view: PluginView, surface: Surface | undefined): Read | undefined {
-  const [read, setRead] = useState<Read>()
-  const surfaceId = surface?.id
-  const stamp =
-    surface === undefined ? "" : `${surface.id}@${surface.version}:${surface.draft?.sourceHash ?? "-"}`
-
-  useEffect(() => {
-    if (surfaceId === undefined) return
-    let live = true
-    view
-      .send("surface.read", { surfaceId })
-      .then((reply) => {
-        if (!live) return
-        setRead({
-          surfaceId,
-          source: reply.source,
-          version: reply.surface.version,
-          draft: reply.surface.draft !== undefined,
-        })
-      })
-      .catch((cause: unknown) => {
-        if (!live) return
-        setRead({
-          surfaceId,
-          version: 0,
-          draft: false,
-          error: cause instanceof Error ? cause.message : String(cause),
-        })
-      })
-    return () => {
-      live = false
-    }
-  }, [view, surfaceId, stamp])
-
-  return read
 }
 
 /** One line the canvas says in place of drawing anything. */
@@ -277,12 +161,12 @@ export function versionMark(version: number, draft: boolean): string {
 }
 
 /** One canvas tab, drawn: its title and version, then the source itself (§6). */
-function Sheet({ surface, read, send }: { surface: Surface; read: Read; send: SurfaceSend }) {
-  const parsed = SpecSchema.safeParse(read.source)
-  const mark = versionMark(read.version, read.draft)
+function Sheet({ surface, source, send }: { surface: Surface; source: unknown; send: SurfaceSend }) {
+  const parsed = SpecSchema.safeParse(source)
+  const mark = versionMark(surface.version, surface.draft !== undefined)
 
   return (
-    <View gap={10} data-canvas={surface.id} data-version={read.version}>
+    <View gap={10} data-canvas={surface.id} data-version={surface.version}>
       <View flexDirection="row" alignItems="baseline" gap={8}>
         <Text
           fontFamily="mono"
@@ -301,7 +185,7 @@ function Sheet({ surface, read, send }: { surface: Surface; read: Read; send: Su
         </Text>
       </View>
       {parsed.success ? (
-        <Canvas spec={parsed.data} surfaceId={surface.id} version={read.version} send={send} />
+        <Canvas spec={parsed.data} surfaceId={surface.id} version={surface.version} send={send} />
       ) : (
         <Note line={firstLine(parsed.error)} />
       )}
@@ -317,19 +201,9 @@ function Sheet({ surface, read, send }: { surface: Surface; read: Read; send: Su
  * the client calls that export once and renders what it returns.
  */
 function CanvasTab({ view }: { view: PluginView }) {
-  const surfaces = useSurfaces(view)
-  const surface = canvasSurfaceOf(surfaces, view)
-  const read = useRead(view, surface)
-  const duck = view.ducks.find((candidate) => candidate.id === view.tab.duckId)
-
-  if (surface === undefined) {
-    return <Note line={`${duck?.name ?? "This duck"} has not drawn a canvas yet.`} />
-  }
-
-  const current = read?.surfaceId === surface.id ? read : undefined
-  if (current?.error !== undefined) return <Note line={current.error} />
-  if (current?.source === undefined) return <Note line="Reading the canvas…" />
-  return <Sheet surface={surface} read={current} send={view.send} />
+  const { reply, error } = useCanvas(view, "json-render")
+  if (!reply) return <Note line={error ?? "Reading the canvas…"} />
+  return <Sheet surface={reply.surface} source={reply.source} send={view.send} />
 }
 
 /** Draws one canvas tab from what the wire ships and what `surface.read` answers (§2, §6). */

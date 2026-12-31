@@ -1,0 +1,124 @@
+<?xml version="1.0"?>
+
+<valgrindoutput>
+
+<protocolversion>4</protocolversion>
+<protocoltool>memcheck</protocoltool>
+
+<preamble>
+  <line>Memcheck, a memory error detector</line>
+  <line>Copyright (C) 2002-2024, and GNU GPL'd, by Julian Seward et al.</line>
+  <line>Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info</line>
+  <line>Command: ./allocations</line>
+</preamble>
+
+<pid>499</pid>
+<ppid>1</ppid>
+<tool>memcheck</tool>
+
+<args>
+  <vargv>
+    <exe>/usr/bin/valgrind.bin</exe>
+    <arg>--tool=memcheck</arg>
+    <arg>--leak-check=full</arg>
+    <arg>--show-leak-kinds=all</arg>
+    <arg>--xml=yes</arg>
+    <arg>--xml-file=memcheck.xml</arg>
+  </vargv>
+  <argv>
+    <exe>./allocations</exe>
+  </argv>
+</args>
+
+<status>
+  <state>RUNNING</state>
+  <time>00:00:00:00.020 </time>
+</status>
+
+
+<status>
+  <state>FINISHED</state>
+  <time>00:00:00:00.189 </time>
+</status>
+
+<error>
+  <unique>0x0</unique>
+  <tid>1</tid>
+  <kind>Leak_DefinitelyLost</kind>
+  <xwhat>
+    <text>32 bytes in 1 blocks are definitely lost in loss record 1 of 2</text>
+    <leakedbytes>32</leakedbytes>
+    <leakedblocks>1</leakedblocks>
+  </xwhat>
+  <stack>
+    <frame>
+      <ip>0x488545C</ip>
+      <obj>/usr/libexec/valgrind/vgpreload_memcheck-arm64-linux.so</obj>
+      <fn>malloc</fn>
+      <dir>./coregrind/m_replacemalloc</dir>
+      <file>vg_replace_malloc.c</file>
+      <line>446</line>
+    </frame>
+    <frame>
+      <ip>0x108827</ip>
+      <obj>/source/allocations</obj>
+      <fn>siteC</fn>
+      <dir>/source</dir>
+      <file>allocations.c</file>
+      <line>10</line>
+    </frame>
+    <frame>
+      <ip>0x10887F</ip>
+      <obj>/source/allocations</obj>
+      <fn>main</fn>
+      <dir>/source</dir>
+      <file>allocations.c</file>
+      <line>18</line>
+    </frame>
+  </stack>
+</error>
+
+<error>
+  <unique>0x1</unique>
+  <tid>1</tid>
+  <kind>Leak_StillReachable</kind>
+  <xwhat>
+    <text>128 bytes in 1 blocks are still reachable in loss record 2 of 2</text>
+    <leakedbytes>128</leakedbytes>
+    <leakedblocks>1</leakedblocks>
+  </xwhat>
+  <stack>
+    <frame>
+      <ip>0x488545C</ip>
+      <obj>/usr/libexec/valgrind/vgpreload_memcheck-arm64-linux.so</obj>
+      <fn>malloc</fn>
+      <dir>./coregrind/m_replacemalloc</dir>
+      <file>vg_replace_malloc.c</file>
+      <line>446</line>
+    </frame>
+    <frame>
+      <ip>0x10880F</ip>
+      <obj>/source/allocations</obj>
+      <fn>siteB</fn>
+      <dir>/source</dir>
+      <file>allocations.c</file>
+      <line>7</line>
+    </frame>
+    <frame>
+      <ip>0x10884F</ip>
+      <obj>/source/allocations</obj>
+      <fn>main</fn>
+      <dir>/source</dir>
+      <file>allocations.c</file>
+      <line>15</line>
+    </frame>
+  </stack>
+</error>
+
+<errorcounts>
+</errorcounts>
+
+<suppcounts>
+</suppcounts>
+
+</valgrindoutput>

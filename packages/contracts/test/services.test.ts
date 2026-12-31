@@ -12,7 +12,7 @@ const SPEC: DuckSpec = {
   title: "",
   description: "",
   color: "#000",
-  origin: "system",
+  origin: "custom",
   driver: "model",
   instructions: "",
   blind: false,
@@ -35,6 +35,8 @@ describe("DuckPort", () => {
     const seen: unknown[] = []
     const port: DuckPort = {
       roster: async () => [SPEC],
+      handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       call: async (request) => {
         seen.push(request)
         return { kind: "started", conversationId: "conv-1/dana", name: "Dana" }
@@ -59,6 +61,8 @@ describe("DuckPort", () => {
   test("a refusal is one line, never a started call (§5)", async () => {
     const port: DuckPort = {
       roster: async () => [],
+      handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       call: async () => ({ kind: "refused", reason: "dana is already in this chain." }),
       get: async () => undefined,
       save: async () => {},
@@ -77,6 +81,8 @@ describe("DuckPort", () => {
     const saved = new Map<string, DuckSpec>()
     const port: DuckPort = {
       roster: async () => [...saved.values()],
+      handOff: async () => ({ kind: "refused" as const, reason: "unused" }),
+      explain: async () => {},
       call: async () => ({ kind: "refused", reason: "unused" }),
       get: async (id) => saved.get(id),
       save: async (spec) => {
@@ -129,14 +135,12 @@ describe("WatchPort", () => {
 
     const card = await port.openCard({
       roomId: "room-1",
-      duckId: "duck-1",
       path: "src/a.ts",
       at: 10,
     })
     await port.settleCard({
       kind: "change",
       roomId: "room-1",
-      duckId: "duck-1",
       at: 20,
       change: { id: "change-1", roomId: "room-1", path: "src/a.ts", at: 20, hash: "def" },
       part: { type: "text", text: "changed" },

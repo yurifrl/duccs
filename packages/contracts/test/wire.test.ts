@@ -10,7 +10,6 @@ import {
   PLUGIN_FILE_PATH,
   REPLY_TYPE,
   ReplyFrameSchema,
-  SURFACE_PAGE_PATH,
   WIRE_SOCKET_PATH,
   WIRE_TOKEN_PARAM,
   type WireCommand,
@@ -40,8 +39,19 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
 
   test("a duck version names a positive version (§8, §11)", () => {
     const schema = COMMAND_PAYLOAD_SCHEMAS["duck.rollback"]
-    expect(schema.parse({ duckId: "dana", version: 2 }).version).toBe(2)
-    expect(() => schema.parse({ duckId: "dana", version: 0 })).toThrow()
+    expect(schema.parse({ duckId: "dana", version: 2, expectedVersion: 4 }).version).toBe(2)
+    expect(() => schema.parse({ duckId: "dana", version: 0, expectedVersion: 4 })).toThrow()
+    expect(() => schema.parse({ duckId: "dana", version: 2 })).toThrow()
+  })
+
+  test("a duck import names the existing version or explicitly creates a new duck", () => {
+    const schema = COMMAND_PAYLOAD_SCHEMAS["duck.import"]
+    for (const target of [{ entryId: "dana" }, { source: "local" }]) {
+      expect(schema.parse({ ...target, expectedVersion: 0 }).expectedVersion).toBe(0)
+      expect(schema.parse({ ...target, expectedVersion: 4 }).expectedVersion).toBe(4)
+      expect(() => schema.parse(target)).toThrow()
+      expect(() => schema.parse({ ...target, expectedVersion: -1 })).toThrow()
+    }
   })
 
   test("a watch read names a room and answers its list (§4, §11)", () => {
@@ -82,12 +92,12 @@ describe("COMMAND_PAYLOAD_SCHEMAS", () => {
 
 describe("ReplyFrameSchema", () => {
   test("an ok reply echoes the command id and carries its payload (§11)", () => {
-    const reply: CommandReply<"files.search"> = {
+    const reply: CommandReply<"files.complete"> = {
       v: WIRE_VERSION,
       type: REPLY_TYPE,
       id: "cmd-1",
       ok: true,
-      payload: { matches: [{ path: "src/a.ts" }] },
+      payload: { choices: [{ path: "/work/src/a.ts", kind: "file" }] },
     }
     const parsed = ReplyFrameSchema.parse(reply)
     expect(parsed.ok && parsed.id).toBe("cmd-1")
@@ -127,7 +137,7 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
   test("a snapshot ships envelopes, the views and the registries the app reads (§11, §12)", () => {
     const payload = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
       documents: [{ kind: "room", id: "room-1", version: 3, body: { name: "Room" } }],
-      views: [{ pluginId: "watcher", path: "dist/files-tab.js", tabTypes: ["files"] }],
+      views: [{ pluginId: "watcher", path: "dist/view.js", tabTypes: ["canvas.json-render"] }],
       capabilities: [
         {
           id: "blocks",
@@ -141,7 +151,7 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
       home: "/Users/you",
     })
     expect(payload.documents[0]?.version).toBe(3)
-    expect(payload.views[0]?.tabTypes).toEqual(["files"])
+    expect(payload.views[0]?.tabTypes).toEqual(["canvas.json-render"])
     expect(payload.capabilities[0]?.description).toBe("Posts a rendered answer.")
     expect(payload.tabTypes[0]?.renderer).toBe("html")
     expect(payload.renderers).toEqual(["json-render"])
@@ -259,9 +269,8 @@ describe("transport constants", () => {
     expect(WIRE_TOKEN_PARAM).toBe("token")
   })
 
-  test("the plugin view and published page routes are the ones the server serves (§6, §11)", () => {
+  test("the plugin view route is the one the server serves (§6, §11)", () => {
     expect(PLUGIN_FILE_PATH).toBe("/plugin")
-    expect(SURFACE_PAGE_PATH).toBe("/page")
   })
 
   test("a duck's memories are their own write, because they are not part of its spec (§3, §11)", () => {

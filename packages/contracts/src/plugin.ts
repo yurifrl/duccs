@@ -1,13 +1,17 @@
 import { z } from "zod"
 
 import type { CatalogDrawableName } from "./catalog"
-import type { Capability, DuckDriver, DuckSpec, PromptSection } from "./duck"
+import { CommandError } from "./command-error"
+import type { Capability, DuckDriver, PromptSection } from "./duck"
 import type { Engine } from "./engine"
 import type { HookSubscription } from "./hooks"
 import type { MarketSource } from "./market"
+import type { ReviewPort } from "./review"
+import type { MessageContextPort } from "./message-context"
 import type { ProviderSource } from "./provider"
 import type { SaveTarget } from "./save"
 import type {
+  AccessPort,
   Commands,
   DuckPort,
   MarketPort,
@@ -16,13 +20,57 @@ import type {
   StatePort,
   SurfacePort,
   HarnessPort,
+  KeyPort,
   LogPort,
   TurnPort,
 } from "./services"
 import type { ProjectPaths } from "./settings"
-import type { SurfaceFrame, SurfaceRenderer } from "./surface"
+import type { DeclaredSurfaceAction, SurfaceRenderer } from "./surface"
 import type { Tool } from "./tools"
 import type { WatchPort } from "./watch"
+import type { ChannelWorkspace } from "./workspace"
+
+/**
+ * One version a range may name: `1`, `1.2`, `1.2.3`, each part a number or `x`
+ * for "any", with the `v` prefix and the prerelease and build suffixes the range
+ * parser accepts (§2).
+ */
+const RANGE_VERSION_TEXT =
+  String.raw`v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`
+
+const RANGE_VERSION = new RegExp(`^${RANGE_VERSION_TEXT}$`)
+
+/**
+ * One comparator: `*`, a bare version, or an operator, the spaces that may follow
+ * it, and its version — `>= 0.1.0` reads the same as `>=0.1.0` (§2).
+ */
+const RANGE_COMPARATOR = `(?:>=|<=|>|<|=|\\^|~)?\\s*(?:${RANGE_VERSION_TEXT})|\\*`
+
+/** A branch's comparators, one after the other, with spaces between them (§2). */
+const RANGE_COMPARATOR_LIST = new RegExp(
+  `^\\s*(?:${RANGE_COMPARATOR})(?:\\s+(?:${RANGE_COMPARATOR}))*\\s*$`,
+)
+
+/**
+ * True when `value` is a semver range rather than merely some text: one or more
+ * branches joined with `||`, each branch a set of comparators or one `low - high`
+ * pair. The host reads the requirement with a parser that answers "satisfied" for
+ * text it cannot parse, so a requirement that is not a range would admit every
+ * build; it is refused here, at the manifest, naming the field (§2).
+ */
+export function isVersionRange(value: string): boolean {
+  return value.split("||").every(isRangeBranch)
+}
+
+/** One `||` branch: comparators, or the one `low - high` form beside them (§2). */
+function isRangeBranch(branch: string): boolean {
+  const parts = branch.trim().split(/\s+/).filter((part) => part !== "")
+  const [low, hyphen, high] = parts
+  if (parts.length === 3 && hyphen === "-") {
+    return RANGE_VERSION.test(low ?? "") && RANGE_VERSION.test(high ?? "")
+  }
+  return RANGE_COMPARATOR_LIST.test(branch)
+}
 
 /**
  * A plugin is a folder with a `plugin.json` manifest and one module that returns
@@ -33,7 +81,12 @@ export const PluginManifestSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   version: z.string().min(1),
-  appVersion: z.string().min(1),
+  appVersion: z
+    .string()
+    .min(1)
+    .refine(isVersionRange, "appVersion must be a semver range, such as >=0.1.0"),
+  /** Opt in to the compiled server with a registration module that works without local paths. */
+  production: z.string().min(1).optional(),
   /** The one prebuilt browser ES module the client loads with `import()` (§6). */
   view: z.string().min(1).optional(),
 })
@@ -44,7 +97,6 @@ export const PLUGIN_REGISTRATION_KINDS = [
   "drivers",
   "tools",
   "capabilities",
-  "ducks",
   "renderers",
   "tabTypes",
   "triggers",
@@ -63,12 +115,6 @@ export interface PluginRegistrations {
   drivers?: DuckDriver[]
   tools?: Tool[]
   capabilities?: Capability[]
-  /**
-   * Duck specs the plugin ships. The host seeds each as a `duck-spec` document
-   * with `origin: "system"`, keyed by the spec id, and does not duplicate it when
-   * the plugin is loaded again (§2, §3).
-   */
-  ducks?: DuckSpec[]
   renderers?: Renderer[]
   tabTypes?: TabType[]
   triggers?: TriggerKind[]
@@ -192,6 +238,8 @@ export interface Renderer {
   patch(source: unknown, patch: unknown): RendererPatch
   /** Every element id the source declares, so an action or comment can name one. */
   elementIds(source: unknown): string[]
+  /** Public actions reachable in a published source. No declaration means no terminal actions. */
+  actions?(source: unknown): DeclaredSurfaceAction[]
 }
 
 /** What a tab may show, and optionally which renderer draws it (§6). */
@@ -199,6 +247,11 @@ export interface TabType {
   id: string
   title: string
   renderer?: SurfaceRenderer
+  /**
+   * A tab the channel has by itself, with no duck behind it (§6): the core opens one in every
+   * channel, when the channel is made and at start for the channels that already exist.
+   */
+  channel?: boolean
 }
 
 /** A reason for a duck to wake; a plugin owns each kind (§3). */
@@ -225,7 +278,7 @@ export interface TaskDefinition {
 export interface PageServer {
   /** One file from a plugin folder, as a URL the client can load. */
   file(pluginId: string, path: string): string
-  /** One published page version, as a URL the client can frame (§6). */
+  /** One published page version, as a URL the client can frame (§6), on the surface's own origin. */
   page(roomId: string, surfaceId: string, version: number): string
   /**
    * Publishes one version's page folder: the files are written under
@@ -240,11 +293,11 @@ export interface PageServer {
   /**
    * Serves a market entry's preview folder, before anything is installed (§9):
    * the files land under `<pubDir>/preview/<entryId>` and the answer is the
-   * frame the client mounts, with the nonce its bridge needs. Refused beyond
-   * the same page limits as `publish`, so a preview never frames what a page
-   * could not hold.
+   * address it can be framed at, on an origin of its own. Refused beyond the
+   * same page limits as `publish`, so a preview never frames what a page could
+   * not hold.
    */
-  preview(entryId: string, files: Readonly<Record<string, string>>): SurfaceFrame
+  preview(entryId: string, files: Readonly<Record<string, string>>): string
 }
 
 /** What the host hands a plugin, and nothing else (§2). */
@@ -254,11 +307,13 @@ export interface CoreServices {
    * the same shape a load report carries (§2).
    */
   ids: PluginRegistrationIds
-  /** The project's data layout, already resolved, so no plugin rebuilds it (§7, §9). */
-  paths: ProjectPaths
+  /** Only local hosts expose a data folder. */
+  paths?: ProjectPaths
   engine: Engine
   /** The watch tables behind the watcher (§4, §12). */
   watch: WatchPort
+  /** Local folders explicitly shared with this duck. Older hosts have no shared folders. */
+  workspaces?: { forDuck(roomId: string, duckId: string): Promise<ChannelWorkspace[]> }
   /** The roster and the chain rules behind `ask_duck` (§3, §5). */
   ducks: DuckPort
   /** Admits a duck's turn for a driver, and reads back what it wrote (§3, §5). */
@@ -274,6 +329,11 @@ export interface CoreServices {
   log: LogPort
   /** Registers a wire command no core handler answers (§11). */
   commands: Commands
+  /** Provider keys, for a plugin that calls a provider itself (§11). Older hosts have none. */
+  keys?: KeyPort
+  access?: AccessPort
+  messageContext?: MessageContextPort
+  reviews?: ReviewPort
   /** The registered save targets behind `save.*` (§10). */
   save: SavePort
   /** The installed skills behind `/skills/<name>` (§7, §9). */
@@ -292,4 +352,10 @@ export interface CoreServices {
    * replaced or uninstalled, so a second call must do nothing (§2).
    */
   unload: () => void
+}
+
+/** Check the host grant before any local plugin touches a path or starts a process. */
+export function requireLocalPaths(services: Pick<CoreServices, "paths">): ProjectPaths {
+  if (!services.paths) throw new CommandError("unavailable", "This feature requires local filesystem access.")
+  return services.paths
 }

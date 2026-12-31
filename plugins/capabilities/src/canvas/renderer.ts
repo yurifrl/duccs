@@ -1,8 +1,8 @@
 import {
-  CanvasCapabilityConfigSchema,
   type Renderer,
   type ToolContext,
 } from "@duck/contracts"
+import { CanvasConfigSchema } from "./config"
 
 /** The renderer one canvas call draws with, or the line that says why there is none (§3, §6). */
 export type RendererFound = { renderer: Renderer } | { refusal: string }
@@ -13,7 +13,7 @@ export type RendererFound = { renderer: Renderer } | { refusal: string }
  * imports the plugin that carries a renderer, so the registry is the only way in.
  */
 export function rendererOf(ctx: ToolContext): RendererFound {
-  const config = CanvasCapabilityConfigSchema.safeParse(ctx.config)
+  const config = CanvasConfigSchema.safeParse(ctx.config)
   if (!config.success) {
     return {
       refusal: `this duck's canvas config names no renderer (one of json-render, openui)`,

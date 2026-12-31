@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The data structure duck names what to carry between steps, one idea at a time.
+
+providers:
+  - id: file://../provider.ts
+    config:
+      name: data-structure
+      ducks: [structures]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  - description: names what to carry
+    vars:
+      send: "I check every pair with two loops to find two numbers that add up to a target. What should I carry between steps instead?"
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [structures] }
+      - type: llm-rubric
+        value: >
+          Is about what to remember from earlier steps (such as the values already seen).
+          It keeps to one idea and does not write out a full program.

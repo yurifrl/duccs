@@ -204,6 +204,28 @@ describe("drawing a canvas", () => {
     await drawn.done()
   })
 
+  test("a v1 message keeps its program while a v2 tab and draft arrive", async () => {
+    const harness = canvas([PROGRAM.replace("38 ms", "41 ms")])
+    const pinned = { ...SURFACE, version: 1 }
+    const published = { ...SURFACE, version: 2 }
+    harness.view = {
+      ...harness.view,
+      surfaceId: pinned.id,
+      inline: { surface: pinned, source: PROGRAM, elementIds: [] },
+    }
+    const drawn = await draw(harness, [documentOf(published)])
+    try {
+      const draft = { ...published, draft: { sourceHash: "draft", at: 1 } }
+      await act(async () => harness.emit("patch", { changes: [documentOf(draft)] }))
+      expect(harness.reads).toEqual([])
+      expect(drawn.container.textContent).toContain("v1")
+      expect(drawn.container.textContent).toContain("38 ms")
+      expect(drawn.container.textContent).not.toContain("41 ms")
+    } finally {
+      await drawn.done()
+    }
+  })
+
   test("reads the canvas again when a draft lands, and draws what it wrote", async () => {
     const harness = canvas([PROGRAM, PROGRAM.replace("38 ms", "41 ms")])
     const drawn = await draw(harness, [documentOf(SURFACE)])

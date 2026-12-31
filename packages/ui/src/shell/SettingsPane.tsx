@@ -6,11 +6,12 @@ import {
   type SaveTargetInfo,
   type Settings,
 } from "@duck/contracts"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Text, TextArea, View } from "tamagui"
 
 import { applyModeChoice, MODE_CHOICES, type ModeChoice, palette, readModeChoice } from "../theme"
 import {
+  Card,
   ChipButton,
   EMPTY,
   Field,
@@ -20,17 +21,19 @@ import {
   META,
   MONO,
   NAME,
-  NOTE,
   PrimaryButton,
-  ProviderMark,
+  ProviderRow,
   Section,
   Verb,
 } from "./page-parts"
 import { pressable } from "./pressable"
-import { SchemaForm } from "./SchemaForm"
+import { CapabilitySettings } from "./CapabilitySettings"
 import { shortPath } from "./short-path"
 
 export type SettingsPaneProps = {
+  /** Optional host-managed account. Credentials never enter the shared settings document. */
+  account?: { label: string; management?: ReactNode; onSignOut: () => void }
+  storageMode?: import("@duck/contracts").StorageMode
   settings: Settings | undefined
   /** Every provider the sources offer now; the page lists them and its default model picks from them. */
   providers: readonly Provider[]
@@ -45,6 +48,20 @@ export type SettingsPaneProps = {
   onSave: (settings: Settings) => void
   /** Opens the providers page, on one provider when a row was pressed. */
   onOpenProviders: (providerId?: string) => void
+  /** The switch for the debug button, when the host hides it until asked. */
+  debugButton?: { on: boolean; onChange: (on: boolean) => void }
+}
+
+/** Whether the debug button shows on this device. Applies at once. */
+function DebugSection({ on, onChange }: NonNullable<SettingsPaneProps["debugButton"]>) {
+  return (
+    <Section kicker="debug" note="The button that opens the inspector and its tools, on this device.">
+      <View flexDirection="row" gap={6} role="group" aria-label="debug button">
+        <ChipButton label="hidden" on={!on} onPress={() => onChange(false)} disabled={false} />
+        <ChipButton label="shown" on={on} onPress={() => onChange(true)} disabled={false} />
+      </View>
+    </Section>
+  )
 }
 
 /** How the app looks on this device: it follows the system unless told otherwise. Applies at once. */
@@ -76,6 +93,8 @@ function LookSection() {
  * draft is thrown away whenever a fresh document arrives.
  */
 export function SettingsPane({
+  account,
+  storageMode = "local",
   settings,
   providers,
   capabilities,
@@ -86,9 +105,9 @@ export function SettingsPane({
   onLoad,
   onSave,
   onOpenProviders,
+  debugButton,
 }: SettingsPaneProps) {
   const [draft, setDraft] = useState<Settings | undefined>(settings)
-  const [expanded, setExpanded] = useState<readonly string[]>([])
   const [addingServer, setAddingServer] = useState(false)
   const [newServer, setNewServer] = useState("")
   const [newFolder, setNewFolder] = useState("")
@@ -98,15 +117,27 @@ export function SettingsPane({
     setDraft(settings)
   }, [settings])
 
+  const signedIn = account && (
+    <Section
+      kicker="Account"
+      action={<Verb label="Sign out" onPress={account.onSignOut} disabled={false} />}
+    >
+      <Text {...MONO}>{account.label}</Text>
+      {account.management}
+    </Section>
+  )
+
   if (draft === undefined) {
     return (
       <View flexDirection="column" maxWidth={720} width="100%" gap={12}>
         <Text {...KICKER}>settings</Text>
+        {signedIn}
         <Text fontSize={14} lineHeight="20px" color={palette.slate}>
           settings have not been read yet
         </Text>
         <PrimaryButton label="load settings" onPress={onLoad} disabled={busy} />
         <LookSection />
+        {debugButton && <DebugSection {...debugButton} />}
       </View>
     )
   }
@@ -142,14 +173,6 @@ export function SettingsPane({
     setDraft({ ...draft, saveFolders: { ...draft.saveFolders, [id]: folder } })
   }
 
-  const setCapability = (id: string, next: unknown) => {
-    setDraft({ ...draft, capabilityDefaults: { ...draft.capabilityDefaults, [id]: next } })
-  }
-
-  const toggleCapability = (id: string) => {
-    setExpanded((open) => (open.includes(id) ? open.filter((value) => value !== id) : [...open, id]))
-  }
-
   const modelRef = (providerId: string, modelId: string) => {
     const thinking = draft.defaultModel?.thinking
     return thinking === undefined
@@ -177,42 +200,35 @@ export function SettingsPane({
     <View flexDirection="column" maxWidth={720} width="100%">
       <Text {...KICKER}>settings</Text>
       <Text fontSize={13} lineHeight="19px" color={palette.muted} marginTop={6} maxWidth={600}>
-        What every duck inherits: the default model, capability defaults, MCP servers and the folders a save writes
-        into.
+        {storageMode === "production"
+          ? "Production · PostgreSQL. Files autosave here. Mention a file in chat to share it."
+          : "Local · SQLite. Choose a path to save a draft to disk. Watched paths follow each channel’s settings."}
       </Text>
 
+      {signedIn}
       <LookSection />
+      {debugButton && <DebugSection {...debugButton} />}
 
       <Section
-        kicker="providers"
-        note="Where a duck's models come from. A provider's own page holds its models, its environment and what runs it."
+        kicker="providers and API keys"
+        note={storageMode === "production"
+          ? "Open an LLM provider to add, replace or remove a workspace key. Saved keys are encrypted in PostgreSQL."
+          : "Open an LLM provider to manage its API key in your system keychain."}
         action={<Verb label="open providers" onPress={() => onOpenProviders()} disabled={false} />}
       >
         {providers.length === 0 ? (
           <Text {...EMPTY}>no provider is registered</Text>
         ) : (
-          <View role="list" aria-label="providers">
-            {providers.map((provider) => (
-              <View key={provider.id} role="listitem" borderTopWidth={1} borderTopColor={palette.line}>
-                <View
-                  {...pressable(() => onOpenProviders(provider.id), `open ${provider.name}`)}
-                  flexDirection="row"
-                  alignItems="center"
-                  gap={9}
-                  paddingVertical={8}
-                  paddingHorizontal={8}
-                  backgroundColor={{ hover: palette.paper2 }}
-                >
-                  <ProviderMark name={provider.name} />
-                  <View flex={1} minWidth={0}>
-                    <Text {...NAME}>{provider.name}</Text>
-                    <Text {...META}>{provider.status.line}</Text>
-                  </View>
-                  <Text {...LINK}>{provider.models.length} models</Text>
-                </View>
-              </View>
+          <Card list="providers">
+            {providers.map((provider, index) => (
+              <ProviderRow
+                key={provider.id}
+                provider={provider}
+                first={index === 0}
+                onOpen={() => onOpenProviders(provider.id)}
+              />
             ))}
-          </View>
+          </Card>
         )}
       </Section>
 
@@ -257,46 +273,13 @@ export function SettingsPane({
 
       <Section
         kicker="capability defaults"
-        note="The config a new grant of a capability starts from. The form is built from the capability's own schema."
+        note="New grants start with these settings. Existing ducks keep their own choices."
       >
-        {capabilities.length === 0 ? <Text {...EMPTY}>no capabilities registered</Text> : null}
-        {capabilities.map((capability, index) => {
-          const open = expanded.includes(capability.id)
-          return (
-            <View key={capability.id} borderTopWidth={index === 0 ? 0 : 1} borderTopColor={palette.line}>
-              <View
-                {...pressable(() => toggleCapability(capability.id), `${open ? "collapse" : "expand"} ${capability.id}`, open)}
-                flexDirection="row"
-                alignItems="flex-start"
-                gap={8}
-                paddingVertical={9}
-                paddingHorizontal={2}
-                backgroundColor={{ hover: palette.hoverRow }}
-              >
-                <View flex={1} minWidth={0} flexDirection="column" gap={2}>
-                  <Text {...MONO}>{capability.id}</Text>
-                  <Text {...NOTE}>{capability.description}</Text>
-                </View>
-                <Text fontFamily="mono" fontSize={11} lineHeight="15px" fontWeight="600" color={palette.faint}>
-                  {open ? "−" : "+"}
-                </Text>
-              </View>
-
-              {open ? (
-                <View paddingBottom={13} paddingHorizontal={2}>
-                  <SchemaForm
-                    schema={capability.configSchema}
-                    value={draft.capabilityDefaults[capability.id]}
-                    onChange={(next) => setCapability(capability.id, next)}
-                    disabled={busy}
-                  />
-                </View>
-              ) : null}
-            </View>
-          )
-        })}
+        <CapabilitySettings scope="defaults" capabilities={capabilities} defaults={draft.capabilityDefaults}
+          disabled={busy} onChange={(capabilityDefaults) => setDraft({ ...draft, capabilityDefaults })} />
       </Section>
 
+      {storageMode === "local" && <>
       <Section
         kicker="mcp servers"
         note="Under mcp.servers.<name> in settings.json. A server's client starts when a duck holding its capability needs a tool."
@@ -514,6 +497,7 @@ export function SettingsPane({
           </View>
         ))}
       </Section>
+      </>}
 
       <View
         flexDirection="row"

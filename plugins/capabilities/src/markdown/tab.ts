@@ -1,52 +1,33 @@
-import {
-  MARKDOWN_TAB_TYPE,
-  TabSchema,
-  type StoredDocument,
-  type ToolContext,
-} from "@duck/contracts"
+import { MARKDOWN_TAB_TYPE, TabSchema, type ToolContext } from "@duck/contracts"
 import { z } from "zod"
+import { newPageTitle } from "../page-title"
 
-/**
- * A markdown tab's body (§6): the tab's own fields, and the text it holds. The tab
- * document is where a text tab's words live, and every write of it is a new version
- * of that document — the engine's counter, not a table this capability owns.
- *
- * `TabSchema` carries no `text`, so the body is read leniently: the tab fields are
- * validated and the text defaults to empty, which is what an untouched tab reads as.
- */
-export const MarkdownTabSchema = TabSchema.extend({ text: z.string().default("") })
-export type MarkdownTab = z.infer<typeof MarkdownTabSchema>
+export const explainWriteParameters = z.object({
+  text: z.string().min(1),
+  title: z.string().trim().min(1).optional(),
+  tabId: z.string().min(1).optional(),
+})
 
-/** The duck's own markdown tab in this room, or a line saying why there is none (§6). */
-export async function markdownTabOf(
-  ctx: ToolContext,
-): Promise<{ tab: MarkdownTab; document: StoredDocument } | { refusal: string }> {
-  const { items } = await ctx.services.engine.reader.documents("tab")
-  for (const document of items) {
-    const tab = TabSchema.safeParse(document.body)
-    if (!tab.success) continue
-    if (tab.data.roomId !== ctx.roomId) continue
-    if (tab.data.duckId !== ctx.duckId) continue
-    if (tab.data.type !== MARKDOWN_TAB_TYPE) continue
-    return { tab: MarkdownTabSchema.parse(document.body), document }
-  }
-  return {
-    refusal:
-      "This duck has no markdown tab in this room, so there is nothing to write. Its spec " +
-      `needs "${MARKDOWN_TAB_TYPE}" among its tab types.`,
-  }
-}
-
-/** Writes the tab's text as the next version of its document, and reports the version (§6). */
+/** Existing pages keep their chat metadata when their content changes. */
 export async function writeMarkdownTab(
   ctx: ToolContext,
-  found: { tab: MarkdownTab; document: StoredDocument },
-  text: string,
-): Promise<{ tabId: string; version: number }> {
-  await ctx.services.engine.commit({
-    conversation: ctx.conversationId,
-    documents: [{ kind: "tab", id: found.document.id, body: { ...found.tab, text } }],
+  { text, title, tabId }: z.infer<typeof explainWriteParameters>,
+) {
+  const engine = ctx.services.engine
+  const id = tabId ?? `tab_${crypto.randomUUID()}`
+  const held = tabId ? await engine.reader.document("tab", id) : undefined
+  const page = TabSchema.safeParse(held?.body)
+  if (tabId && (!page.success || page.data.id !== id || page.data.roomId !== ctx.roomId ||
+    page.data.duckId !== ctx.duckId || page.data.type !== MARKDOWN_TAB_TYPE || page.data.surfaceId)) {
+    return { output: "No matching markdown page owned by this duck in this chat." }
+  }
+  const name = newPageTitle(ctx, "markdown", title)
+  if (!tabId && !name) return { output: "Give the new markdown page a title." }
+  const body = TabSchema.parse({
+    ...(page.data ?? { id, roomId: ctx.roomId, duckId: ctx.duckId, type: MARKDOWN_TAB_TYPE, ...name, pinned: false }),
+    text,
   })
-  const written = await ctx.services.engine.reader.document("tab", found.document.id)
-  return { tabId: found.document.id, version: written?.version ?? found.document.version + 1 }
+  await engine.commit({ conversation: ctx.conversationId, documents: [{ kind: "tab", id, body }] })
+  const written = await engine.reader.document("tab", id)
+  return { output: `wrote "${body.title}" as ${id} version ${written?.version}` }
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import {
@@ -11,36 +11,23 @@ import {
 } from "@duck/contracts"
 
 import type { InstallHost } from "./install"
-
-/** The name a skill folder takes: the same rule `SKILL.md` states it under (§7). */
-const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+import { folderName } from "./inspect"
 
 /**
- * The commands the market plugin answers itself (§9, §11): the five `market.*`
- * ones a source carries, plus the four that act on a duck or a skill rather
- * than a catalog. Every one of them goes through the source or the host port,
- * so the plugin keeps no state a restart would lose.
+ * Duck and skill commands owned by the marketplace plugin.
  */
 export function registerMarketCommands(
   commands: Commands,
   source: MarketSource,
   host: InstallHost,
 ): void {
-  commands.register("market.list", async (query) => ({ entries: await source.list(query) }))
-  commands.register("market.inspect", async (target) => source.inspect(target))
-  commands.register("market.install", async (target) => source.install(target))
-  commands.register("market.uninstall", async (payload) => {
-    await source.uninstall(payload.entryId)
-    return null
-  })
-  commands.register("market.update", async (payload) => source.update(payload.entryId))
-
   commands.register("duck.export", async (payload) => exportDuck(host, payload.duckId))
   commands.register("duck.import", async (target) => {
+    const inspected = await source.inspect(target)
+    if (inspected.kind !== "duck") throw new Error("Expected a duck definition")
     const report = await source.install(target)
-    const spec = await host.ducks.get(report.entryId ?? report.name)
-    if (spec === undefined) throw new Error(`installing ${report.name} left no duck to name`)
-    return { duckId: spec.id }
+    if (!report.ok || !report.spec) throw new Error("No duck was installed")
+    return { duckId: report.spec.id }
   })
 
   commands.register("skill.create", async (payload) => createSkill(host.paths, host.skills, payload))
@@ -70,25 +57,26 @@ async function exportDuck(host: InstallHost, duckId: string): Promise<DuckExport
  * which is the same shape an installed skill has, so nothing downstream can
  * tell them apart.
  */
-async function createSkill(
+export async function createSkill(
   paths: ProjectPaths,
   skills: SkillPort,
   payload: { name: string; description: string },
 ): Promise<InstalledSkill> {
   const name = payload.name.trim()
-  if (!SKILL_NAME.test(name)) {
+  if (!folderName.test(name)) {
     throw new Error(`a skill's name is letters, digits, dots, dashes and underscores: ${name}`)
   }
   const folder = join(paths.skills, name)
-  if (existsSync(folder)) throw new Error(`a skill named ${name} is already installed`)
-
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(join(folder, "SKILL.md"), header(name, payload.description.trim()))
+  mkdirSync(paths.skills, { recursive: true })
+  // Reserve a new folder. A second request cannot overwrite a skill or follow an existing symlink.
+  mkdirSync(folder)
+  writeFileSync(join(folder, "SKILL.md"), header(name, payload.description.trim()), { flag: "wx" })
   skills.changed(name)
   return { name, description: payload.description.trim(), path: folder, installedAt: Date.now() }
 }
 
 /** The `SKILL.md` a skill made in the app starts as (§7). */
 function header(name: string, description: string): string {
-  return `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${description}\n`
+  const line = description.replace(/[\r\n]+/g, " ")
+  return `---\nname: ${name}\ndescription: ${line}\n---\n\n# ${name}\n\n${description}\n`
 }

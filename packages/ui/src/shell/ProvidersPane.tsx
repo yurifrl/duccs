@@ -1,4 +1,7 @@
 import {
+  MAX_PROVIDER_KEY_LENGTH,
+  ProviderKeyValueSchema,
+  type StorageMode,
   type CustomAgent,
   type FoundProvider,
   hasProviderVerb,
@@ -14,19 +17,19 @@ import {
   type RegistryEntry,
   type Settings,
 } from "@duck/contracts"
-import { useState } from "react"
-import { Text, TextArea, View } from "tamagui"
+import { useRef, useState } from "react"
+import { Input, Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import {
   Card,
   CardRow,
-  Chevron,
   EMPTY,
   EnvRows,
   FIELD,
   Field,
   KICKER,
+  LINE,
   META,
   MONO,
   NAME,
@@ -34,19 +37,13 @@ import {
   Pill,
   PrimaryButton,
   ProviderMark,
+  ProviderRow,
   Section,
   Toggle,
   Verb,
 } from "./page-parts"
 import { pressable } from "./pressable"
 import { SchemaForm } from "./SchemaForm"
-
-/** A line that stays on one line, cut with an ellipsis: every row of the page is one column wide. */
-const LINE = {
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-} as const
 
 /** What a status reads as, in the pill and above a provider's page (§3). */
 const STATUS_WORD: Record<ProviderStatus["state"], string> = {
@@ -64,6 +61,7 @@ const STATUS_TONE: Record<ProviderStatus["state"], "plain" | "accent" | "error">
 }
 
 export type ProvidersPaneProps = {
+  storageMode?: StorageMode
   /** What `providers.list` answered: the providers, and the verbs each source behind them carries. */
   catalog: ProviderCatalog
   settings: Settings | undefined
@@ -83,6 +81,11 @@ export type ProvidersPaneProps = {
   onRegistryRemove: (source: string, entryId: string) => void
   /** Writes one provider's app-owned entry, which the settings document then carries (§3, §11). */
   onEntry: (providerId: string, entry: ProviderEntry) => void
+  /**
+   * Saves a key the person typed, or takes the saved one out with `null` (§11), answering whether it
+   * landed: the box keeps what was typed when the store refused, so the key is not lost.
+   */
+  onKey: (providerId: string, value: string | null) => Promise<boolean>
   onLocalDetection: (on: boolean) => void
   onDefaultModel: (model: ModelRef | undefined) => void
   onAddAgent: () => void
@@ -139,7 +142,7 @@ function ProviderList({
     <View flexDirection="column" maxWidth={720} width="100%">
       <Text {...KICKER}>providers</Text>
       <Text fontSize={13} lineHeight="19px" color={palette.muted} marginTop={6} maxWidth={600}>
-        Where a duck's models come from. Open one for its models, its environment and what runs it.
+        Open a provider to manage its API key, choose models or set a default for new ducks.
       </Text>
 
       <Section
@@ -275,35 +278,6 @@ function ProviderList({
         </Section>
       ) : null}
     </View>
-  )
-}
-
-/** One provider in the list: its mark, its name, the line its status carries, and its update. */
-function ProviderRow({
-  provider,
-  first,
-  onOpen,
-}: {
-  provider: Provider
-  first: boolean
-  onOpen: () => void
-}) {
-  return (
-    <CardRow first={first} press={{ run: onOpen, label: `open ${provider.name}` }}>
-      <ProviderMark name={provider.name} />
-      <View flex={1} minWidth={0}>
-        <Text {...NAME} {...LINE}>
-          {provider.name}
-        </Text>
-        <Text {...META} {...LINE} marginTop={3}>
-          {provider.status.line}
-        </Text>
-      </View>
-      {provider.version?.available === undefined ? null : (
-        <Pill label="Update available" tone="accent" />
-      )}
-      <Chevron />
-    </CardRow>
   )
 }
 
@@ -487,6 +461,7 @@ function RegistrySection({
 
 /** One provider's own page (§3): what runs it, its settings, its models, its environment and its use. */
 function ProviderPage({
+  storageMode = "local",
   provider,
   catalog,
   settings,
@@ -496,6 +471,7 @@ function ProviderPage({
   onRestart,
   onCheckUpdate,
   onEntry,
+  onKey,
   onDefaultModel,
 }: ProvidersPaneProps & { provider: Provider }) {
   const entry = settings === undefined ? undefined : providerEntry(settings, provider.id)
@@ -535,7 +511,7 @@ function ProviderPage({
             {provider.name}
           </Text>
           <Pill
-            label={STATUS_WORD[provider.status.state]}
+            label={provider.key && provider.status.state === "connected" ? "Configured" : STATUS_WORD[provider.status.state]}
             tone={STATUS_TONE[provider.status.state]}
           />
         </View>
@@ -543,6 +519,17 @@ function ProviderPage({
       <Text {...META} marginTop={6}>
         {said.length === 0 ? provider.status.line : said.join(" · ")}
       </Text>
+
+      {provider.key === undefined ? null : (
+        <KeySection
+          key={provider.id}
+          storageMode={storageMode}
+          provider={provider}
+          available={catalog.keyStoreAvailable}
+          busy={busy}
+          onKey={(value) => onKey(provider.id, value)}
+        />
+      )}
 
       {provider.version === undefined ? null : (
         <Section
@@ -600,12 +587,9 @@ function ProviderPage({
         <ModelsSection provider={provider} entry={entry} disabled={!editable} onEntry={write} />
       )}
 
-      <EnvironmentSection
-        provider={provider}
-        entry={entry}
-        disabled={!editable}
-        onEntry={write}
-      />
+      {storageMode === "local" && !provider.key && (
+        <EnvironmentSection provider={provider} entry={entry} disabled={!editable} onEntry={write} />
+      )}
 
       <Section kicker="use">
         <Card>
@@ -732,6 +716,150 @@ function ModelsSection({
   )
 }
 
+/** A key stays in this provider's input until the store confirms the write. */
+function KeySection({
+  provider, available, busy, onKey, storageMode,
+}: {
+  provider: Provider
+  available: boolean
+  busy: boolean
+  onKey: (value: string | null) => Promise<boolean>
+  storageMode: StorageMode
+}) {
+  const [draft, setDraft] = useState("")
+  const [confirming, setConfirming] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [problem, setProblem] = useState("")
+  const picker = useRef<HTMLInputElement>(null)
+  const production = storageMode === "production"
+  const saved = provider.key?.saved
+  const source = provider.key?.source
+  const disabled = busy || reading
+
+  if (!available) {
+    return (
+      <Section kicker="API key">
+        <Card>
+          <CardRow first>
+            <Text {...NOTE} flex={1}>
+              {production
+                ? "Environment only. Set DUCC_SECRETS_KEY on the server to enable encrypted API keys."
+                : "System keychain unavailable. DUCC can read this key from the environment only."}
+            </Text>
+          </CardRow>
+        </Card>
+      </Section>
+    )
+  }
+
+  function change(text: string) {
+    setProblem("")
+    setDraft(text)
+  }
+
+  async function readFile(file: File) {
+    setReading(true)
+    try {
+      if (file.size > MAX_PROVIDER_KEY_LENGTH + 2) throw new Error()
+      const parsed = ProviderKeyValueSchema.safeParse(await file.text())
+      if (!parsed.success) throw new Error()
+      change(parsed.data)
+    } catch {
+      setProblem("Choose a small text file containing just one API key.")
+    } finally {
+      setReading(false)
+    }
+  }
+
+  async function submit(value: string | null) {
+    if (disabled) return
+    const parsed = value === null ? null : ProviderKeyValueSchema.safeParse(value)
+    if (parsed && !parsed.success) {
+      setProblem("Enter one API key without spaces or line breaks.")
+      return
+    }
+    if (await onKey(parsed?.data ?? null)) {
+      change("")
+      setConfirming(false)
+    }
+  }
+
+  return (
+    <Section
+      kicker="LLM API key"
+      note={production
+        ? "Encrypted in PostgreSQL for this workspace. A saved key takes precedence over the server environment."
+        : "Stored in your system keychain. A saved key takes precedence over the environment."}
+    >
+      <Card>
+        <CardRow first>
+          <View flex={1} minWidth={0}>
+            <Text {...MONO}>
+              {saved ? "Key saved" : source ? `Using ${source}` : "No saved key"}
+            </Text>
+            <Text {...NOTE} marginTop={3}>
+              {saved
+                ? "The key stays hidden. DUCC will use it on the next turn."
+                : "Paste a key or load one from a text file, then save it for this provider."}
+            </Text>
+          </View>
+          {saved && !confirming && (
+            <Verb label="remove key" onPress={() => setConfirming(true)} disabled={disabled} danger />
+          )}
+        </CardRow>
+        {saved && confirming ? (
+          <CardRow>
+            <Text {...NOTE} flex={1}>
+              Remove the saved {provider.name} key for {production ? "this workspace" : "this computer"}?
+              DUCC will use an environment key if one is available.
+            </Text>
+            <Verb label="cancel" onPress={() => setConfirming(false)} disabled={busy} />
+            <Verb label="confirm removal" onPress={() => void submit(null)} disabled={busy} danger />
+          </CardRow>
+        ) : (
+          <CardRow>
+            <Input
+              flex={1}
+              minWidth={0}
+              aria-label="key"
+              type="password"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              placeholder={saved ? "Enter a replacement key" : `Paste ${provider.name}'s API key`}
+              value={draft}
+              onChangeText={change}
+              onSubmitEditing={() => { if (draft.trim()) void submit(draft) }}
+              disabled={disabled}
+              {...FIELD}
+            />
+            <input
+              hidden
+              type="file"
+              ref={picker}
+              aria-label="API key text file"
+              accept=".txt,.key,text/plain"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ""
+                if (file) void readFile(file)
+              }}
+            />
+            <Verb label="load file" onPress={() => picker.current?.click()} disabled={disabled} />
+            <PrimaryButton
+              label={saved ? "replace key" : "save key"}
+              onPress={() => void submit(draft)}
+              disabled={disabled || !draft.trim() || !!problem}
+            />
+          </CardRow>
+        )}
+        {!!problem && <CardRow><Text role="alert" {...NOTE}>{problem}</Text></CardRow>}
+      </Card>
+    </Section>
+  )
+}
+
 /**
  * The environment a provider's process gets (§3): named values the person sets here, which the
  * commands that ducks run can read.
@@ -750,7 +878,7 @@ function EnvironmentSection({
   return (
     <Section
       kicker="environment"
-      note={`API keys, base URLs and other settings that each ${provider.name} process gets. A change applies when the current turns end. The commands that ducks run can read these values.`}
+      note={`Non-secret variables for the ${provider.name} process. These are stored in plain text and visible to commands that ducks run.`}
     >
       <Card>
         <EnvRows

@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: The docs duck quotes its configured documentation and keeps the link. Needs the network.
+
+providers:
+  - id: file://../provider.ts
+    config:
+      name: docs
+      ducks: [docs]
+
+prompts: ["{{send}}"]
+
+# The steps share one channel, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+# The Go specification is longer than one read, so this one needs the duck to go to the section.
+tests:
+  - description: quotes the passage and names the source
+    vars:
+      send: "What does the Go specification say about a for statement with a range clause? Quote it."
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [docs] }
+      # It read the page and cited it, rather than answering from memory.
+      - type: javascript
+        value: file://../used.ts
+        config: { tools: [docs_fetch, docs_quote] }
+      - type: llm-rubric
+        value: >
+          Quotes wording from the Go specification about for statements with a range clause
+          and gives a go.dev address as the source.

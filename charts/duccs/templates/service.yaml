@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "duccs.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "duccs.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "duccs.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      appProtocol: http
+      port: {{ include "duccs.port" . }}
+      targetPort: http

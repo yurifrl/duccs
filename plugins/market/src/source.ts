@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs"
+import { join } from "node:path"
 
 import type {
   InstallReport,
@@ -12,12 +13,12 @@ import type {
 
 import { fetchSource, fetchTree, insideTree } from "./cache"
 import { filterCatalog } from "./catalog"
-import { inspectEntry, readSkill, readSpec, specOf } from "./inspect"
+import { duckNeeds, inspectEntry, readSkill, readSpec, specOf } from "./inspect"
 import { linkIdentity, parseLink, pickKind } from "./link"
 import { publishPreview } from "./preview"
 import { createRecords } from "./records"
 import type { InstallHost } from "./install"
-import { installEntry, installUpdate, uninstallEntry } from "./install"
+import { checkCommit, installEntry, installUpdate, reviewedEntry, uninstallEntry } from "./install"
 
 /**
  * The catalogue this build ships and the seam every row and every pasted
@@ -42,14 +43,16 @@ interface Resolved {
 }
 
 export function createCatalogSource(options: CatalogSourceOptions): MarketSource {
-  /** The previews already published this run, so a second `market.list` frames nothing twice. */
+  /** The previews already published this run, so a second `market.list` serves nothing twice. */
   const framed = new Set<string>()
 
-  async function resolve(target: MarketTarget): Promise<Resolved> {
+  async function resolve(target: MarketTarget, installedCommit?: string): Promise<Resolved> {
     if ("entryId" in target) {
       const entry = options.entries.find((row) => row.id === target.entryId)
       if (entry === undefined) throw new Error(`the catalog lists no ${target.entryId}`)
-      const tree = await fetchTree(entry.source, options.marketDir)
+      // Review the revision an update would actually install when the ref can move.
+      const refresh = installedCommit !== undefined && installedCommit !== entry.source.ref
+      const tree = await fetchTree(entry.source, options.marketDir, { refresh })
       const dir = insideTree(tree.root, entry.source.path)
       if (!existsSync(dir)) {
         throw new Error(`${entry.source.git} at ${tree.commit} has no ${entry.source.path ?? "."}`)
@@ -81,24 +84,41 @@ export function createCatalogSource(options: CatalogSourceOptions): MarketSource
     },
 
     async inspect(target) {
-      const { entry, dir, commit } = await resolve(target)
       const entryId = "entryId" in target ? target.entryId : undefined
-      return inspectEntry(entry, dir, commit, {}, entryId).inspection
+      const record = entryId ? await createRecords(options.host.state).get(entryId) : undefined
+      const { entry, dir, commit } = await resolve(target, record?.commit)
+      const { id, inspection } = inspectEntry(entry, dir, commit, {}, entryId)
+      if (!entryId) return inspection
+      const detail = reviewedEntry(entry, inspection, record)
+      if (entry.starterDuck) detail.needs.push(...duckNeeds(entry, entry.starterDuck, {}))
+      // A skill made by hand or a different catalog entry may already own this folder.
+      if (entry.kind !== "duck") {
+        const root = entry.kind === "plugin" ? options.host.paths.plugins : options.host.paths.skills
+        if (record ? record[entry.kind] !== id : existsSync(join(root, id))) detail.reviewable = false
+      }
+      return detail
     },
 
     async install(target): Promise<InstallReport> {
       const { entry, dir, commit, link } = await resolve(target)
-      return (await installEntry(entry, dir, commit, options.host, link)).report
+      if ("entryId" in target) checkCommit(target.expectedCommit, commit)
+      return (await installEntry(entry, dir, commit, options.host, link, target.expectedVersion)).report
     },
 
-    async uninstall(entryId) {
-      await uninstallEntry(entryId, options.host)
+    async uninstall(entryId, expectedCommit) {
+      await uninstallEntry(entryId, options.host, expectedCommit)
     },
 
-    async update(entryId): Promise<InstallReport> {
+    async update(entryId, expectedVersion, expectedCommit): Promise<InstallReport> {
       const record = await createRecords(options.host.state).get(entryId)
       if (record === undefined) throw new Error(`nothing is installed as ${entryId}`)
 
+      if (expectedCommit !== undefined) {
+        // A reviewed update resolves the catalog row again, never an address from a previous install.
+        const { entry, dir, commit } = await resolve({ entryId })
+        checkCommit(expectedCommit, record.link === undefined ? commit : undefined)
+        return (await installUpdate(entryId, entry, dir, commit, options.host, undefined, expectedVersion)).report
+      }
       const tree = await fetchTree(record.source, options.marketDir, { refresh: true })
       const dir = insideTree(tree.root, record.source.path)
       if (!existsSync(dir)) {
@@ -110,7 +130,7 @@ export function createCatalogSource(options: CatalogSourceOptions): MarketSource
             entryFor(record.kind, dir, record.source))
           : entryFor(record.kind, dir, record.source)
 
-      return (await installUpdate(entryId, entry, dir, tree.commit, options.host, record.link)).report
+      return (await installUpdate(entryId, entry, dir, tree.commit, options.host, record.link, expectedVersion)).report
     },
   }
 }

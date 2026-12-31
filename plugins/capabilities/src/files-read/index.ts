@@ -10,11 +10,11 @@ import { listFiles, readFile, searchFiles } from "./tools"
  */
 export const filesReadCapability: Capability = {
   id: "files.read",
-  description: "Read the room's watched files, read-only.",
+  description: "Read shared workspaces and the room's watched files.",
   configSchema: z.object({}),
   tools: [readFile, listFiles, searchFiles],
   promptSection: [
-    "`read_file` returns one file this room watches — a watched file, or anything inside a",
+    "Use list_files to discover shared workspace roots. read_file can open a file within one or a",
     "watched folder — and every path it takes or answers is a full path on this computer.",
     "`list_files` names what this room watches, and `search_files` runs a regular expression",
     "over the watched files, one `path:line: text` match per line. All three only read: when the",

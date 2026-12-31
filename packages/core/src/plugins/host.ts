@@ -3,11 +3,10 @@ import { pathToFileURL } from "node:url"
 
 import {
   CORE_COMMAND_NAMES,
-  type CommandPayloads,
   type Commands,
+  type BrowserSender,
   type CoreServices,
   type HookSubscription,
-  type PluginCommandName,
   type PluginLoadReport,
   type PluginManifest,
   type PluginPort,
@@ -15,7 +14,6 @@ import {
   type StatePort,
 } from "@duck/contracts"
 
-import type { CommandClient } from "../client/commands"
 import { type HookBus, isHookName } from "../hooks/bus"
 import { describeError, type Logger, scopedLog } from "../log"
 import {
@@ -57,6 +55,7 @@ export type PluginOrigin = "bundled" | "installed"
 export type LoadStage = "manifest" | "module" | "registrations"
 
 export interface LoadedPlugin {
+  readonly generation: number
   id: string
   manifest: PluginManifest
   /** The folder the module was read from. */
@@ -84,18 +83,18 @@ export interface LoadReport {
   failures: PluginFailure[]
 }
 
-/** The handler one command name carries, as the wire contract declared it (§11). */
-type PluginCommandHandlerOf<K extends PluginCommandName> = (
-  payload: CommandPayloads[K],
-) => unknown | Promise<unknown>
-
-/** The handler a plugin's command runs with: the payload the wire declared (§11). */
-export type PluginCommandHandler = (
-  payload: unknown,
-  client: CommandClient,
-) => unknown | Promise<unknown>
+/** A built-in arrives at the same registration gate as a discovered plugin. */
+export interface BundledPlugin {
+  manifest: PluginManifest
+  register: NonNullable<PluginModule["default"]>
+}
 
 export interface PluginHostOptions {
+  /** A sealed build supplies registrations directly and disables folder loading. */
+  bundled?: readonly BundledPlugin[]
+  onRegistrationsChanged?: () => void
+  /** One-shot commands load registrations without arming long-lived plugin tasks. */
+  runTasks?: boolean
   log: Logger
   bus: HookBus
   /** The build's version; the host refuses a plugin that needs another one. */
@@ -107,7 +106,7 @@ export interface PluginHostOptions {
    * command name is refused, and so is a name another plugin already claimed,
    * so a command never has two sources of truth (§11).
    */
-  claimCommand(name: PluginCommandName, handler: PluginCommandHandler): () => void
+  registrar: Commands<() => void>
   /** A plugin's own key-value store, scoped to its id by the core (§2, §5). */
   stateFor(owner: string): StatePort
   /** The repo's `plugins/` folders, read last. */
@@ -115,7 +114,7 @@ export interface PluginHostOptions {
   /** The data folder's `plugins/`, read first. */
   installedDir?: string
   /** A plugin's module, relative to its folder, in the order tried. */
-  moduleFiles?: string[]
+  moduleFiles?: readonly string[]
   /**
    * The table set the host fills. The core builds it first, so it reads what a
    * plugin registers through the very objects that load mutates (§2).
@@ -124,6 +123,7 @@ export interface PluginHostOptions {
 }
 
 export interface PluginHost {
+  readonly generation: number
   /** Reads both folders and replaces the report; call again after an install. */
   load(): Promise<LoadReport>
   /** Loads one folder that is not in either scan root, as an install does (§2, §9). */
@@ -159,6 +159,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   /** Which plugin claimed which command, so a release names its owner (§11). */
   const claimed = new Map<string, string>()
   const loadedPlugins: LoadedPlugin[] = []
+  let generation = 0
   let report: LoadReport = { plugins: [], failures: [] }
 
   function ids(): RegistrationIds {
@@ -170,7 +171,6 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       drivers: Object.keys(tables.drivers),
       tools: Object.keys(tables.tools),
       capabilities: Object.keys(tables.capabilities),
-      ducks: Object.keys(tables.ducks),
       renderers: Object.keys(tables.renderers),
       tabTypes: Object.keys(tables.tabTypes),
       triggers: Object.keys(tables.triggers),
@@ -184,23 +184,43 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
 
   /** The commands port one plugin sees: every claim carries its owner (§11). */
   function commandsOf(owner: string, releases: (() => void)[]): Commands {
+    const lifetime = new AbortController()
+    releases.push(() => lifetime.abort())
+    const senders = new WeakMap<BrowserSender, BrowserSender>()
+    function scoped(source: BrowserSender): BrowserSender {
+      const existing = senders.get(source)
+      if (existing) return existing
+      const signal = AbortSignal.any([source.signal, lifetime.signal])
+      const sender: BrowserSender = {
+        ...source,
+        signal,
+        send(event) {
+          if (event.pluginId !== owner || signal.aborted) throw new Error("Inactive plugin sender")
+          source.send(event)
+        },
+      }
+      senders.set(source, sender)
+      return sender
+    }
+    function claim(id: string, register: () => () => void) {
+      if (CORE_COMMANDS.includes(id)) throw new Error(`"${id}" is the core's command`)
+      const held = claimed.get(id)
+      if (held !== undefined) throw new Error(`"${id}" is already answered by plugin "${held}"`)
+      const release = register()
+      claimed.set(id, owner)
+      releases.push(() => {
+        release()
+        if (claimed.get(id) === owner) claimed.delete(id)
+      })
+    }
     return {
-      register<K extends PluginCommandName>(name: K, handler: PluginCommandHandlerOf<K>) {
-        if (CORE_COMMANDS.includes(name)) {
-          throw new Error(`"${name}" is the core's command and is not a plugin's to answer`)
-        }
-        const held = claimed.get(name)
-        if (held !== undefined) {
-          throw new Error(`"${name}" is already answered by plugin "${held}"`)
-        }
-        const typed = handler as unknown as PluginCommandHandler
-        const release = options.claimCommand(name, typed)
-        claimed.set(name, owner)
-        releases.push(() => {
-          release()
-          if (claimed.get(name) === owner) claimed.delete(name)
-        })
-      },
+      define: (id, definition, handler) => claim(id, () =>
+        options.registrar.define(id, definition, (input, context) => handler(input, {
+          ...context,
+          sender: context.sender && scoped(context.sender),
+          signal: context.signal ? AbortSignal.any([context.signal, lifetime.signal]) : lifetime.signal,
+        }))),
+      register: (id, handler) => claim(id, () => options.registrar.register(id, handler)),
     }
   }
 
@@ -231,13 +251,17 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       for (const name of registers.tools) toolServices.delete(name)
       bus.unregister(pluginId)
       const index = loadedPlugins.findIndex((plugin) => plugin.id === pluginId)
-      if (index !== -1) loadedPlugins.splice(index, 1)
+      if (index !== -1) {
+        loadedPlugins.splice(index, 1)
+        generation++
+        options.onRegistrationsChanged?.()
+      }
     }
   }
 
   /** Finds a folder in the bundled root, so `plugins.load` may name a bundled plugin (§2). */
   function bundledFolder(id: string): string | undefined {
-    if (options.bundledDir === undefined) return undefined
+    if (options.bundled || options.bundledDir === undefined) return undefined
     return listPluginFolders(options.bundledDir).find((dir) => {
       try {
         return readPluginManifest(dir).id === id
@@ -251,6 +275,9 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     dir: string,
     origin: PluginOrigin,
   ): Promise<{ failure?: PluginFailure; plugin?: LoadedPlugin }> {
+    if (options.bundled) {
+      return { failure: { dir, origin, stage: "manifest", reason: "This host does not load plugins from disk." } }
+    }
     let manifest: PluginManifest
     try {
       manifest = readPluginManifest(dir)
@@ -258,6 +285,21 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       return { failure: { dir, origin, stage: "manifest", reason: describeError(error) } }
     }
 
+    return activate(manifest, dir, origin, async () => {
+      const file = findPluginModule(dir, moduleFiles)
+      if (!file) throw new Error(`no module at ${moduleFiles.join(", ")}`)
+      // A reinstalled module gets a fresh URL even if the folder name was reused.
+      const href = `${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`
+      return ((await import(href)) as PluginModule).default
+    })
+  }
+
+  async function activate(
+    manifest: PluginManifest,
+    dir: string,
+    origin: PluginOrigin,
+    load: () => Promise<PluginModule["default"]>,
+  ): Promise<{ failure?: PluginFailure; plugin?: LoadedPlugin }> {
     const pluginId = manifest.id
     if (loadedPlugins.some((plugin) => plugin.id === pluginId)) {
       log.info("plugins", "a plugin with this id already loaded; this folder is skipped", {
@@ -278,30 +320,14 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       }
     }
 
-    const moduleFile = findPluginModule(dir, moduleFiles)
-    if (!moduleFile) {
-      return {
-        failure: {
-          dir,
-          origin,
-          pluginId,
-          stage: "module",
-          reason: `no module at ${moduleFiles.join(", ")}`,
-        },
-      }
-    }
-
     const registers = emptyIds()
     const releases: (() => void)[] = []
     let unload: () => void = () => {}
     let registrations: PluginRegistrations
     let services: CoreServices
     try {
-      // Loading from a runtime registry: the folder is data, not a build-time
-      // specifier. The mtime keeps a reinstalled plugin out of the module cache.
-      const href = `${pathToFileURL(moduleFile).href}?v=${statSync(moduleFile).mtimeMs}`
-      const module = (await import(href)) as PluginModule
-      if (typeof module.default !== "function") {
+      const register = await load()
+      if (typeof register !== "function") {
         return {
           failure: {
             dir,
@@ -312,8 +338,22 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
           },
         }
       }
+      const { messageContext, access } = options.services
+      function own(release: () => void) {
+        releases.push(release)
+        return release
+      }
       services = {
         ...options.services,
+        ...(access && {
+          access: { ...access, subscribe: (listener) => own(access.subscribe(listener)) },
+        }),
+        ...(messageContext && {
+          messageContext: {
+            ...messageContext,
+            register: (provider) => own(messageContext.register(provider)),
+          },
+        }),
         ids: ids(),
         commands: commandsOf(pluginId, releases),
         log: scopedLog(log, pluginId),
@@ -321,14 +361,14 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
         plugins: pluginsPort(),
         unload: () => unload(),
       }
-      registrations = await module.default(services)
+      registrations = await register(services)
     } catch (error) {
       // A plugin that claimed commands and then threw leaves nothing behind (§2).
       for (const release of releases.splice(0)) release()
       return { failure: { dir, origin, pluginId, stage: "module", reason: describeError(error) } }
     }
 
-    const refusal = checkRegistrations(registrations, tables)
+    const refusal = checkRegistrations(registrations, tables, manifest.view)
     if (refusal) {
       for (const release of releases.splice(0)) release()
       return { failure: { dir, origin, pluginId, stage: "registrations", reason: refusal } }
@@ -344,7 +384,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
       registers.hooks.push(subscription.hook)
     }
     for (const name of registers.tools) toolServices.set(name, services)
-    for (const task of registrations.tasks ?? []) {
+    for (const task of options.runTasks === false ? [] : registrations.tasks ?? []) {
       try {
         armed.push(task.start(services, services.state))
       } catch (error) {
@@ -356,6 +396,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
 
     const plugin: LoadedPlugin = {
+      generation: ++generation,
       id: pluginId,
       manifest,
       dir,
@@ -368,6 +409,7 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
     }
     log.info("plugins", "plugin loaded", { id: pluginId, origin, dir })
     loadedPlugins.push(plugin)
+    options.onRegistrationsChanged?.()
     return { plugin }
   }
 
@@ -383,7 +425,6 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
           drivers: plugin.registers.drivers,
           tools: plugin.registers.tools,
           capabilities: plugin.registers.capabilities,
-          ducks: plugin.registers.ducks,
           renderers: plugin.registers.renderers,
           tabTypes: plugin.registers.tabTypes,
           triggers: plugin.registers.triggers,
@@ -450,19 +491,27 @@ export function createPluginHost(options: PluginHostOptions): PluginHost {
   }
 
   return {
+    get generation() { return generation },
     async load() {
       for (const plugin of [...loadedPlugins]) plugin.unload()
       const failures: PluginFailure[] = []
-      const scan = async (root: string | undefined, origin: PluginOrigin) => {
-        for (const dir of listPluginFolders(root)) {
-          const loaded = await loadFolder(dir, origin)
-          if (loaded.failure === undefined) continue
-          failures.push(loaded.failure)
-          log.error("plugins", "plugin refused", { ...loaded.failure })
-        }
+      // Registration order matters. Later capabilities can depend on the earlier registries.
+      const refused = (failure?: PluginFailure) => {
+        if (!failure) return
+        failures.push(failure)
+        log.error("plugins", "plugin refused", { ...failure })
       }
-      await scan(options.installedDir, "installed")
-      await scan(options.bundledDir, "bundled")
+      if (options.bundled) {
+        for (const { manifest, register } of options.bundled) {
+          refused((await activate(manifest, manifest.id, "bundled", async () => register)).failure)
+        }
+      } else {
+        const scan = async (root: string | undefined, origin: PluginOrigin) => {
+          for (const dir of listPluginFolders(root)) refused((await loadFolder(dir, origin)).failure)
+        }
+        await scan(options.installedDir, "installed")
+        await scan(options.bundledDir, "bundled")
+      }
       report = { plugins: loadedPlugins.slice(), failures }
       return report
     },

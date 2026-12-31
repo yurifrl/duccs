@@ -1,0 +1,41 @@
+# Set the exact external HTTPS origin, for example https://duccs.example.org.
+origin: ""
+
+# Stop the sole writer during a database transfer. Resume after verifying the copy.
+suspended: false
+
+image:
+  repository: ghcr.io/yurifrl/duccs
+  # Choose one published tag or a full sha256 digest.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Workspace Secret with DUCC_SECRETS_KEY, DUCC_TOKEN and (by default) DATABASE_URL.
+existingSecret: duccs
+
+database:
+  # Optionally source DATABASE_URL from another Secret in the release namespace.
+  # Use the workspace database URI on an existing PostgreSQL service.
+  existingSecret: ""
+  key: uri
+
+auth:
+  # DUCC_TOKEN is always the primary login. Optionally supply DUCC_USERNAME
+  # and DUCC_PASSWORD or DUCC_GOOGLE_ENABLED=true with the Google client
+  # and email allowlist. See README.md for the supported variables.
+  existingSecret: ""
+
+virtualService:
+  enabled: false
+  # List only gateways intended to serve this origin, as namespace/name.
+  gateways: []
+clusterDomain: cluster.local
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
