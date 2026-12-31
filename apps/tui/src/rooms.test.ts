@@ -9,7 +9,9 @@ async function session(initial = garden, reject = false) {
   let room = initial
   const changed: (Room | undefined)[] = []
   const writes: unknown[] = []
+  const calls: string[] = []
   const panel = roomPanel({ async invoke(name, input) {
+    calls.push(name)
     if (name === "room.list") return { ok: true, payload: { rooms: [room] } }
     if (name === "duck.list") return { ok: true, payload: { ducks: [
       { id: "sprout", name: "Rose" }, { id: "fern", name: "Bee" }, { id: "bee", name: "Bee" },
@@ -41,11 +43,12 @@ async function session(initial = garden, reject = false) {
   const select = (fragment: string) => row(fragment).select!()
   const edit = (fragment: string, text: string) => row(fragment).edit!.submit(text)
   const save = () => panel.key!("s", 0)
-  return { panel, controller, changed, writes, row, select, edit, save }
+  return { panel, controller, changed, writes, calls, row, select, edit, save }
 }
 
 test("invite by name and ID directly, with no implicit membership or duplicate submission", async () => {
-  const { panel, writes, changed } = await session()
+  const { panel, writes, changed, calls } = await session()
+  expect(calls.sort()).toEqual(["duck.list", "room.list"])
   const first = panel.rows()[0]
   expect(first.text).toContain("Invite Bee")
   expect(first.text).toContain("fern")

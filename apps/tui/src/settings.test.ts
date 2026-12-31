@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { operations, type CommandReplies } from "@duck/contracts"
-import { settingsPanel } from "./settings"
+import { controls, settingsPanel } from "./settings"
 
 const model = { provider: "sample", model: "first" }
 const other = { provider: "sample", model: "second" }
@@ -24,6 +24,13 @@ const initial: CommandReplies["settings.public"] = {
   }],
   capabilityDefaults: { "sample.pages": { renderer: "plain", titles: { main: "Index" } } },
 }
+
+test("a missing required choice explains how to set it while inherited defaults stay valid", () => {
+  const render = (config: unknown) => controls(initial.capabilities[0], config, () => {}, () => {})
+  expect(render({}).some(row => row.text.includes("Choose plain or cards with ← or →"))).toBe(true)
+  expect(render(undefined).some(row => row.tone === "warning")).toBe(false)
+  expect(render({ renderer: "cards" }).some(row => row.tone === "warning")).toBe(false)
+})
 
 async function session(reject = false) {
   const calls: string[] = []

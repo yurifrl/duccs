@@ -1,6 +1,6 @@
 import { operations, type CommandPayloads, type CommandReplies, type OperationClient } from "@duck/contracts"
 
-export type Client = Pick<OperationClient, "invoke">
+export type Client = Pick<OperationClient, "invoke"> & Partial<Pick<OperationClient, "describe">>
 
 /** Check wire replies before displaying them. Server error details stay off the terminal. */
 export async function request<K extends keyof typeof operations & keyof CommandPayloads>(

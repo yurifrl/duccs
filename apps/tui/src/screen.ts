@@ -3,7 +3,8 @@ import { thinkingText } from "@duck/client/composer"
 import type { CommandReplies, Room } from "@duck/contracts"
 import { fit } from "./cells"
 import type { Row } from "./document"
-import { inviteShortcut } from "./shortcuts"
+import { defaults, type TuiConfig } from "./preferences"
+import { shortcuts } from "./shortcuts"
 
 export const paper = "#f7f5ef"
 const green = "#215c46"
@@ -19,10 +20,11 @@ export function fieldColors(mono: boolean) {
   }
 }
 
-export function dimensions(width: number, height: number) {
-  const rail = width >= 76 ? 25 : 0
-  const context = width >= 112 ? 27 : 0
-  return { width, height, rail, context, columns: width - rail - context - 4, lines: height - 6 }
+export function dimensions(width: number, height: number, config: TuiConfig = defaults) {
+  const rail = config.showRooms && width >= 76 ? 25 : 0
+  const context = config.showContext && width >= 112 ? 27 : 0
+  const composerLines = Math.max(1, Math.min(config.composerLines, height - 12))
+  return { width, height, rail, context, composerLines, columns: width - rail - context - 4, lines: height - 6 }
 }
 export type Size = ReturnType<typeof dimensions>
 
@@ -35,7 +37,7 @@ export interface InputBar {
 
 /** The native text area sits between the input label and the keyboard footer. */
 export function fieldLayout(size: Size) {
-  const height = size.height > 13 ? 2 : 1
+  const height = size.composerLines
   const separateRule = size.height >= 12
   const reserve = height + 1 + Number(separateRule)
   return { height, reserve, separateRule, top: size.height - reserve - 2, left: 4, width: size.width - 7 }
@@ -60,7 +62,7 @@ export interface Frame {
 }
 
 /** Only the host's active room roster can produce a thinking indicator. */
-export function chatFeedback({ room, activity }: Frame, names: ReadonlyMap<string, string>): Row | undefined {
+export function chatFeedback({ room, activity }: Frame, names: ReadonlyMap<string, string>, inviteShortcut = shortcuts().inviteShortcut): Row | undefined {
   if (!room) return
   if (!room.duckIds.length) return { text: `No ducks in this room · ${inviteShortcut} invite a duck`, tone: "warning" }
   if (!activity?.length) return

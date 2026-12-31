@@ -18,6 +18,7 @@ function explorer() {
   const requests: string[] = []
   const changes: WorkspaceChange[] = []
   const opened: unknown[] = []
+  const replacements: string[][] = []
   const controller = new AbortController()
   const replies = {
     async read(path: string) { return { path, text: "content\n\x1b]52;c;AAA\x07\u202e", truncated: true } },
@@ -36,6 +37,13 @@ function explorer() {
         expect(input).toEqual({ roomId: room.id })
         return { ok: true, payload: tree }
       case "duck.list": return { ok: true, payload: { ducks: [{ id: "d", name: "Syntax" }, { id: "e", name: "Outsider" }] } }
+      case "watch.set": {
+        const { roomId, paths } = operations[id].input.parse(input)
+        expect(roomId).toBe(room.id)
+        replacements.push(paths)
+        tree.entries = tree.entries.filter(entry => entry.workspaceId || paths.includes(entry.path))
+        return { ok: true, payload: null }
+      }
       case "workspace.change":
         changes.push(operations[id].input.parse(input))
         return { ok: true, payload: null }
@@ -61,7 +69,7 @@ function explorer() {
     return i
   }
   return {
-    active, tree, requests, changes, opened, replies, controller,
+    active, tree, requests, changes, opened, replacements, replies, controller,
     load: () => panel.load(controller.signal), paths: () => panel.paths!(),
     text: () => panel.rows().map(row => row.text).join("\n"),
     select: async (text: string) => panel.rows()[index(text)].select!(),
@@ -104,6 +112,27 @@ test("watch toggles honor inherited marks, quiet mode and explicit exclusions", 
   await ui.select("Watching")
   await ui.select("Excluded")
   expect(ui.changes.at(-1)).toEqual({ ...base, enabled: null })
+})
+
+test("legacy removal preserves paused and newly added rules and excludes workspace watches", async () => {
+  const ui = explorer()
+  const legacy = (path: string, paused = false) => ({
+    path, kind: "file" as const, folder: "/", paused, total: 1, files: [{ path }],
+  })
+  ui.tree.entries.push(legacy("/a"), legacy("/b", true))
+  await ui.load()
+  await ui.select("Watching")
+  expect(ui.text()).toContain("/b · paused")
+  expect(ui.paths()).toEqual(["/a"])
+  await ui.edit("Remove legacy watch · /a", "")
+  expect(ui.replacements).toHaveLength(0)
+  ui.tree.entries.push(legacy("/new"))
+  await ui.edit("Remove legacy watch · /a", "remove")
+  expect(ui.replacements).toEqual([["/b", "/new"]])
+  expect(ui.paths()).toEqual(["/new"])
+  await ui.edit("Remove legacy watch · /b", "remove")
+  expect(ui.replacements.at(-1)).toEqual(["/new"])
+  expect(ui.changes).toHaveLength(0)
 })
 
 test("replacing a folder's child rules requires an explicit confirmation", async () => {

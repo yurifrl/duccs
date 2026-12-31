@@ -1,6 +1,6 @@
 import { applyChoice, composerKey, composerMenu, hasMessage, type MentionDuck } from "@duck/client/composer"
 import { createMessageDrafts } from "@duck/client/drafts"
-import type { Room } from "@duck/contracts"
+import type { Message, Room } from "@duck/contracts"
 import type { TextareaRenderable } from "@opentui/core"
 import { safeText } from "./cells"
 import type { Panel } from "./panel"
@@ -24,6 +24,21 @@ export class Composer {
 
   get destination() { return JSON.stringify([this.room?.id, this.thread?.root]) }
   get replying() { return !!this.thread }
+
+  get occupied() {
+    const { text, refs } = this.editor().draftFor(this.thread?.root)
+    return !!text || !!refs.length
+  }
+
+  /** Loading an old question is an edit. Its original receipt must never become a retry identity. */
+  reuse(message: Message) {
+    if (this.occupied || this.replying || this.room?.id !== message.roomId) return
+    const text = message.parts.flatMap(part => part.type === "text" && "text" in part ? [part.text] : []).join("\n")
+    const refs = message.refs?.flatMap(({ kind, id }) => kind === "surface" ? [] : [{ kind, id }])
+    this.editor().updateDraft({ text: safeText(text), refs })
+    this.cursors.delete(this.destination)
+    this.restore()
+  }
 
   replyTo(thread?: Thread) {
     this.remember()

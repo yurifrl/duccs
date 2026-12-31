@@ -53,7 +53,7 @@ async function session() {
   return {
     state, posts, rooms, replies, frame, keys: setup.mockInput,
     async shortcut(key: string) {
-      setup.mockInput.pressKey("x", { ctrl: true })
+      setup.mockInput.pressKey("d", { ctrl: true })
       expect(await frame()).toContain("Shortcuts")
       setup.mockInput.pressKey(key)
     },
@@ -69,6 +69,37 @@ async function session() {
     async [Symbol.asyncDispose]() { app.dispose(); await setup.dispose() },
   }
 }
+
+test("an older core explains unavailable commands without invoking them or losing the draft", async () => {
+  const setup = await createTestRenderer({ width: 96, height: 22 })
+  const room = { id: "room", name: "Room", duckIds: [], fanOutPerSave: 1 }
+  const replies = new Map<string, unknown>([
+    ["room.list", { rooms: [room] }], ["message.list", { messages: [], logEpoch: 0 }],
+    ["tab.list", { tabs: [] }], ["surface.list", { surfaces: [] }], ["duck.list", { ducks: [] }],
+  ])
+  const calls: string[] = []
+  const app = mount(setup.renderer, {
+    async describe() { return [] },
+    async invoke(id) { calls.push(id); return { ok: true, payload: replies.get(id) } },
+  }, () => {}, views)
+  try {
+    await app.ready
+    await setup.renderOnce()
+    expect(setup.captureCharFrame()).toContain("Restart DUCC to enable invitations")
+    await setup.mockInput.typeText("Keep this")
+    setup.mockInput.pressKey("d", { ctrl: true })
+    setup.mockInput.pressKey("i")
+    await setup.renderOnce()
+    expect(setup.captureCharFrame()).toContain("Restart DUCC to load updated controls")
+    expect(calls).toHaveLength(replies.size)
+    setup.mockInput.pressKey("d", { ctrl: true })
+    await setup.renderOnce()
+    expect(setup.captureCharFrame()).toContain("Keep this")
+  } finally {
+    app.dispose()
+    await setup.dispose()
+  }
+})
 
 test("native input owns printable shortcuts, sanitizes paste and restores the right room's draft", async () => {
   await using chat = await session()
@@ -99,7 +130,7 @@ test("a saved question in an empty room shows that nobody received it, even afte
   await chat.shortcut("]")
   const empty = await frame()
   expect(empty).toContain("No ducks in this room")
-  expect(empty).toContain("Ctrl+X I")
+  expect(empty).toContain("Ctrl+D I")
   await keys.typeText("Can anyone help?")
   replies.set("message.list", { messages: [{ id: "q", author: "you", roomId: "b", at: 1,
     parts: [{ type: "text", text: "Can anyone help?" }], deliveries: [] }], logEpoch: 7, activity: [] })
@@ -110,6 +141,17 @@ test("a saved question in an empty room shows that nobody received it, even afte
   await chat.shortcut("]")
   expect(await frame()).toContain("No duck received this message.")
   expect(chat.posts).toHaveLength(1)
+  await chat.shortcut("i")
+  await frame()
+  keys.pressEnter()
+  await frame()
+  await chat.shortcut("u")
+  expect(await frame()).toContain("> Can anyone help?")
+  expect(chat.posts).toHaveLength(1)
+  keys.pressEnter()
+  await frame()
+  expect(chat.posts[1]).toMatchObject({ roomId: "b", text: "Can anyone help?" })
+  expect(chat.posts[1].sendId).not.toBe(chat.posts[0].sendId)
 })
 
 test("invite into this room keeps the draft and refreshes its mention choices", async () => {
@@ -258,7 +300,7 @@ test("F1 opens the palette while : stays literal and Escape restores the draft",
   expect(chat.state.exits).toBe(0)
 })
 
-test("Ctrl+X 2 opens Files without inserting the shortcut into the draft", async () => {
+test("Ctrl+D 2 opens Files without inserting the shortcut into the draft", async () => {
   await using chat = await session()
   await chat.keys.typeText("review")
   await chat.shortcut("2")
@@ -277,7 +319,7 @@ test("room name input is isolated from the draft and no duck is invited implicit
   expect(await frame()).toContain("0 selected")
   keys.pressEnter()
   expect(await frame()).toContain("New room name")
-  keys.pressKey("x", { ctrl: true })
+  keys.pressKey("d", { ctrl: true })
   expect(await frame()).not.toContain("Shortcuts")
   await keys.typeText("quick review 3")
   keys.pressEnter()

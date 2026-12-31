@@ -1,6 +1,8 @@
 import { editFieldText, fieldErrors, fieldText, resetFields, settingsForm, toggleChoice, type SettingField } from "@duck/client/capability-settings"
 import { settingAt, withSetting, type CommandReplies } from "@duck/contracts"
-import type { Panel, PanelRow } from "./panel"
+import type { Preferences } from "./config"
+import { link, modelName, type Panel, type PanelRow } from "./panel"
+import { defaults, preferenceKeys, preferences } from "./preferences"
 import { request, type Client } from "./request"
 
 type PublicSettings = CommandReplies["settings.public"]
@@ -20,7 +22,7 @@ function errorsFor(capability: Capability, value: unknown) {
   return value === undefined ? {} : fieldErrors(capability.configSchema, value)
 }
 
-function controls(capability: Capability, value: unknown, change: (value: unknown) => void, invalid: () => void) {
+export function controls(capability: Capability, value: unknown, change: (value: unknown) => void, invalid: () => void) {
   const form = settingsForm(capability.configSchema, capability.groups)
   const rows: Control[] = []
   const errors = errorsFor(capability, value)
@@ -41,7 +43,10 @@ function controls(capability: Capability, value: unknown, change: (value: unknow
           rows.push({ text: `    [${checked ? "x" : " "}] ${option}`, select: () => update(toggleChoice(current, option)) })
         }
       } else {
-        rows.push(cycle(`${label}  ${current ?? "default"}`, field.options.length,
+        const path = field.path.join(".")
+        const missing = current === undefined && Object.hasOwn(errors, path)
+        if (missing) errors[path] = `Choose ${field.options.join(" or ")} with ← or →`
+        rows.push(cycle(`${label}  ${missing ? "Choose…" : current ?? "default"}`, field.options.length,
           field.options.findIndex(option => option === current), index => update(field.options[index])))
       }
     } else {
@@ -70,8 +75,55 @@ function controls(capability: Capability, value: unknown, change: (value: unknow
   return rows
 }
 
+export function adjust(item: Control | undefined, key: string) {
+  if (key === "left" || key === "right") item?.step?.(key === "left" ? -1 : 1)
+}
+
+/** Local preferences are independent of the room, host settings and provider credentials. */
+export function preferencesPanel(store: Preferences, apply: () => void): Panel {
+  let draft = store.current
+  let notice = ""
+  const dirty = () => preferenceKeys.some(key => draft[key] !== store.current[key])
+  function reset() { draft = defaults; notice = "" }
+  function save() {
+    const failure = store.save(draft)
+    notice = failure ?? `Saved config.yaml · ${draft.leader} shortcuts  F1 commands`
+    if (!failure) apply()
+  }
+  function rows(): Control[] {
+    const items = preferenceKeys.map(key => {
+      const { label, choices } = preferences[key]
+      const value = draft[key]
+      const displayed = typeof value === "boolean" ? value ? "On" : "Off" : value
+      return cycle(`${label}  ${displayed}`, choices.length, choices.findIndex(option => option === value), index => {
+        draft = { ...draft, [key]: choices[index] }
+        notice = ""
+      })
+    })
+    items.push(link(dirty() ? "[s] Save · unsaved changes" : "[s] Save preferences", save), link("[x] Reset to defaults", reset),
+      { text: "Local file", tone: "heading" }, { text: store.displayPath, tone: "subtle" })
+    if (store.warning) items.push({ text: store.warning, tone: "warning" })
+    return items
+  }
+  return {
+    async load() {
+      store.reload()
+      draft = store.current
+      notice = store.warning
+      apply()
+    },
+    rows,
+    hints: () => notice || "Enter or ‹ › change  s save  x reset  r reload  Esc chat",
+    key(key, index) {
+      if (key === "s") return save()
+      if (key === "x") return reset()
+      adjust(rows()[index], key)
+    },
+  }
+}
+
 /** Edit only the host's public projection. Save uses the revision that supplied the draft. */
-export function settingsPanel(client: Client): Panel {
+export function settingsPanel(client: Client, openPreferences?: () => void): Panel {
   let data: PublicSettings | undefined
   let expanded: string | undefined
   let dirty = false
@@ -79,12 +131,15 @@ export function settingsPanel(client: Client): Panel {
   let notice = ""
 
   async function load(signal?: AbortSignal) {
-    const next = await request(client, "settings.public", {}, signal)
+    const next = await request(client, "settings.public", {}, signal).catch(error => {
+      if (!openPreferences || !signal) throw error
+      return undefined
+    })
     signal?.throwIfAborted()
     data = next
     dirty = false
     notice = ""
-    expanded = next.capabilities.find(entry => entry.id === expanded)?.id ?? next.capabilities[0]?.id
+    expanded = next?.capabilities.find(entry => entry.id === expanded)?.id ?? next?.capabilities[0]?.id
   }
 
   function edit(next: PublicSettings) {
@@ -116,12 +171,17 @@ export function settingsPanel(client: Client): Panel {
   }
 
   function rows(): Control[] {
-    if (!data) return [{ text: "Settings unavailable · r reload", tone: "warning" }]
+    const local = openPreferences ? [link("TUI preferences  ›  Local to this terminal", () => {
+      if (dirty) { notice = "Save shared settings with s or discard with r first"; return }
+      return openPreferences()
+    })] : []
+    if (!data) return [...local, { text: "Settings unavailable · r reload", tone: "warning" }]
     const draft = data
     const { defaultModel, models, capabilityDefaults, capabilities } = draft
-    const model = defaultModel ? `${defaultModel.provider} / ${defaultModel.model}` : "app default"
+    const model = modelName(defaultModel)
     const selected = defaultModel ? models.findIndex(m => m.provider === defaultModel.provider && m.model === defaultModel.model) + 1 : 0
     const items: Control[] = [
+      ...local,
       cycle(`Default model  ${model}`, models.length + 1, selected, index => {
         const choice = models[index - 1]
         edit({ ...draft, defaultModel: choice && { ...defaultModel, ...choice } })
@@ -160,7 +220,7 @@ export function settingsPanel(client: Client): Panel {
       if (key === "s") return save()
       const item = rows()[index]
       if (key === "x") item?.reset?.()
-      if (key === "left" || key === "right") item?.step?.(key === "left" ? -1 : 1)
+      adjust(item, key)
     },
   }
 }

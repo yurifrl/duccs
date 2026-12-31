@@ -25,7 +25,16 @@ async function workshop(spec: DuckSpec = seed, conflict = false) {
       return ok(null)
     }
     if (name === "settings.public") return ok({
-      revision: "revision", models: [{ provider: "test", model: "local" }], capabilities: [], capabilityDefaults: {},
+      revision: "revision", models: [{ provider: "test", model: "local" }], capabilityIds: ["canvas", "private", "page"],
+      capabilities: [
+        { id: "canvas", description: "Draw", configSchema: {
+          type: "object", properties: { renderer: { type: "string", enum: ["first", "second"] } },
+        } },
+        { id: "page", description: "Page", configSchema: {
+          type: "object", required: ["title"], properties: { title: { type: "string", minLength: 1 } },
+        } },
+      ],
+      capabilityDefaults: { canvas: { renderer: "second" } },
     })
     if (name === "skill.list") return ok({ skills: [{ name: "docs", description: "Write", path: "/skills/docs", installedAt: 0 }] })
     if (name === "duck.memory.get") return ok({
@@ -131,6 +140,7 @@ test("bundled definitions are read-only; copying leaves the original untouched",
   const { select, submit, row, key, inputs } = await workshop({ ...seed, bundled: true, origin: "installed" })
   await select("Reader")
   expect(row("Name").edit).toBeUndefined()
+  expect(row("Capabilities").select).toBeUndefined()
   await select("Version history")
   expect(row("v1").select).toBeUndefined()
   await key("b")
@@ -138,6 +148,61 @@ test("bundled definitions are read-only; copying leaves the original untouched",
   await submit("ID", "mine")
   await key("s")
   expect(inputs("duck.save")[0]).toMatchObject({ duckId: "mine", expectedVersion: 0, spec: { origin: "custom", capabilities: [] } })
+})
+
+test("grant changes are staged, confirmed by ID and sent only on explicit save", async () => {
+  const { select, submit, key, rows, inputs, saved, panel } = await workshop()
+  await select("Reader")
+  await select("Capabilities")
+  await select("[ ] private · private settings")
+  await select("[ ] page")
+  await key("b")
+  await key("s")
+  expect(panel.hints()).toContain("Check page")
+  await select("Capabilities")
+  await submit("  title", "Notes")
+  await select("[x] canvas")
+  await key("b")
+  await key("s")
+  expect(rows()).toContain("revoke canvas, grant private, grant page")
+  await select("Cancel")
+  expect(inputs("duck.save")).toHaveLength(0)
+  await key("s")
+  await submit("Confirm", "yes")
+  expect(inputs("duck.save")).toEqual([{
+    duckId: "reader", spec: saved().spec, expectedVersion: 2, grantChanges: ["canvas", "private", "page"],
+  }])
+  expect(saved().spec.capabilities).toEqual([{ id: "private", config: {} }, { id: "page", config: { title: "Notes" } }])
+})
+
+test("a new duck receives only explicitly confirmed grants and published defaults", async () => {
+  const { select, submit, key, inputs, saved } = await workshop()
+  await submit("+ New duck", "extra")
+  await select("Capabilities")
+  await select("[ ] private")
+  await select("[ ] canvas")
+  await key("b")
+  await key("s")
+  expect(inputs("duck.save")).toHaveLength(0)
+  await submit("Confirm", "yes")
+  expect(inputs("duck.save")[0]).toMatchObject({ duckId: "extra", expectedVersion: 0, grantChanges: ["private", "canvas"] })
+  expect(saved().spec.capabilities).toEqual([{ id: "private", config: {} }, { id: "canvas", config: { renderer: "second" } }])
+})
+
+test("existing grants keep draft values on toggling and reset to the published defaults", async () => {
+  const { select, key, rows, saved, panel } = await workshop()
+  await select("Reader")
+  await select("Capabilities")
+  const index = panel.rows().findIndex(row => row.text.includes("renderer"))
+  await panel.key!("right", index)
+  await select("[x] canvas")
+  await select("[ ] canvas")
+  expect(rows()).toContain("renderer  first")
+  await select("  Reset canvas")
+  expect(rows()).toContain("renderer  second")
+  await key("b")
+  await key("s")
+  expect(saved().spec.capabilities).toEqual([{ id: "canvas", config: { renderer: "second" } }])
 })
 
 test("rollback requires explicit confirmation and pins both versions", async () => {

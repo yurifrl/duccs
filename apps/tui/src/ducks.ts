@@ -1,9 +1,11 @@
 import { isDeepStrictEqual } from "node:util"
 import {
-  DuckInstallSpecSchema, duckForImport, readDuckDefinition,
+  DuckInstallSpecSchema, duckForImport, grantChanges, publicRoutine, readDuckDefinition,
   type CommandReplies, type DuckSpec, type ModelRef, type Routine,
 } from "@duck/contracts"
 import { limits, profile, routineFields } from "./ducks/fields"
+import { grantEditor } from "./ducks/grants"
+import { adjust } from "./settings"
 import { promptRows, replayRows } from "./ducks/workshop"
 import { confirm as confirmation, field, link, modelName, type Action, type Panel, type PanelRow } from "./panel"
 import { request, type Client } from "./request"
@@ -13,7 +15,7 @@ type Page = { rows: Panel["rows"]; save?: Action; dirty?: () => boolean }
 
 // A portable copy cannot recreate private grants, plugin triggers or code drivers.
 function personal(spec: DuckSpec): DuckSpec {
-  const routines = spec.routines.filter(routine => !("config" in routine.on))
+  const routines = spec.routines.filter(publicRoutine)
   return duckForImport({ ...spec, driver: undefined, capabilities: [], tabs: { names: {} }, routines })
 }
 
@@ -100,6 +102,11 @@ export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?
   function edit(saved: Saved) {
     const { version } = saved
     const spec = structuredClone(saved.spec)
+    let grants: ReturnType<typeof grantEditor> | undefined
+    async function capabilities() {
+      grants ??= grantEditor(spec, await request(client, "settings.public", {}, signal), () => { notice = "Enter a finite number" })
+      open(grants.rows)
+    }
     const dirty = () => !version || !isDeepStrictEqual(spec, saved.spec)
     const duplicate = () => !version && roster.some(duck => duck.id === spec.id)
     const save = () => {
@@ -109,8 +116,17 @@ export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?
         notice = duplicate() ? "ID in use · choose a new ID" : "Check " + (parsed.error?.issues[0]?.path.join(".") || "name")
         return
       }
+      const invalid = grants?.invalidGrant()
+      if (invalid) { notice = `Check ${invalid} in Capabilities`; return }
       const duckId = spec.id
-      return commit(duckId, () => request(client, "duck.save", { duckId, spec: parsed.data, expectedVersion: version }, signal))
+      const changes = grantChanges(saved.spec.capabilities, spec.capabilities)
+      const write = () => commit(duckId, () => request(client, "duck.save", {
+        duckId, spec: parsed.data, expectedVersion: version, ...(changes.length ? { grantChanges: changes } : {}),
+      }, signal))
+      if (!changes.length) return write()
+      const active = new Set(spec.capabilities.map(grant => grant.id))
+      const summary = changes.map(id => `${active.has(id) ? "grant" : "revoke"} ${id}`).join(", ")
+      confirm(`Save ${duckId} · ${summary}`, write)
     }
     open(() => {
       const rows: PanelRow[] = [{ text: `${spec.name} · ${version ? "v" + version : "new draft"} · ${spec.bundled ? "bundled · read-only" : spec.origin}`, tone: "heading" }]
@@ -121,6 +137,8 @@ export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?
         if (duplicate()) rows.push({ text: "ID in use · choose a new ID", tone: "warning" })
       }
       rows.push(...profile(spec, () => models(spec)))
+      rows.push({ text: `Capabilities  ${spec.capabilities.map(grant => grant.id).join(", ") || "none"}`,
+        select: spec.bundled ? undefined : capabilities })
       rows.push({ text: `Skills  ${spec.skills.join(", ") || "none"}`, select: spec.bundled ? undefined : () => skills(spec) })
       rows.push(field("File patterns", spec.caresAbout.join("\n"), spec.bundled ? undefined : value => {
         spec.caresAbout = value.split("\n").map(pattern => pattern.trim()).filter(Boolean)
@@ -247,17 +265,19 @@ export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?
     ])
   }
 
+  function rows() {
+    const current = page()
+    const items = current ? [link("[b] Back", back), ...current.rows()] : library()
+    if (current?.save) items.push(link(current.dirty?.() ? "[s] Save · unsaved changes" : "[s] Save · no changes", current.save))
+    return items
+  }
+
   return {
-    load, pageKey: () => String(pages.length),
-    rows() {
-      const current = page()
-      const rows = current ? [link("[b] Back", back), ...current.rows()] : library()
-      if (current?.save) rows.push(link(current.dirty?.() ? "[s] Save · unsaved changes" : "[s] Save · no changes", current.save))
-      return rows
-    },
+    load, rows, pageKey: () => String(pages.length),
     hints: () => notice || (page() ? `Enter choose   b back${page()?.save ? "   s save" : ""}` : "Enter open or create a duck"),
-    key(key) {
+    key(key, index) {
       notice = ""
+      if (key === "left" || key === "right") adjust(rows()[index], key)
       if (key === "s") return page()?.save?.()
       if (key === "b" && page()) back()
     },

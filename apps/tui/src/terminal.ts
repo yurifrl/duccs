@@ -1,27 +1,29 @@
 import { TextareaRenderable, TextRenderable, type CliRenderer, type KeyEvent, type PasteEvent } from "@opentui/core"
 import { safeText } from "./cells"
-import type { WorkspaceCommand } from "@duck/contracts"
+import { YOU_AUTHOR, type Room, type WorkspaceCommand } from "@duck/contracts"
 import { CommandMenu } from "./commands"
-import { commandHint, inviteShortcut, newRoomShortcut, shortcut } from "./shortcuts"
+import { shortcuts } from "./shortcuts"
+import type { Preferences } from "./config"
+import { defaults } from "./preferences"
+import { preferencesPanel } from "./settings"
 import { Composer } from "./composer"
-import { Controls, newRoom } from "./controls"
-import { ducksPanel } from "./ducks"
-import { providersPanel } from "./providers"
+import { Controls } from "./controls"
+import { exportPanel } from "./exports"
 import { filesPanel } from "./files"
+import { libraryPanel } from "./library"
+import { managementCommands } from "./management"
 import type { Panel, PanelEdit } from "./panel"
 import { Reader } from "./reader"
-import { roomPanel } from "./rooms"
 import { type Client, request } from "./request"
 import { chatFeedback, dimensions, fieldColors, fieldLayout, paper, screen, type Frame } from "./screen"
-import { settingsPanel } from "./settings"
-import { activityPanel, threadsPanel } from "./threads"
+import { threadsPanel } from "./threads"
 import type { Views } from "./views"
 
 const keyName = (key: KeyEvent) => key.ctrl ? `ctrl+${key.name}` : key.meta ? `alt+${key.name}`
   : key.shift && key.name === "g" ? "G" : key.name
 
 /** Owns just one native input. Focusing it hands ordinary keys, paste and undo to OpenTUI. */
-export function terminal(renderer: CliRenderer, client: Client, quit: () => void, views: Views) {
+export function terminal(renderer: CliRenderer, client: Client, quit: () => void, views: Views, preferences?: Preferences) {
   const mono = !!process.env.NO_COLOR
   const background = mono ? undefined : paper
   const pane = new TextRenderable(renderer, { id: "inbox", width: "100%", height: "100%", wrapMode: "none", bg: background })
@@ -34,17 +36,23 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
   let base: Frame | undefined
   let controls: Controls | undefined
   let files: Panel | undefined
+  let library: Panel | undefined
   let edit: PanelEdit | undefined
   let writing = true
   let names: { id: string; name: string }[] = []
   const displayNames = new Map<string, string>()
+  let supportedOperations: Set<string> | undefined
+  const unavailable = (id: string) => supportedOperations && !supportedOperations.has(id)
+    ? "Restart DUCC to load updated controls" : undefined
   let busy = false
-  let notice = ""
+  let notice = preferences?.warning ?? ""
   const life = new AbortController()
   const { signal } = life
-  const size = () => dimensions(renderer.width, renderer.height)
+  const config = () => preferences?.current ?? defaults
+  const keys = () => shortcuts(config().leader)
+  const size = () => dimensions(renderer.width, renderer.height, config())
   const composer = new Composer(client, field, draw)
-  const menu = new CommandMenu(renderer, commands, draw)
+  const menu = new CommandMenu(renderer, commands, draw, keys)
   const reader = new Reader(client, views, size(), frame => {
     const changed = frame.room?.id !== base?.room?.id
     // A roster or workspace can change without changing the room ID.
@@ -52,14 +60,15 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     if (rebind && base?.room && !edit) composer.remember()
     base = frame
     if (rebind) {
-      files = frame.room && filesPanel(client, frame.room)
+      library = frame.room && libraryPanel(client, frame.room.id)
+      files = frame.room && filesPanel(client, frame.room, library)
       composer.bind(frame.room, files)
       composer.names(names)
       if (!edit) composer.restore()
       if (changed) writing = true
     }
     draw()
-  })
+  }, keys)
 
   function draw() {
     if (signal.aborted || !base) return
@@ -71,16 +80,20 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
       pane.content = screen(menu.frame(base, area), area, mono)
       return
     }
+    const { commandHint, inviteShortcut } = keys()
     const layout = fieldLayout(view)
     const chat = base.section === "Chat" && !!base.room && reader.logEpoch !== undefined
     const supported = view.width >= 32 && view.height >= 9
     const shown = supported && (!!edit || (chat && (!controls || view.width >= 100)))
     const typing = shown && (!!edit || (writing && !controls))
-    const feedback = chat && shown && !controls && !edit ? chatFeedback(base, displayNames) : undefined
+    const feedback = chat && shown && !controls && !edit ? chatFeedback(base, displayNames, inviteShortcut) : undefined
+    if (feedback && !base.room?.duckIds.length && unavailable("room.roster.add")) {
+      feedback.text = "No ducks · Restart DUCC to enable invitations"
+    }
     const available = view.lines - (shown ? layout.reserve : 0)
     const lines = Math.max(1, available - Number(!!feedback))
     const area = { ...view, lines }
-    if (controls && view.width >= 112) {
+    if (controls && view.context) {
       area.context = Math.floor((view.width - view.rail) * 0.45)
       area.columns = view.width - view.rail - area.context - 4
     }
@@ -110,6 +123,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     if (feedback && available > 1) frame.feedback = feedback
     else if (feedback && !frame.notice) frame.notice = feedback.text
     if (notice || busy) frame.notice = busy ? "Working…" : notice
+    else if (!feedback && !frame.notice && !controls && !edit) frame.notice = unavailable("room.roster.add") ?? ""
     pane.content = screen(frame, area, mono)
   }
 
@@ -138,7 +152,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
 
   async function show(name: string, panel: Panel) {
     closePanel()
-    if (panel === files) composer.close()
+    if (panel === files || panel === library) composer.close()
     writing = false
     const current = controls = new Controls(name, panel)
     draw()
@@ -175,43 +189,47 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     } catch { /* Room member IDs remain usable without display names. */ }
   }
 
+  async function refreshRoom(updated?: Room) {
+    closePanel()
+    writing = true
+    await Promise.all([refreshDucks(), updated ? reader.openRoom(updated) : reader.refresh()])
+  }
+
   function commands(): WorkspaceCommand[] {
+    const bindings = keys()
+    const { shortcut } = bindings
     const room = base?.room
     const rooms = base?.rooms ?? []
+    const undelivered = reader.conversation.findLast(message => message.author === YOU_AUTHOR && !message.threadRoot && message.deliveries?.length === 0)
     const needRoom = base?.room ? undefined : "Create a room first"
     const needAnother = rooms.length > 1 ? undefined : "No other rooms"
     const cycle = (step: number) => { closePanel(); return reader.changeRoom(step) }
     return [
-      { shortcut: newRoomShortcut, title: "New room", detail: "Choose ducks and start a chat",
-        run: () => show("New room", newRoom(client, async room => {
-          closePanel()
-          await reader.openRoom(room)
-        })) },
-      { shortcut: inviteShortcut, title: "Invite ducks", detail: "Manage room settings, members, history and deletion", disabled: needRoom,
-        run: () => room && show("Manage room", roomPanel(client, room, async updated => {
-          closePanel()
-          writing = true
-          await Promise.all([refreshDucks(), updated ? reader.openRoom(updated) : reader.refresh()])
-        })) },
+      ...managementCommands(client, room, {
+        show, refreshRoom, refreshDucks, unavailable, keys: bindings,
+        preferences: preferences && (() => show("TUI preferences", preferencesPanel(preferences, resize))),
+      }),
       { shortcut: shortcut("1"), title: "Chat", detail: "Return to the message box", run: () => {
         if (composer.replying) composer.replyTo()
         chat()
       } },
-      { shortcut: shortcut("d"), title: "Duck workshop", detail: "Create, edit, memory, versions, routines and replays",
-        run: () => show("Ducks", ducksPanel(client, refreshDucks, room?.id)) },
-      { shortcut: shortcut("v"), title: "Providers", detail: "Models, diagnostics and registry search",
-        run: () => show("Providers", providersPanel(client)) },
+      { shortcut: shortcut("u"), title: "Reuse question", detail: "Load the last message that reached no ducks",
+        disabled: !undelivered ? "No undelivered question" : composer.occupied || composer.replying ? "Keep your current draft" : undefined,
+        run: () => { if (undelivered) { composer.reuse(undelivered); chat() } } },
       { shortcut: shortcut("t"), title: "Threads", detail: "Search messages and reply", disabled: needRoom,
         run: () => show("Threads", threadsPanel(() => reader.conversation, () => reader.loadEarlier(), () => reader.hasEarlier,
           thread => { composer.replyTo(thread); chat() })) },
-      { shortcut: shortcut("a"), title: "Activity", detail: "Duck reactions, tokens and cost", disabled: needRoom,
-        run: () => room && show("Activity", activityPanel(client, room.id)) },
+      { shortcut: shortcut("e"), title: "Export", detail: "Save a chat message or published page",
+        disabled: needRoom ?? unavailable("save.targets") ?? unavailable("save.run"),
+        run: () => room && show("Export", exportPanel(client, room.id, reader)) },
       { shortcut: shortcut("2"), title: "Files", detail: "Manage workspaces and watches", disabled: needRoom, run: openFiles },
       { shortcut: shortcut("3"), title: "Pages", detail: "Browse published versions", disabled: needRoom, run: openPages },
-      { shortcut: shortcut("4"), title: "Settings", detail: "Model and capability defaults", run: () => show("Settings", settingsPanel(client)) },
+      { shortcut: shortcut("l"), title: "File library", detail: "Preview, attach and detach shared files",
+        disabled: needRoom ?? unavailable("library.list"),
+        run: () => library && show("File library", library) },
       { shortcut: shortcut("["), title: "Previous room", detail: "Keep this draft", disabled: needAnother, run: () => cycle(-1) },
       { shortcut: shortcut("]"), title: "Next room", detail: "Keep this draft", disabled: needAnother, run: () => cycle(1) },
-      { shortcut: shortcut("r"), title: "Refresh", detail: "Reload rooms and chat", run: async () => { closePanel(); await Promise.all([reader.refresh(), refreshDucks()]) } },
+      { shortcut: shortcut("r"), title: "Refresh", detail: "Reload rooms and chat", run: refreshRoom },
       { shortcut: shortcut("h"), title: "Keyboard help", detail: "Reading and writing shortcuts", run: () => {
         closePanel()
         if (base?.section !== "Keyboard") return reader.key("?")
@@ -269,7 +287,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     if (action) return take(action)
     if (menu.open) return
     if (!field.focused && /^[1-4]$/.test(name)) {
-      const section = commands().find(item => item.shortcut === shortcut(name))
+      const section = commands().find(item => item.shortcut === keys().shortcut(name))
       if (section && !section.disabled) return take(section.run)
     }
     if (controls) {
@@ -313,7 +331,14 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     if (!controls && base?.section === "Chat" && (writing || base.activity?.length)) void reader.sync()
   }, 2000)
   return {
-    ready: Promise.all([reader.refresh(), refreshDucks()]).then(() => {}),
+    ready: Promise.all([
+      reader.refresh(), refreshDucks(),
+      client.describe?.().then(entries => {
+        if (signal.aborted) return
+        supportedOperations = new Set(entries.map(entry => entry.id))
+        draw()
+      }).catch(() => { /* The core still checks every operation. */ }),
+    ]).then(() => {}),
     dispose() {
       life.abort()
       clearInterval(timer)

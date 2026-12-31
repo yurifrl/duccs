@@ -2,7 +2,7 @@ import {
   tabsInOrder, type Message,
   type OperationClient, type Room, type Surface, type SurfaceReadReply, type Tab,
 } from "@duck/contracts"
-import { commandHint, inviteShortcut, leader, newRoomShortcut } from "./shortcuts"
+import { shortcuts, type Shortcuts } from "./shortcuts"
 import { Document, type Place, type Row } from "./document"
 import { request } from "./request"
 import type { Views } from "./views"
@@ -57,6 +57,7 @@ export class Reader {
     private readonly views: Views,
     private size: Size,
     private readonly paint: (frame: Frame) => void,
+    private readonly keys: () => Shortcuts = shortcuts,
   ) {}
 
   private epoch?: number
@@ -236,11 +237,23 @@ export class Reader {
   }
 
   private layout(focusOrdinal?: number) {
+    const { leader, newRoomShortcut, inviteShortcut, paletteShortcut } = this.keys()
     const doc = new Document(this.size.columns, this.views, this.expanded, this.published)
     const page = this.history.at(-1)
     if (this.help) {
       doc.line("Keyboard", "author")
-      for (const hint of ["i   Write a message · Esc to navigate", "Enter sends · Ctrl+j newline · Ctrl+u drop last reference", "@   Mention a duck · /files attach a file", `${leader}   Show all shortcuts`, "F1 or :   Search commands and rooms", `${newRoomShortcut}   Create a room`, `${inviteShortcut}   Invite ducks and manage this room`, "j/k or arrows   Move", "g/G   First / last line", "Space / PgUp   Page down / up", "Tab   Chat / pages", "Enter   Inspect or expand", "e   Fold or unfold", "v   Toggle diff", "[ ]   Older / newer version", "Esc   Back", "n   Load more messages", "r   Refresh rooms", "q   Quit"]) doc.line(hint)
+      for (const hint of [
+        "i   Write a message · Esc to navigate",
+        "Enter sends · Ctrl+j newline · Ctrl+u drop last reference",
+        "@   Mention a duck · /files attach a file",
+        `${leader}   Show all shortcuts`,
+        `${paletteShortcut}, F1 or :   Search commands and rooms`,
+        `${newRoomShortcut}   Create a room`,
+        `${inviteShortcut}   Invite ducks and manage this room`,
+        "j/k or arrows   Move", "g/G   First / last line", "Space / PgUp   Page down / up",
+        "Tab   Chat / pages", "Enter   Inspect or expand", "e   Fold or unfold", "v   Toggle diff",
+        "[ ]   Older / newer version", "Esc   Back", "n   Load more messages", "r   Refresh rooms", "q   Quit",
+      ]) doc.line(hint)
     } else if (!this.room) {
       doc.line("No rooms yet", "heading")
       doc.line(`${newRoomShortcut}   Create a room and choose its ducks.`, "subtle")
@@ -281,7 +294,7 @@ export class Reader {
     const section = this.help ? "Keyboard" : page ? "Page" : this.pages ? "Pages" : "Chat"
     const hints = this.help ? "Esc back"
       : page ? "[ ] versions  Esc back  ? keys"
-      : `${commandHint}  j/k move  Tab views  ? keys  r refresh`
+      : `${this.keys().commandHint}  j/k move  Tab views  ? keys  r refresh`
     this.paint({ rooms: this.rooms, room: this.room, section, rows: this.rows, top: this.top, focus: this.cursor,
       count: `${count(this.messages.length, "message")}  ·  ${count(pageNames.length, "page")}${this.more ? "  ·  n more" : ""}`,
       pageNames, hints, notice: this.notice, activity: this.activity })

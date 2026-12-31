@@ -4,7 +4,7 @@ import { request, type Client } from "./request"
 
 export type Thread = { root: string; label: string }
 
-function preview(message: Message) {
+export function preview(message: Message) {
   const body = message.parts.map(part => part.type === "text" && "text" in part ? part.text : `[${part.type}]`).join(" ")
   return `${message.author}  ${body.replace(/\s+/g, " ")}`
 }
@@ -34,7 +34,7 @@ export function threadsPanel(history: () => readonly Message[], earlier: () => P
         rows.push(link(`Reply to ${target.label.slice(0, 60)}`, () => reply(target)),
           link("‹ All threads", () => { root = undefined }))
         if (thread[0].id !== root) rows.push({ text: "Original message is earlier in history", tone: "subtle" })
-        rows.push(...thread.map(message => ({ text: preview(message) })))
+        for (const message of thread) rows.push({ text: preview(message) })
       } else {
         rows.push(field("Search messages", query, text => { query = text.trim() }))
         for (const [id, messages] of Array.from(groups).reverse()) {

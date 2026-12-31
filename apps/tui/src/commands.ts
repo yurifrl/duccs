@@ -3,7 +3,7 @@ import type { WorkspaceCommand } from "@duck/contracts"
 import { InputRenderable, InputRenderableEvents, type CliRenderer } from "@opentui/core"
 import { fit, safeText } from "./cells"
 import { fieldColors, type Frame, type Size } from "./screen"
-import { leader, paletteShortcut, shortcut } from "./shortcuts"
+import { shortcuts, type Shortcuts } from "./shortcuts"
 
 /** The two menus resolve the same live commands. Searching never writes into the draft. */
 export class CommandMenu {
@@ -12,7 +12,12 @@ export class CommandMenu {
   private notice = ""
   private readonly input: InputRenderable
 
-  constructor(renderer: CliRenderer, private entries: () => WorkspaceCommand[], private draw: () => void) {
+  constructor(
+    renderer: CliRenderer,
+    private readonly entries: () => WorkspaceCommand[],
+    private readonly draw: () => void,
+    private readonly keys: () => Shortcuts = shortcuts,
+  ) {
     this.input = new InputRenderable(renderer, {
       id: "command-search", position: "absolute", top: 3, left: 10, zIndex: 2, visible: false,
       placeholder: "Search commands and rooms…", maxLength: 256, ...fieldColors(!!process.env.NO_COLOR),
@@ -45,13 +50,14 @@ export class CommandMenu {
   private current() {
     const entries = this.entries()
     if (this.mode === "Command palette") return commandChoices(entries, this.input.value, this.selected)
-    const palette = { shortcut: paletteShortcut, title: "Command palette", detail: "Search commands and rooms",
+    const palette = { shortcut: this.keys().paletteShortcut, title: "Command palette", detail: "Search commands and rooms",
       run: () => this.show("Command palette") }
     return commandChoices([palette, ...entries.filter(item => item.shortcut)], "", this.selected)
   }
 
   /** Return a handler only when we own the key. The native search field edits its own text. */
   action(key: string, typing: boolean): (() => void) | undefined {
+    const { leader, shortcut } = this.keys()
     if (key === leader.toLowerCase()) return () => this.open ? this.close() : this.show("Shortcuts")
     if (key === "f1" || (!this.open && !typing && key === ":")) return () => this.show("Command palette")
     if (!this.open) return

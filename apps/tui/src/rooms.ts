@@ -24,14 +24,14 @@ export function roomPanel(client: Client, room: Room, changed: (room?: Room) => 
   }
 
   async function load(lifetime: AbortSignal) {
-    const [latest, library, settings] = await Promise.all([
-      current(lifetime), request(client, "duck.list", {}, lifetime), request(client, "settings.public", {}, lifetime),
+    const [latest, library] = await Promise.all([
+      current(lifetime), request(client, "duck.list", {}, lifetime),
     ])
     lifetime.throwIfAborted()
     signal = lifetime
     room = latest
     ducks = library.ducks
-    models = settings.models
+    models = []
     draft = {}
     submitted = false
     notice = ""
@@ -99,7 +99,11 @@ export function roomPanel(client: Client, room: Room, changed: (room?: Room) => 
         submit: text => update({ certainty: text.trim() ? Number(text) : NaN }),
       } },
       { text: `Agent model  ${modelName(model)}  ${picker === "model" ? "▾" : "▸"}`,
-        select() { picker = picker === "model" ? undefined : "model" } },
+        async select() {
+          if (picker === "model") { picker = undefined; return }
+          models = (await request(client, "settings.public", {}, signal)).models
+          picker = "model"
+        } },
     ]
     if (picker === "model") {
       for (const choice of [undefined, ...models]) {
