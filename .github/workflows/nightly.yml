@@ -65,10 +65,11 @@ jobs:
             exit 0
           fi
           changed="$(git diff --name-only "$last"..HEAD)"
-          # Documentation, the image and chart, the duck tests and the tools around the
-          # repository never reach an installer. Anything else may, so a new path counts.
+          # Documentation, the image and chart, the duck tests, the Homebrew and Nix packaging
+          # and the tools around the repository never reach an installer. Anything else may,
+          # so a new path counts.
           relevant="$(printf '%s\n' "$changed" \
-            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|nix/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
+            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|packaging/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
           if [[ -z "$changed" ]]; then
             echo "main is at ${last:0:8}, which the last nightly built."
             echo "relevant=false" >> "$GITHUB_OUTPUT"

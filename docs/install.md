@@ -104,4 +104,24 @@ with. [Releasing](releasing.md) explains how updates are signed and checked.
 
 ## NixOS
 
-Nix: see `flake.nix`.
+The flake packages a release's own files and runs them unchanged inside an FHS environment.
+
+```sh
+nix run github:yurifrl/duccs                            # the desktop app
+nix profile install github:yurifrl/duccs#ducc-desktop   # keep the desktop app
+nix profile install github:yurifrl/duccs#ducc           # the command line
+```
+
+In a system flake, add `github:yurifrl/duccs` as an input and take
+`packages.${system}.ducc-desktop` or `packages.${system}.ducc` from it.
+
+The packages follow stable releases and appear with the first one. They update when you
+update the flake input. The app still shows when a newer build exists, and says that Nix
+installs it.
+
+To follow nightlies on NixOS, or to update from inside the app, run the AppImage instead: set
+`programs.appimage = { enable = true; binfmt = true; };` in the system configuration, make the
+file executable and start it.
+
+Both ways were checked in containers only: the packages build and the app opens its window
+on a virtual display. Neither has been run on a NixOS desktop yet.

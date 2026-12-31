@@ -40,10 +40,12 @@ newest numbered one.
 2. The [Tag workflow](../.github/workflows/tag.yml) creates the tag `vX.Y.Z` and starts the
    Release workflow and the [image workflow](../.github/workflows/image.yml) for it. A tag
    created by a workflow starts nothing by itself, which is why both are started by name.
-3. The [Release workflow](../.github/workflows/release.yml) builds the tag, publishes the
-   GitHub Release and writes the Homebrew casks to
-   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks). The notes are the
-   commits since the release before, grouped by their type.
+3. The [Release workflow](../.github/workflows/release.yml) builds the tag and publishes the
+   GitHub Release. The notes are the commits since the release before, grouped by their type.
+4. The same workflow then points the two package managers at the release. It commits
+   `packaging/nix/sources.json` to `main`, with the address and hash of each Linux file, which
+   is what the flake's packages are built from. And it writes the Homebrew casks to
+   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks).
 
 Pushing a `v*` tag by hand starts the same release.
 
@@ -51,7 +53,7 @@ A Tag run that failed can be run again. It keeps a tag that already names its co
 the image again, and starts the release unless it is already out.
 
 An older tag can be released again without moving anyone back. Only the newest numbered
-release becomes GitHub's latest one and writes the casks.
+release becomes GitHub's latest one, writes the casks and moves the Nix packages.
 
 ## What a build holds
 

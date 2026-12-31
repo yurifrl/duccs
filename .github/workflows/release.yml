@@ -131,6 +131,30 @@ jobs:
             gh release create "$TAG" dist/release/* --verify-tag --latest="$NEWEST" --title "DUCC $VERSION" --notes-file notes.md
           fi
 
+      # The Nix packages are built from this release's files. The flake is read from main and
+      # this job has the tag checked out, so the file is committed in a fresh clone of main.
+      # When main moved in between, the push is refused and the next attempt starts from the
+      # new main. An older tag must not move Nix back, so only the newest release does this.
+      - name: Point the Nix packages at this release
+        if: steps.newest.outputs.newest == 'true'
+        run: |
+          set -euo pipefail
+          bun scripts/nix-sources.ts --version "$VERSION" dist/release
+          for attempt in 1 2 3 4 5; do
+            main="$RUNNER_TEMP/main-$attempt"
+            git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$main"
+            mkdir -p "$main/packaging/nix"
+            cp packaging/nix/sources.json "$main/packaging/nix/"
+            git -C "$main" add packaging/nix/sources.json
+            git -C "$main" diff --cached --quiet && { echo "Nix is already at $VERSION."; exit 0; }
+            git -C "$main" config user.name "github-actions[bot]"
+            git -C "$main" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$main" commit -m "chore(nix): package $VERSION [skip ci]"
+            git -C "$main" push origin HEAD:main && exit 0
+          done
+          echo "::error::packaging/nix/sources.json could not be pushed to main" >&2
+          exit 1
+
       # The casks are kept in this repository, next to what they install. The tap gets a
       # copy: the pinned one with this release's version and checksums, the nightly one as it
       # is. An older tag holds older copies of both, so only the newest release writes them.
