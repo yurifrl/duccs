@@ -31,6 +31,11 @@ The [Nightly workflow](../.github/workflows/nightly.yml) runs on each push to `m
    build before. The tag is moved to the commit that was built, and the notes list the commits
    since the previous nightly.
 
+Only `main` is published: running the workflow by hand on a branch builds it and stops there.
+A run of a commit older than the published nightly fails without publishing, so running an old
+run again cannot move anyone back. A first publish that died while uploading leaves a draft,
+which the next publish fills and publishes.
+
 The `nightly` release is marked as a prerelease, so GitHub's "latest release" is always the
 newest numbered one.
 
