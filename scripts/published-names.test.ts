@@ -51,7 +51,7 @@ describe("the names a release publishes", () => {
   test("the release workflow reads the disk images it checksums by the names the build gives them", () => {
     const workflow = read(".github/workflows/release.yml")
     for (const target of TARGETS.filter(target => target.platform === "darwin")) {
-      expect(workflow).toContain(`dist/release/${desktopFile("dmg", target)}`)
+      expect(workflow).toContain(`checksum ${desktopFile("dmg", target)}`)
     }
     const build = read(".github/workflows/build.yml")
     expect(filled(build, { "${{ matrix.target }}": "macos-arm64" })).toContain(

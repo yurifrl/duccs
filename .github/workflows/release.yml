@@ -5,6 +5,11 @@ name: Release
 # latest.json a stable copy reads, and the Homebrew casks written to the tap.
 # The Tag workflow starts this for the tags it creates; a tag pushed by a
 # person starts it directly.
+#
+# Once a numbered release is published its files stay as they are: a rebuild is
+# not byte-identical, so replacing them would break the checksums Homebrew and
+# Nix already hold. Running a published tag again builds and uploads nothing;
+# it only points the package managers at what is published.
 on:
   push:
     tags: ['v*']
@@ -34,6 +39,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      published: ${{ steps.release.outputs.published }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,8 +67,20 @@ jobs:
           [[ "v$VERSION" == "$TAG" ]] || { echo "::error::$TAG holds VERSION $VERSION" >&2; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # Only saves the build: the publish job asks again, because a re-run of that job
+      # alone keeps this answer from before the release came out.
+      - name: Ask whether the release is already published
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          drafts="$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')"
+          echo "published=$([[ "$drafts" == *false* ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   build:
     needs: plan
+    if: needs.plan.outputs.published != 'true'
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.plan.outputs.version }}
@@ -72,6 +90,8 @@ jobs:
   publish:
     name: Publish
     needs: [plan, build]
+    # A published release skips the build and still has its package managers to point.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -93,12 +113,14 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.published != 'true'
         with:
           pattern: release-*
           path: dist/release
           merge-multiple: true
 
       - name: Write the notes, the feed and the checksums
+        if: needs.plan.outputs.published != 'true'
         run: |
           set -euo pipefail
           bun scripts/release-notes.ts "$TAG" --releasing "$TAG" > notes.md
@@ -126,24 +148,39 @@ jobs:
           NEWEST: ${{ steps.newest.outputs.newest }}
         run: |
           set -euo pipefail
-          # `gh release create` publishes only after its uploads, so a job that died in between
-          # left a draft: whichever way this goes, it ends with the release published.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/release/* --clobber
-            gh release edit "$TAG" --notes-file notes.md --draft=false --latest="$NEWEST"
-          else
-            gh release create "$TAG" dist/release/* --verify-tag --latest="$NEWEST" --title "DUCC $VERSION" --notes-file notes.md
-          fi
+          # "false" is published, "true" a draft, nothing a release that does not exist. A
+          # question that fails stops the job rather than passing for one of them.
+          drafts="$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')"
+          case "$drafts" in
+            *false*)
+              echo "$TAG is published: its files and notes stay as they are."
+              ;;
+            # `gh release create` publishes only after its uploads, so a job that died in
+            # between left a draft: it is filled again and published.
+            *true*)
+              gh release upload "$TAG" dist/release/* --clobber
+              gh release edit "$TAG" --notes-file notes.md --draft=false --latest="$NEWEST"
+              ;;
+            *)
+              gh release create "$TAG" dist/release/* --verify-tag --latest="$NEWEST" --title "DUCC $VERSION" --notes-file notes.md
+              ;;
+          esac
 
-      # The Nix packages are built from this release's files. The flake is read from main and
-      # this job has the tag checked out, so the file is committed in a fresh clone of main.
-      # When main moved in between, the push is refused and the next attempt starts from the
-      # new main. An older tag must not move Nix back, so only the newest release does this.
+      # Homebrew and Nix are told what the release holds, which on a re-run is not what
+      # this run built.
+      - name: Read the published checksums
+        if: steps.newest.outputs.newest == 'true'
+        run: gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/published"
+
+      # The flake is read from main and this job has the tag checked out, so the file is
+      # committed in a fresh clone of main. When main moved in between, the push is refused
+      # and the next attempt starts from the new main. An older tag must not move Nix back,
+      # so only the newest release does this.
       - name: Point the Nix packages at this release
         if: steps.newest.outputs.newest == 'true'
         run: |
           set -euo pipefail
-          bun scripts/nix-sources.ts --version "$VERSION" dist/release
+          bun scripts/nix-sources.ts --version "$VERSION" "$RUNNER_TEMP/published/SHA256SUMS"
           for attempt in 1 2 3 4 5; do
             main="$RUNNER_TEMP/main-$attempt"
             git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$main"
@@ -168,8 +205,10 @@ jobs:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           set -euo pipefail
-          arm="$(sha256sum dist/release/DUCC-macos-arm64.dmg | cut -d' ' -f1)"
-          intel="$(sha256sum dist/release/DUCC-macos-x64.dmg | cut -d' ' -f1)"
+          checksum() { awk -v file="$1" '$2 == file { print $1 }' "$RUNNER_TEMP/published/SHA256SUMS"; }
+          arm="$(checksum DUCC-macos-arm64.dmg)"
+          intel="$(checksum DUCC-macos-x64.dmg)"
+          [[ -n "$arm" && -n "$intel" ]] || { echo "::error::the published SHA256SUMS does not list both disk images" >&2; exit 1; }
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/yurifrl/homebrew-casks.git" "$RUNNER_TEMP/tap"
           sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
             packaging/homebrew/yurifrl-ducc.rb > "$RUNNER_TEMP/tap/Casks/yurifrl-ducc.rb"

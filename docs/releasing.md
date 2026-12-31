@@ -49,11 +49,21 @@ newest numbered one.
 
 Pushing a `v*` tag by hand starts the same release.
 
-A Tag run that failed can be run again. It keeps a tag that already names its commit, starts
-the image again, and starts the release unless it is already out.
+A published numbered release's files stay as they are. A rebuild is not byte-identical
+(signatures and timestamps differ), so replacing them would break the checksums already in
+Homebrew and in `sources.json`, including the ones older commits pin. Running the Release
+workflow for a published tag builds nothing, uploads nothing and leaves the notes; it only
+points the package managers at what is published, taking their checksums from the release's
+own `SHA256SUMS`. A step that failed after publishing, such as writing the casks with a
+missing tap token, is fixed by running it again. A release still in draft, left by a job that
+died while uploading, is built, filled and published.
 
-An older tag can be released again without moving anyone back. Only the newest numbered
+A Tag run that failed can be run again. It keeps a tag that already names its commit, starts
+the image again, and starts the release unless it is already published.
+
+An older tag can be released without moving anyone back. Only the newest numbered
 release becomes GitHub's latest one, writes the casks and moves the Nix packages.
+Releases of different tags do not wait for each other.
 
 ## What a build holds
 
