@@ -20,21 +20,27 @@ and then ask you a question to see whether it landed. They are told to nudge you
 answer and to leave the solution to you. A duck reads only what you share with it, and
 changing a file takes a permission you grant on purpose.
 
+<img src="docs/readme/demo.webp" alt="The app in use: a learner's question, a drawing that animates, the duck's question back, the program run in the Files view, a page stepped through row by row, and the duck library.">
+
+<p align="center"><i>One question from start to finish: the tutor's drawing, its question back,
+the program running, a page to step through, and the ducks behind it.</i></p>
+
+## What it does
+
+### They explain, then ask you back
+
+Asked why a hash lookup is O(1) and a scan is O(n), the C++ tutor draws both, counts the
+work, and ends with a question for you. Your answer tells it what to explain next.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/asks-back-dark.webp">
   <img src="docs/readme/asks-back-light.webp" alt="A C++ file and its output on the left. On the right a duck's drawing compares a scan with a hash lookup, lists two caveats and ends with a question for the learner.">
 </picture>
 
-<p align="center"><i>Asked why a hash lookup is O(1) and a scan is O(n), the C++ tutor draws both,
-counts the work, and ends with a question for you.</i></p>
-
-## What it does
-
 ### Ducks answer with something you can see
 
 Ask a question and a duck can draw the idea, lay out a table, or build a small page you step
-through. The drawing above moves in the app. The page below walks one input through the
-algorithm, one step per click.
+through. This one walks an input through the algorithm, one step per click.
 
 <img src="docs/readme/interactive-page.webp" alt="A page a duck built: a step button, the values seen so far, and a table tracing each step of the algorithm.">
 
