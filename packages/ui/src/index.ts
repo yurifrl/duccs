@@ -93,6 +93,7 @@ export {
   type SidebarDuck,
 } from "./shell/Sidebar"
 export { RoomHeader, PanelToggle, restorePanelFocus } from "./shell/RoomHeader"
+export { Drawer } from "./shell/Drawer"
 export { TabStrip, TabButton, type RoomTab, type TabStatus } from "./shell/TabStrip"
 export { Composer, type ComposerRef, type MentionDuck } from "./shell/Composer"
 export { authorOf, authorTitle, Message, SystemLine, type MessageAuthorView } from "./shell/Message"
