@@ -5,6 +5,7 @@
     "": {
       "name": "ducc",
       "devDependencies": {
+        "@duck/app": "0.0.0",
         "@duck/cli": "0.0.0",
         "@duck/mcp": "0.0.0",
         "@duck/tui": "0.0.0",
@@ -323,6 +324,14 @@
         "zod": "4.6.7",
       },
     },
+    "plugins/updater": {
+      "name": "@duck/plugin-updater",
+      "version": "0.0.0",
+      "dependencies": {
+        "@duck/contracts": "0.0.0",
+        "zod": "4.6.7",
+      },
+    },
     "plugins/watcher": {
       "name": "@duck/plugin-watcher",
       "version": "0.0.0",
@@ -523,6 +532,8 @@
     "@duck/plugin-save-markdown": ["@duck/plugin-save-markdown@workspace:plugins/save-markdown"],
 
     "@duck/plugin-schedule": ["@duck/plugin-schedule@workspace:plugins/schedule"],
+
+    "@duck/plugin-updater": ["@duck/plugin-updater@workspace:plugins/updater"],
 
     "@duck/plugin-watcher": ["@duck/plugin-watcher@workspace:plugins/watcher"],
 

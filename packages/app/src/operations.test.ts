@@ -5,7 +5,7 @@ import { join, resolve } from "node:path"
 import { connect, connectLink } from "@duck/client"
 import {
   codingOperations, DuckDefinitionSchema, duckFromDefinition, localPolicy, DEFAULT_PARALLEL_TURNS_PER_ROOM,
-  memorySecrets, operations, SurfaceClientSchema,
+  memorySecrets, operations, SurfaceClientSchema, updateOperations,
 } from "@duck/contracts"
 import { emptySettings, writeSettingsFile } from "@duck/contracts/settings-file"
 import { createLogger, readLockOwner, resolvePaths } from "@duck/core"
@@ -244,7 +244,7 @@ test("a single registration reaches real CLI help and MCP discovery and dispatch
   try {
     // Assert the entire built-in exposure matrix against a real app with its bundled plugins.
     for (const surface of SurfaceClientSchema.options) {
-      const expected = Object.entries({ ...operations, ...codingOperations })
+      const expected = Object.entries({ ...operations, ...codingOperations, ...updateOperations })
         .filter(([id, op]) => localPolicy(id, op, surface))
         .map(([id]) => id)
         .sort()

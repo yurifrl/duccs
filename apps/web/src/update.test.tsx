@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import type { AppUpdate } from "@duck/ui"
+import type { AppUpdate } from "@duck/contracts"
 import { act } from "react"
 import type { Installer } from "./update"
 
@@ -57,6 +57,34 @@ test("a newer build is shown as soon as the window opens, and installing it repo
   expect(hook.seen.current?.installing).toBeUndefined()
   expect(hook.seen.current?.failure).toBeUndefined()
   await hook.unmount()
+})
+
+test("a page in a browser asks the core, and an install that needs a restart says so afterwards", async () => {
+  const { coreInstaller } = await import("./update")
+  const waiting = { ...found, notes: "", blocked: "It is installed and starts the next time DUCC does." }
+  const asked: string[] = []
+  let installed = false
+  const hook = await use(async () => coreInstaller(async (id) => {
+    asked.push(id)
+    if (id === "update.install") {
+      installed = true
+      return { ok: true, payload: { installed: found.version } }
+    }
+    return { ok: true, payload: { current: found.current, update: installed ? waiting : found } }
+  }))
+  expect(hook.seen.current?.update).toEqual(found)
+
+  await act(async () => void hook.seen.current!.onInstall())
+  expect(asked).toEqual(["update.check", "update.install", "update.check"])
+  expect(hook.seen.current?.update).toEqual(waiting)
+  expect(hook.seen.current?.installing).toBeUndefined()
+  await hook.unmount()
+
+  const without = await use(async () => coreInstaller(async () => (
+    { ok: false, error: { code: "usage", message: "Unknown command." } }
+  )))
+  expect(without.seen.current).toBeUndefined()
+  await without.unmount()
 })
 
 test("a failed install keeps the build in view with the reason, and a failed question shows nothing", async () => {

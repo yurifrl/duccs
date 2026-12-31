@@ -118,7 +118,7 @@ import { readDuckFile } from "./import-duck"
 import { useCore } from "./connection/use-core"
 import { ServerAccess, type WebSession } from "./connection/ServerAccess"
 import { useDebugButton } from "./debug-button"
-import { useAppUpdate } from "./update"
+import { coreInstaller, shellInstaller, useAppUpdate } from "./update"
 import { ContextChip } from "./state/ContextChip"
 import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
@@ -362,8 +362,12 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   /** The debug view the person has open, or undefined when the debug button is idle (§8). */
   const [debugView, setDebugView] = useState<DebugView | undefined>(undefined)
   const debugButton = useDebugButton()
-  /** The newer build of the app, while there is one; the rail keeps it in view until it is installed. */
-  const appUpdate = useAppUpdate()
+  /**
+   * The newer build of the app, while there is one; the rail keeps it in view until it is
+   * installed. The desktop shell replaces its own copy, and a page in a browser asks the core.
+   */
+  const findInstaller = useCallback(async () => (await shellInstaller()) ?? coreInstaller(invoke), [invoke])
+  const appUpdate = useAppUpdate(findInstaller)
   const [debugSnapshot, setDebugSnapshot] = useState<DebugSnapshot | undefined>(undefined)
   const [debugError, setDebugError] = useState<string | undefined>(undefined)
   const log = useRef<HTMLDivElement>(null)

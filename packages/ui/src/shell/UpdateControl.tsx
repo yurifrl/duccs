@@ -1,3 +1,4 @@
+import type { AppUpdate } from "@duck/contracts"
 import { Text, View } from "tamagui"
 
 import { Markdown } from "../marks"
@@ -5,16 +6,6 @@ import { palette } from "../theme"
 import { NAME, NOTE, PrimaryButton } from "./page-parts"
 import { pressable } from "./pressable"
 import { useDropdown } from "./useDropdown"
-
-/** The build that replaces the one running, as whatever can install it reported it. */
-export type AppUpdate = {
-  version: string
-  current: string
-  /** What changed, as Markdown. */
-  notes: string
-  /** Why this copy cannot install it, when something else owns the copy and updates it. */
-  blocked?: string | null
-}
 
 export type UpdateControlProps = {
   update: AppUpdate

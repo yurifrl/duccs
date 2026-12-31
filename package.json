@@ -39,6 +39,7 @@
     "check:operations": "bun run check:capabilities && bun test packages/client/src packages/core/src/client packages/core/src/core.test.ts packages/core/src/rooms/log.test.ts packages/app/src/operations.test.ts packages/app/src/local.test.ts packages/core/src/storage/lock.test.ts packages/app/src/manifests.test.ts packages/app/src/coding.test.ts apps/web/src/connection"
   },
   "devDependencies": {
+    "@duck/app": "0.0.0",
     "@duck/cli": "0.0.0",
     "@duck/mcp": "0.0.0",
     "@duck/tui": "0.0.0",

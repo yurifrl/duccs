@@ -14,6 +14,7 @@ const usage = `${cli} <group> <action> [arguments] [--json '<object>' | --json -
 ${duckCommands.map(({ words, usage }) => cli + " " + words.join(" ") + usage).join("\n")}
 ${cli} [group [action]] --help
 ${cli} mcp    Start the MCP server over stdio
+${cli} web    Open the app in your browser
 
 Apply reads one YAML or JSON duck. Both reviewer.yaml and reviewer.duck.yaml
 default to the ID reviewer. Set id when using stdin. Keep the version from

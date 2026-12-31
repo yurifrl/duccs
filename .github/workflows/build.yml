@@ -164,6 +164,16 @@ jobs:
           bun scripts/build-core.ts --desktop --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"
           bun scripts/release-assets.ts --target "${{ matrix.target }}" --kinds "${{ matrix.bundles }}" --out dist/release
 
+      # The command line is the same web release and plugins around another program, so it
+      # is built here, where they already are. Windows gets the desktop installer alone.
+      - name: Build the command line
+        if: runner.os != 'Windows'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && vars.DEVELOPER_ID_APPLICATION || '' }}
+        run: bun scripts/build-cli.ts --target "${{ matrix.target }}" --out dist/release
+
       - name: Notarize the disk image
         if: runner.os == 'macOS'
         uses: ./.github/actions/notarize
