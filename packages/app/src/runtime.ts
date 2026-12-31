@@ -35,7 +35,7 @@ export function localOptions() {
 
 // In a packaged desktop app the executable itself is the core entry point.
 function spawnOwner() {
-  const entry = import.meta.path.includes("$bunfs") ? [] : [join(import.meta.dir, "index.ts")]
+  const entry = Bun.isStandaloneExecutable ? [] : [join(import.meta.dir, "index.ts")]
   const child = spawn(process.execPath, [...entry, WORKER], {
     stdio: "ignore",
     detached: true,

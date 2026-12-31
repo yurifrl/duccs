@@ -5,9 +5,12 @@
  */
 import { dirname, join } from "node:path"
 
-/** Where Vite serves the app, which the core also accepts as the app's origin; undefined outside development. */
+/** Where Vite serves the app, which the core also accepts as the app's origin; undefined outside
+ * development. A compiled program is never in development, whatever its build wrote into
+ * `NODE_ENV`: Bun's own flag says so on every system, where the folder it keeps a program's
+ * modules in has another name on Windows. */
 export function developmentOrigin(): string | undefined {
-  if (process.env.NODE_ENV !== "development" || import.meta.path.includes("$bunfs")) return undefined
+  if (process.env.NODE_ENV !== "development" || Bun.isStandaloneExecutable) return undefined
   return process.env.DUCC_DEV_ORIGIN ?? "http://127.0.0.1:5317"
 }
 
