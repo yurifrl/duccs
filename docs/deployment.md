@@ -3,7 +3,7 @@
 One production process owns a PostgreSQL database. A deployment is **one shared workspace**.
 Allow only people you trust to read its channels and files, use the model accounts and
 replace provider keys. The deployment token signs in the operator and authenticates the
-CLI. A password account and Google sign-in are optional. Local desktop access is unchanged.
+CLI. A password account and Google sign-in are optional.
 
 ## What to provision
 
@@ -16,13 +16,13 @@ CLI. A password account and Google sign-in are optional. Local desktop access is
   strings, request bodies, cookies and authorization headers from access logs. Keep
   the upstream service private and restrict ingress to your intended audience.
 - A secret manager or Kubernetes Secret containing the three values below. Generate each
-  random value independently. Save both securely before first boot.
+  random value independently. Save them securely before first boot.
 
 | Setting | Use |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URI, including the database name |
-| `DUCC_SECRETS_KEY` | 32 random bytes written as 64 hexadecimal digits, for example from `openssl rand -hex 32`. Retain it separately from database backups. |
-| `DUCC_TOKEN` | Operator sign-in and CLI credential. Generate at least 32 random characters with no surrounding whitespace, for example with a second `openssl rand -hex 32`. |
+| `DUCC_SECRETS_KEY` | Encrypts the provider keys and Google client saved in the app. 32 random bytes written as 64 hexadecimal digits, for example from `openssl rand -hex 32`. Retain it separately from database backups. |
+| `DUCC_TOKEN` | Operator sign-in and CLI credential. Required with `DUCC_ORIGIN`. Generate at least 32 random characters with no surrounding whitespace, for example with a second `openssl rand -hex 32`. |
 
 Use a private terminal when handling these values. Keep them out of chart values, URLs,
 shell history, screenshots, chat and Git. Restrict read access to the Kubernetes Secrets.
@@ -35,6 +35,15 @@ and provide a persistent `DUCC_SECRETS_KEY` before launching the binary. An unpr
 loopback listener can use HTTP. Fix the port before registering a Google redirect.
 A loopback launch without a configured `DUCC_TOKEN` prints a private launch URL. Open it
 on the same machine. A server with a configured token prints only the origin.
+
+These variables set the listener. The container image and the Helm chart set host, port and mode.
+
+| Variable | Behavior |
+| --- | --- |
+| `DUCC_ORIGIN` | Exact browser origin such as `https://ducc.example.org` when proxied. Required for a non-loopback listener. |
+| `DUCC_HOST` | Listener host, default `127.0.0.1`. |
+| `DUCC_PORT` | HTTP and WebSocket port, default `3000`. Use `0` to allocate a free port. |
+| `DUCC_MODE` | Optional consistency check. The server accepts only `production`. |
 
 For a container, inject the three secret variables through your runtime. Set
 `DUCC_ORIGIN` to the exact public origin. The image listens on port 3000 as UID 65532.
@@ -56,11 +65,9 @@ The [image workflow](../.github/workflows/image.yml) publishes Linux amd64 and a
 images to GHCR on main, version tags and manual runs. It uses the repository's
 `GITHUB_TOKEN` with package write access. Pick a published commit tag or digest and
 supply pull credentials for private packages. To deploy a fork, set `image.repository`
-to its GHCR address. The [chart](../charts/duccs/README.md) supports a second Secret for a
-database URI. It never installs PostgreSQL. For a shared service, point
-`database.existingSecret` at a Secret containing the URI for this workspace's database.
-Use `auth.existingSecret` for optional sign-in variables. Never include a password,
-client secret or database URI directly in chart values.
+to its GHCR address. The chart never installs PostgreSQL. Its [README](../charts/duccs/README.md)
+lists the values, including separate Secrets for the database URI and the sign-in variables.
+Never include a password, client secret or database URI directly in chart values.
 
 Create the namespace and provision the existing Secret there first. For example, with
 a Secret named `duccs` and an existing private Istio gateway, use the following values.
@@ -163,9 +170,7 @@ when deploying with Helm. Restart the server after changing its environment.
 With `DUCC_GOOGLE_ENABLED=true`, incomplete or invalid settings prevent startup.
 With `false`, Google stays disabled even if the database contains an earlier setup.
 Omit the flag to use Settings and any saved, verified client. Providing client
-values without the flag never enables environment-managed login. **Upgrading**
-from an earlier environment-configured Google deployment requires adding
-`DUCC_GOOGLE_ENABLED=true` to keep that option available.
+values without the flag never enables environment-managed login.
 
 For a token-only deployment, set `DUCC_AUTH_MODE=token` and remove any environment
 password pair or explicit Google enablement. This disables both secondary methods

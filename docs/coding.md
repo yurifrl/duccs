@@ -161,7 +161,7 @@ has separate controls under **Duck access**.
 
 ## Comments, memory and heap reports
 
-- **+ Comment** starts a public discussion. The selected text stays in Files. If the
+- **Add review comment** starts a public discussion. The selected text stays in Files. If the
   range becomes ambiguous, select the intended occurrence and use **Reattach** on the
   thread. A resolved thread can be reopened.
 - A paused memory read belongs to that stop. After an ordinary run, choose **Inspect
@@ -174,11 +174,8 @@ has separate controls under **Duck access**.
 
 ## Updating or rolling back
 
-If the running core predates versioned web releases, save your drafts and let any
-active turns finish. Quit all clients using that data folder, then start the rebuilt
-app once. Reloading a window or opening a second one reconnects to the old core.
-
-After that first restart, a development build picks up `bun run build:web` on reload.
+Reloading a window or opening a second one reconnects to the running core. A development
+build picks up `bun run build:web` on reload.
 Existing windows can finish loading assets from their original release. Use
 `bun run rollback:web` to select the previous verified web build and reload.
 See [desktop packaging](../apps/desktop/README.md) for paired core releases and

@@ -8,29 +8,25 @@ Open **Duck library** in either mode. Choose **Create duck** for a blank editor,
 creates a separate duck. Open it from **My ducks** to edit it later. To add a duck
 directly to a channel, start in **Channel ducks**.
 
-Try [reviewer.yaml](../examples/ducks/reviewer.yaml) for a small, editable example
+Try [reviewer.yaml](examples/ducks/reviewer.yaml) for a small, editable example
 that asks about one edge case at a time. The panel and CLI both infer `reviewer`
 from `reviewer.yaml` or `reviewer.duck.yaml` when the file omits `id`. Include an
 explicit ID for stdin.
 
 ## Manage a library with the CLI
 
-Use `ducc` when installed, or `bun run cli` in the checkout. The CLI starts in
-local mode by default. For production, set `DUCC_URL` to the workspace origin,
-such as `https://ducc.example.org` or `http://127.0.0.1:3000`. Inject the
-deployment’s `DUCC_TOKEN` into the operator’s environment separately. Keep it
-out of URLs, duck files and shell history. People who use
+Use `ducc` when installed, or `bun run cli` in the checkout. The CLI uses local storage
+by default and needs neither database access nor the server’s encryption key. To reach a
+production server, see [how clients connect](../README.md#one-core-for-web-desktop-cli-tui-and-mcp).
+A failed explicit connection stops the command. Unset `DUCC_URL` or use `--local` to
+select local storage. Give `DUCC_TOKEN` only to the operator. People who use
 [Google sign-in](deployment.md#configure-google) in the browser need only
-their allowed Google account. Keep the operator token private.
-
-The CLI needs neither database access nor the server’s encryption key. A failed
-explicit connection stops the command. Unset the override or use `--local` to
-select local storage.
+their allowed Google account.
 
 ```sh
 ducc get ducks
 ducc describe duck cpp
-ducc apply -f examples/ducks/reviewer.yaml
+ducc apply -f docs/examples/ducks/reviewer.yaml
 ducc get duck reviewer > reviewer.json
 # Edit reviewer.json, preserving its version, then apply it again.
 ducc apply -f reviewer.json
@@ -45,8 +41,7 @@ the current version and merge your changes. Use `--format json` for an automatio
 result. The panel also accepts both forms of `get duck` output as a new draft.
 
 Keep credentials out of duck files. Configure them in
-[Providers and API keys](storage.md#provider-api-keys). Production receives shared
-file content through explicit chat mentions. Autosaving never triggers a duck.
+[Providers and API keys](storage.md#provider-api-keys).
 
 ## Local folders
 
@@ -55,9 +50,10 @@ file content through explicit chat mentions. Autosaving never triggers a duck.
 | Your settings | `~/.config/ducc/settings.json` |
 | Your duck files | `~/.config/ducc/ducks/` |
 | The ducks the app ships | `plugins/market/definitions/ducks/` in this repository |
-| App data (database, caches) | the platform's data folder, unchanged |
+| App data (database, caches) | the platform's [data folder](../README.md#storage-modes) |
 
-`XDG_CONFIG_HOME` moves the config folder. `DUCK_CONFIG_DIR` names it outright.
+`DUCK_CONFIG_DIR` names the config folder outright. Otherwise it is `config/` inside
+`DUCK_DATA_DIR` when that is set, and `XDG_CONFIG_HOME` moves it when neither is.
 
 ## Adding a duck to the marketplace
 
@@ -140,7 +136,7 @@ with built-ins.
 
 ## Ship a built-in duck
 
-The installation includes eight built-ins. To add another, put its YAML definition
+To add a duck to the ones every installation starts with, put its YAML definition
 under `plugins/market/definitions/ducks/`, set a stable unique `id` and
 `addOnFirstStart: true`, then rebuild the distribution. Production embeds the
 definitions at build time. Desktop uses the definitions shipped with the app.

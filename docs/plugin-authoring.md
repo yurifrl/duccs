@@ -8,8 +8,9 @@ plugin that returns one bad entry registers nothing and the load report says why
 plugins/watcher/
   plugin.json
   src/index.ts          # default export: (services: CoreServices) => PluginRegistrations
-  src/task.ts           # the durable task that watches the disk (§5)
-  src/complete.ts       # the hook that completes a typed path from the disk (§6, §7)
+  src/production.ts     # what the production server registers instead: only the files tab
+  src/task.ts           # the durable task that watches the disk
+  src/complete.ts       # the hook that completes a typed path from the disk
 ```
 
 ## The manifest
@@ -19,13 +20,15 @@ plugins/watcher/
   "id": "watcher",
   "name": "Watcher",
   "version": "0.1.0",
-  "appVersion": ">=0.0.0"
+  "production": "src/production.ts",
+  "appVersion": ">=0.1.0"
 }
 ```
 
 `appVersion` is a semver range checked with `Bun.semver.satisfies` against the build's version; a
-build that does not satisfy it refuses the plugin. `view` is optional and names the prebuilt browser
-module relative to the folder. Nothing else in the manifest gates anything.
+build that does not satisfy it refuses the plugin. `production` is optional and names the
+registration module compiled into the production server; a plugin without it is local only. `view`
+is optional and names the prebuilt browser module. Both paths are relative to the folder.
 
 The host reads the first module file that exists, in this order: `src/index.ts`, `index.ts`,
 `index.js`, `src/index.js`. Installed folders load before bundled ones, and a folder name that
@@ -40,7 +43,7 @@ export default function register(services: CoreServices): PluginRegistrations {
     tasks: [createWatcherTask()],
     capabilities: [filesWatch],
     tools: watchTools,
-    tabTypes: [{ id: FILES_TAB_TYPE, title: "files", channel: true }],
+    ...registerFiles(), // the files tab, from src/production.ts
     hooks: [filesCompleteHook(services), filesPickHook(services)],
   }
 }
@@ -59,18 +62,18 @@ Every kind is a table keyed by id, except tools, which are keyed by the name the
 
 | kind | shape | use it when |
 | --- | --- | --- |
-| `tools` | `Tool` | the model needs a new verb (§5) |
-| `capabilities` | `Capability` | a grant with tools, instructions, settings and optional client views (§3) |
-| `drivers` | `DuckDriver` | a duck with `driver: "<id>"` runs without the engine (§3) |
-| `renderers` | `Renderer` | a canvas renderer's core half: structure, patch, validate (§6) |
-| `tabTypes` | `TabType` | a tab a client can open, optionally drawn by a renderer (§6). `channel: true` makes it a tab every channel has by itself, with no duck behind it; clients draw those before the ducks' tabs |
-| `triggers` | `TriggerKind` | a new reason to wake a duck (§3) |
-| `promptSections` | `PromptSection` | prompt text at a fixed place in the order (§2, §3) |
-| `saveTargets` | `SaveTarget` | somewhere a finished card can be filed (§9) |
-| `marketSources` | `MarketSource` | where the market lists and installs from (§9) |
-| `providers` | `ProviderSource` | where models come from: each provider names the driver a turn on it runs (§3) |
-| `hooks` | `HookSubscription` | you observe or rewrite something the core does (§2) |
-| `tasks` | `TaskDefinition` | durable background work with a start/stop (§5) |
+| `tools` | `Tool` | the model needs a new verb |
+| `capabilities` | `Capability` | a grant with tools, instructions, settings and optional client views |
+| `drivers` | `DuckDriver` | a duck with `driver: "<id>"` runs without the engine |
+| `renderers` | `Renderer` | a canvas renderer's core half: structure, patch, validate |
+| `tabTypes` | `TabType` | a tab a client can open, optionally drawn by a renderer. `channel: true` makes it a tab every channel has by itself, with no duck behind it; clients draw those before the ducks' tabs |
+| `triggers` | `TriggerKind` | a new reason to wake a duck |
+| `promptSections` | `PromptSection` | prompt text at a fixed place in the order |
+| `saveTargets` | `SaveTarget` | somewhere a finished card can be filed |
+| `marketSources` | `MarketSource` | where the market lists and installs from |
+| `providers` | `ProviderSource` | where models come from: each provider names the driver a turn on it runs |
+| `hooks` | `HookSubscription` | you observe or rewrite something the core does |
+| `tasks` | `TaskDefinition` | durable background work with a start/stop |
 
 The host refuses IDs already held by another plugin. Several plugins may register the same hook.
 
@@ -120,8 +123,9 @@ export const echo: Tool = {
   process died mid-call, `"interrupt"` is reported instead.
 - In an ordinary turn the model reads `output` and the room sees `part`. Both land in one commit.
 - Return `park` to hold the call across a restart: `{ park: { wait: "my_key", until?: epochMs } }`.
-  The call holds no process; `services.engine.signal(wait, value)` answers it later, and
-  `ctx.progress(part)` streams a part into the room while the turn still runs.
+  The call holds no process; `services.engine.signal(ref, value)` answers it later, with the
+  `WaitRef` that `services.engine.reader.pending(conversationId)` lists for it.
+- `ctx.progress(part)` streams a part into the room while the turn still runs.
 
 `ctx` carries `roomId`, `duckId`, `conversationId`, `callId`, the duck's earned `mounts` and
 `services`. Use `ctx.capabilityId` and `ctx.config` together. They identify the grant that supplied
@@ -146,20 +150,22 @@ same logical action across retries, and check `expectedRevision` for changes to 
 | member | what it is |
 | --- | --- |
 | `ids` | the ids your plugin registered, per kind |
-| `log` | the core's log, with the scope already set to your plugin's id (§11) |
+| `log` | the core's log, with the scope already set to your plugin's id |
 | `engine` | the engine port: conversations, entries, signals, commits |
-| `watch` | the watch tables behind the watcher (§4) |
-| `ducks` | the room's roster, and `call` to ask another duck (§3, §5) |
-| `turns` | admits a turn for a driver and reads back what it wrote (§3 step 5) |
+| `watch` | the watch tables behind the watcher |
+| `ducks` | the room's roster, and `call` to ask another duck |
+| `turns` | admits a turn for a driver and reads back what it wrote |
 | `harness` | opens an ordinary driver turn with the granted tools |
 | `commands` | registers handlers for existing commands or defines typed operations |
 | `state` | durable key-value storage scoped to the plugin |
 | `access?` | binds a live workspace, resolves current grants and subscribes to permission changes |
 | `messageContext?` | reads the room log epoch and registers a private context provider |
 | `reviews?` | appends authorized, anchored review actions to the room log |
-| `surfaces` | the version store behind a canvas (§6) |
-| `pages` | URLs for your files and published pages, and `publish` (§6, §9) |
-| `unload` | unregisters this plugin, idempotently (§2) |
+| `surfaces` | the version store behind a canvas |
+| `pages` | URLs for your files and published pages, and `publish` |
+| `unload` | unregisters this plugin, idempotently |
+
+[`CoreServices`](../packages/contracts/src/plugin.ts) declares the rest.
 
 No member hands you the database, the router or a transaction. A table you need is a table the core
 owns and exposes; if one is missing, that is a contract change, not a private table.
@@ -405,9 +411,9 @@ and verify that it survives the update without appearing in either terminal repl
 
 ## Published pages
 
-`services.pages.publish(surfaceId, version, files)` writes a version's folder under the project's
-`/page/<roomId>/<surfaceId>/<version>`, from the version's own folder, so an older version stays
-readable after a newer one lands.
+`services.pages.publish(surfaceId, version, files)` writes each version to a folder of its own,
+served at `/page/<roomId>/<surfaceId>/<version>`, so an older version stays readable after a newer
+one lands.
 
 Every page answers on an origin of its own: a host derived from its surface's identity, on the port
 the core's pages listener picks at start — never the app's origin. A surface's versions share that
@@ -449,11 +455,9 @@ expect(core.commits).toHaveLength(0)
 A direct call to `echo.execute` returns the part. During a normal turn the host commits it.
 Only a tool that explicitly requests a commit through its services writes to this fake core.
 
-For a plugin that talks to real core ports, `@duck/core`'s testing module has `fakeServices()`,
-`fakePages()` and `fakeSurfaces()` (a store with nothing behind it), `scriptedEngine()` for a
-conversation you can park calls in, `testHost()` for a real in-memory SQLite host, and `testSocket()`
-for the wire. `fakeServices()` returns a full `CoreServices`, so a host-side test can pass it
-straight to your `register()`.
+The core's own tests use [`testing.ts`](../packages/core/src/testing.ts), which `@duck/core` does
+not export: `fakeServices()` returns a full `CoreServices`, `scriptedEngine()` is a conversation
+you can park calls in, and `testHost()` is a real in-memory SQLite host.
 
 Test the capability with an injected renderer. Keep tests that combine real plugins in the
 [application suite](../packages/app/src/canvas.test.ts). It checks the catalog in both canvas

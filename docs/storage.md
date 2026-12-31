@@ -75,29 +75,8 @@ The server reads its environment and stores application state in PostgreSQL.
 It needs no checkout, writable home, local settings, sidecar process or
 plugin folders. No desktop lock or SQLite fallback is used.
 
-### Server configuration
-
-| Variable | Behavior |
-|---|---|
-| `DATABASE_URL` | Required PostgreSQL URL. Use a dedicated database whose owner can create the schema's tables and indexes. |
-| `DUCC_MODE` | Optional consistency check. The server accepts `production`. Local commands use `local`. |
-| `DUCC_HOST` | Listener host, default `127.0.0.1`. |
-| `DUCC_PORT` | HTTP and WebSocket port, default `3000`. Use `0` to allocate a free port. |
-| `DUCC_ORIGIN` | Exact browser origin such as `https://ducc.example.org` when proxied. Required for a non-loopback listener. |
-| `DUCC_TOKEN` | Default browser login and operator CLI credential. Required with `DUCC_ORIGIN`. Use at least 32 random characters. |
-| `DUCC_SECRETS_KEY` | Server-only encryption key. Required to save or reopen provider keys and Google settings saved in the app. Supply 32 random bytes as 64 hex characters. |
-
-Sign in with the server token. For a loopback launch without a configured token,
-open the private URL printed by DUCC. A configured token keeps the printed URL
-free of credentials. Use **Settings → Account** to add a username and password
-or opt in to Google sign-in. The password account stores a salted Argon2id hash.
-For environment overrides, use `DUCC_USERNAME` and `DUCC_PASSWORD` together, or
-set `DUCC_GOOGLE_ENABLED=true` and the Google client and email allowlist described
-in the [deployment and authentication guide](deployment.md).
-
-For remote access, terminate TLS at a trusted proxy, preserve the Host and Origin
-headers and forward WebSocket upgrades. Keep the operator token private. A single
-database on a shared PostgreSQL service is enough for one DUCC installation.
+The [deployment guide](deployment.md) covers the server's environment variables, remote access
+and sign-in.
 
 Local shell tools, folder publication, marketplace installs, local agent
 discovery and host credential stores are unavailable. The browser's coding
