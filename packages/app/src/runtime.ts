@@ -70,7 +70,7 @@ async function resolveLocal(mode: Mode) {
     if (owner) {
       if (!owner.channel) {
         throw new Error(
-          "This DUCC session predates automatic connections. Restart the running app once, then retry.",
+          "This DUCCS session predates automatic connections. Restart the running app once, then retry.",
         )
       }
       if (owner.channel !== "command") {
@@ -91,16 +91,16 @@ async function resolveLocal(mode: Mode) {
         if (!(error instanceof StorageLockError)) throw error
       }
     } else if (mode === "attach") {
-      throw new Error("No DUCC session is running. Omit --connect to run the command locally.")
+      throw new Error("No DUCCS session is running. Omit --connect to run the command locally.")
     } else if (!child || child.exitCode === 75) {
       child = spawnOwner()
     } else if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error("DUCC could not start. Check access to the data folder and retry.")
+      throw new Error("DUCCS could not start. Check access to the data folder and retry.")
     }
     await Bun.sleep(delay)
     delay = Math.min(150, delay * 2)
   } while (Date.now() < deadline)
-  throw new Error("DUCC is still starting or busy with another command. Try again shortly.")
+  throw new Error("DUCCS is still starting or busy with another command. Try again shortly.")
 }
 
 interface ClientOptions {
@@ -161,7 +161,7 @@ export async function openClient(
 /** Desktop and web keep a lease on the same core as MCP sessions. */
 export async function openWindow() {
   const runtime = await resolveLocal("session")
-  if (runtime.kind !== "pipe") throw new Error("DUCC session required")
+  if (runtime.kind !== "pipe") throw new Error("DUCCS session required")
   const { socket, channel } = runtime
   try {
     const launch = await requestWeb(socket, channel)

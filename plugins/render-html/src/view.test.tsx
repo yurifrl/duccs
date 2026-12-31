@@ -106,7 +106,7 @@ const SCOUT = duckFromDefinition(
 function tabView(overrides: Partial<PluginView> = {}): PluginView {
   return {
     pluginId: "render-html",
-    room: { id: "room-1", name: "DUCC", duckIds: ["scout"], fanOutPerSave: 1 },
+    room: { id: "room-1", name: "DUCCS", duckIds: ["scout"], fanOutPerSave: 1 },
     tab: {
       id: "tab_surf-1",
       roomId: "room-1",

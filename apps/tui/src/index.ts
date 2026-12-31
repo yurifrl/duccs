@@ -31,7 +31,7 @@ export async function main(): Promise<void> {
       renderer.destroy()
       await renderer.closed
     }
-    if (disconnected) throw new Error("DUCC disconnected. Reopen ducc tui to reconnect.")
+    if (disconnected) throw new Error("DUCCS disconnected. Reopen ducc tui to reconnect.")
   } finally {
     await client.close()
   }

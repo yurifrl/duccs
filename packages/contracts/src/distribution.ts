@@ -79,7 +79,7 @@ export type Installer = keyof typeof INSTALLERS
 const USUAL: Record<Target["platform"], Installer> = { darwin: "app", linux: "appimage", win32: "nsis" }
 
 export function desktopFile(kind: Installer, target: Target): string {
-  return `DUCC-${target.id}${INSTALLERS[kind].suffix}`
+  return `DUCCS-${target.id}${INSTALLERS[kind].suffix}`
 }
 
 export function cliFile(target: Target): string {

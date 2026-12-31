@@ -98,7 +98,7 @@ export async function openPostgresStorage(url: string): Promise<EngineStorage> {
     const client = await pool.reserve()
     reserved = client
     const [lock] = await client`SELECT pg_try_advisory_lock(1146442563, 1) AS acquired`
-    if (!lock?.acquired) throw new Error("Another DUCC core already owns this PostgreSQL database")
+    if (!lock?.acquired) throw new Error("Another DUCCS core already owns this PostgreSQL database")
     connection = new Connection<HostExecutor>({
       ...executor(client),
       async transaction<R>(write: (tx: HostExecutor) => Promise<R>) {

@@ -1,8 +1,8 @@
-# Releasing DUCC
+# Releasing DUCCS
 
 Every push to `main` publishes a nightly build. Changing the `VERSION` file publishes a
 release. Both are built by the same workflow, and an installed copy finds the build that
-replaces it without anyone telling it. [Installing DUCC](install.md) is the page for people
+replaces it without anyone telling it. [Installing DUCCS](install.md) is the page for people
 who use these builds.
 
 ## Versions
@@ -31,6 +31,11 @@ The [Nightly workflow](../.github/workflows/nightly.yml) runs on each push to `m
    build before. The tag is moved to the commit that was built, and the notes list the commits
    since the previous nightly.
 
+Only `main` is published: running the workflow by hand on a branch builds it and stops there.
+A run of a commit older than the published nightly fails without publishing, so running an old
+run again cannot move anyone back. A first publish that died while uploading leaves a draft,
+which the next publish fills and publishes.
+
 The `nightly` release is marked as a prerelease, so GitHub's "latest release" is always the
 newest numbered one.
 
@@ -40,18 +45,30 @@ newest numbered one.
 2. The [Tag workflow](../.github/workflows/tag.yml) creates the tag `vX.Y.Z` and starts the
    Release workflow and the [image workflow](../.github/workflows/image.yml) for it. A tag
    created by a workflow starts nothing by itself, which is why both are started by name.
-3. The [Release workflow](../.github/workflows/release.yml) builds the tag, publishes the
-   GitHub Release and writes the Homebrew casks to
-   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks). The notes are the
-   commits since the release before, grouped by their type.
+3. The [Release workflow](../.github/workflows/release.yml) builds the tag and publishes the
+   GitHub Release. The notes are the commits since the release before, grouped by their type.
+4. The same workflow then points the two package managers at the release. It commits
+   `packaging/nix/sources.json` to `main`, with the address and hash of each Linux file, which
+   is what the flake's packages are built from. And it writes the Homebrew casks to
+   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks).
 
 Pushing a `v*` tag by hand starts the same release.
 
-A Tag run that failed can be run again. It keeps a tag that already names its commit, starts
-the image again, and starts the release unless it is already out.
+A published numbered release's files stay as they are. A rebuild is not byte-identical
+(signatures and timestamps differ), so replacing them would break the checksums already in
+Homebrew and in `sources.json`, including the ones older commits pin. Running the Release
+workflow for a published tag builds nothing, uploads nothing and leaves the notes; it only
+points the package managers at what is published, taking their checksums from the release's
+own `SHA256SUMS`. A step that failed after publishing, such as writing the casks with a
+missing tap token, is fixed by running it again. A release still in draft, left by a job that
+died while uploading, is built, filled and published.
 
-An older tag can be released again without moving anyone back. Only the newest numbered
-release becomes GitHub's latest one and writes the casks.
+A Tag run that failed can be run again. It keeps a tag that already names its commit, starts
+the image again, and starts the release unless it is already published.
+
+An older tag can be released without moving anyone back. Only the newest numbered
+release becomes GitHub's latest one, writes the casks and moves the Nix packages.
+Releases of different tags do not wait for each other.
 
 ## What a build holds
 
@@ -62,11 +79,11 @@ the app around it. The platforms and file names are listed in
 
 | File | What it is |
 | --- | --- |
-| `DUCC-macos-arm64.dmg`, `DUCC-macos-x64.dmg` | Signed and notarized disk images |
-| `DUCC-macos-*.app.tar.gz` | The app alone, which an installed copy replaces itself with |
-| `DUCC-linux-x64.AppImage`, `DUCC-linux-arm64.AppImage` | AppImages |
-| `DUCC-linux-x64.deb`, `DUCC-linux-arm64.deb` | Debian packages |
-| `DUCC-windows-x64-setup.exe`, `DUCC-windows-arm64-setup.exe` | Windows installers |
+| `DUCCS-macos-arm64.dmg`, `DUCCS-macos-x64.dmg` | Signed and notarized disk images |
+| `DUCCS-macos-*.app.tar.gz` | The app alone, which an installed copy replaces itself with |
+| `DUCCS-linux-x64.AppImage`, `DUCCS-linux-arm64.AppImage` | AppImages |
+| `DUCCS-linux-x64.deb`, `DUCCS-linux-arm64.deb` | Debian packages |
+| `DUCCS-windows-x64-setup.exe`, `DUCCS-windows-arm64-setup.exe` | Windows installers |
 | `ducc-macos-*.tar.gz`, `ducc-linux-*.tar.gz` | The command line, for x64 and arm64 |
 | `latest.json` | The build's version, its notes and a signed entry for every file a copy can install |
 | `SHA256SUMS` | Checksums of all of the above |
@@ -110,6 +127,10 @@ from the nightly one with `--nightly`. It checks the file against `SHA256SUMS`, 
 [updater plugin](../plugins/updater/src/install.ts). Installing checks the archive's signature
 and version, adds the build beside the old one and moves `current`. Running processes keep
 their build, and the next start uses the new one.
+
+The command answers for the copy it was typed into and asks no core: the core that owns the
+data folder is shared, and may have been started by the desktop app, which is another copy.
+The app's page asks the same updater through the core that serves it.
 
 ## How an installed copy updates
 

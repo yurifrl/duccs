@@ -1,7 +1,7 @@
 # --- Node / JavaScript / TypeScript ---
 node_modules/
 
-# --- DUCC app data ---
+# --- DUCCS app data ---
 .rubber-duck/
 .pnp
 .pnp.*

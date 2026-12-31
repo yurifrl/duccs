@@ -54,7 +54,7 @@ select ducks with `Enter` before choosing **Name and create room**. In an existi
 press `Ctrl+D` then `I` and choose **+ Invite** beside a duck’s name. Inviting a duck
 leaves previous messages alone. With an empty message box, press `Ctrl+D` then `U`
 to restore the last room question that reached no ducks. Review it and press `Enter` to send.
-If the terminal asks you to restart DUCC, finish active turns and close the older launchers
+If the terminal asks you to restart DUCCS, finish active turns and close the older launchers
 sharing the same data folder. Running `bun run tui` again starts the updated core.
 The line above the input shows queued or thinking ducks.
 If nobody received a question or a turn ended without an answer, check the note under it.

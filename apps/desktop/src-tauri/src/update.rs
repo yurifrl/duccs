@@ -230,7 +230,7 @@ mod menu {
             let _turn = turn;
             if let Err(error) = offer(&app) {
                 eprintln!("ducc: update: {error}");
-                tell(&app, MessageDialogKind::Warning, "Could not update DUCC", &error);
+                tell(&app, MessageDialogKind::Warning, "Could not update DUCCS", &error);
             }
         });
     }
@@ -239,7 +239,7 @@ mod menu {
     fn offer(app: &AppHandle) -> Result<(), String> {
         let Some(update) = tauri::async_runtime::block_on(newer(app)).map_err(said)? else {
             let version = app.package_info().version.to_string();
-            tell(app, MessageDialogKind::Info, "DUCC is up to date", &format!("{version} is the newest build."));
+            tell(app, MessageDialogKind::Info, "DUCCS is up to date", &format!("{version} is the newest build."));
             return Ok(());
         };
         if managed() {
@@ -262,7 +262,7 @@ mod menu {
 
     /// What a dialog says: the build found, the one running, and the first lines of its notes.
     fn summary(update: &Update) -> String {
-        let mut text = format!("DUCC {} is available. You have {}.", update.version, update.current_version);
+        let mut text = format!("DUCCS {} is available. You have {}.", update.version, update.current_version);
         let notes: Vec<&str> = update
             .body
             .as_deref()

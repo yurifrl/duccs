@@ -12,6 +12,9 @@ import { NIGHTLY_TAG, TARGETS, assetUrl, cliFile, desktopFile, feedUrl, tagOf } 
 const repo = resolve(import.meta.dir, "..")
 const read = (path: string) => readFileSync(join(repo, path), "utf8")
 
+/** The releases address distribution.ts builds every other one from. */
+const releases = feedUrl("stable").replace(/\/latest\/download\/[^/]+$/, "")
+
 /** A text with each `name=value` substituted the way the shell or Ruby would. */
 function filled(text: string, values: Record<string, string>): string {
   return Object.entries(values).reduce((out, [name, value]) => out.replaceAll(name, value), text)
@@ -27,7 +30,8 @@ describe("the names a release publishes", () => {
     }
     const stable = feedUrl("stable").replace(/\/[^/]+$/, "")
     const nightly = assetUrl(NIGHTLY_TAG, "").replace(/\/$/, "")
-    const urls = filled(script, { "$releases": "https://github.com/yurifrl/duccs/releases" })
+    expect(script).toContain(`\nreleases="${releases}"\n`)
+    const urls = filled(script, { "$releases": releases })
     expect(urls).toContain(`from="${nightly}"`)
     expect(urls).toContain(`from="${stable}"`)
   })
@@ -35,8 +39,8 @@ describe("the names a release publishes", () => {
   test("the casks download the disk image of each Mac from the release they name", () => {
     const macs = TARGETS.filter(target => target.platform === "darwin")
     const arches = macs.map(target => target.id.split("-")[1]!)
-    const pinned = read("packaging/homebrew/yurifrl-ducc.rb")
-    const rolling = read("packaging/homebrew/yurifrl-ducc@nightly.rb")
+    const pinned = read("packaging/homebrew/yurifrl-duccs.rb")
+    const rolling = read("packaging/homebrew/yurifrl-duccs@nightly.rb")
     for (const cask of [pinned, rolling]) {
       for (const arch of arches) expect(cask).toContain(`"${arch}"`)
     }
@@ -48,10 +52,15 @@ describe("the names a release publishes", () => {
     }
   })
 
+  test("the README links to the releases the build publishes to", () => {
+    const linked = read("README.md").match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases/g) ?? []
+    expect([...new Set(linked)]).toEqual([releases])
+  })
+
   test("the release workflow reads the disk images it checksums by the names the build gives them", () => {
     const workflow = read(".github/workflows/release.yml")
     for (const target of TARGETS.filter(target => target.platform === "darwin")) {
-      expect(workflow).toContain(`dist/release/${desktopFile("dmg", target)}`)
+      expect(workflow).toContain(`checksum ${desktopFile("dmg", target)}`)
     }
     const build = read(".github/workflows/build.yml")
     expect(filled(build, { "${{ matrix.target }}": "macos-arm64" })).toContain(

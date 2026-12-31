@@ -36,7 +36,7 @@ jobs:
           if [[ -z "$tagged" ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" -m "DUCC $VERSION"
+            git tag -a "$TAG" -m "DUCCS $VERSION"
             git push origin "$TAG"
           elif [[ "$tagged" != "$GITHUB_SHA" ]]; then
             echo "::error::$TAG already names ${tagged:0:8}, so this commit needs another VERSION" >&2
@@ -46,7 +46,8 @@ jobs:
           # because building it again from the same tag is harmless. The release goes last,
           # so a run that failed did not leave one building that this would start twice.
           gh workflow run image.yml --ref "$TAG"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          # A draft is a release that died while uploading: it is not released yet.
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
             echo "$TAG is already released."
           else
             gh workflow run release.yml --ref "$TAG" -f tag="$TAG"

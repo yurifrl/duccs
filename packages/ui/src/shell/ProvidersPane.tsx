@@ -744,7 +744,7 @@ function KeySection({
             <Text {...NOTE} flex={1}>
               {production
                 ? "Environment only. Set DUCC_SECRETS_KEY on the server to enable encrypted API keys."
-                : "System keychain unavailable. DUCC can read this key from the environment only."}
+                : "System keychain unavailable. DUCCS can read this key from the environment only."}
             </Text>
           </CardRow>
         </Card>
@@ -799,7 +799,7 @@ function KeySection({
             </Text>
             <Text {...NOTE} marginTop={3}>
               {saved
-                ? "The key stays hidden. DUCC will use it on the next turn."
+                ? "The key stays hidden. DUCCS will use it on the next turn."
                 : "Paste a key or load one from a text file, then save it for this provider."}
             </Text>
           </View>
@@ -811,7 +811,7 @@ function KeySection({
           <CardRow>
             <Text {...NOTE} flex={1}>
               Remove the saved {provider.name} key for {production ? "this workspace" : "this computer"}?
-              DUCC will use an environment key if one is available.
+              DUCCS will use an environment key if one is available.
             </Text>
             <Verb label="cancel" onPress={() => setConfirming(false)} disabled={busy} />
             <Verb label="confirm removal" onPress={() => void submit(null)} disabled={busy} danger />

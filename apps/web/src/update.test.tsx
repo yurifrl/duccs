@@ -61,7 +61,7 @@ test("a newer build is shown as soon as the window opens, and installing it repo
 
 test("a page in a browser asks the core, and an install that needs a restart says so afterwards", async () => {
   const { coreInstaller } = await import("./update")
-  const waiting = { ...found, notes: "", blocked: "It is installed and starts the next time DUCC does." }
+  const waiting = { ...found, notes: "", blocked: "It is installed and starts the next time DUCCS does." }
   const asked: string[] = []
   let installed = false
   const hook = await use(async () => coreInstaller(async (id) => {

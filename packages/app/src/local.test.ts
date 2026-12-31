@@ -68,7 +68,7 @@ test("bare CLI, positional commands and simultaneous writers work without a serv
     )
     const attach = app.run("cli", "--connect", "room", "list")
     attach.stdin.end()
-    expect(await new Response(attach.stderr).text()).toContain("No DUCC session")
+    expect(await new Response(attach.stderr).text()).toContain("No DUCCS session")
     expect(await attach.exited).toBe(1)
     expect(existsSync(join(app.dir, "duck.db"))).toBe(false)
     writeFileSync(app.lock, JSON.stringify({ pid: 4194303, startedAt: 1, dataDir: app.dir }))

@@ -1,4 +1,4 @@
-# Installing DUCC
+# Installing DUCCS
 
 There are two things to install: the desktop app and the command line. They are separate
 downloads. You can have both.
@@ -19,14 +19,14 @@ A copy stays on the channel it was installed from. To switch, install the other 
 
 | Platform | File |
 | --- | --- |
-| macOS 13 or newer, Apple silicon | `DUCC-macos-arm64.dmg` |
-| macOS 13 or newer, Intel | `DUCC-macos-x64.dmg` |
-| Windows, x64 | `DUCC-windows-x64-setup.exe` |
-| Windows, arm64 | `DUCC-windows-arm64-setup.exe` |
-| Debian and Ubuntu, x64 | `DUCC-linux-x64.deb` |
-| Debian and Ubuntu, arm64 | `DUCC-linux-arm64.deb` |
-| Other Linux, x64 | `DUCC-linux-x64.AppImage` |
-| Other Linux, arm64 | `DUCC-linux-arm64.AppImage` |
+| macOS 13 or newer, Apple silicon | `DUCCS-macos-arm64.dmg` |
+| macOS 13 or newer, Intel | `DUCCS-macos-x64.dmg` |
+| Windows, x64 | `DUCCS-windows-x64-setup.exe` |
+| Windows, arm64 | `DUCCS-windows-arm64-setup.exe` |
+| Debian and Ubuntu, x64 | `DUCCS-linux-x64.deb` |
+| Debian and Ubuntu, arm64 | `DUCCS-linux-arm64.deb` |
+| Other Linux, x64 | `DUCCS-linux-x64.AppImage` |
+| Other Linux, arm64 | `DUCCS-linux-arm64.AppImage` |
 
 Download a file from one of these addresses, with its name in place of `<file>`.
 
@@ -37,9 +37,9 @@ nightly  https://github.com/yurifrl/duccs/releases/download/nightly/<file>
 
 Each release also has `SHA256SUMS`, to check a download against.
 
-- macOS: open the disk image and move DUCC to Applications. The app is signed and notarized.
+- macOS: open the disk image and move DUCCS to Applications. The app is signed and notarized.
 - Windows: run the installer. It has no Windows certificate, so Windows warns before it runs.
-- Debian and Ubuntu: `sudo apt install ./DUCC-linux-x64.deb`, with the name of your file.
+- Debian and Ubuntu: `sudo apt install ./DUCCS-linux-x64.deb`, with the name of your file.
 - AppImage: `chmod +x` the file, then run it.
 
 ## Homebrew
@@ -47,8 +47,8 @@ Each release also has `SHA256SUMS`, to check a download against.
 The casks install the desktop app on macOS.
 
 ```sh
-brew install --cask yurifrl/casks/yurifrl-ducc          # stable
-brew install --cask yurifrl/casks/yurifrl-ducc@nightly  # nightly
+brew install --cask yurifrl/casks/yurifrl-duccs          # stable
+brew install --cask yurifrl/casks/yurifrl-duccs@nightly  # nightly
 ```
 
 The two conflict, so only one can be installed at a time.
@@ -99,9 +99,29 @@ ducc update check
 ducc update install
 ```
 
-The new build starts the next time DUCC does. Running processes keep the build they started
+The new build starts the next time DUCCS does. Running processes keep the build they started
 with. [Releasing](releasing.md) explains how updates are signed and checked.
 
 ## NixOS
 
-Nix: see `flake.nix`.
+The flake packages a release's own files and runs them unchanged inside an FHS environment.
+
+```sh
+nix run github:yurifrl/duccs                            # the desktop app
+nix profile install github:yurifrl/duccs#ducc-desktop   # keep the desktop app
+nix profile install github:yurifrl/duccs#ducc           # the command line
+```
+
+In a system flake, add `github:yurifrl/duccs` as an input and take
+`packages.${system}.ducc-desktop` or `packages.${system}.ducc` from it.
+
+The packages follow stable releases and appear with the first one. They update when you
+update the flake input. The app still shows when a newer build exists, and says that Nix
+installs it.
+
+To follow nightlies on NixOS, or to update from inside the app, run the AppImage instead: set
+`programs.appimage = { enable = true; binfmt = true; };` in the system configuration, make the
+file executable and start it.
+
+Both ways were checked in containers only: the packages build and the app opens its window
+on a virtual display. Neither has been run on a NixOS desktop yet.

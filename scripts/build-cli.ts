@@ -8,7 +8,7 @@ import { buildBundle, type Program } from "./build-core"
 const repo = resolve(import.meta.dir, "..")
 const out = resolve(process.env.DUCC_CLI_OUT ?? join(repo, "dist/cli"))
 
-/** What a person installs to use DUCC without the desktop app: one program that is the
+/** What a person installs to use DUCCS without the desktop app: one program that is the
  * command line, the terminal chat, the MCP server and the app in a browser, and the shared
  * core all of them start. It carries the same web release and plugins the desktop app does. */
 const DUCC: Program = {

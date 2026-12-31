@@ -1,5 +1,5 @@
 {
-  description = "ducc development environment";
+  description = "Ducks Under Central Command";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -7,30 +7,36 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
+
+      # Written by scripts/nix-sources.ts when a release is published: the version and,
+      # for each system, where its files are and their hashes.
+      sources = ./packaging/nix/sources.json;
+      released = nixpkgs.lib.importJSON sources;
+
+      packagesFor = system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+          build = recipe: kind: pkgs.callPackage recipe {
+            inherit (released) version;
+            src = pkgs.fetchurl released.systems.${system}.${kind};
+          };
+          ducc-desktop = build ./packaging/nix/desktop.nix "desktop";
+        in
+        {
+          inherit ducc-desktop;
+          ducc = build ./packaging/nix/cli.nix "cli";
+          default = ducc-desktop;
+        };
     in
     {
+      # Until the first release there is nothing to package and no hash to give. Without
+      # this condition `nix flake show` would fail on the missing file.
+      packages = nixpkgs.lib.optionalAttrs (builtins.pathExists sources) (forAllSystems packagesFor);
+
       devShells = forAllSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };
-          tauriLibraries = with pkgs; [
-            gtk3
-            webkitgtk_4_1
-            libsoup_3
-            glib
-            glib-networking
-            cairo
-            gdk-pixbuf
-            pango
-            librsvg
-            dbus
-            openssl
-            xz
-            libxkbcommon
-            libayatana-appindicator
-            gst_all_1.gstreamer
-            gst_all_1.gst-plugins-base
-            gst_all_1.gst-plugins-good
-          ];
+          runtime = pkgs.callPackage ./packaging/nix/desktop-runtime.nix { };
         in
         {
           default = pkgs.mkShell {
@@ -39,17 +45,10 @@
               cargo
               rustc
               pkg-config
-            ] ++ tauriLibraries;
+            ] ++ runtime.libraries;
 
-            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath tauriLibraries;
-            GIO_EXTRA_MODULES = "${pkgs.glib-networking}/lib/gio/modules";
-
-            # On Wayland, GTK reads the screen DPI from these settings schemas.
-            # Without them it reports -1, and WebKit lays the page out at a
-            # negative scale: a blank window.
-            shellHook = ''
-              export XDG_DATA_DIRS="${pkgs.lib.concatMapStringsSep ":" pkgs.glib.getSchemaDataDirPath [ pkgs.gsettings-desktop-schemas pkgs.gtk3 ]}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
-            '';
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtime.libraries;
+            shellHook = runtime.environment;
           };
         });
     };

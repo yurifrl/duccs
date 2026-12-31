@@ -123,12 +123,12 @@ export async function requestWeb(socket: Socket, channel: string): Promise<WebLa
   try {
     return await new Promise<WebLaunch>((resolve, reject) => {
       lines.once("error", reject)
-      lines.once("close", () => reject(new Error("DUCC closed before opening the web app")))
+      lines.once("close", () => reject(new Error("DUCCS closed before opening the web app")))
       lines.once("line", (line) => {
         try {
           resolve(JSON.parse(line))
         } catch {
-          reject(new Error("Invalid DUCC launch response"))
+          reject(new Error("Invalid DUCCS launch response"))
         }
       })
       socket.write("web " + channel + "\n")
