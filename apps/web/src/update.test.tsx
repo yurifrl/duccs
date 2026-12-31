@@ -104,3 +104,33 @@ test("a failed install keeps the build in view with the reason, and a failed que
   expect(offline.seen.current).toBeUndefined()
   await offline.unmount()
 })
+
+test("a failed install can be tried again, even when the feed cannot be reached in between", async () => {
+  let checks = 0
+  const second = Promise.withResolvers<void>()
+  const attempts = [
+    () => Promise.reject(new Error("The download stopped.")),
+    () => second.promise,
+  ]
+  const hook = await use(async () => ({
+    check: async () => {
+      checks += 1
+      if (checks > 1) throw new Error("offline")
+      return found
+    },
+    install: () => attempts.shift()!(),
+  }))
+  await act(async () => void hook.seen.current!.onInstall())
+  expect(checks).toBe(2)
+  expect(hook.seen.current?.failure).toBe("The download stopped.")
+  expect(hook.seen.current?.update).toEqual(found)
+
+  await act(async () => void hook.seen.current!.onInstall())
+  expect(attempts).toEqual([])
+  expect(hook.seen.current?.installing).toEqual({})
+  expect(hook.seen.current?.failure).toBeUndefined()
+  await act(async () => second.resolve())
+  expect(hook.seen.current?.installing).toBeUndefined()
+  expect(hook.seen.current?.failure).toBeUndefined()
+  await hook.unmount()
+})

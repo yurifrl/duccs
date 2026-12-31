@@ -7,6 +7,7 @@
 //! same question with the system's own dialogs, which work even when a build's page does not.
 //! Nothing is installed unless the person asks, and nothing in a copy this process may not replace.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
@@ -24,9 +25,53 @@ const NIX_STORE: &str = "/nix/store/";
 /// What the person is told when the copy that found an update is one Nix owns.
 const OWNED_BY_NIX: &str = "This copy was installed by Nix, which also updates it.";
 
+/// What a second install is told while one runs.
+const BUSY: &str = "An update is already being installed.";
+
+/// Held while a build is being installed. The page and the menu both install, and two at once
+/// would replace the same files while one of them restarts the app.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+
 /// The build the feed last named, kept so that what the person installs is what they were shown.
+/// It stays here when an install fails, so the person can try the same build again.
 #[derive(Default)]
 pub struct Found(Mutex<Option<Update>>);
+
+/// The right to do something only one caller may do at a time. Dropping it lets the next one in,
+/// so a caller that fails cannot forget to.
+struct Turn(&'static AtomicBool);
+
+impl Turn {
+    /// Takes the turn, or nothing when another caller has it. The turn is built only when it was
+    /// free: one built and thrown away would be dropped, and so free the other caller's.
+    fn take(taken: &'static AtomicBool) -> Option<Self> {
+        (!taken.swap(true, Ordering::SeqCst)).then(|| Self(taken))
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// How much of a download has arrived. It arrives in far more pieces than there are percents, and
+/// everyone who hears of one redraws, so only a new percent is worth saying.
+#[derive(Default)]
+struct Progress {
+    received: u64,
+    said: Option<u64>,
+}
+
+impl Progress {
+    /// Counts a piece, and answers with the percent when it is not the one said last. A download
+    /// that does not report its size has no percent.
+    fn add(&mut self, piece: usize, total: Option<u64>) -> Option<u64> {
+        self.received += piece as u64;
+        let percent = self.received.saturating_mul(100) / total?.max(1);
+        (self.said.replace(percent) != Some(percent)).then_some(percent)
+    }
+}
 
 /// Whether this build follows a feed. A checkout and a debug build were stamped with none.
 pub fn follows(app: &AppHandle) -> bool {
@@ -68,7 +113,11 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Opt
     if !follows(&app) {
         return Ok(None);
     }
-    let update = updater(&app).map_err(said)?.check().await.map_err(said)?;
+    let update = newer(&app).await.map_err(|error| {
+        // The page shows nothing when a check fails, so this is the only trace of a broken feed.
+        eprintln!("ducc: update: {error}");
+        said(error)
+    })?;
     let shown = update.as_ref().map(|update| {
         json!({
             "version": update.version,
@@ -88,7 +137,7 @@ pub async fn update_install(app: AppHandle, found: State<'_, Found>, progress: C
     if managed() {
         return Err(OWNED_BY_NIX.to_string());
     }
-    let update = found.0.lock().unwrap_or_else(|poison| poison.into_inner()).take();
+    let update = found.0.lock().unwrap_or_else(|poison| poison.into_inner()).clone();
     let Some(update) = update else {
         return Err("No newer build was found. Check again.".to_string());
     };
@@ -96,9 +145,11 @@ pub async fn update_install(app: AppHandle, found: State<'_, Found>, progress: C
         let _ = progress.send(percent);
     })
     .await
-    .map_err(said)?;
-    crate::stop(&app);
-    app.restart()
+}
+
+/// Asks the feed for the build that replaces this one.
+async fn newer(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    updater(app)?.check().await
 }
 
 /// On Windows the installer ends this process itself, so the core is stopped on its way out.
@@ -107,16 +158,18 @@ fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
     app.updater_builder().on_before_exit(move || crate::stop(&stopping)).build()
 }
 
-/// Downloads and installs `update`, saying how far the download is to `heard` and to the system,
-/// which shows it on the Dock icon or the taskbar.
-async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> tauri_plugin_updater::Result<()> {
-    let mut received = 0u64;
+/// Downloads and installs `update` and starts it, so it returns only when that failed. It says how
+/// far the download is to `heard` and to the system, which shows it on the Dock icon or the
+/// taskbar. The turn is kept until this process ends, so nothing else installs during the restart.
+async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> Result<(), String> {
+    let Some(_turn) = Turn::take(&INSTALLING) else {
+        return Err(BUSY.to_string());
+    };
+    let mut progress = Progress::default();
     let installed = update
         .download_and_install(
-            |chunk, total| {
-                received += chunk as u64;
-                if let Some(total) = total {
-                    let percent = received.saturating_mul(100) / total.max(1);
+            |piece, total| {
+                if let Some(percent) = progress.add(piece, total) {
                     bar(app, Some(percent));
                     heard(percent);
                 }
@@ -125,7 +178,9 @@ async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> tauri
         )
         .await;
     bar(app, None);
-    installed
+    installed.map_err(said)?;
+    crate::stop(app);
+    app.restart()
 }
 
 /// A copy this process cannot replace, because the folder it runs from is another program's.
@@ -150,14 +205,14 @@ fn bar(app: &AppHandle, percent: Option<u64>) {
 /// The menu's way to the same update. Only macOS has the menu, so only macOS builds this.
 #[cfg(target_os = "macos")]
 mod menu {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use std::thread;
 
     use tauri::AppHandle;
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     use tauri_plugin_updater::Update;
 
-    use super::{install, managed, updater, OWNED_BY_NIX};
+    use super::{install, managed, newer, said, Turn, OWNED_BY_NIX};
 
     /// How many lines of a build's notes a dialog shows. The page shows them all.
     const NOTE_LINES: usize = 8;
@@ -167,22 +222,22 @@ mod menu {
 
     /// Asks the feed for the person who chose the menu item, and answers with the system's dialogs.
     pub fn ask(app: &AppHandle) {
-        if ASKING.swap(true, Ordering::SeqCst) {
+        let Some(turn) = Turn::take(&ASKING) else {
             return;
-        }
+        };
         let app = app.clone();
         thread::spawn(move || {
+            let _turn = turn;
             if let Err(error) = offer(&app) {
                 eprintln!("ducc: update: {error}");
-                tell(&app, MessageDialogKind::Warning, "Could not check for updates", &error.to_string());
+                tell(&app, MessageDialogKind::Warning, "Could not update DUCC", &error);
             }
-            ASKING.store(false, Ordering::SeqCst);
         });
     }
 
     /// Finds the build that replaces this one, asks, and on a yes installs it and starts it.
-    fn offer(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
-        let Some(update) = tauri::async_runtime::block_on(updater(app)?.check())? else {
+    fn offer(app: &AppHandle) -> Result<(), String> {
+        let Some(update) = tauri::async_runtime::block_on(newer(app)).map_err(said)? else {
             let version = app.package_info().version.to_string();
             tell(app, MessageDialogKind::Info, "DUCC is up to date", &format!("{version} is the newest build."));
             return Ok(());
@@ -202,9 +257,7 @@ mod menu {
         if !accepted {
             return Ok(());
         }
-        tauri::async_runtime::block_on(install(app, &update, |_| {}))?;
-        crate::stop(app);
-        app.restart()
+        tauri::async_runtime::block_on(install(app, &update, |_| {}))
     }
 
     /// What a dialog says: the build found, the one running, and the first lines of its notes.
@@ -235,3 +288,33 @@ mod menu {
 
 #[cfg(target_os = "macos")]
 pub use menu::ask;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_is_refused_while_another_has_it_and_free_once_that_one_ends() {
+        static TAKEN: AtomicBool = AtomicBool::new(false);
+        let first = Turn::take(&TAKEN).expect("nobody has the turn yet");
+        assert!(Turn::take(&TAKEN).is_none());
+        // A refused caller must not free the turn of the one that has it.
+        assert!(Turn::take(&TAKEN).is_none());
+        drop(first);
+        assert!(Turn::take(&TAKEN).is_some());
+    }
+
+    #[test]
+    fn a_percent_is_said_once_however_many_pieces_it_takes() {
+        let mut progress = Progress::default();
+        let said: Vec<u64> = (0..1000).filter_map(|_| progress.add(1, Some(1000))).collect();
+        assert_eq!(said, (0..=100).collect::<Vec<u64>>());
+    }
+
+    #[test]
+    fn a_download_of_unknown_size_has_no_percent() {
+        let mut progress = Progress::default();
+        assert_eq!(progress.add(10, None), None);
+        assert_eq!(progress.add(10, None), None);
+    }
+}

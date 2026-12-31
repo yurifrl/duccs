@@ -21,10 +21,12 @@ export type UpdateControlProps = {
 /**
  * The rail's update control. It is drawn only while a newer build exists and stays until that
  * build is installed. It opens nothing by itself and blocks nothing: pressing it shows what
- * changed and the one button that installs it.
+ * changed and the one button that installs it. A failed install shows on the control too,
+ * because the card may be closed by the time it fails.
  */
 export function UpdateControl({ update, installing, failure, onInstall, top = false }: UpdateControlProps) {
   const { open, setOpen, root } = useDropdown()
+  const label = `update available: DUCC ${update.version}${failure === undefined ? "" : ", install failed"}`
   const action =
     installing === undefined
       ? failure === undefined ? "Update and restart" : "Try again"
@@ -40,7 +42,7 @@ export function UpdateControl({ update, installing, failure, onInstall, top = fa
         borderRadius={8}
         backgroundColor={{ default: open ? palette.railHover : "transparent", hover: palette.railHover }}
         color={{ default: open ? palette.railHoverFg : palette.railFg, hover: palette.railHoverFg }}
-        {...pressable(() => setOpen((was) => !was), `update available: DUCC ${update.version}`, open)}
+        {...pressable(() => setOpen((was) => !was), label, open)}
       >
         <svg
           viewBox="0 0 20 20"
@@ -65,7 +67,7 @@ export function UpdateControl({ update, installing, failure, onInstall, top = fa
           borderRadius={4}
           borderWidth={1.5}
           borderColor={palette.railBg}
-          backgroundColor={palette.dotOn}
+          backgroundColor={failure === undefined ? palette.dotOn : palette.dangerFg}
         />
       </View>
 
@@ -105,7 +107,7 @@ export function UpdateControl({ update, installing, failure, onInstall, top = fa
             </View>
           )}
           {failure === undefined ? null : (
-            <Text {...NOTE} color={palette.dangerFg}>
+            <Text role="alert" {...NOTE} color={palette.dangerFg}>
               {failure}
             </Text>
           )}

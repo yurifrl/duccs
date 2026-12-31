@@ -64,10 +64,18 @@ test("while it installs the button says how far it is and cannot be pressed agai
   await view.unmount()
 })
 
-test("a failed install says why and offers another try", async () => {
-  const view = await mount({ failure: "The download stopped." })
+test("a failed install says why, aloud and on the closed control, and offers another try", async () => {
+  const view = await mount({ installing: {} })
+  expect(view.button().getAttribute("aria-label")).not.toContain("failed")
+
+  await view.render({ failure: "The download stopped." })
+  expect(view.card()).toBeNull()
+  expect(view.button().getAttribute("aria-label")).toBe(
+    "update available: DUCC 0.3.0-nightly.202612311530, install failed",
+  )
+
   await act(async () => view.button().click())
-  expect(view.card()!.textContent).toContain("The download stopped.")
+  expect(view.card()!.querySelector('[role="alert"]')!.textContent).toBe("The download stopped.")
   await act(async () => view.action("Try again")!.click())
   expect(view.installs).toEqual([0])
   await view.unmount()
