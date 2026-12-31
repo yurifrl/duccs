@@ -12,6 +12,9 @@ import { NIGHTLY_TAG, TARGETS, assetUrl, cliFile, desktopFile, feedUrl, tagOf } 
 const repo = resolve(import.meta.dir, "..")
 const read = (path: string) => readFileSync(join(repo, path), "utf8")
 
+/** The releases address distribution.ts builds every other one from. */
+const releases = feedUrl("stable").replace(/\/latest\/download\/[^/]+$/, "")
+
 /** A text with each `name=value` substituted the way the shell or Ruby would. */
 function filled(text: string, values: Record<string, string>): string {
   return Object.entries(values).reduce((out, [name, value]) => out.replaceAll(name, value), text)
@@ -27,7 +30,8 @@ describe("the names a release publishes", () => {
     }
     const stable = feedUrl("stable").replace(/\/[^/]+$/, "")
     const nightly = assetUrl(NIGHTLY_TAG, "").replace(/\/$/, "")
-    const urls = filled(script, { "$releases": "https://github.com/yurifrl/duccs/releases" })
+    expect(script).toContain(`\nreleases="${releases}"\n`)
+    const urls = filled(script, { "$releases": releases })
     expect(urls).toContain(`from="${nightly}"`)
     expect(urls).toContain(`from="${stable}"`)
   })
@@ -46,6 +50,11 @@ describe("the names a release publishes", () => {
       expect(filled(pinned, { "#{version}": "0.3.0", "#{arch}": arch })).toContain(`url "${assetUrl(tagOf("0.3.0"), file)}"`)
       expect(filled(rolling, { "#{arch}": arch })).toContain(`url "${assetUrl(NIGHTLY_TAG, file)}"`)
     }
+  })
+
+  test("the README links to the releases the build publishes to", () => {
+    const linked = read("README.md").match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases/g) ?? []
+    expect([...new Set(linked)]).toEqual([releases])
   })
 
   test("the release workflow reads the disk images it checksums by the names the build gives them", () => {
