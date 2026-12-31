@@ -1,5 +1,6 @@
 # Send only the inputs to bun install and the standalone production build.
 **
+!VERSION
 !package.json
 !bun.lock
 !bunfig.toml

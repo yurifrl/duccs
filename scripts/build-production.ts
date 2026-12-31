@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
-import { version } from "../package.json"
 import { bundledDucks } from "../plugins/market/src/definitions/reader"
 import { RELEASES, runtimePath } from "../packages/contracts/src/release"
+import { readVersion } from "../packages/contracts/src/version"
 import { buildWeb, pluginsRoot, webRoot } from "./build-web"
 import { verifiedRelease } from "./release"
 import { bundledPlugins } from "./release-plugins"
@@ -25,7 +25,7 @@ function entry(id: string) {
     `import { runProduction } from ${JSON.stringify(module)}`,
     ...plugins.map(({ file }, i) => `import register${i} from ${JSON.stringify(file)}`),
     "await runProduction({",
-    `  appVersion: ${JSON.stringify(version)},`,
+    `  appVersion: ${JSON.stringify(readVersion(root))},`,
     `  bundledDucks: ${JSON.stringify(bundledDucks(pluginsRoot))},`,
     `  release: { id: ${JSON.stringify(id)}, files: Bun.embeddedFiles },`,
     "  bundled: [",

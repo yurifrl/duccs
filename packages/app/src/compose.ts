@@ -8,6 +8,7 @@ import {
   type SecretStore,
   type Settings,
 } from "@duck/contracts"
+import { readVersion } from "@duck/contracts/version"
 import {
   acquireLock,
   ensurePaths,
@@ -40,26 +41,12 @@ export function repoRoot(): string {
 }
 
 /**
- * The build's version (§2): the one the root `package.json` declares, read once here — in the
- * checkout, and in the bundle the desktop shell carries, which is laid out the same way — so a
- * plugin's `appVersion` is compared against a version someone actually bumped. A plugin whose
+ * The build's version (§2): the one the root `VERSION` file declares, read once here — in the
+ * checkout, and in every bundle a build makes, which is laid out the same way — so a plugin's
+ * `appVersion` is compared against a version someone actually bumped. A plugin whose
  * `appVersion` this does not satisfy is refused.
  */
-export const APP_VERSION = versionAt(repoRoot())
-
-/** The version one `package.json` declares; a version is the app's own name for itself, so it must say one. */
-function versionAt(root: string): string {
-  const file = join(root, "package.json")
-  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
-  const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed
-      ? parsed.version
-      : undefined
-  if (typeof version !== "string" || version.length === 0) {
-    throw new Error(`${file} declares no version, and the plugin gate compares against it`)
-  }
-  return version
-}
+export const APP_VERSION = readVersion(repoRoot())
 
 export { DEFAULT_THINKING, defaultModel } from "./boot"
 

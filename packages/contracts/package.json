@@ -8,8 +8,10 @@
     "./watch-paths": "./src/watch-paths.ts",
     "./limits": "./src/limits.ts",
     "./measurements": "./src/measurements.ts",
+    "./distribution": "./src/distribution.ts",
     "./release": "./src/release.ts",
-    "./settings-file": "./src/settings-file.ts"
+    "./settings-file": "./src/settings-file.ts",
+    "./version": "./src/version.ts"
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",

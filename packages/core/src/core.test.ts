@@ -33,6 +33,7 @@ import {
   type Workspace,
   WORKSPACE_LIBRARY,
 } from "@duck/contracts"
+import { readVersion } from "@duck/contracts/version"
 import { roomRules } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "./client/commands"
 import { createCore } from "./core"
@@ -116,16 +117,7 @@ interface CoreForOptions {
 }
 
 /** The version this checkout calls its own (§2): the bundled plugins name a range of it. */
-function buildVersion(): string {
-  const file = join(import.meta.dir, "..", "..", "..", "package.json")
-  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
-  const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined
-  if (typeof version !== "string") throw new Error(`${file} declares no version`)
-  return version
-}
-
-const BUILD_VERSION = buildVersion()
+const BUILD_VERSION = readVersion(join(import.meta.dir, "..", "..", ".."))
 
 /** The settings a test runs with: one default model, so a model duck resolves (§3, §11). */
 const SETTINGS: Settings = {

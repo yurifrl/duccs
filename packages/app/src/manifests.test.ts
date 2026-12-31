@@ -175,15 +175,11 @@ describe("the dependencies a package declares (F25)", () => {
   })
 })
 
-/** The version the root `package.json` declares, read the way a person opening the file would. */
+/** The version the root `VERSION` file declares, read the way a person opening the file would. */
 function declaredVersion(): string {
-  const file = join(repoRoot(), "package.json")
-  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
-  const version =
-    typeof parsed === "object" && parsed !== null && "version" in parsed ? parsed.version : undefined
-  if (typeof version !== "string" || version.length === 0) {
-    throw new Error(`${relative(repoRoot(), file)} declares no version`)
-  }
+  const file = join(repoRoot(), "VERSION")
+  const version = readFileSync(file, "utf8").trim()
+  if (version.length === 0) throw new Error(`${relative(repoRoot(), file)} declares no version`)
   return version
 }
 
@@ -197,12 +193,12 @@ function bundledManifests(): string[] {
 }
 
 /**
- * The versions the build declares (§2): the app's own is the root `package.json`'s, and every plugin
+ * The versions the build declares (§2): the app's own is the root `VERSION` file's, and every plugin
  * the build ships asks for a version this build meets. A gate that compares a version nobody bumps
  * refuses nothing, and a manifest this build does not satisfy would be refused by its own release.
  */
 describe("the versions the app and its plugins declare (§2)", () => {
-  test("the build's version is the one the root package.json declares", () => {
+  test("the build's version is the one the root VERSION file declares", () => {
     expect(APP_VERSION).toBe(declaredVersion())
   })
 
