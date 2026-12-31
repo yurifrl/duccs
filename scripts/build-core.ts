@@ -54,9 +54,17 @@ async function compile(stage: string, target: Target, program: Program) {
   await run([
     process.execPath, "build", entry,
     "--compile", `--target=${target.bun}`, "--define", "import.meta.dir=process.env.DUCK_CORE_ROOT",
-    "--outfile", file,
+    ...absent(target), "--outfile", file,
   ], repo, `${program.file(target)} did not compile`)
   if (target.platform === "darwin") await sign(file)
+}
+
+/** What the bundler is told not to look for. A package with native code names one package for
+ * each system it runs on, and a program carries the one for its target. The Linux targets are
+ * built against glibc, so a package's musl build is never loaded by them, and it is not
+ * installed where they are built. */
+function absent(target: Target): string[] {
+  return target.platform === "linux" ? ["--external", "*-musl"] : []
 }
 
 /** Apple notarizes an app only when every program inside it is signed with the hardened
