@@ -66,6 +66,7 @@
         "@duck/ui": "0.0.0",
         "@exercism/codemirror-lang-zig": "1.0.3",
         "@lezer/highlight": "1.2.5",
+        "@tauri-apps/api": "2.13.0",
         "dockview-core": "8.11.1",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -938,6 +939,8 @@
     "@tamagui/web": ["@tamagui/web@3.3.3", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@tamagui/web/-/web-3.3.3.tgz", { "dependencies": { "@tamagui/animation-helpers": "3.3.3", "@tamagui/compose-refs": "3.3.3", "@tamagui/constants": "3.3.3", "@tamagui/dom": "3.3.3", "@tamagui/helpers": "3.3.3", "@tamagui/is-equal-shallow": "3.3.3", "@tamagui/native": "3.3.3", "@tamagui/normalize-css-color": "3.3.3", "@tamagui/react-native-types": "3.3.3", "@tamagui/style-grammar": "3.3.3", "@tamagui/types": "3.3.3", "@tamagui/use-did-finish-ssr": "3.3.3", "@tamagui/use-event": "3.3.3", "@tamagui/use-force-update": "3.3.3", "csstype": "^3.0.10" }, "peerDependencies": { "react": ">=19", "react-dom": "*" } }, "sha512-ajUCISdGcVRHtc9zGDpbHHPWMclGSwcSGHU5zn0vbBZdHNRIFwaoKKMsVg+tyEMwXjS9UnepPOJFeq29x+1ZFw=="],
 
     "@tamagui/z-index-stack": ["@tamagui/z-index-stack@3.3.3", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@tamagui/z-index-stack/-/z-index-stack-3.3.3.tgz", { "peerDependencies": { "react": ">=19" } }, "sha512-uJhrdvEe+d/aoB+vRYwTBZjDWT2+Wlx/d68fhL3a9ZrK4S8stUWpII3h8lZvFP7VeRKx/UvBbpsShUWWFLp8Pg=="],
+
+    "@tauri-apps/api": ["@tauri-apps/api@2.13.0", "", {}, "sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA=="],
 
     "@tauri-apps/cli": ["@tauri-apps/cli@2.13.0", "https://orbit-flutter-af768sf2xs.fbr.land/npm/npm-proxy/@tauri-apps/cli/-/cli-2.13.0.tgz", { "optionalDependencies": { "@tauri-apps/cli-darwin-arm64": "2.13.0", "@tauri-apps/cli-darwin-x64": "2.13.0", "@tauri-apps/cli-linux-arm-gnueabihf": "2.13.0", "@tauri-apps/cli-linux-arm64-gnu": "2.13.0", "@tauri-apps/cli-linux-arm64-musl": "2.13.0", "@tauri-apps/cli-linux-riscv64-gnu": "2.13.0", "@tauri-apps/cli-linux-x64-gnu": "2.13.0", "@tauri-apps/cli-linux-x64-musl": "2.13.0", "@tauri-apps/cli-win32-arm64-msvc": "2.13.0", "@tauri-apps/cli-win32-ia32-msvc": "2.13.0", "@tauri-apps/cli-win32-x64-msvc": "2.13.0" }, "bin": { "tauri": "tauri.js" } }, "sha512-NhPUU24BnPfofhfPlPCJFPHVG9sVq7B4V9zGCRXFEhXFeNnLtjwnHSDoiR3IXoJUumsKd/q6sNLsMr/rr88GBQ=="],
 

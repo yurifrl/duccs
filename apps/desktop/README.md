@@ -42,6 +42,22 @@ generation is selected. A failed package discards the temporary files and leaves
 the previous selection intact. On macOS the app is under
 `apps/desktop/src-tauri/target/release/bundle/macos/DUCC.app`.
 
+A release names its platform and its installers, as the
+[Build workflow](../../.github/workflows/build.yml) does for each of them.
+
+```sh
+bun scripts/build-core.ts --desktop --target macos-arm64 --bundles app,dmg
+```
+
+The platforms are the `TARGETS` in
+[`distribution.ts`](../../packages/contracts/src/distribution.ts). The core is compiled
+for the named platform, so one machine can build another's. Naming a target, even
+this machine's, puts Tauri's output under `src-tauri/target/<rust triple>/release/bundle`.
+With `APPLE_SIGNING_IDENTITY` set, the build signs the core before it is counted
+into the release and Tauri signs the app around it. With `TAURI_SIGNING_PRIVATE_KEY`
+set, Tauri also writes the archive and the signatures an installed copy updates
+itself with. [Releasing](../../docs/releasing.md) covers the rest.
+
 ```text
 apps/desktop/src-tauri/core/
   current.json                        current and previous core release IDs
@@ -75,8 +91,10 @@ installation.
 
 ### Platform coverage
 
-[Tauri configuration](src-tauri/tauri.conf.json) selects the macOS `app`
-bundle only. Linux has a sidecar check and no configured GUI package target.
+A plain `bun run build:desktop` makes the macOS `.app`, the one bundle the
+[Tauri configuration](src-tauri/tauri.conf.json) names. The Build workflow makes
+a disk image for macOS, a deb and an AppImage for Linux and an installer for
+Windows, each for x64 and arm64. The measurements below predate those installers.
 Web release `5b4f6c58` served 198 verified files (165,785,860 bytes) on macOS
 arm64 and Linux 6.18.35 aarch64 with Bun 1.4.4. The compiled cores were
 `df09149e` and `2664c92b`, respectively. Both passed restart verification and
@@ -102,6 +120,23 @@ id="$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).current)' "$o
 core="$(cd "$out/releases/$id" && pwd)"
 DUCK_CORE_ROOT="$core/share/duck/root" DUCK_DATA_DIR="$(mktemp -d)" "$core"/duck-core-*
 ```
+
+## Updates
+
+A packaged build is told which feed names the build that replaces it: the build
+script stamps the feed's address and the public key into the shell's
+configuration, as it stamps the version. A checkout and a debug build are stamped
+with neither and never ask.
+
+The app's page shows a control at the bottom of its rail while a newer build
+exists, and installs that build when the person presses its button. It reaches
+the shell through two commands, `update_check` and `update_install`. They are
+the only commands web content may call, and the shell grants them at run time to
+the one address it opened ([`update.rs`](src-tauri/src/update.rs)). A page a duck
+published answers on another port and is granted nothing. On macOS,
+**Check for Updates…** in the app menu asks the same question with system
+dialogs, which still work when a build's page does not. A copy that Nix
+installed is told that a newer build exists and is left for Nix to replace.
 
 ## Runtime files
 

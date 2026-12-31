@@ -89,6 +89,13 @@ pub fn core_command(source: &CoreSource, home: &Path) -> Command {
         CoreSource::Binary { program, .. } => Command::new(program),
     };
     command.env("DUCK_CORE_ROOT", source.env_root());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // The core is a console program, and one started by a window opens a console of its own
+        // unless it is told not to.
+        command.creation_flags(0x0800_0000);
+    }
     command.current_dir(home);
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());

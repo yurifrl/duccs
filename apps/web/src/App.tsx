@@ -108,6 +108,7 @@ import {
   ViewBoundary,
   Workshop,
   UnsavedDuckChangesDialog,
+  UpdateControl,
 } from "@duck/ui"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
@@ -117,6 +118,7 @@ import { readDuckFile } from "./import-duck"
 import { useCore } from "./connection/use-core"
 import { ServerAccess, type WebSession } from "./connection/ServerAccess"
 import { useDebugButton } from "./debug-button"
+import { useAppUpdate } from "./update"
 import { ContextChip } from "./state/ContextChip"
 import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
@@ -360,6 +362,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   /** The debug view the person has open, or undefined when the debug button is idle (§8). */
   const [debugView, setDebugView] = useState<DebugView | undefined>(undefined)
   const debugButton = useDebugButton()
+  /** The newer build of the app, while there is one; the rail keeps it in view until it is installed. */
+  const appUpdate = useAppUpdate()
   const [debugSnapshot, setDebugSnapshot] = useState<DebugSnapshot | undefined>(undefined)
   const [debugError, setDebugError] = useState<string | undefined>(undefined)
   const log = useRef<HTMLDivElement>(null)
@@ -1516,6 +1520,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           if (next === "channels" && !narrow) showSidebar(true)
         }}
       >
+        {appUpdate && <UpdateControl {...appUpdate} top={narrow} />}
         {!inRoom && debugControl}
       </Rail>
 

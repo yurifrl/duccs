@@ -25,6 +25,7 @@
     "@duck/ui": "0.0.0",
     "@exercism/codemirror-lang-zig": "1.0.3",
     "@lezer/highlight": "1.2.5",
+    "@tauri-apps/api": "2.13.0",
     "dockview-core": "8.11.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

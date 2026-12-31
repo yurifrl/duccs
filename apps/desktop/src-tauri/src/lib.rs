@@ -8,14 +8,17 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Child;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 mod shell;
+mod update;
 use shell::{core_command, launch_of, CoreSource, Launch};
 
 /// The one window, named in the capability file.
@@ -32,7 +35,11 @@ const CORE_PREFIX: &str = "duck-core-";
 /// How many of the core's last error lines a refused start shows.
 const TAIL: usize = 8;
 /// How long the core gets to stop before it is killed.
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
+/// The menu item that asks the feed for a newer build.
+#[cfg(target_os = "macos")]
+const CHECK_FOR_UPDATES: &str = "check-for-updates";
 
 /// The core the shell started, and the generation that names that start. A
 /// start that has been replaced compares its generation and says nothing.
@@ -54,7 +61,10 @@ fn inner(state: &State) -> MutexGuard<'_, Inner> {
 pub fn run() {
     tauri::Builder::default()
         .manage(State::default())
+        .manage(update::Found::default())
+        .invoke_handler(tauri::generate_handler![update::update_check, update::update_install])
         .setup(|app| {
+            #[cfg(unix)]
             watch_signals(app.handle());
             #[cfg(target_os = "macos")]
             build_menu(app)?;
@@ -65,6 +75,7 @@ pub fn run() {
                 .build()?;
             let handle = app.handle().clone();
             start(&handle);
+            update::start(&handle)?;
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -78,22 +89,27 @@ pub fn run() {
 
 /// The app menu macOS wants. Nothing else — the app's own interface is the rest
 /// of it, and there is no file to open: the data folder is the core's own.
-/// Elsewhere a menu is a bar inside the window, so there is none.
+/// Elsewhere a menu is a bar inside the window, so there is none. A build that
+/// follows a feed can be asked for a newer one here, where macOS apps keep that.
 #[cfg(target_os = "macos")]
 fn build_menu(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
-    let duck = Submenu::with_items(
-        app,
-        "DUCC",
-        true,
-        &[
-            &PredefinedMenuItem::about(app, None, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
-        ],
-    )?;
+    let about = PredefinedMenuItem::about(app, None, None)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = PredefinedMenuItem::quit(app, None)?;
+    let duck = if update::follows(app.handle()) {
+        let check = MenuItem::with_id(app, CHECK_FOR_UPDATES, "Check for Updates…", true, None::<&str>)?;
+        Submenu::with_items(app, "DUCC", true, &[&about, &check, &separator, &quit])?
+    } else {
+        Submenu::with_items(app, "DUCC", true, &[&about, &separator, &quit])?
+    };
     app.set_menu(Menu::with_items(app, &[&duck])?)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() == CHECK_FOR_UPDATES {
+            update::ask(app);
+        }
+    });
     Ok(())
 }
 
@@ -132,6 +148,7 @@ fn stop(app: &AppHandle) {
 
 /// Asks the core to stop, and kills it when it does not (§1: the core closes
 /// its database and releases its lock on SIGTERM).
+#[cfg(unix)]
 fn end(child: &mut Child) {
     let pid = child.id() as libc::pid_t;
     // SAFETY: `pid` is this child's, and the process has not been reaped: the
@@ -152,13 +169,24 @@ fn end(child: &mut Child) {
     }
 }
 
+/// Windows has no signal to ask with. The process the shell started is the launcher, which
+/// holds a connection to the shared core that owns the data. Ending it closes that connection,
+/// and the shared core finishes its work and stops when its last connection is gone (§1).
+#[cfg(not(unix))]
+fn end(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Where a signal's handler leaves a byte for the thread that turns it into the
 /// same stop Quit asks for. A `kill` on the shell must not leave the core
 /// running: it holds the data folder's lock, so the next launch would be refused
 /// until the process was found by hand (§1, §11).
+#[cfg(unix)]
 static SIGNAL_WAKE: AtomicI32 = AtomicI32::new(-1);
 
 /// The handler: async-signal-safe, so it does nothing but write one byte.
+#[cfg(unix)]
 extern "C" fn on_signal(_: libc::c_int) {
     let fd = SIGNAL_WAKE.load(Ordering::Relaxed);
     if fd >= 0 {
@@ -170,6 +198,7 @@ extern "C" fn on_signal(_: libc::c_int) {
 
 /// Turns SIGTERM, SIGINT and SIGHUP into the quit path. The core is stopped on a
 /// thread of its own, because a signal handler may not call into the app.
+#[cfg(unix)]
 fn watch_signals(app: &AppHandle) {
     let mut fds = [0i32; 2];
     // SAFETY: two descriptors onto a pipe this process owns from here on.
@@ -247,6 +276,7 @@ fn open(app: &AppHandle, generation: u64, launch: Launch) {
     match Url::parse(&launch.url) {
         Ok(url) => {
             eprintln!("ducc: showing {}", launch.shown());
+            update::admit(app, &url);
             if let Err(error) = window.navigate(url) {
                 fail(app, generation, &format!("the window refused the address: {error}"));
             }
