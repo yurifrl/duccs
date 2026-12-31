@@ -30,6 +30,23 @@ describe("hook bus", () => {
     expect(answer?.choices?.map((hit) => hit.path)).toEqual(["a.ts", "b.ts"])
   })
 
+  test("only genuinely unanswered clicks permit a duck wake", async () => {
+    const bus = createHookBus({ log: quietLogger(), deadlineMs: 5 })
+    const click = () => bus.emit("surface.action", {
+      surfaceId: "page", version: 1, elementId: "next", name: "turn", params: {},
+    })
+    expect(await click()).toEqual({ kind: "unhandled" })
+    bus.register({ hook: "surface.action", handler: () => undefined }, "declined")
+    expect(await click()).toEqual({ kind: "unhandled" })
+    bus.register({ hook: "surface.action", handler() { throw new Error("private failure") } }, "failed")
+    await expect(click()).rejects.toThrow("Surface action failed")
+    bus.unregister("failed")
+    bus.register({ hook: "surface.action", handler: () => slow(100) }, "slow")
+    await expect(click()).rejects.toThrow("Surface action failed")
+    bus.register({ hook: "surface.action", handler: () => ({ outcome: { kind: "handled", version: 2 } }) }, "owner")
+    expect(await click()).toEqual({ kind: "handled", version: 2 })
+  })
+
   test("a throwing handler is skipped and the walk continues", async () => {
     const bus = createHookBus({ log: quietLogger() })
     bus.register(
