@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -105,26 +105,87 @@ describe("a message saved to the folder the settings name (§10)", () => {
 })
 
 describe("a surface saved to the folder the settings name (§10)", () => {
-  test("names the version and copies the page it published beside the note", async () => {
+  function publishedPage() {
     const { made, target: save } = target()
     const { surface, body } = markdownSurface("<h1>walk</h1>")
     const published = join(made.paths.pub, surface.id, `v${surface.version}`)
     mkdirSync(published, { recursive: true })
     writeFileSync(join(published, "index.html"), "<h1>walk</h1>")
+    const entry: SaveEntry = {
+      kind: "surface", title: "Reading a save", room: "room-1",
+      surface: { ...surface, renderer: "html" }, body,
+    }
+    return { made, save, published, entry }
+  }
 
-    const { path } = await save.save({
-      kind: "surface",
-      title: "Reading a save",
-      room: "room-1",
-      surface: { ...surface, renderer: "html" },
-      body,
-    })
+  test("names the version and copies the page it published beside the note", async () => {
+    const { made, save, entry } = publishedPage()
+    const { path } = await save.save(entry)
 
     expect(readFileSync(path, "utf8")).toContain('version: "1"')
     expect(readFileSync(path, "utf8")).toContain("[the page](reading-a-save/index.html)")
     expect(readFileSync(join(made.notes, "reading-a-save", "index.html"), "utf8")).toBe(
       "<h1>walk</h1>",
     )
+  })
+
+  test("an overlapping save keeps both notes and both asset folders distinct", async () => {
+    const { made, save: second, published, entry } = publishedPage()
+    let concurrent: ReturnType<typeof second.save> | undefined
+    const first = markdownTarget({ paths: made.paths, now() {
+      // The first writer has copied its page, but has not written the note yet.
+      writeFileSync(join(published, "index.html"), "second page")
+      concurrent = second.save({ ...entry, room: "other" })
+      return new Date(0)
+    } })
+    const one = await first.save(entry)
+    const two = await concurrent!
+    expect(one.path).not.toBe(two.path)
+    expect(readFileSync(one.path, "utf8")).toContain("(reading-a-save/index.html)")
+    expect(readFileSync(two.path, "utf8")).toContain("(reading-a-save-2/index.html)")
+    expect(readFileSync(join(made.notes, "reading-a-save", "index.html"), "utf8")).toBe("<h1>walk</h1>")
+    expect(readFileSync(join(made.notes, "reading-a-save-2", "index.html"), "utf8")).toBe("second page")
+  })
+
+  test("occupied folders and notes reserve their names without merging files or leaving blank notes", async () => {
+    const { made, save, entry, published } = publishedPage()
+    const existing = join(made.notes, "reading-a-save")
+    mkdirSync(existing)
+    writeFileSync(join(existing, "index.html"), "keep this page")
+    writeFileSync(`${existing}-2.md`, "keep this note")
+    mkdirSync(join(published, "assets"))
+    writeFileSync(join(published, "assets", "style.css"), "body {}")
+    const { path } = await save.save(entry)
+    expect(path).toBe(`${existing}-3.md`)
+    expect(readFileSync(path, "utf8")).toContain("[the page](reading-a-save-3/index.html)")
+    expect(readFileSync(join(`${existing}-3`, "assets", "style.css"), "utf8")).toBe("body {}")
+    expect(readdirSync(existing)).toEqual(["index.html"])
+    expect(readFileSync(join(existing, "index.html"), "utf8")).toBe("keep this page")
+    expect(readFileSync(`${existing}-2.md`, "utf8")).toBe("keep this note")
+    expect(existsSync(`${existing}.md`)).toBe(false)
+    expect(existsSync(`${existing}-2`)).toBe(false)
+  })
+
+  test.skipIf(process.platform === "win32")("a symlink sibling and a dangling note link are never followed", async () => {
+    const { made, save, entry } = publishedPage()
+    const existing = join(made.notes, "reading-a-save")
+    const elsewhere = join(made.root, "elsewhere")
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, existing)
+    symlinkSync(join(elsewhere, "missing.md"), `${existing}-2.md`)
+    const { path } = await save.save(entry)
+    expect(path).toBe(`${existing}-3.md`)
+    expect(lstatSync(existing).isSymbolicLink()).toBe(true)
+    expect(lstatSync(`${existing}-2.md`).isSymbolicLink()).toBe(true)
+    expect(readdirSync(elsewhere)).toEqual([])
+  })
+
+  test.skipIf(process.platform === "win32")("published links are rejected before they can point outside the export", async () => {
+    const { made, save, entry, published } = publishedPage()
+    mkdirSync(join(published, "assets"))
+    symlinkSync(made.paths.settingsFile, join(published, "assets", "linked"))
+    await expect(save.save(entry)).rejects.toThrow("Only regular page files")
+    expect(readdirSync(made.notes)).toEqual([])
   })
 
   test("a markdown surface is written as it stands", async () => {
