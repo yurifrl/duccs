@@ -110,15 +110,14 @@ worker-internal requests can escape those observations. See the
 
 ### Starting a selected sidecar
 
-To start a particular sidecar by hand, point `DUCK_CORE_ROOT` three levels below
-the selected generation. The path is virtual and needs no directories created.
+A compiled core reads its plugins and web release from the folder it sits in, so
+a particular sidecar starts by its path alone.
 
 ```sh
 bun scripts/build-core.ts
 out="${DUCK_CORE_OUT:-apps/desktop/src-tauri/core}"
 id="$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).current)' "$out/current.json")"
-core="$(cd "$out/releases/$id" && pwd)"
-DUCK_CORE_ROOT="$core/share/duck/root" DUCK_DATA_DIR="$(mktemp -d)" "$core"/duck-core-*
+DUCK_DATA_DIR="$(mktemp -d)" "$out/releases/$id"/duck-core-*
 ```
 
 ## Updates
@@ -146,8 +145,9 @@ runtime. Declare runtime data in the plugin package's `files` list and server
 worker entry points in `ducc.workers`. Its browser view lives in the paired web
 release. A missing or broken entry stops packaging.
 
-The shell sets `DUCK_CORE_ROOT` because `import.meta.dir` in a compiled binary
-points at Bun's virtual filesystem. The launcher connects to a shared core
+In a compiled binary `import.meta.dir` points at Bun's virtual filesystem, so the
+build replaces it with the value of `DUCK_CORE_ROOT`, and the program sets that from
+its own location as it starts. The launcher connects to a shared core
 for each data folder. Closing the last connection lets that core finish its
 work and release the lock.
 
@@ -158,6 +158,6 @@ work and release the lock.
 | `DUCK_CORE_BIN` | the shell | use this core executable instead of the bundled one, with the folder it sits in as the bundle |
 | `DUCK_REPO_ROOT` | the shell | the checkout a dev build reads the core from |
 | `DUCK_BUN` | the shell | the `bun` a dev build starts the core with (default `bun`) |
-| `DUCK_CORE_ROOT` | the compiled core | the folder `repoRoot()` resolves the build root from |
+| `DUCK_CORE_ROOT` | the compiled core | where it looks for its bundle instead of beside itself: a folder three levels below the bundle, which need not exist |
 | `DUCK_WEB_OUT` | web and core build scripts | web release directory for isolated builds (default `apps/web/dist`) |
 | `DUCK_CORE_OUT` | `scripts/build-core.ts` | where to write the bundle (default `apps/desktop/src-tauri/core`) |

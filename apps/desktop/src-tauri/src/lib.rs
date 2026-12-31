@@ -349,16 +349,14 @@ fn tail_message(tail: &Mutex<Vec<String>>) -> String {
 /// missing, which is the only way to see why nothing started.
 fn source(app: &AppHandle) -> CoreSource {
     if let Some(program) = std::env::var_os("DUCK_CORE_BIN") {
-        let program = PathBuf::from(program);
-        let root = program.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-        return CoreSource::Binary { program, root };
+        return CoreSource::Binary { program: PathBuf::from(program) };
     }
     if cfg!(debug_assertions) {
         return source_tree();
     }
     let folder = app.path().resource_dir().ok().map(|resources| resources.join(CORE_BUNDLE));
     match folder.as_deref().and_then(bundled_core) {
-        Some(program) => CoreSource::Binary { program, root: folder.unwrap_or_default() },
+        Some(program) => CoreSource::Binary { program },
         None => source_tree(),
     }
 }
@@ -370,7 +368,6 @@ fn source_tree() -> CoreSource {
     CoreSource::Source {
         bun: std::env::var_os("DUCK_BUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("bun")),
         entry: root.join("packages").join("app").join("src").join("index.ts"),
-        root,
     }
 }
 

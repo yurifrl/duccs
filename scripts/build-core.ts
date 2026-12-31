@@ -14,6 +14,18 @@ const repo = resolve(import.meta.dir, "..")
 const desktop = join(repo, "apps/desktop")
 const out = resolve(process.env.DUCK_CORE_OUT ?? join(desktop, "src-tauri/core"))
 
+/** The program a bundle starts with: what it is called for a platform, and the source it runs. */
+export interface Program {
+  file(target: Target): string
+  entry: string
+}
+
+/** The core the desktop shell carries. The shell finds it by this prefix (CORE_PREFIX in lib.rs). */
+const CORE: Program = {
+  file: target => `duck-core-${target.rust}${target.platform === "win32" ? ".exe" : ""}`,
+  entry: join(repo, "packages/app/src/index.ts"),
+}
+
 /** Where Tauri leaves the installers of a build made for a named target. */
 export function bundleDir(target: Target): string {
   return join(desktop, "src-tauri/target", target.rust, "release/bundle")
@@ -24,16 +36,26 @@ async function run(command: string[], cwd: string, failure: string) {
   if (await job.exited) throw new Error(failure)
 }
 
-/** Compiled programs have no checkout. The shell supplies the virtual directory
- * whose third parent is the bundle, the same layout compose.ts uses in source. */
-async function compile(stage: string, target: Target) {
-  const program = join(stage, `duck-core-${target.rust}${target.platform === "win32" ? ".exe" : ""}`)
+/** A compiled program has no checkout to read. Bun replaces every `import.meta.dir` in it
+ * with the value of DUCK_CORE_ROOT, and the program gives that a value before any of its
+ * modules load: a virtual directory three folders below the one it sits in, which is how
+ * deep compose.ts sits in a checkout. So it finds its plugins and web release beside itself,
+ * wherever it was installed, and whoever starts it may still name another place. */
+async function compile(stage: string, target: Target, program: Program) {
+  const entry = join(dirname(stage), "entry.ts")
+  await writeFile(entry, [
+    'import { realpathSync } from "node:fs"',
+    'import { dirname, join } from "node:path"',
+    'process.env.DUCK_CORE_ROOT ||= join(dirname(realpathSync(process.execPath)), "share", "duck", "root")',
+    `await import(${JSON.stringify(program.entry)})`,
+  ].join("\n"))
+  const file = join(stage, program.file(target))
   await run([
-    process.execPath, "build", join(repo, "packages/app/src/index.ts"),
+    process.execPath, "build", entry,
     "--compile", `--target=${target.bun}`, "--define", "import.meta.dir=process.env.DUCK_CORE_ROOT",
-    "--outfile", program,
-  ], repo, "The core did not compile")
-  if (target.platform === "darwin") await sign(program)
+    "--outfile", file,
+  ], repo, `${program.file(target)} did not compile`)
+  if (target.platform === "darwin") await sign(file)
 }
 
 /** Apple notarizes an app only when every program inside it is signed with the hardened
@@ -47,7 +69,7 @@ async function sign(program: string) {
   await run([
     "codesign", "--force", "--timestamp", "--options", "runtime",
     "--entitlements", join(import.meta.dir, "bun.entitlements.plist"), "--sign", identity, program,
-  ], repo, "The core was not signed")
+  ], repo, `${program} was not signed`)
 }
 
 /** Tauri's resource map consumes this generation alone and gives it the stable "core"
@@ -78,22 +100,30 @@ function packageDesktop(target: Target, named: boolean, bundles?: string) {
       process.execPath, "run", "build", "--config", config,
       ...(named ? ["--target", target.rust] : []),
       ...(bundles ? ["--bundles", bundles] : []),
+      // A workflow run started again with debug logging also shows what the tools Tauri
+      // runs printed. Without this a failed bundle says only which tool failed.
+      ...(process.env.RUNNER_DEBUG ? ["--verbose"] : []),
     ], desktop, "Desktop packaging failed")
   }
 }
 
-async function buildCore(target: Target, packageApp?: (release: Release) => Promise<void>) {
+/** One generation of a bundle: a program, the web release it serves, the plugins it loads
+ * and the version it carries. `beforeSelect` sees the verified generation before it becomes
+ * the current one, which is where the desktop app is packaged around it. */
+export async function buildBundle(
+  root: string, target: Target, program: Program, beforeSelect?: (release: Release) => Promise<void>,
+) {
   const web = await verifiedRelease(webRoot)
   const plugins = bundledPlugins(pluginsRoot)
   await verifyWeb(web.dir, plugins)
-  return publish(out, async stage => {
+  return publish(root, async stage => {
     await forEachAsset([
-      () => compile(stage, target),
+      () => compile(stage, target, program),
       () => copyRelease(join(stage, "apps/web/dist"), web),
       () => cp(join(repo, VERSION_FILE), join(stage, VERSION_FILE)),
       ...plugins.map(plugin => () => pack(stage, plugin)),
     ], job => job())
-  }, packageApp)
+  }, beforeSelect)
 }
 
 if (import.meta.main) {
@@ -109,8 +139,8 @@ if (import.meta.main) {
     },
   })
   const target = values.target ? targetOf(values.target) : hostTarget()
-  const release = values.rollback ? await rollback(out) : await buildCore(
-    target, values.desktop ? packageDesktop(target, !!values.target, values.bundles) : undefined,
+  const release = values.rollback ? await rollback(out) : await buildBundle(
+    out, target, CORE, values.desktop ? packageDesktop(target, !!values.target, values.bundles) : undefined,
   )
   console.log(`Core release: ${release.dir}`)
 }

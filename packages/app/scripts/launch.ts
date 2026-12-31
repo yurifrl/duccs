@@ -53,7 +53,6 @@ export async function launchPackaged(
     cwd: home, stdin: "ignore", stdout: "pipe", stderr: "inherit",
     env: {
       HOME: home, PATH: join(home, "no-native-tools"),
-      DUCK_CORE_ROOT: join(core.dir, "share/duck/root"),
       DUCK_DATA_DIR: dataDir, DUCK_CONFIG_DIR: configDir,
     },
   })

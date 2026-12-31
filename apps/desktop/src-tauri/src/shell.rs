@@ -8,12 +8,6 @@ pub const LAUNCH_PREFIX: &str = "ducc: ";
 /// The query parameter that carries the launch token (§11).
 pub const TOKEN_PARAM: &str = "token";
 
-/// Where a compiled core is told its build root starts: three folders below it
-/// sit the `plugins` folder and `apps/web/dist` it reads (§11). A binary has no
-/// path of its own to cut that prefix from, so `scripts/build-core.ts` builds
-/// the folder and this value names it.
-pub const BUILD_ROOT: &str = "share/duck/root";
-
 /// The address the core printed, and the token that travels with it. The token
 /// lives in this value and nowhere else: it is never written to a file, never
 /// put in the core's command line, and never logged (§11, Stage 10).
@@ -59,20 +53,10 @@ pub fn launch_in(text: &str) -> Option<Launch> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreSource {
     /// `bun run <repo>/packages/app/src/index.ts`, on the checkout's plugins and web build.
-    Source { bun: PathBuf, entry: PathBuf, root: PathBuf },
-    /// The compiled core, on the plugins and web build copied beside it.
-    Binary { program: PathBuf, root: PathBuf },
-}
-
-impl CoreSource {
-    /// The value the core reads as the folder to resolve its build root from.
-    /// The source tree resolves that itself; a compiled core is handed it.
-    pub fn env_root(&self) -> PathBuf {
-        match self {
-            CoreSource::Source { root, .. } => root.clone(),
-            CoreSource::Binary { root, .. } => root.join(BUILD_ROOT),
-        }
-    }
+    Source { bun: PathBuf, entry: PathBuf },
+    /// The compiled core. It reads the plugins and web build from the folder it sits in,
+    /// so the shell tells it nothing about where they are.
+    Binary { program: PathBuf },
 }
 
 /// The command that starts the core (§1). It names no argument and no folder: the
@@ -86,9 +70,8 @@ pub fn core_command(source: &CoreSource, home: &Path) -> Command {
             command.arg(entry);
             command
         }
-        CoreSource::Binary { program, .. } => Command::new(program),
+        CoreSource::Binary { program } => Command::new(program),
     };
-    command.env("DUCK_CORE_ROOT", source.env_root());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -115,12 +98,6 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
-    }
-
-    fn env_of<'a>(command: &'a Command, name: &str) -> Option<String> {
-        command.get_envs().find_map(|(key, value)| {
-            (key == OsStr::new(name)).then(|| value.map(|value| value.to_string_lossy().into_owned()))?
-        })
     }
 
     #[test]
@@ -165,12 +142,10 @@ mod tests {
         let source = CoreSource::Source {
             bun: PathBuf::from("/opt/bun"),
             entry: PathBuf::from("/repo/packages/app/src/index.ts"),
-            root: PathBuf::from("/repo"),
         };
         let command = core_command(&source, Path::new("/Users/u"));
         assert_eq!(command.get_program(), OsStr::new("/opt/bun"));
         assert_eq!(args(&command), vec!["/repo/packages/app/src/index.ts".to_string()]);
-        assert_eq!(env_of(&command, "DUCK_CORE_ROOT").as_deref(), Some("/repo"));
         assert_eq!(
             command.get_current_dir(),
             Some(Path::new("/Users/u")),
@@ -182,14 +157,13 @@ mod tests {
     fn the_binary_command_names_no_argument() {
         let source = CoreSource::Binary {
             program: PathBuf::from("/Applications/Duck.app/Contents/Resources/core/duck-core"),
-            root: PathBuf::from("/Applications/Duck.app/Contents/Resources/core"),
         };
         let command = core_command(&source, Path::new("/Users/u"));
         assert_eq!(args(&command), Vec::<String>::new(), "no argument: no folder, no token");
         assert_eq!(
-            env_of(&command, "DUCK_CORE_ROOT").as_deref(),
-            Some("/Applications/Duck.app/Contents/Resources/core/share/duck/root"),
-            "the compiled core is handed the folder it resolves its build root from",
+            command.get_envs().count(),
+            0,
+            "the compiled core finds its own folder, so it is handed nothing",
         );
     }
 
@@ -198,7 +172,6 @@ mod tests {
         let launch = launch_of(LINE).expect("the line the core prints");
         let source = CoreSource::Binary {
             program: PathBuf::from("/core/duck-core"),
-            root: PathBuf::from("/core"),
         };
         let command = core_command(&source, Path::new("/Users/u"));
         let program = command.get_program().to_string_lossy().into_owned();
