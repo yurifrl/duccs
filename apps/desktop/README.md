@@ -18,8 +18,11 @@ Run this command from the repo root.
 bun run dev:desktop   # the core from source, the shell in a dev build
 ```
 
-The debug shell starts `bun <repo>/packages/app/src/index.ts` and serves the
-selected web release in `apps/web/dist`. Run `bun scripts/build-web.ts --development`
+The debug shell starts `bun <repo>/packages/app/src/index.ts`. Under
+`bun run dev:desktop` and `bun run dev`, Vite serves the web app at
+`DUCC_DEV_ORIGIN` (default `http://127.0.0.1:5317`), so edits to `apps/web` and
+`packages/ui` appear as you save. That address needs no token in a browser. Restart after changing the core or the shell.
+Plugin views come from the web release in `apps/web/dist`. Run `bun scripts/build-web.ts --development`
 to prepare the app using cached tools without a download. If none are available,
 the app starts with browser tools unavailable. The app uses `DUCK_DATA_DIR`
 when set.
