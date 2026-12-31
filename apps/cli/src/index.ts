@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import {
   describeOperation,
+  exitCode,
   localPolicy,
   operations,
   type OperationInfo,
@@ -15,6 +16,7 @@ ${duckCommands.map(({ words, usage }) => cli + " " + words.join(" ") + usage).jo
 ${cli} [group [action]] --help
 ${cli} mcp    Start the MCP server over stdio
 ${cli} web    Open the app in your browser
+${cli} update check | install    Look for a newer build of this copy, or install it
 
 Apply reads one YAML or JSON duck. Both reviewer.yaml and reviewer.duck.yaml
 default to the ID reviewer. Set id when using stdin. Keep the version from
@@ -58,9 +60,7 @@ function output(result: OperationResult, json: boolean, text?: string): number {
   else if (result.ok)
     console.log(text ?? (result.payload === null ? "Done" : JSON.stringify(result.payload, null, 2)))
   else console.error(result.error.message)
-  if (result.ok) return 0
-  if (result.error.code === "usage") return 2
-  return result.error.code === "refused" ? 3 : 1
+  return exitCode(result.ok ? undefined : result.error)
 }
 
 class UsageError extends Error {}

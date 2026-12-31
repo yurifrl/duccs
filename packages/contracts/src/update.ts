@@ -19,10 +19,12 @@ export type AppUpdate = z.infer<typeof AppUpdateSchema>
 const nothing = z.strictObject({})
 
 function operation<O>(description: string, effect: OperationDefinition["effect"], output: z.ZodType<O>) {
-  return { description, input: nothing, output, effect, expose: ["cli", "web"] } satisfies OperationDefinition<object, O>
+  return { description, input: nothing, output, effect, expose: ["web"] } satisfies OperationDefinition<object, O>
 }
 
-/** What the updater plugin answers. The command line and the app's page ask the same questions. */
+/** What the updater plugin answers the app's page about the copy of DUCC the page is served
+ * from. The command line asks the same two questions of the copy it was typed into, and
+ * answers them itself: a core is shared, and may have been started by another copy. */
 export const updateOperations = {
   "update.check": operation("Ask whether a newer build of DUCC can be installed", "read",
     z.strictObject({ current: z.string(), update: AppUpdateSchema.nullable() })),

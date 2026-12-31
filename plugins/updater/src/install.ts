@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 
 import { type AppUpdate, CommandError } from "@duck/contracts"
 import {
@@ -18,6 +18,10 @@ import { signedBy } from "./minisign"
  * build. `install.sh` lays that folder out, and only a copy laid out that way replaces itself.
  */
 export const CURRENT = "current"
+
+/** The folder the program running this code was started from, with its plugins and web release:
+ * three folders above this file, in a checkout and in every bundle a build makes. */
+export const THIS_COPY = resolve(import.meta.dir, "../../..")
 
 /** How many generations an install keeps: the new one, the one still running, and one before. */
 const KEPT = 3
@@ -116,8 +120,13 @@ export function createUpdater({ bundle, publicKey = UPDATE_PUBLIC_KEY, fetch: ge
     }
   }
 
-  return { running, check, install }
+  /** Whether this copy replaces itself. A checkout, the desktop app and a copy a package
+   * manager installed are replaced by whatever put them there. */
+  const owned = root !== undefined
+  return { running, owned, check, install }
 }
+
+export type Updater = ReturnType<typeof createUpdater>
 
 /** Removes the oldest generations beyond the ones an install keeps. `needed` are never removed:
  * one was just installed, and this process is reading the other. */
