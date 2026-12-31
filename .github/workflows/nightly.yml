@@ -167,8 +167,13 @@ jobs:
             gh release create nightly dist/release/* --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes-file notes.md
             exit 0
           fi
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent
-          gh release edit nightly --prerelease --title "$TITLE" --notes-file notes.md
+          # A first publish that died while uploading left a draft, which has no tag yet:
+          # publishing it creates the tag at its target.
+          tagged="$(git ls-remote origin refs/tags/nightly)"
+          if [[ -n "$tagged" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent
+          fi
+          gh release edit nightly --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes-file notes.md
           # The feed goes last, so no copy is sent to a build whose files are not all there.
           # A copy that read the old feed while the files change may fetch a newer file: its
           # signature does not match, the copy installs nothing and finds this build next time.
@@ -179,3 +184,5 @@ jobs:
           gh release view nightly --json assets --jq '.assets[].name' | while read -r name; do
             [[ -e "dist/release/$name" ]] || gh release delete-asset nightly "$name" --yes
           done
+          # Last, so a draft is published only once it holds this build.
+          gh release edit nightly --draft=false --prerelease

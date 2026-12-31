@@ -46,7 +46,8 @@ jobs:
           # because building it again from the same tag is harmless. The release goes last,
           # so a run that failed did not leave one building that this would start twice.
           gh workflow run image.yml --ref "$TAG"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          # A draft is a release that died while uploading: it is not released yet.
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
             echo "$TAG is already released."
           else
             gh workflow run release.yml --ref "$TAG" -f tag="$TAG"
