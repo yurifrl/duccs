@@ -25,6 +25,21 @@ if (allowed && (allowed.protocol !== "http:" || allowed.origin !== development |
   throw new Error("DUCC_DEV_ORIGIN must name one exact loopback HTTP origin")
 }
 
+/** Nobody types or keeps the token in development: a visit without the running core's launch
+ * query is redirected to it. A page on another origin cannot read where the redirect goes. */
+const launch = process.env.DUCC_DEV_LAUNCH
+const signIn: Plugin = {
+  name: "development-sign-in",
+  configureServer(server) {
+    if (!launch) return
+    server.middlewares.use((req, res, next) => {
+      const url = new URL(req.url ?? "/", "http://localhost")
+      if (url.pathname !== "/" || url.search === launch) return next()
+      res.writeHead(302, { location: "/" + launch, "cache-control": "no-store" }).end()
+    })
+  },
+}
+
 /** Standalone development has no core to proxy. Only expose indexed browser
  * assets from a prior build. The Vite process never downloads compiler tools. */
 const root = resolve(process.env.DUCK_WEB_OUT ?? "dist")
@@ -61,7 +76,7 @@ const shared: Plugin = {
 
 export default defineConfig(async ({ isPreview }) => ({
   base: "./",
-  plugins: [react(), cached, shared],
+  plugins: [react(), signIn, cached, shared],
   server: {
     ...(allowed && { host: allowed.hostname, port: Number(allowed.port || 80), strictPort: true }),
     proxy: origin ? {
