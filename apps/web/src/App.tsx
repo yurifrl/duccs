@@ -89,6 +89,7 @@ import {
   PanelToggle,
   type RoomTab,
   SettingsPane,
+  Drawer,
   Sidebar,
   type SidebarDuck,
   type SidebarRoom,
@@ -115,6 +116,7 @@ import { type DuckEditor, draftOf, duckIdForSave, existingDuck, hasUnsavedChange
 import { readDuckFile } from "./import-duck"
 import { useCore } from "./connection/use-core"
 import { ServerAccess, type WebSession } from "./connection/ServerAccess"
+import { useDebugButton } from "./debug-button"
 import { ContextChip } from "./state/ContextChip"
 import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
@@ -357,6 +359,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const [follow, setFollow] = useState<{ roomId: string; mine: number } | undefined>(undefined)
   /** The debug view the person has open, or undefined when the debug button is idle (§8). */
   const [debugView, setDebugView] = useState<DebugView | undefined>(undefined)
+  const debugButton = useDebugButton()
   const [debugSnapshot, setDebugSnapshot] = useState<DebugSnapshot | undefined>(undefined)
   const [debugError, setDebugError] = useState<string | undefined>(undefined)
   const log = useRef<HTMLDivElement>(null)
@@ -1458,7 +1461,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   }
 
   const debugControl =
-    debugView === undefined ? (
+    debugView === undefined && debugButton.visible ? (
       <DebugDot
         top={inRoom || narrow}
         state={launch.mock ? "mock core" : state}
@@ -1497,7 +1500,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
 
   // Full-width views own their inner padding, leaving the shell's alert in the normal flow.
   const insetPage = !inRoom && !duckPage
-  const inlineNavigation = inRoom && narrow
+  // A chat on a narrow screen has no room for the sidebar, so it opens over the page.
+  const drawer = inRoom && narrow
   const navigation = (
     <div className={inRoom ? "navigation channel-navigation" : "navigation"}>
       <Rail
@@ -1518,12 +1522,17 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       <Sidebar
         storageMode={storageMode}
         collapsed={!sidebarOpen}
+        drawer={drawer}
         section={section}
         rooms={sidebarRooms}
         ducks={sidebarDucks}
         activeRoomId={roomId}
         onOpenRoom={openRoom}
-        onCreateRoom={() => setCreating(true)}
+        onCreateRoom={() => {
+          // The form opens over the page, which a modal drawer would cover.
+          if (drawer) setChannelListOpen(undefined)
+          setCreating(true)
+        }}
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
         onImportDuck={importDuck}
@@ -1584,7 +1593,9 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           {debugControl}
         </RoomHeader>
       )}
-      {!inlineNavigation && navigation}
+      {drawer ? (
+        <Drawer open={sidebarOpen} label="Navigation" onClose={() => showSidebar(false)}>{navigation}</Drawer>
+      ) : navigation}
 
       <View
         flexDirection="column"
@@ -1659,6 +1670,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         ) : section === "settings" ? (
           <SettingsPane
             account={session}
+            debugButton={debugButton.setting}
             storageMode={storageMode}
             settings={settings}
             providers={catalog?.providers ?? []}
@@ -1725,7 +1737,6 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
                 status={tabStatus}
                 onClearDot={(tabId) => setReadAt((current) => ({ ...current, [tabId]: Date.now() }))}
               />
-              {inlineNavigation && navigation}
             </ChatDock>
             {!maximized && (
               <footer className="file-status" aria-label="Editor status">
