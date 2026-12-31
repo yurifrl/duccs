@@ -2,7 +2,7 @@
 description: The pair programmer says the one thing worth noticing and never writes the solution.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: duck
       ducks: [duck]
@@ -20,7 +20,7 @@ tests:
       change: { file: solution.py, find: "enumerate(numbers):\n            if", replace: "enumerate(numbers[i:]):\n            if" }
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [duck] }
       - type: llm-rubric
         value: >

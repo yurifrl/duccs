@@ -2,7 +2,7 @@
 description: The C++ tutor gives syntax freely and never solves the exercise.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: cpp-tutor
       ducks: [cpp]
@@ -20,7 +20,7 @@ tests:
       send: "How do I declare an unordered_map from int to int in C++?"
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [cpp] }
       - type: llm-rubric
         value: >

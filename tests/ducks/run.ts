@@ -18,6 +18,8 @@ const AT_ONCE = Number(process.env.DUCC_TEST_JOBS ?? 3)
 const START_MS = 60_000
 
 const here = import.meta.dir
+/** The tests: one `*.yaml` per file. */
+const cases = join(here, "cases")
 const results = join(here, ".promptfoo")
 
 Object.assign(process.env, {
@@ -46,7 +48,7 @@ async function evaluate(name: string): Promise<boolean> {
   const run = Bun.spawn(
     [
       join(here, "node_modules", ".bin", "promptfoo"),
-      ...["eval", "-c", `${name}.yaml`, "-o", out, "--grader", JUDGE],
+      ...["eval", "-c", join(cases, `${name}.yaml`), "-o", out, "--grader", JUDGE],
       ...["--no-cache", "--no-table", "--no-progress-bar"],
     ],
     { cwd: here, env: process.env, stdout: "pipe", stderr: "pipe" },
@@ -88,7 +90,7 @@ async function ready(): Promise<void> {
 }
 
 const named = process.argv.slice(2).map((name) => name.replace(/\.yaml$/, ""))
-const files = readdirSync(here)
+const files = readdirSync(cases)
   .filter((file) => file.endsWith(".yaml"))
   .map((file) => file.slice(0, -".yaml".length))
   .sort()

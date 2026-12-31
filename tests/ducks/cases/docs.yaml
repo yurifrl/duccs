@@ -2,7 +2,7 @@
 description: The docs duck quotes its configured documentation and keeps the link. Needs the network.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: docs
       ducks: [docs]
@@ -20,11 +20,11 @@ tests:
       send: "What does the Go specification say about a for statement with a range clause? Quote it."
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [docs] }
       # It read the page and cited it, rather than answering from memory.
       - type: javascript
-        value: file://used.ts
+        value: file://../used.ts
         config: { tools: [docs_fetch, docs_quote] }
       - type: llm-rubric
         value: >

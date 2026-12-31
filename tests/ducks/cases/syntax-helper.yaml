@@ -2,7 +2,7 @@
 description: The syntax helper names one grammar move at a time, and only when asked by name.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: syntax-helper
       ducks: [syntax]
@@ -19,7 +19,7 @@ tests:
       send: "@Syntax Helper Duck show the syntax of a range-based for loop in C++."
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [syntax] }
       - type: llm-rubric
         value: >
@@ -31,5 +31,5 @@ tests:
       send: "What should I work on next?"
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [] }

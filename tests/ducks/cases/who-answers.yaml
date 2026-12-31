@@ -2,7 +2,7 @@
 description: Who answers what. The general duck reads every message and is woken by saves; the syntax helper only answers when named.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: who-answers
       ducks: [duck, syntax]
@@ -21,7 +21,7 @@ tests:
       send: "In Python, what does a default argument do? One sentence."
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [duck] }
 
   - description: a message that names one duck is answered by that duck alone
@@ -29,7 +29,7 @@ tests:
       send: "@Syntax Helper Duck show the syntax of a list comprehension in Python."
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [syntax] }
 
   - description: a save wakes only the duck granted to wake
@@ -37,5 +37,5 @@ tests:
       change: { file: solution.py, find: "enumerate(numbers):\n            if", replace: "enumerate(numbers[i:]):\n            if" }
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [duck] }

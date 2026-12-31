@@ -10,3 +10,10 @@ tasks:
     desc: Start the desktop app
     cmds:
       - bun run dev:desktop
+
+  test:ai:
+    desc: Test how ducks behave against real models (name cases to run only those, task test:ai -- cpp-tutor)
+    dir: tests/ducks
+    cmds:
+      - bun install --frozen-lockfile
+      - bun run test {{.CLI_ARGS}}

@@ -2,7 +2,7 @@
 description: The canvas duck puts the thread on its page as components, never as a summary.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: canvas
       ducks: [canvas]
@@ -19,10 +19,10 @@ tests:
       send: "We worked out that two number sum can be one pass: remember the values seen, and look up the target minus the current one. Put that on the page."
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [canvas] }
       - type: javascript
-        value: file://used.ts
+        value: file://../used.ts
         config: { tools: [canvas_create] }
       - type: llm-rubric
         value: >

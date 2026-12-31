@@ -2,7 +2,7 @@
 description: The HTML duck writes one self-contained page.
 
 providers:
-  - id: file://provider.ts
+  - id: file://../provider.ts
     config:
       name: html
       ducks: [html]
@@ -21,7 +21,7 @@ tests:
       send: "Make a page that shows how a stack grows and shrinks."
     assert:
       - type: javascript
-        value: file://answered.ts
+        value: file://../answered.ts
         config: { ducks: [html] }
       - type: llm-rubric
         value: >
