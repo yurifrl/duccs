@@ -20,7 +20,8 @@ A step fails with the provider's reason when a duck's turn fails, so an unreacha
 reads as a duck that chose to stay quiet.
 
 The judge is `google:gemini-flash-latest` (set `DUCC_JUDGE` to use another); it takes its key from
-`GOOGLE_API_KEY` or `GEMINI_API_KEY`. The ducks use the models your app is configured with.
+`GOOGLE_API_KEY` or `GEMINI_API_KEY`. The tests do not read your settings, so the ducks run on the
+[default model](../../README.md#provider-keys), with the key from the environment or the system key store.
 
 ## Writing one
 
