@@ -166,6 +166,16 @@ jobs:
           bun scripts/build-core.ts --desktop --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}"
           bun scripts/release-assets.ts --target "${{ matrix.target }}" --kinds "${{ matrix.bundles }}" --out dist/release
 
+      # An installer was checked to hold the core that was built. This builds that core once
+      # more beside a copy of the web release and starts it: it has to report its address,
+      # load every plugin it carries and serve the web release byte for byte, then start again
+      # on the same data. It is the only place a Windows or Linux core is ever run before
+      # somebody installs it. A build made for another chip starts this machine's core.
+      - name: Start the core
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && vars.DEVELOPER_ID_APPLICATION || '' }}
+        run: bun run check:release --web apps/web/dist
+
       # The command line is the same web release and plugins around another program, so it
       # is built here, where they already are. Windows gets the desktop installer alone.
       - name: Build the command line
