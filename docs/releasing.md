@@ -55,14 +55,17 @@ the app around it. The platforms and file names are listed in
 | --- | --- |
 | `DUCC-macos-arm64.dmg`, `DUCC-macos-x64.dmg` | Signed and notarized disk images |
 | `DUCC-macos-*.app.tar.gz` | The app alone, which an installed copy replaces itself with |
-| `DUCC-linux-x64.AppImage`, `DUCC-linux-arm64.AppImage` | AppImages |
+| `DUCC-linux-x64.AppImage` | An AppImage, for x64 only |
 | `DUCC-linux-x64.deb`, `DUCC-linux-arm64.deb` | Debian packages |
 | `DUCC-windows-x64-setup.exe`, `DUCC-windows-arm64-setup.exe` | Windows installers |
 | `latest.json` | The build's version, its notes and a signed entry for every file a copy can install |
 | `SHA256SUMS` | Checksums of all of the above |
 
 The Windows installers are not signed with a Windows certificate, so Windows warns before
-it runs one.
+it runs one. There is no AppImage for Linux arm64: the tool that builds AppImages rewrites
+every program it packs, and the core, which Bun compiled, no longer loads after that on arm64.
+The step that collects a build's installers counts what each one packed against the
+generation that was built, so an installer that carries anything else stops the release.
 
 Run the Build workflow by hand to get a commit's installers as run artifacts without
 publishing anything.

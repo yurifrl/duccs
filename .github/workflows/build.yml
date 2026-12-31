@@ -81,12 +81,13 @@ jobs:
       matrix:
         # `target` is a name from TARGETS in packages/contracts/src/distribution.ts, and `bundles`
         # the installers that platform ships. The Intel Mac build is made on Apple silicon,
-        # so it alone needs a second Rust target.
+        # so it alone needs a second Rust target. Linux arm64 has no AppImage: the tool that
+        # builds one rewrites every program it packs, and on arm64 the core does not survive it.
         include:
           - { target: macos-arm64, runner: macos-15, bundles: 'app,dmg' }
           - { target: macos-x64, runner: macos-15, bundles: 'app,dmg', rust-target: x86_64-apple-darwin }
           - { target: linux-x64, runner: ubuntu-22.04, bundles: 'deb,appimage' }
-          - { target: linux-arm64, runner: ubuntu-22.04-arm, bundles: 'deb,appimage' }
+          - { target: linux-arm64, runner: ubuntu-22.04-arm, bundles: deb }
           - { target: windows-x64, runner: windows-2025, bundles: nsis }
           - { target: windows-arm64, runner: windows-11-arm, bundles: nsis }
     defaults:
