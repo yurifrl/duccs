@@ -1,7 +1,7 @@
 ---
 title: Direct messages with a duck, then the issue reporter
 date: 2026-12-31
-description: A direct message is a Room of kind "direct" holding one duck; the issue reporter is a DM with a complaints duck that prepares a GitHub issue.
+description: A direct message is a Room of kind "direct" holding one duck. The issue reporter that followed it became a form.
 tags: [rooms, direct-messages, issue-report]
 ---
 
@@ -152,14 +152,7 @@ Tests: `task test:ai` case passes with a small model; full typecheck and unit su
 
 # Step 2: the issue reporter
 
-- Order: build nothing here until step 1 is accepted. Step 2 adds a duck, a capability and two buttons; it needs no change to the DM model. Both entries call the same `messageDuck(duckId)` from step I.
-- 1. External links in the desktop app. No opener plugin or new-window handler was found in apps/desktop/src-tauri (Cargo.toml, src/lib.rs), so a `target=_blank` link probably does nothing there. Confirm by running it, then fix it as its own change (it affects every outside link today). The issue link depends on it.
-- 2. Address and template (independent of 1). In packages/contracts/src/distribution.ts export `REPOSITORY`, derive `RELEASES` (:9) from it, and add a pure `newIssueUrl({ template, title, fields })` with a length limit. Add `.github/ISSUE_TEMPLATE/bug.yml` and `request.yml` (the folder does not exist). A test checks the tool's field ids against the template ids.
-- 3. New plugin `plugins/issue-report` (independent of 1; needs 2): capability `issue-report` with an exported id constant and one tool `prepare_issue({ kind: "bug" | "request", area, title, body })`. It validates, calls `newIssueUrl`, and returns a `text` part holding a markdown link, which packages/ui/src/marks.tsx:70-85 already draws. A separate plugin avoids editing the two host lists in plugins/capabilities.
-- 4. The duck: `plugins/market/definitions/ducks/grouse.yaml`, `addOnFirstStart: true`, `enabled: false` so it does not join new channels (packages/core/src/operations/rooms.ts:66-67), granted `issue-report` and `ask_user`. Instructions: listen, ask only what is missing, classify bug or request, name where in the app, call the tool, remind the person to drop pictures onto the GitHub page. Update README.md:63 ('Eight'). Add a `task test:ai` case, since BASE_RULES (prompt.ts:20-28) says never hand over the answer.
-- 5. The entries (needs 3, 4 and step 1): App finds the library duck that holds the `issue-report` capability by the exported constant, never by duck id (docs/design.md 'Nothing is hardcoded for one duck'). One `reportIssue` handler serves a button in the Rail `children` slot (apps/web/src/App.tsx:1527-1528) and one more `DebugDot` action (:1476). Neither is drawn when no such duck is installed. The rail button is the one most people see; release builds hide the debug button by default.
-- 6. Opening GitHub: the person presses the link in the chat. Opening it automatically after the duck's turn is outside a click and browsers will likely block it.
-- 7. Pictures: not in this step. Messages carry file or duck references only (packages/contracts/src/message.ts:12), library content is text, the engine input is a string, and a prefilled GitHub address cannot carry images. This is the one part of the request the plan does not deliver; see the owner decision.
+Replaced on 2027-01-01 by a form: a rail button opens a dialog (kind, title, markdown, photos) that opens the prefilled GitHub issue page. No complaints duck, capability or plugin. The link is built by `newIssueUrl` in packages/contracts/src/issue.ts; the form is packages/ui/src/shell/IssueReport.tsx.
 
 # Decisions
 
@@ -169,9 +162,6 @@ Tests: `task test:ai` case passes with a small model; full typecheck and unit su
 - **Is it acceptable that what a duck learns in a DM can surface in a channel?** Planned: Yes, memory stays per duck and the docs say so. Memory and `/home` are per duck today. Separate memory is a feature of its own; the interface must therefore say 'direct message' and never promise secrecy.
 - **On a shared server, every signed-in user would share the same DM with a duck. Acceptable for now?** Planned: Yes, same as channels today. Channels are already shared by all signed-in users. Per-user DMs need a user identity in the core, which is a larger change than this feature.
 - **Where do DMs live on screen?** Planned: A second list under channels in the same sidebar section. A rail section means editing the closed `RailSection` union, `SECTIONS`, the Sidebar switch and the main-column switch (packages/ui/src/shell/Rail.tsx:10, :26-64).
-- **Pictures in the issue report (the request says the person may attach them)?** Planned: First version: the duck asks the person to drop pictures onto the GitHub page. Pictures in chat change the message contract, storage, the engine input and the drivers, and even then a prefilled GitHub address cannot carry them, so the person adds them on GitHub either way. This is a real gap against the request and should be your call.
-- **The complaints duck's name?** Planned: Grouse. A real bird whose name also means to complain, so it signals the job without explanation.
-- **Ship the report entry before external links work in the desktop app?** Planned: Fix desktop links first. Without it the last step of the flow, opening the issue page, probably does nothing in the desktop app. Nobody has run it; confirm first.
 
 # Not building
 
