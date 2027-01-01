@@ -15,6 +15,7 @@ import {
   parkedCalls,
   scratch,
   scripted,
+  words,
 } from "./test-support"
 
 /** Wait until the conversation's transcript ends in an answer, without waiting on a clock (§5). */
@@ -47,7 +48,7 @@ describe("a model turn", () => {
     const turn = await openTransientEngine(models)
     try {
       await turn.configure(room, config(model))
-      await turn.submit(room, marker, "private")
+      await turn.submit(room, words(marker), "private")
       const [call] = await parkedCalls(turn, room)
       expect(call?.args).toEqual({ text: marker })
       await turn.signal(call!.wait, { output: marker })
@@ -76,9 +77,9 @@ describe("a model turn", () => {
     const room = "room-1:duck-1"
     await engine.configure(room, config(model))
 
-    await engine.submit(room, "one", "ref-1")
+    await engine.submit(room, words("one"), "ref-1")
     await untilAnswered(engine, room)
-    await engine.submit(room, "two", "ref-2")
+    await engine.submit(room, words("two"), "ref-2")
     await engine.reader.idle(room)
 
     const replies = (await engine.reader.entries(room)).filter((entry) => entry.kind === "assistant")
@@ -99,7 +100,7 @@ describe("a model turn", () => {
       const engine = await open(scratch(), models)
       const room = "room-1:duck-1"
       await engine.configure(room, config(model))
-      await engine.submit(room, "read the page", "ref-1")
+      await engine.submit(room, words("read the page"), "ref-1")
       const [call] = await parkedCalls(engine, room)
       await engine.signal(call!.wait, { output })
       await engine.reader.idle(room)
@@ -128,7 +129,7 @@ describe("a model turn", () => {
     const room = "room-1:duck-1"
 
     await engine.configure(room, config(model))
-    await engine.submit(room, "say hello", "ref-1")
+    await engine.submit(room, words("say hello"), "ref-1")
     // A parked call leaves the conversation idle, so the park the turn waits on is the call, not idleness (§5).
     const parked = await parkedCalls(engine, room)
 
@@ -166,8 +167,8 @@ describe("a model turn", () => {
     const room = "room-1:duck-1"
 
     await engine.configure(room, config(model))
-    await engine.submit(room, "hi", "ref-1")
-    await engine.submit(room, "hi", "ref-1")
+    await engine.submit(room, words("hi"), "ref-1")
+    await engine.submit(room, words("hi"), "ref-1")
     await engine.reader.idle(room)
 
     const entries = await engine.reader.entries(room)
@@ -254,7 +255,7 @@ describe("a commit", () => {
 
     await engine.commit({
       conversation: room,
-      admitted: { conversation: room, input: "one", ref: "ref-1" },
+      admitted: { conversation: room, input: words("one"), ref: "ref-1" },
     })
     expect(await untilAnswered(engine, room)).toEqual(["one", "first"])
 
@@ -263,13 +264,13 @@ describe("a commit", () => {
     await expect(
       engine.commit({
         conversation: room,
-        admitted: { conversation: room, input: "two", ref: "ref-2" },
+        admitted: { conversation: room, input: words("two"), ref: "ref-2" },
         documents: [{ kind: "room", id: "room-9", body: { bad: 1n } }],
       }),
     ).rejects.toBeDefined()
     await engine.commit({
       conversation: room,
-      admitted: { conversation: room, input: "two", ref: "ref-2" },
+      admitted: { conversation: room, input: words("two"), ref: "ref-2" },
     })
     expect(await untilAnswered(engine, room)).toEqual(["one", "first", "two", "second"])
     await engine.close()
@@ -402,7 +403,7 @@ describe("watching a turn", () => {
       })
     })
     await engine.configure(room, config(model))
-    await engine.submit(room, "count", "ref-1")
+    await engine.submit(room, words("count"), "ref-1")
     await engine.reader.idle(room)
     stop()
 
@@ -433,7 +434,7 @@ describe("two conversations", () => {
 
     await engine.configure(a, config(model))
     await engine.configure(b, config(model, [{ ...echo, name: "only_b" }]))
-    await engine.submit(a, "call only_b", "ref-a")
+    await engine.submit(a, words("call only_b"), "ref-a")
     await engine.reader.idle(a)
 
     // a has no such tool, so the engine settles the call itself and nothing ever waits for the core (§5).
@@ -443,7 +444,7 @@ describe("two conversations", () => {
       fauxAssistantMessage(fauxToolCall("only_b", { text: "hi" }), { stopReason: "toolUse" }),
       fauxAssistantMessage("b carried on alone"),
     ])
-    await engine.submit(b, "call only_b", "ref-b")
+    await engine.submit(b, words("call only_b"), "ref-b")
     const parked = await parkedCalls(engine, b)
     expect(parked).toHaveLength(1)
     expect(parked[0]?.name).toBe("only_b")

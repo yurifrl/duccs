@@ -4,7 +4,7 @@ import type { EngineConfig } from "@duck/contracts"
 
 import { createEngine, openEngineStorage } from "./adapter"
 import { addOpenAICompatible, createModelCatalog, DEFAULT_REACTION_MODEL } from "./model"
-import { config, dropFolders, echo, parkedCalls, scratch } from "./test-support"
+import { config, dropFolders, echo, parkedCalls, scratch, words } from "./test-support"
 
 /**
  * The real-provider check (§13): the same engine calls a model over the network instead of the scripted provider, so the
@@ -56,7 +56,7 @@ live("a real provider", () => {
     await engine.configure(room, config(model, []))
     await engine.submit(
       room,
-      "Explain in one paragraph of about 120 words how a bicycle derailleur works. Prose only, no lists.",
+      words("Explain in one paragraph of about 120 words how a bicycle derailleur works. Prose only, no lists."),
       "ref-1",
     )
     await engine.reader.idle(room)
@@ -83,7 +83,7 @@ live("a real provider", () => {
     await engine.configure(room, config(model, [echo]))
     await engine.submit(
       room,
-      "Call the echo tool exactly once with the text 'ping', then reply with one short sentence saying you did.",
+      words("Call the echo tool exactly once with the text 'ping', then reply with one short sentence saying you did."),
       "ref-1",
     )
     const parked = await parkedCalls(engine, room)

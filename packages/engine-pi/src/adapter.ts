@@ -18,6 +18,7 @@ import type {
   Engine,
   EngineConfig,
   EngineEntry,
+  EngineInput,
   EngineReader,
   EngineStorage,
   ParkedCall,
@@ -214,10 +215,11 @@ class PiEngine implements EngineHandle {
     )
   }
 
-  async submit(conversationId: ConversationId, input: string, ref: SubmissionRef): Promise<void> {
+  async submit(conversationId: ConversationId, input: EngineInput, ref: SubmissionRef): Promise<void> {
     const conversation = await this.#resolve(conversationId)
+    // The model gets the text alone for now: `input.pictures` is not sent, here or in `commit`.
     // The ref is the request id, so a turn the last process admitted is the same turn after a restart (§5).
-    await conversation.submit({ type: "input", content: input, requestId: ref }, this.#context)
+    await conversation.submit({ type: "input", content: input.text, requestId: ref }, this.#context)
   }
 
   async reset(conversationId: ConversationId): Promise<void> {
@@ -250,7 +252,7 @@ class PiEngine implements EngineHandle {
           : () =>
               conversation.admit(tx, {
                 type: "input",
-                content: admitted.input,
+                content: admitted.input.text,
                 requestId: admitted.ref,
               }),
       )

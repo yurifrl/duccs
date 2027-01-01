@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { EngineConfig, LiveCall, ParkedCall, ToolSpec } from "@duck/contracts"
+import type { EngineConfig, EngineInput, LiveCall, ParkedCall, ToolSpec } from "@duck/contracts"
 import { createModels } from "@earendil-works/pi-ai/models"
 import { type FauxProviderHandle, fauxProvider } from "@earendil-works/pi-ai/providers/faux"
 import { z } from "zod"
@@ -52,6 +52,11 @@ export function scripted(options?: { tokensPerSecond?: number }): ScriptedCatalo
     models,
     model: { provider: faux.provider.id, model: faux.getModel().id },
   }
+}
+
+/** A turn that carries words and no picture. */
+export function words(text: string): EngineInput {
+  return { text, pictures: [] }
 }
 
 /** One conversation's system text, tools and model (§5). */

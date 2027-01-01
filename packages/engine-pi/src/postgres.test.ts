@@ -14,7 +14,7 @@ import type { EngineStorage } from "@duck/contracts"
 import { createEngine } from "./adapter"
 import { tablesOf } from "./database"
 import { openPostgresStorage } from "./postgres"
-import { config, parkedCalls, postgresFixture, scripted } from "./test-support"
+import { config, parkedCalls, postgresFixture, scripted, words } from "./test-support"
 
 const database = process.env.DUCC_TEST_POSTGRES_URL
 
@@ -122,7 +122,7 @@ describe.skipIf(!database)("PostgreSQL storage", () => {
     ])
     const engine = await createEngine({ storage: opened, models: before.models })
     await engine.configure("actor", config(before.model))
-    await engine.submit("actor", "go", "request")
+    await engine.submit("actor", words("go"), "request")
     const [parked] = await parkedCalls(engine, "actor")
     await engine.close()
 
@@ -135,7 +135,7 @@ describe.skipIf(!database)("PostgreSQL storage", () => {
     expect((await next.reader.pending("actor"))[0]?.wait).toEqual(parked?.wait)
     await next.signal(parked!.wait, { output: "restored" })
     await next.reader.idle("actor")
-    await next.submit("actor", "go", "request")
+    await next.submit("actor", words("go"), "request")
     await next.reader.idle("actor")
     const entries = await next.reader.entries("actor")
     expect(entries.filter((e) => e.kind === "user")).toHaveLength(1)

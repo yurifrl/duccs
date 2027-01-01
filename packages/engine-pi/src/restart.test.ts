@@ -7,7 +7,7 @@ import type { EngineConfig, ParkedCall } from "@duck/contracts"
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux"
 
 import type { EngineHandle } from "./adapter"
-import { config, dropFolders, echo, open, parkedCalls, scratch, scripted } from "./test-support"
+import { config, dropFolders, echo, open, parkedCalls, scratch, scripted, words } from "./test-support"
 
 afterEach(dropFolders)
 
@@ -81,7 +81,7 @@ describe("a restart", () => {
     ])
     const engine = await open(scratch(), models)
     await engine.configure(room, config(model))
-    await engine.submit(room, "go", "ref-1")
+    await engine.submit(room, words("go"), "ref-1")
     const [parked] = await parkedCalls(engine, room)
     if (parked === undefined) throw new Error("the call never parked")
     const wait = parked.wait
