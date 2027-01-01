@@ -88,23 +88,24 @@ export function PanelToggle({
   )
 }
 
-/** One room heading, with actions from the shell and results supplied by the room. */
-export function RoomHeader({
+/** The app's header on every screen: its controls, the name of the screen, search, and the tools of what is open. */
+export function AppHeader({
   title,
   project = "Duccs",
   navigation,
   children,
   ...palette
 }: PaletteProps & {
-  /** The room's finished label, drawn as given. */
+  /** The name of the screen, drawn as given: a channel's label or a section's title. */
   title: string
   project?: string
   navigation?: ReactNode
   children?: ReactNode
 }) {
   return (
-    <header className="room-header">
-      <div className="room-title">
+    // A desktop shell may drag the window by this element; the page itself does nothing with it.
+    <header className="app-header" data-window-titlebar>
+      <div className="app-title">
         {navigation}
         <div className="home" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="32" height="32">
@@ -115,12 +116,12 @@ export function RoomHeader({
           </svg>
         </div>
         <b>{project}</b>
-        <span className="channel-name" role="heading" aria-level={1}>
+        <span className="screen-name" role="heading" aria-level={1}>
           {title}
         </span>
       </div>
       <CommandPalette {...palette} />
-      <div className="room-tools">{children}</div>
+      <div className="app-tools">{children}</div>
     </header>
   )
 }

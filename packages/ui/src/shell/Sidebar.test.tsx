@@ -114,7 +114,7 @@ test("a collapsed sidebar exposes named channel icons and restores the previous 
   await GlobalRegistrator.register()
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)
   const { createRoot } = await import("react-dom/client")
-  const { PanelToggle } = await import("./RoomHeader")
+  const { PanelToggle } = await import("./AppHeader")
   const container = document.createElement("div")
   document.body.append(container)
   const root = createRoot(container)

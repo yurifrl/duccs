@@ -100,7 +100,7 @@ describe("room kinds", () => {
 
 describe("room layouts", () => {
   const group = { id: "work", panels: ["files", "pages"], active: "files", edge: "center", size: 1, order: 0 }
-  const layout = { schema: 1, groups: [group], activeGroup: group.id, collapsed: ["sidebar", "file-tree"] }
+  const layout = { schema: 1, groups: [group], activeGroup: group.id, collapsed: ["pages", "file-tree"] }
 
   test("a damaged layout survives room changes until an explicit reset", () => {
     const room = RoomSchema.parse({

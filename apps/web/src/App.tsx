@@ -4,6 +4,7 @@ import { collapsePanel, useRoomLayout } from "./dock-layout"
 import "./workspace.css"
 import { usePluginWorkspace } from "./PluginWorkspace"
 import { ROOM_TOOLS } from "./RoomTools"
+import { useSideMenuFold } from "./side-menu"
 import { Library as FileLibrary } from "./files/Library"
 import { useFiles } from "./files/use-files"
 import { useWorkspaces } from "./files/use-workspaces"
@@ -90,8 +91,9 @@ import {
   ProvidersPane,
   Rail,
   RailItem,
+  RAIL_SECTIONS,
   type RailSection,
-  RoomHeader,
+  AppHeader,
   PanelToggle,
   type RoomTab,
   SettingsPane,
@@ -177,24 +179,18 @@ const FOLLOW_SLACK_PX = 2
 const CHAT_ALONE = { tab: "chat", maximized: true }
 
 /**
- * The box the page's content scrolls in: a wide window keeps the page column at
- * one screen and scrolls that column; a narrow one stacks the columns and lets
- * the window scroll (§6). Which one it is comes from the column's own layout.
+ * The box the page's content scrolls in, read from the layout itself: a wide window scrolls the
+ * page column; a narrow one stacks the menu over it and scrolls both under the header (§6).
  */
 function scrollerOf(column: HTMLElement) {
-  if (getComputedStyle(column).overflowY !== "visible") {
-    return {
-      top: (): number => column.scrollTop,
-      moveTo: (top: number): void => {
-        column.scrollTop = top
-      },
-      end: (): number => column.scrollHeight - column.clientHeight,
-    }
-  }
+  let box = column
+  while (box.parentElement && getComputedStyle(box).overflowY === "visible") box = box.parentElement
   return {
-    top: (): number => window.scrollY,
-    moveTo: (top: number): void => window.scrollTo(0, top),
-    end: (): number => document.documentElement.scrollHeight - window.innerHeight,
+    top: (): number => box.scrollTop,
+    moveTo: (top: number): void => {
+      box.scrollTop = top
+    },
+    end: (): number => box.scrollHeight - box.clientHeight,
   }
 }
 
@@ -496,12 +492,14 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const setFolded = (key: string, hidden: boolean) => {
     if (folded(key) !== hidden) dock.save(collapsePanel(dock.layout, key, hidden))
   }
-  // Give the first open editor room for its tree until the person has chosen a layout.
-  const autoFold = !!files.current && !dock.customized
-  const sidebarOpen = !inRoom || (narrow ? channelListOpen === true : !autoFold && !folded("sidebar"))
+  const [foldChoice, chooseFold] = useSideMenuFold()
+  // An open editor takes the menu's room for its tree, until the person has chosen either way.
+  const menuFolded = foldChoice ?? (inRoom && !!files.current)
+  // Narrow, the menu is a drawer over a channel and an open band everywhere else: nothing folds.
+  const sidebarOpen = narrow ? !inRoom || channelListOpen === true : !menuFolded
   const showSidebar = (shown: boolean) => {
     if (narrow) setChannelListOpen(shown)
-    else if (autoFold || shown === folded("sidebar")) dock.save(collapsePanel(dock.layout, "sidebar", !shown))
+    else if (shown === menuFolded) chooseFold(!shown)
   }
   const chatHidden = !maximized && folded("chat")
   const panelOf = (id: string) => id === filesTab?.id ? "files"
@@ -1271,7 +1269,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     home,
     onOpenFiles: filesTab && (() => setTab(filesTab.id)),
   }
-  const searchItems = searchOpen
+  // Pages and files are a room's own: with no room on screen there is nothing of theirs to find.
+  const searchItems = searchOpen && inRoom
     ? [
         ...directory.pages.map((page) => ({
           name: page.title || page.type,
@@ -1532,7 +1531,6 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const debugControl =
     debugView === undefined && debugButton.visible ? (
       <DebugDot
-        top={inRoom || narrow}
         state={launch.mock ? "mock core" : state}
         onOpen={() => setDebugView("inspector")}
         actions={[
@@ -1573,7 +1571,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const drawer = inRoom && narrow
   const RoomTools = ROOM_TOOLS[roomKindOf(room)]
   const navigation = (
-    <div className={inRoom ? "navigation channel-navigation" : "navigation"}>
+    <div className="navigation">
       <Rail
         section={section}
         market={local}
@@ -1587,7 +1585,6 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         }}
       >
         {appUpdate && <UpdateControl {...appUpdate} top={narrow} />}
-        {!inRoom && debugControl}
         <RailItem
           label="report a bug or ask for a feature"
           icon={["M5 17V3.5", "M5 4h10l-2.4 3.5L15 11H5"]}
@@ -1607,7 +1604,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         channels={sidebarChannels}
         directs={sidebarDirects}
         ducks={sidebarDucks}
-        activeRoomId={roomId}
+        activeRoomId={section === "channels" ? roomId : undefined}
         onOpenRoom={openRoom}
         onCreateRoom={() => {
           // The form opens over the page, which a modal drawer would cover.
@@ -1633,51 +1630,62 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   return (
     <PluginViews.Provider value={{ views, capabilities }}>
     {workspace.ownersUI}
-    <View
-      display={{ default: "grid", narrow: "flex" }}
-      flexDirection="column"
-      gridTemplateColumns={panelRoom ? `auto minmax(0,1fr) ${THREAD_PANEL_WIDTH}px` : "auto minmax(0,1fr)"}
-      minHeight="100dvh"
-      height={inRoom ? "100dvh" : undefined}
-      gridTemplateRows={inRoom ? "auto minmax(0,1fr)" : undefined}
-      backgroundColor={palette.paper}
-    >
-      {inRoom && (
-        <RoomHeader
-          title={labelOf(room)}
-          searchItems={searchItems}
-          commands={workspace.controllers}
-          openCommands={openCommands}
-          onSearch={setSearchOpen}
-          navigation={
+    <View height="100dvh" flexDirection="column" backgroundColor={palette.paper}>
+      <AppHeader
+        title={inRoom ? labelOf(room) : RAIL_SECTIONS[section].title}
+        searchItems={searchItems}
+        // The controllers outlive the room's screen, and their commands act on that room.
+        commands={inRoom ? workspace.controllers : undefined}
+        openCommands={openCommands}
+        onSearch={setSearchOpen}
+        navigation={
+          // Narrow, only a channel's menu is a drawer; elsewhere it is a band that stays open.
+          (inRoom || !narrow) && (
             <PanelToggle
               label="Toggle navigation"
               controls="channel-library"
               expanded={sidebarOpen}
               onClick={() => showSidebar(!sidebarOpen)}
             />
-          }
-        >
-          {launch.mock && <small>Sample data</small>}
-          <RoomTools
-            key={room.id}
-            room={room}
-            label={labelOf(room)}
-            ducks={channelDucks}
-            files={files}
-            request={request}
-            report={setNotice}
-            onOpenDuck={openDuck}
-            channel={{
-              catalog,
-              onMember: (duckId, member) => void setInChannel(duckId, member),
-              onCreateDuck: createDuck,
-              onImportDuck: importDuck,
-            }}
-          />
-          {debugControl}
-        </RoomHeader>
-      )}
+          )
+        }
+      >
+        {launch.mock && (
+          <small title="This page runs on sample data, not the app: nothing here is saved and a refresh resets it. Start the app with `bun run dev`.">
+            Sample data
+          </small>
+        )}
+          {inRoom && (
+            <RoomTools
+              key={room.id}
+              room={room}
+              label={labelOf(room)}
+              ducks={channelDucks}
+              files={files}
+              request={request}
+              report={setNotice}
+              onOpenDuck={openDuck}
+              channel={{
+                catalog,
+                onMember: (duckId, member) => void setInChannel(duckId, member),
+                onCreateDuck: createDuck,
+                onImportDuck: importDuck,
+              }}
+            />
+          )}
+        {debugControl}
+      </AppHeader>
+      {/* Under the header: the menu beside the page, or stacked over it on a narrow screen. */}
+      <View
+        display={{ default: "grid", narrow: "flex" }}
+        flexDirection="column"
+        flexGrow={1}
+        flexBasis={0}
+        minHeight={0}
+        gridTemplateColumns={panelRoom ? `auto minmax(0,1fr) ${THREAD_PANEL_WIDTH}px` : "auto minmax(0,1fr)"}
+        gridTemplateRows="minmax(0,1fr)"
+        overflowY={{ default: "hidden", narrow: inRoom ? "hidden" : "auto" }}
+      >
       {drawer ? (
         <Drawer open={sidebarOpen} label="Navigation" onClose={() => showSidebar(false)}>{navigation}</Drawer>
       ) : navigation}
@@ -1688,7 +1696,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         flexGrow={1}
         minHeight={0}
         flexBasis={inRoom ? 0 : "auto"}
-        height={inRoom ? "auto" : { default: "100vh", narrow: "auto" }}
+        flexShrink={inRoom ? 1 : 0}
         overflowY={inRoom ? "hidden" : { default: "auto", narrow: "visible" }}
         overflowX={inRoom ? "hidden" : { default: "hidden", narrow: "visible" }}
         ref={(node) => {
@@ -1949,37 +1957,6 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         />
       ) : null}
 
-      {/* No core is behind this page: it runs on sample data that lives in memory, so nothing a
-          person does here is kept. It is said where it cannot be missed, in the page's own top
-          margin, so it moves nothing. */}
-      {launch.mock && !inRoom ? (
-        <View
-          role="status"
-          position="fixed"
-          top={0}
-          left={292}
-          right={0}
-          height={PAGE_TOP - 2}
-          zIndex={5}
-          alignItems="center"
-          justifyContent="center"
-          backgroundColor={palette.warnBg}
-          borderBottomWidth={1}
-          borderBottomColor={palette.warnLine}
-        >
-          <Text
-            fontFamily="mono"
-            fontSize={9.5}
-            lineHeight="12px"
-            fontWeight="600"
-            letterSpacing={0.4}
-            color={palette.warnFg}
-          >
-            sample data, not the app · nothing here is saved and a refresh resets it · start the app with `bun
-            run dev`
-          </Text>
-        </View>
-      ) : null}
 
       {debugView === undefined ? null : (
         <DebugWorkspace
@@ -1991,6 +1968,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           live={state === "live"}
         />
       )}
+      </View>
     </View>
     </PluginViews.Provider>
   )

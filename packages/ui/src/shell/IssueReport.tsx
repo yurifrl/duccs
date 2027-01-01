@@ -129,6 +129,7 @@ export function IssueReport({ onClose, openPage }: IssueReportProps) {
               maxLength={ISSUE_TITLE_LIMIT}
               autoFocus
               placeholder="What is wrong, or what is missing"
+              style={{ resize: "none" }}
               onKeyDown={(event: { key: string; preventDefault: () => void }) => {
                 if (event.key !== "Enter") return
                 event.preventDefault()

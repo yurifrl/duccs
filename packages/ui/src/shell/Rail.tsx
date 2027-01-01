@@ -23,40 +23,44 @@ const CONNECTION_LABEL: Record<ConnectionState, string> = {
   refused: "refused: the core will not serve this client",
 }
 
-const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
-  {
-    id: "channels",
+/**
+ * Every section, in the order the rail draws them. `label` is what its icon is called; `title` is
+ * what the app's header calls the screen.
+ */
+export const RAIL_SECTIONS: Record<RailSection, { title: string; label: string; icon: string[] }> = {
+  channels: {
+    title: "Channels",
     label: "channels",
     icon: [
       "M3.5 5.2A2.2 2.2 0 0 1 5.7 3h8.6a2.2 2.2 0 0 1 2.2 2.2v6.1a2.2 2.2 0 0 1-2.2 2.2H9l-3.4 2.6v-2.6h-.1a2.2 2.2 0 0 1-2-2.2z",
       "M6.4 7.2h7.2M6.4 10h4.6",
     ],
   },
-  {
-    id: "library",
+  library: {
+    title: "Library",
     label: "library of ducks",
     icon: [
       "M4 5.2A1.7 1.7 0 0 1 5.7 3.5h4.8v13H5.7A1.7 1.7 0 0 1 4 14.8z",
       "M10.5 3.5h3.8A1.7 1.7 0 0 1 16 5.2v9.6a1.7 1.7 0 0 1-1.7 1.7h-3.8",
     ],
   },
-  {
-    id: "market",
+  market: {
+    title: "Marketplace",
     label: "marketplace",
     icon: [
       "M4.4 7h11.2l-1 8.2a1.6 1.6 0 0 1-1.6 1.4H7a1.6 1.6 0 0 1-1.6-1.4z",
       "M7.4 7V5.6a2.6 2.6 0 0 1 5.2 0V7",
     ],
   },
-  {
-    id: "settings",
+  settings: {
+    title: "Settings",
     label: "settings",
     icon: [
       "M3.5 6.5h7M14.5 6.5h2M3.5 13.5h2M9.5 13.5h7",
       "M10.5 6.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5.5 13.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
     ],
   },
-]
+}
 
 /** One icon control of the rail: a section, or an action that sits among them. */
 export function RailItem({
@@ -150,13 +154,13 @@ export function Rail({
       flexShrink={0}
     >
 
-      {SECTIONS.filter(item => market || item.id !== "market").map((item) => (
+      {(Object.keys(RAIL_SECTIONS) as RailSection[]).filter((id) => market || id !== "market").map((id) => (
         <RailItem
-          key={item.id}
-          label={item.label}
-          icon={item.icon}
-          on={item.id === section}
-          onPress={() => onSection(item.id)}
+          key={id}
+          label={RAIL_SECTIONS[id].label}
+          icon={RAIL_SECTIONS[id].icon}
+          on={id === section}
+          onPress={() => onSection(id)}
         />
       ))}
 

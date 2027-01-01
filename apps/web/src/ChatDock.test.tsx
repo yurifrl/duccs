@@ -50,7 +50,7 @@ test("a direct message starts with its chat in the centre, and a saved layout st
     return null
   }
   const direct: Room = { ...room, kind: "direct" }
-  const moved = { ...defaultLayout("direct"), collapsed: ["sidebar"] }
+  const moved = { ...defaultLayout("direct"), collapsed: ["pages"] }
   try {
     await act(async () => root.render(<Layout room={direct} />))
     expect(control.layout).toEqual(defaultLayout("direct"))
@@ -258,11 +258,11 @@ test("unreadable layouts require intentional reset and conflicts retain both ver
     await act(async () => control.reset())
     expect(writes[0]?.expectedRevision).toBeNull()
     expect(control.unreadable).toBe(false)
-    server = { ...server, layout: { ...defaultLayout("channel"), revision: 2, collapsed: ["sidebar"] } }
+    server = { ...server, layout: { ...defaultLayout("channel"), revision: 2, collapsed: ["pages"] } }
     await act(async () => control.save({ ...control.layout, collapsed: ["chat"] }))
     expect(control.error?.code).toBe("stale")
     expect(control.layout.collapsed).toEqual(["chat"])
-    expect(control.stored.collapsed).toEqual(["sidebar"])
+    expect(control.stored.collapsed).toEqual(["pages"])
     await act(async () => control.save(control.layout, true))
     expect(writes.at(-1)?.expectedRevision).toBe(2)
     expect(control.error).toBeUndefined()

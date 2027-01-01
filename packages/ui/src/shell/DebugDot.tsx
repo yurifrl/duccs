@@ -41,17 +41,15 @@ function BugIcon() {
   )
 }
 
-/** The room toolbar and standalone navigation rail each reserve a place for this control. */
+/** The app header reserves a place for this control. */
 export function DebugDot({
   actions,
   state,
   onOpen,
-  top = false,
 }: {
   actions: readonly DebugAction[]
   state?: string
   onOpen?: () => void
-  top?: boolean
 }) {
   const [open, setOpen] = useState(false)
   if (actions.length === 0 && onOpen === undefined) return null
@@ -67,10 +65,8 @@ export function DebugDot({
         <View
           role="menu"
           position="absolute"
-          right={top ? 0 : undefined}
-          left={top ? undefined : 0}
-          top={top ? 30 : undefined}
-          bottom={top ? undefined : 30}
+          right={0}
+          top={30}
           width="min(330px, 95vw)"
           aria-label="debug actions"
           minWidth={210}

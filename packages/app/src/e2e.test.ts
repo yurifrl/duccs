@@ -340,7 +340,7 @@ describe("the app end to end", () => {
       other.send("auth", { token: app.ready.token })
       await waitFor(() => other.snapshot() !== undefined, "the second window")
       const layout = {
-        schema: 1, activeGroup: "work", collapsed: ["sidebar"],
+        schema: 1, activeGroup: "work", collapsed: ["pages"],
         groups: [{ id: "work", panels: ["files", "chat"], active: "files", edge: "center", size: 1, order: 0 }],
       }
       const saveLayout = { roomId, expectedRevision: 0, layout }
@@ -406,7 +406,7 @@ describe("the app end to end", () => {
     const room = documents.find((document) => document.kind === "room" && document.id === roomId)
     expect(room?.body).toMatchObject({
       duckIds: expect.arrayContaining([SPEC.id, "red", "green"]),
-      layout: { revision: 1, activeGroup: "work", collapsed: ["sidebar"] },
+      layout: { revision: 1, activeGroup: "work", collapsed: ["pages"] },
     })
     const specs = documents.filter((document) => document.kind === "duck-spec")
     const live = specs.find((document) => document.id === SPEC.id)

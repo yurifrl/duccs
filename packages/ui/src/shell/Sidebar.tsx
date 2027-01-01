@@ -397,7 +397,7 @@ export function Sidebar({
 }) {
   return (
     <>
-      {collapsed && section === "channels" && (
+      {collapsed && (
         <div className="collapsed-channels">
           <nav aria-label="channels">
             {channels.map((room) => (

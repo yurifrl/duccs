@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import type { WorkspaceCommand } from "@duck/contracts"
 import { act, createRef } from "react"
 import type { Root } from "react-dom/client"
-import { RoomHeader } from "./RoomHeader"
+import { AppHeader } from "./AppHeader"
 
 let unregister: () => Promise<void>
 let root: Root
@@ -47,11 +47,11 @@ async function mount() {
     },
   }
   act(() => root.render(
-    <RoomHeader title="Test" commands={[source]} openCommands={open} onSearch={(value) => states.push(value)}
+    <AppHeader title="Test" commands={[source]} openCommands={open} onSearch={(value) => states.push(value)}
       searchItems={[{ name: "main.c", kind: "File", open: () => actions.push("file") }]}>
       <textarea />
       <div data-editor-keys><div contentEditable /><input type="search" /></div>
-    </RoomHeader>,
+    </AppHeader>,
   ))
   const input = container.querySelector<HTMLInputElement>("[role=combobox]")!
   const chosen = () => container.querySelector('[aria-selected="true"]')?.getAttribute("aria-label")

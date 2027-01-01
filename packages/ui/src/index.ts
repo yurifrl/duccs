@@ -86,14 +86,14 @@ export {
 
 export { Avatar, initials, TINT_COLORS, tintOf, type Tint } from "./shell/Avatar"
 export { pressable } from "./shell/pressable"
-export { Rail, RailItem, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
+export { Rail, RailItem, RAIL_SECTIONS, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
 export {
   Sidebar,
   type SidebarRoom,
   type SidebarDirect,
   type SidebarDuck,
 } from "./shell/Sidebar"
-export { RoomHeader, PanelToggle, restorePanelFocus } from "./shell/RoomHeader"
+export { AppHeader, PanelToggle, restorePanelFocus } from "./shell/AppHeader"
 export { Drawer } from "./shell/Drawer"
 export { TabStrip, TabButton, type RoomTab, type TabStatus } from "./shell/TabStrip"
 export { Composer, type ComposerRef, type MentionDuck } from "./shell/Composer"

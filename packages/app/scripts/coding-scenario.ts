@@ -170,7 +170,7 @@ async function compareWindows(fixture: CodingFixture, input: string, evidence: s
     const other = { ...fixture, browser, roomId }
     const entry = `[aria-label^="open ${name}"]`
     await browser(["wait", entry], ["click", entry], ["wait", "--fn",
-      `document.querySelector('.room-header')?.textContent.includes(${JSON.stringify(name)})`])
+      `document.querySelector('.app-header')?.textContent.includes(${JSON.stringify(name)})`])
     await selectField(other, alternateHeader)
     const alternate = await inspectField(browser, "unsigned long", join(evidence, "alternate-field.png"))
     assert.notEqual(alternate, input)

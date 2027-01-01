@@ -317,8 +317,8 @@ test("a draft keeps its original version and stays editable after a concurrent s
   try {
     await click("library of ducks")
     await click("open duck settings")
-    const rail = page.container.querySelector('[aria-label="sections"]')
-    expect(rail?.querySelector('[aria-label="open debug views"]')).toBeTruthy()
+    const header = page.container.querySelector("header[data-window-titlebar]")
+    expect(header?.querySelector('[aria-label="open debug views"]')).toBeTruthy()
     const name = page.container.querySelector<HTMLTextAreaElement>('[aria-label="duck name"]')!
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
@@ -540,11 +540,11 @@ test("deleting a chat asks for confirmation and removes it from the sidebar", as
     const confirm = window.confirm
     window.confirm = () => true
     try {
-      const heading = page.container.querySelector(".channel-name")?.textContent?.trim()
+      const heading = page.container.querySelector(".screen-name")?.textContent?.trim()
       expect(heading).toBeTruthy()
       await page.click("Channel settings")
       await page.click("Delete chat")
-      expect(page.container.querySelector(".channel-name")?.textContent?.trim()).not.toBe(heading)
+      expect(page.container.querySelector(".screen-name")?.textContent?.trim()).not.toBe(heading)
     } finally {
       window.confirm = confirm
     }
@@ -639,12 +639,47 @@ test("a thread reply mentions a duck like the channel does, and keeps its own dr
   }
 })
 
+test("one header and one menu fold follow the person across sections and reloads", async () => {
+  const find = (page: MockRoom, selector: string) => page.container.querySelector<HTMLElement>(selector)
+  const press = async (page: MockRoom, selector: string) => {
+    await act(async () => find(page, selector)!.click())
+    await settle()
+  }
+  const title = (page: MockRoom) => find(page, "header .screen-name")?.textContent
+  const strip = (page: MockRoom) => find(page, ".collapsed-channels")
+  const section = (name: string) => `[aria-label="sections"] [aria-label="${name}"]`
+  const toggle = '[aria-label="Toggle navigation"]'
+  try {
+    await withMockRoom(async (page) => {
+      const channel = title(page)
+      await press(page, section("library of ducks"))
+      expect(title(page)).toBe("Library")
+      expect(strip(page)).toBeNull()
+      await press(page, toggle)
+      expect(strip(page)).toBeTruthy()
+      await press(page, section("settings"))
+      expect(title(page)).toBe("Settings")
+      expect(strip(page)).toBeTruthy()
+      // A press on the strip opens that channel, which is folded like the screen it came from.
+      await press(page, '.collapsed-channels nav[aria-label="channels"] [aria-current], .collapsed-channels nav[aria-label="channels"] button')
+      expect(title(page)).toBe(channel)
+      expect(find(page, toggle)?.getAttribute("aria-expanded")).toBe("false")
+    })
+    await withMockRoom(async (page) => {
+      expect(find(page, toggle)?.getAttribute("aria-expanded")).toBe("false")
+      expect(strip(page)).toBeTruthy()
+    })
+  } finally {
+    localStorage.removeItem("duck.sideMenu")
+  }
+})
+
 describe("a direct message", () => {
   const DIRECT = {
     kind: "room", id: "room_dm", version: 1,
     body: { id: "room_dm", kind: "direct", name: "old name", duckIds: ["duck"], fanOutPerSave: 4 },
   }
-  const headingOf = (container: HTMLElement) => container.querySelector(".channel-name")?.textContent
+  const headingOf = (container: HTMLElement) => container.querySelector(".screen-name")?.textContent
   const button = (container: HTMLElement, label: string) =>
     Array.from(container.querySelectorAll("button")).find((node) => node.textContent?.trim() === label)
 
