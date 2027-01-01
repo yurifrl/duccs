@@ -10,6 +10,7 @@ const INPUT = {
   conversationId: "room_1#loop",
   instruction: "explain the loop",
   digest: "",
+  pictures: [],
   blind: false,
 } as unknown as DuckInput
 
