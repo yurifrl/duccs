@@ -18,7 +18,7 @@ import {
   type Settings,
 } from "@duck/contracts"
 import { useRef, useState } from "react"
-import { Input, Text, TextArea, View } from "tamagui"
+import { Text, TextArea, View } from "tamagui"
 
 import { palette } from "../theme"
 import {
@@ -38,6 +38,7 @@ import {
   PrimaryButton,
   ProviderMark,
   ProviderRow,
+  SecretInput,
   Section,
   Toggle,
   Verb,
@@ -818,21 +819,13 @@ function KeySection({
           </CardRow>
         ) : (
           <CardRow>
-            <Input
-              flex={1}
-              minWidth={0}
-              aria-label="key"
-              type="password"
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
+            <SecretInput
+              label="key"
               placeholder={saved ? "Enter a replacement key" : `Paste ${provider.name}'s API key`}
               value={draft}
               onChangeText={change}
-              onSubmitEditing={() => { if (draft.trim()) void submit(draft) }}
+              onSubmit={() => { if (draft.trim()) void submit(draft) }}
               disabled={disabled}
-              {...FIELD}
             />
             <input
               hidden

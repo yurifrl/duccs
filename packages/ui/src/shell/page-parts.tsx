@@ -1,6 +1,6 @@
 import type { Provider } from "@duck/contracts"
 import { useState, type ReactNode } from "react"
-import { Text, TextArea, View } from "tamagui"
+import { Input, Text, TextArea, View } from "tamagui"
 
 import { marks, palette } from "../theme"
 import { pressable, switchable } from "./pressable"
@@ -283,6 +283,100 @@ export function CloseButton({
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={palette.muted} strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
         <path d="M4 4l8 8M12 4l-8 8" />
       </svg>
+    </View>
+  )
+}
+
+/**
+ * A field for a secret: what is typed is drawn as dots until the eye at its end is pressed, and
+ * goes back to dots once the field is empty again, so the next secret never starts out readable.
+ */
+export function SecretInput({
+  label,
+  placeholder,
+  value,
+  onChangeText,
+  onSubmit,
+  disabled = false,
+}: {
+  label: string
+  placeholder: string
+  value: string
+  onChangeText: (text: string) => void
+  onSubmit: () => void
+  disabled?: boolean
+}) {
+  const [revealed, setRevealed] = useState(false)
+  const shown = revealed && value !== ""
+  return (
+    <View
+      {...FIELD}
+      flex={1}
+      minWidth={0}
+      flexDirection="row"
+      alignItems="center"
+      gap={4}
+      paddingVertical={0}
+      paddingRight={4}
+    >
+      <Input
+        flex={1}
+        minWidth={0}
+        aria-label={label}
+        type={shown ? "text" : "password"}
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        placeholder={placeholder}
+        placeholderTextColor={FIELD.placeholderTextColor}
+        value={value}
+        onChangeText={(text) => {
+          if (text === "") setRevealed(false)
+          onChangeText(text)
+        }}
+        onSubmitEditing={onSubmit}
+        disabled={disabled}
+        color={FIELD.color}
+        fontFamily={shown ? "mono" : FIELD.fontFamily}
+        fontSize={FIELD.fontSize}
+        lineHeight={FIELD.lineHeight}
+        paddingVertical={FIELD.paddingVertical}
+        paddingHorizontal={0}
+        backgroundColor="transparent"
+        borderWidth={0}
+        outline="none"
+      />
+      <View
+        {...pressable(() => {
+          if (!disabled && value !== "") setRevealed(!shown)
+        }, shown ? `hide the ${label}` : `show the ${label}`, shown)}
+        aria-disabled={disabled || value === ""}
+        width={26}
+        height={26}
+        flexShrink={0}
+        alignItems="center"
+        justifyContent="center"
+        borderRadius={6}
+        opacity={disabled || value === "" ? 0.45 : 1}
+        backgroundColor={{ default: "transparent", hover: palette.hoverRow }}
+      >
+        <svg
+          viewBox="0 0 16 16"
+          width={15}
+          height={15}
+          fill="none"
+          stroke={palette.muted}
+          strokeWidth={1.4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" />
+          <circle cx="8" cy="8" r="2" />
+          {shown ? null : <path d="M2.5 13.5l11-11" />}
+        </svg>
+      </View>
     </View>
   )
 }

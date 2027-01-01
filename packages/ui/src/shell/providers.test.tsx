@@ -268,6 +268,14 @@ describe("a provider's key", () => {
     expect(html).toContain("replace key")
   })
 
+  test("draws the key as dots, with an eye that shows it", () => {
+    const catalog = catalogOf([OPENROUTER], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
+    const html = render(<ProvidersPane {...paneProps(catalog, { open: "openrouter" })} />)
+
+    expect(html).toContain('type="password"')
+    expect(html).toContain('aria-label="show the key"')
+  })
+
   test("names the variable a key came from and still lets one be saved over it", () => {
     const provider = { ...OPENROUTER, key: { saved: false, source: "OPENROUTER_API_KEY" } }
     const catalog = catalogOf([provider], [{ id: "engine", providers: ["openrouter"], verbs: [] }])
