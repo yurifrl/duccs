@@ -93,8 +93,8 @@ export interface WatchStoreOptions {
   log: Logger
   /** Fires one causality: the change, plus whatever `files.changed` asked for (§4). */
   fanOut: (event: WakeEvent, requests: readonly WakeRequest[]) => Promise<void>
-  /** The tabs whose unread mark a card raises (§4). */
-  tabIds: (roomId: string) => Promise<readonly string[]>
+  /** The unread marks a card raises: tab ids, and the chat's own (§4). */
+  markIds: (roomId: string) => Promise<readonly string[]>
   /** The app's own data folder, which no watch entry may name (§12). */
   dataDir: string
   now?: () => number
@@ -378,7 +378,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           author: SYSTEM_AUTHOR,
           at: (options.now ?? Date.now)(),
           parts: [{ type: "text", text: watchingLine(added) }],
-          unreadTabs: [],
+          unreadMarks: [],
         })
       }
       for (const listener of listeners) listener()
@@ -424,7 +424,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         author: SYSTEM_AUTHOR,
         at: card.at,
         parts: [runningCard(card.path)],
-        unreadTabs: await options.tabIds(card.roomId),
+        unreadMarks: await options.markIds(card.roomId),
       })
       await host.run(
         "INSERT INTO watch_card (room_id, message_id, path, at) VALUES (?, ?, ?, ?) " +
@@ -439,7 +439,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
     },
 
     async settleCard(card) {
-      const unreadTabs = await options.tabIds(card.roomId)
+      const unreadMarks = await options.markIds(card.roomId)
       if (card.runningCard === undefined) {
         await host.run("DELETE FROM watch_card WHERE room_id = ?", card.roomId)
       } else {
@@ -466,14 +466,14 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
           author: SYSTEM_AUTHOR,
           at: card.at,
           parts: [card.part],
-          unreadTabs,
+          unreadMarks,
         })
       } else {
         const updated = await roomLog.update({
           roomId: card.roomId,
           messageId: card.runningCard,
           parts: [card.part],
-          unreadTabs,
+          unreadMarks,
         })
         if (updated === undefined) {
           log.warn("watch", "the running card left the log; the settle is written fresh", {
@@ -485,7 +485,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
             author: SYSTEM_AUTHOR,
             at: card.at,
             parts: [card.part],
-            unreadTabs,
+            unreadMarks,
           })
         }
       }
@@ -515,7 +515,7 @@ export function openWatchStore(options: WatchStoreOptions): WatchStore {
         author: SYSTEM_AUTHOR,
         at: digest.at,
         parts: [{ type: "text", text }],
-        unreadTabs: await options.tabIds(digest.roomId),
+        unreadMarks: await options.markIds(digest.roomId),
       })
     },
     async changesSince(roomId, at) {

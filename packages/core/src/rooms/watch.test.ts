@@ -50,7 +50,7 @@ async function store(): Promise<TestStore> {
     dataDir: "/Users/you/Library/Application Support/DUCC",
     log: quietLogger(),
     fanOut: async () => {},
-    tabIds: async () => [],
+    markIds: async () => [],
     now: () => AT,
   })
   return { watch, roomLog, documents, host }

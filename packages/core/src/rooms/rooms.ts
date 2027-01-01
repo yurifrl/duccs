@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto"
 
 import {
+  directWith,
+  markIdsOf,
   MAX_FANOUT_PER_SAVE,
   type Room,
+  requireChannel,
   RoomSchema,
+  roomsOfKind,
   type RoomLayoutUpdate,
   type RoomSettingsUpdate,
   type StoredRoomLayout,
@@ -20,7 +24,7 @@ import type { DocumentStore } from "../storage/documents"
 import { unreadDocumentId } from "./log"
 
 /**
- * Rooms, their members, their tabs and how far each tab has been read (§1, §4).
+ * Rooms, their members, their tabs and how far the chat and each tab have been read (§1, §4).
  *
  * The unread document is a cursor, not a flag: it holds the time a message
  * raised the tab, and reading the tab moves it to the reading time, so a tab is
@@ -34,6 +38,12 @@ export interface CreateRoomInput {
   name: string
   duckIds?: string[]
   fanOutPerSave?: number
+}
+
+export interface OpenDirectInput {
+  duckId: string
+  /** The duck's name now, kept for when the duck is gone; clients show the live one (`roomLabel`). */
+  name: string
 }
 
 export interface CreateTabInput {
@@ -52,8 +62,14 @@ export interface RoomStoreOptions {
 
 export interface RoomStore {
   create(input: CreateRoomInput): Promise<Room>
+  /** The direct message with one duck, made the first time it is asked for and never twice. */
+  openDirect(input: OpenDirectInput): Promise<Room>
   get(roomId: string): Promise<Room | undefined>
+  /** Every room, direct messages included. */
   list(): Promise<Room[]>
+  /** One channel; refuses a direct message, so a caller can ask before it changes anything. */
+  channel(roomId: string): Promise<Room>
+  channels(): Promise<Room[]>
   setLayout(update: RoomLayoutUpdate): Promise<StoredRoomLayout>
   /** Writes the settings named and leaves the rest as they are. */
   setSettings(update: RoomSettingsUpdate): Promise<Room>
@@ -63,8 +79,10 @@ export interface RoomStore {
   /** The channel's own tab of one type, made the first time it is asked for and never twice (§6). */
   openChannelTab(input: Omit<CreateTabInput, "duckId">): Promise<Tab>
   tabs(roomId: string): Promise<Tab[]>
+  /** What a message raises and reading the room clears: the chat's own mark, then one per tab (§4). */
+  markIds(roomId: string): Promise<string[]>
   unread(roomId: string): Promise<Unread[]>
-  /** Moves every tab's cursor of one room to now. */
+  /** Moves every cursor of one room to now: the chat's and each tab's. */
   markRead(roomId: string, tabId?: string): Promise<Unread[]>
 }
 
@@ -90,13 +108,28 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
     })
   }
 
-  async function writeCursor(roomId: string, tabId: string, at: number): Promise<Unread> {
-    const unread: Unread = UnreadSchema.parse({ roomId, tabId, at })
-    await documents.write([{ kind: "unread", id: unreadDocumentId(roomId, tabId), body: unread }])
-    return unread
+  /** A change only a channel takes, checked against the same read the change is made to. */
+  function updateChannel(roomId: string, change: (room: Room) => Room): Promise<Room> {
+    return update(roomId, (room) => change(requireChannel(room)))
   }
+
+  async function readRoom(roomId: string): Promise<Room | undefined> {
+    const document = await documents.read("room", roomId)
+    return document === undefined ? undefined : RoomSchema.parse(document.body)
+  }
+
+  async function listRooms(): Promise<Room[]> {
+    const stored = await documents.list("room")
+    return stored.map((document) => RoomSchema.parse(document.body))
+  }
+
   async function tabsOf(roomId: string): Promise<Tab[]> {
     return (await roomTabs(documents, roomId)).map(({ version: _version, ...tab }) => tab)
+  }
+  async function markIds(roomId: string): Promise<string[]> {
+    const [room, tabs] = await Promise.all([documents.read("room", roomId), tabsOf(roomId)])
+    // A room that is gone has no chat to mark, so opening one leaves no mark behind.
+    return room === undefined ? [] : markIdsOf(tabs)
   }
 
   return {
@@ -114,14 +147,35 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
       }))
     },
 
-    async get(roomId) {
-      const document = await documents.read("room", roomId)
-      return document === undefined ? undefined : RoomSchema.parse(document.body)
+    openDirect({ duckId, name }) {
+      const room = RoomSchema.parse({
+        id: `room_${randomUUID()}`,
+        kind: "direct",
+        name,
+        duckIds: [duckId],
+        fanOutPerSave: MAX_FANOUT_PER_SAVE,
+      })
+      const key = { kind: "room" as const, id: room.id }
+      // The new id is random, so reserving it alone would let two opens both find nothing and both
+      // write. The duck is reserved, and never written, so the opens for one duck take turns.
+      return documents.mutate([{ kind: "duck-spec", id: duckId }, { ...key, expectedVersion: 0 }], async () => {
+        const held = directWith(await listRooms(), duckId)
+        if (held !== undefined) return { result: held }
+        return { unit: { documents: [{ ...key, body: room }] }, result: room }
+      })
     },
 
-    async list() {
-      const stored = await documents.list("room")
-      return stored.map((document) => RoomSchema.parse(document.body))
+    get: readRoom,
+    list: listRooms,
+
+    async channel(roomId) {
+      const room = await readRoom(roomId)
+      if (room === undefined) throw new Error(`no room "${roomId}"`)
+      return requireChannel(room)
+    },
+
+    async channels() {
+      return roomsOfKind(await listRooms(), "channel")
     },
 
     async setLayout(input) {
@@ -132,17 +186,17 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
     },
 
     setSettings({ roomId, settings }) {
-      return update(roomId, (room) => ({ ...room, ...settings }))
+      return updateChannel(roomId, (room) => ({ ...room, ...settings }))
     },
 
     addDuck(roomId, duckId) {
-      return update(roomId, (room) => room.duckIds.includes(duckId)
+      return updateChannel(roomId, (room) => room.duckIds.includes(duckId)
         ? room
         : { ...room, duckIds: [...room.duckIds, duckId] })
     },
 
     removeDuck(roomId, duckId) {
-      return update(roomId, (room) => room.duckIds.includes(duckId)
+      return updateChannel(roomId, (room) => room.duckIds.includes(duckId)
         ? { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
         : room)
     },
@@ -198,6 +252,7 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
     },
 
     tabs: tabsOf,
+    markIds,
 
     async unread(roomId) {
       const stored = await documents.list("unread")
@@ -208,9 +263,13 @@ export function openRoomStore(options: RoomStoreOptions): RoomStore {
 
     async markRead(roomId, tabId) {
       const at = now()
-      if (tabId !== undefined) return [await writeCursor(roomId, tabId, at)]
-      const marks: Unread[] = []
-      for (const tab of await tabsOf(roomId)) marks.push(await writeCursor(roomId, tab.id, at))
+      const ids = tabId === undefined ? await markIds(roomId) : [tabId]
+      const marks = ids.map((id) => UnreadSchema.parse({ roomId, tabId: id, at }))
+      // A room that is gone has no marks, and nothing to commit.
+      if (marks.length === 0) return marks
+      await documents.write(
+        marks.map((mark) => ({ kind: "unread", id: unreadDocumentId(roomId, mark.tabId), body: mark })),
+      )
       return marks
     },
   }

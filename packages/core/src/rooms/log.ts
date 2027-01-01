@@ -21,6 +21,7 @@ import {
   type RoomLogSegmentHeader,
   SEGMENT_MAX_BYTES,
   SEGMENT_MAX_MESSAGES,
+  type StoredMessageRef,
   SYSTEM_AUTHOR,
   type Unread,
   UnreadSchema,
@@ -61,9 +62,9 @@ export function segmentDocumentId(roomId: string, index: number): string {
   return `${roomId}:${index}`
 }
 
-/** The document id of one tab's unread mark. */
-export function unreadDocumentId(roomId: string, tabId: string): string {
-  return `${roomId}:${tabId}`
+/** The document id of one unread mark: a tab's, or the chat's own. */
+export function unreadDocumentId(roomId: string, markId: string): string {
+  return `${roomId}:${markId}`
 }
 
 export interface AppendMessageInput {
@@ -75,23 +76,23 @@ export interface AppendMessageInput {
   answerTo?: DeliveryTarget
   /** Check after waiting for the writer, before publication. */
   authorize?: () => Promise<void>
-  refs?: MessageRef[]
+  refs?: StoredMessageRef[]
   /** The engine span of the turn that wrote it (§5). */
   turn?: Message["turn"]
   /** Epoch ms; the store's clock by default. */
   at?: number
-  /** Tabs whose unread mark this message raises (§4). */
-  unreadTabs?: readonly string[]
+  /** The unread marks this message raises: tab ids, and the chat's own (§4). */
+  unreadMarks?: readonly string[]
 }
 
 export interface RoomLogOptions {
   documents: DocumentStore
   now?: () => number
   /**
-   * The tabs of one room, so a message a duck wrote raises the room's unread
-   * marks in the same commit (§4). A message you wrote raises none.
+   * The marks of one room, the chat's and each tab's, so a message a duck wrote
+   * raises them in the same commit (§4). A message you wrote raises none.
    */
-  tabIds?: (roomId: string) => Promise<readonly string[]>
+  markIds?: (roomId: string) => Promise<readonly string[]>
 }
 
 export type ReadOptions = Omit<CommandPayloads["message.list"], "roomId">
@@ -101,7 +102,7 @@ export interface UpdateMessageInput {
   roomId: string
   messageId: string
   parts: MessagePart[]
-  unreadTabs?: readonly string[]
+  unreadMarks?: readonly string[]
 }
 
 /** One message taken back out of the log: how a running card is dropped (§4 step 6). */
@@ -118,7 +119,8 @@ export interface DeliveryTarget {
 
 interface PostInput {
   payload: CommandPayloads["message.post"]
-  prepareRefs?(roomId: string, refs: MessageRef[]): Promise<MessageRef[]>
+  /** Makes the refs a client sent into what the log keeps. A retry of a stored post does not ask again. */
+  prepareRefs(roomId: string, refs: MessageRef[]): Promise<StoredMessageRef[]>
   recipients(message: Message): readonly string[]
   reserve?(recipients: readonly string[]): Promise<MessageReservation | undefined>
 }
@@ -145,8 +147,11 @@ export interface RoomLog {
   update(input: UpdateMessageInput): Promise<Message | undefined>
   /** Takes one message out of its segment; `false` when it is not there. */
   remove(input: RemoveMessageInput): Promise<boolean>
-  /** Takes every message out of a room's log, in one commit; the next message starts it anew. */
-  clear(roomId: string): Promise<void>
+  /**
+   * Takes every message out of a room's log, in one commit; the next message starts it anew. Answers
+   * the refs the messages held, so the caller can remove what only they named.
+   */
+  clear(roomId: string): Promise<StoredMessageRef[]>
   /** Capture the page and delivery epoch in one turn with this room's writes. */
   page(roomId: string, options: ReadOptions): Promise<{ messages: Message[]; logEpoch: number }>
   /** Messages of a room in post order. Both cursors are exclusive. */
@@ -174,12 +179,12 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
   async function unreadWrites(
     roomId: string,
     at: number,
-    tabIds: readonly string[] | undefined,
+    markIds: readonly string[] | undefined,
   ): Promise<DocumentWrite[]> {
     const writes: DocumentWrite[] = []
-    for (const tabId of tabIds ?? []) {
-      const unread: Unread = UnreadSchema.parse({ roomId, tabId, at })
-      writes.push({ kind: "unread", id: unreadDocumentId(roomId, tabId), body: unread })
+    for (const markId of markIds ?? []) {
+      const unread: Unread = UnreadSchema.parse({ roomId, tabId: markId, at })
+      writes.push({ kind: "unread", id: unreadDocumentId(roomId, markId), body: unread })
     }
     return writes
   }
@@ -297,7 +302,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     header.bytes += byteLength(message)
     index.last = summaryAfter(index.last, message)
     writes.push(segmentWrite(segment), { kind: INDEX_KIND, id: input.roomId, body: index })
-    const raised = input.unreadTabs ?? (input.author === YOU_AUTHOR ? [] : await options.tabIds?.(input.roomId))
+    const raised = input.unreadMarks ?? (input.author === YOU_AUTHOR ? [] : await options.markIds?.(input.roomId))
     writes.push(...(await unreadWrites(input.roomId, message.at, raised)))
     await input.authorize?.()
     await documents.commit({ documents: writes })
@@ -368,10 +373,10 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
   function post(input: PostInput): Promise<PostResult> {
     const { roomId, sendId, logEpoch, contextId, text, threadRoot, refs } = input.payload
     const body: AppendMessageInput = {
-      roomId, author: YOU_AUTHOR, parts: [{ type: "text", text }], threadRoot, refs, logEpoch,
+      roomId, author: YOU_AUTHOR, parts: [{ type: "text", text }], threadRoot, logEpoch,
     }
     async function prepare() {
-      if (refs?.length && input.prepareRefs) body.refs = await input.prepareRefs(roomId, refs)
+      if (refs) body.refs = await input.prepareRefs(roomId, refs)
     }
     if (sendId === undefined || logEpoch === undefined) {
       return inTurn([roomId], async () => {
@@ -460,7 +465,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
           { kind: SEGMENT_KIND, id: segmentDocumentId(input.roomId, header.index), body: segment },
           { kind: INDEX_KIND, id: input.roomId, body: index },
         ]
-        writes.push(...(await unreadWrites(input.roomId, before.at, input.unreadTabs)))
+        writes.push(...(await unreadWrites(input.roomId, before.at, input.unreadMarks)))
         await documents.commit({ documents: writes })
         return after
       }
@@ -496,7 +501,8 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
     clear: (roomId) => inTurn([roomId], async () => {
       // A document is never deleted, so each segment is written back empty and the index names
       // none: the log reads as empty, and the next message opens segment one again.
-      const writes: DocumentWrite[] = (await segmentsOf(roomId)).map((segment) => ({
+      const segments = await segmentsOf(roomId)
+      const writes: DocumentWrite[] = segments.map((segment) => ({
         kind: SEGMENT_KIND,
         id: segmentDocumentId(roomId, segment.index),
         body: { roomId, index: segment.index, messages: [] } satisfies SegmentBody,
@@ -505,6 +511,7 @@ export function openRoomLog(options: RoomLogOptions): RoomLog {
       await documents.write([...writes, { kind: INDEX_KIND, id: roomId, body: index }])
       receipts.delete(roomId)
       reviews.delete(roomId)
+      return segments.flatMap((segment) => segment.messages.flatMap((message) => message.refs ?? []))
     }),
 
     page: (roomId, options) => inTurn([roomId], () => page(roomId, options)),

@@ -1,16 +1,16 @@
 import {
-  CommandError, libraryFileId, type Message, type MessageRef, type StorageMode,
+  CommandError, libraryFileId, type Message, type StorageMode,
 } from "@duck/contracts"
 import type { FileLibrary } from "../file-library"
+import type { RefKind } from "./message-refs"
 import type { WatchStore } from "./watch"
 
 /** The composer sends identities. A new post pins the revisions it shared. A retry
  * keeps its receipt, even after the files have been edited or disconnected. */
 export function fileMentions(library: FileLibrary, mode: StorageMode) {
-  async function pin(roomId: string, refs: MessageRef[]) {
+  const pin: RefKind<"file"> = async (roomId, refs) => {
     const versions = new Map<string, Promise<number>>()
     return Promise.all(refs.map(async ref => {
-      if (ref.kind !== "file") return ref
       if (!libraryFileId(ref.id)) {
         if (mode === "local") return ref
         throw new CommandError("forbidden", "Mention a file linked to this channel.")

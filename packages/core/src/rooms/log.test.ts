@@ -18,13 +18,16 @@ function text(value: string): MessagePart {
   return { type: "text", text: value }
 }
 
+/** For a post that carries no refs. */
+const prepareRefs = async () => []
+
 /** The room's index as stored: what the sidebar reads, which the log itself does not expose (§11, §12). */
 async function indexOf(documents: DocumentStore, roomId: string): Promise<RoomLogIndex> {
   const stored = await documents.read("room-log-index", roomId)
   return stored?.body as RoomLogIndex
 }
 
-function logFor(tabIds: readonly string[] = []): {
+function logFor(markIds: readonly string[] = []): {
   log: RoomLog
   documents: DocumentStore
   changes: DocumentEnvelope[]
@@ -36,7 +39,7 @@ function logFor(tabIds: readonly string[] = []): {
   const log = openRoomLog({
     documents,
     now: () => AT,
-    tabIds: async () => tabIds,
+    markIds: async () => markIds,
   })
   return { log, documents, changes }
 }
@@ -136,7 +139,7 @@ describe("room log", () => {
   test("a retried send gets the original receipt across reconnect and restart, until clear", async () => {
     const { log, documents } = logFor()
     const payload = { roomId: ROOM, sendId: crypto.randomUUID(), logEpoch: 0, text: "why?" }
-    const post = { payload, recipients: () => ["a", "b"] }
+    const post = { payload, prepareRefs, recipients: () => ["a", "b"] }
     const [first, other] = await Promise.all([log.post(post), log.post(post)])
     expect(first.fresh).toBe(true)
     expect(other.fresh).toBe(false)
@@ -167,7 +170,7 @@ describe("room log", () => {
   test("reservation is unique and cannot block clear or survive its stale append", async () => {
     const { log } = logFor()
     const payload = { roomId: ROOM, sendId: crypto.randomUUID(), logEpoch: 0, text: "why?", contextId: "capture" }
-    const post = { payload, recipients: () => ["a"] }
+    const post = { payload, prepareRefs, recipients: () => ["a"] }
     await expect(log.post(post)).rejects.toMatchObject({ code: "unavailable" })
     let released = 0
     await expect(log.post({
@@ -184,7 +187,7 @@ describe("room log", () => {
   test("late retries use the original public id and never read the secret twice", async () => {
     const { log, documents } = logFor()
     const payload = { roomId: ROOM, sendId: crypto.randomUUID(), logEpoch: 0, text: "why?", contextId: "capture" }
-    const post = { payload, recipients: () => ["a"] }
+    const post = { payload, prepareRefs, recipients: () => ["a"] }
     const fresh = await log.post({
       ...post, payload: { ...payload, ticket: "secret_ticket" },
       reserve: async () => ({ bind() {}, turn: () => undefined, release() {} }),
@@ -209,7 +212,7 @@ describe("room log", () => {
   test("settles a question across a segment boundary in the reply commit", async () => {
     const { log, documents } = logFor()
     const payload = { roomId: ROOM, sendId: crypto.randomUUID(), logEpoch: 0, text: "x".repeat(270_000) }
-    const { message } = await log.post({ payload, recipients: () => ["duck"] })
+    const { message } = await log.post({ payload, prepareRefs, recipients: () => ["duck"] })
     const commits: DocumentEnvelope[][] = []
     documents.subscribe((changes) => commits.push(changes))
     const answerTo = { messageId: message.id, duckId: "duck" }
@@ -297,7 +300,7 @@ describe("room log", () => {
       await log.append({ roomId: ROOM, author: "you", parts: [text(`message ${index}`)] })
     }
 
-    await log.clear(ROOM)
+    expect(await log.clear(ROOM)).toEqual([])
 
     expect(await log.messages(ROOM)).toEqual([])
     expect((await indexOf(documents, ROOM)).segments).toEqual([])
@@ -307,6 +310,37 @@ describe("room log", () => {
       [text("first again")],
     ])
     expect((await indexOf(documents, ROOM)).segments.map((segment) => segment.index)).toEqual([1])
+  })
+
+  test("clearing answers the refs the messages held, from every segment", async () => {
+    const { log } = logFor()
+    const picture = (at: number) => ({
+      kind: "picture" as const, id: `pic_00000000-0000-4000-8000-00000000000${at}.png`,
+      name: "shot.png", mediaType: "image/png" as const,
+    })
+    const append = (...refs: ReturnType<typeof picture>[]) =>
+      log.append({ roomId: ROOM, author: "you", parts: [text("look")], refs })
+    await append(picture(1), picture(2))
+    await Promise.all(Array.from({ length: SEGMENT_MAX_MESSAGES }, () => append()))
+    await append(picture(3))
+
+    expect(await log.clear(ROOM)).toEqual([picture(1), picture(2), picture(3)])
+    expect(await log.clear(ROOM)).toEqual([])
+  })
+
+  test("a post keeps its refs as they were prepared, and a retry prepares nothing", async () => {
+    const { log } = logFor()
+    const ref = { kind: "file" as const, id: "a.ts" }
+    let prepared = 0
+    const post = {
+      payload: { roomId: ROOM, sendId: crypto.randomUUID(), logEpoch: 0, text: "look", refs: [ref] },
+      prepareRefs: async () => { prepared += 1; return [{ ...ref, version: 3 }] },
+      recipients: () => [],
+    }
+    const { message } = await log.post(post)
+    expect(message.refs).toEqual([{ ...ref, version: 3 }])
+    expect((await log.post(post)).message.id).toBe(message.id)
+    expect(prepared).toBe(1)
   })
 
   test("rewrites a running card's parts in place, without adding a message", async () => {
@@ -443,7 +477,7 @@ describe("room log", () => {
         return store.read(kind, id)
       },
     }
-    const log = openRoomLog({ documents, now: () => AT, tabIds: async () => [] })
+    const log = openRoomLog({ documents, now: () => AT, markIds: async () => [] })
 
     // A room of cards only, long enough to close its first segment: what a watcher's room is.
     let card: Message | undefined
