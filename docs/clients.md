@@ -5,7 +5,7 @@ server. They share one data folder, so a message posted from a terminal shows in
 you have open.
 
 Installed with [`install.sh`](install.md#command-line), the program is `ducc`: `ducc --help`,
-`ducc tui`, `ducc mcp`, `ducc web`. From a checkout, after `bun install`, the same commands are
+`ducc tui`, `ducc mcp`, `ducc web`, and `ducc --version` to see which build it is. From a checkout, after `bun install`, the same commands are
 `bun run cli`, `bun run tui` and `bun run mcp`; the examples below use those. They work with the
 app closed.
 

@@ -69,7 +69,23 @@ fn inner(state: &State) -> MutexGuard<'_, Inner> {
     state.inner.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
+/// The word that asks which build this is, on every program DUCCS ships.
+const VERSION_FLAG: &str = "--version";
+
+/// Whether the arguments the shell was started with ask which build it is.
+fn asks_version(arguments: impl IntoIterator<Item = String>) -> bool {
+    arguments.into_iter().any(|argument| argument == VERSION_FLAG)
+}
+
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Answered before a window or a core exists, so a script or a package manager can ask which
+    // build it has without starting the app.
+    if asks_version(std::env::args().skip(1)) {
+        let package = context.package_info();
+        println!("{} {}", package.name, package.version);
+        return;
+    }
     tauri::Builder::default()
         .manage(State::default())
         .manage(update::Found::default())
@@ -93,7 +109,7 @@ pub fn run() {
             update::start(&handle)?;
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("ducc did not start")
         .run(|app, event| {
             if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
@@ -460,4 +476,21 @@ fn repository() -> PathBuf {
         return PathBuf::from(root);
     }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn started_with(arguments: &[&str]) -> bool {
+        asks_version(arguments.iter().map(|argument| argument.to_string()))
+    }
+
+    #[test]
+    fn the_shell_is_asked_its_version_by_one_word_wherever_it_stands() {
+        assert!(started_with(&["--version"]));
+        assert!(started_with(&["-psn_0_12345", "--version"]));
+        assert!(!started_with(&[]));
+        assert!(!started_with(&["--versions", "version", "-v"]));
+    }
 }

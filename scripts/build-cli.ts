@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { type FeedPart, cliFile, cliKey, hostTarget, targetOf } from "../packages/contracts/src/distribution"
+import { readVersion } from "../packages/contracts/src/version"
 import { buildBundle, type Program } from "./build-core"
 
 const repo = resolve(import.meta.dir, "..")
@@ -29,6 +30,18 @@ if (import.meta.main) {
   const target = values.target ? targetOf(values.target) : hostTarget()
   const release = await buildBundle(out, target, DUCC)
   console.log(`Command line release: ${release.dir}`)
+  // Where this machine can run what it built, the program is asked which build it is: the
+  // one thing every copy has to answer, and the only time it is started before somebody
+  // installs it. A build made for another chip is not started here.
+  if (target.id === hostTarget().id) {
+    const asked = Bun.spawnSync([join(release.dir, DUCC.file(target)), "--version"], { stdout: "pipe", stderr: "pipe" })
+    const said = asked.stdout.toString().trim()
+    const expected = `DUCCS ${readVersion(release.dir)}`
+    if (asked.exitCode !== 0 || said !== expected) {
+      throw new Error(`The command line did not say which build it is: expected "${expected}", got "${said}" ${asked.stderr.toString().trim()}`)
+    }
+    console.log(`It answers: ${said}`)
+  }
   if (values.out) {
     // A release publishes the generation as one archive whose only folder is named by the
     // generation, which is where an install keeps it. The signature is what an installed

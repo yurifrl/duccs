@@ -17,6 +17,7 @@ ${cli} [group [action]] --help
 ${cli} mcp    Start the MCP server over stdio
 ${cli} web    Open the app in your browser
 ${cli} update check | install    Look for a newer build of this copy, or install it
+${cli} --version    Say which build this copy is
 
 Apply reads one YAML or JSON duck. Both reviewer.yaml and reviewer.duck.yaml
 default to the ID reviewer. Set id when using stdin. Keep the version from

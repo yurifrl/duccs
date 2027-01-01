@@ -12,8 +12,12 @@ const sessions = new Map([
 /** What the program answers about itself, by its first word, whatever core is running. A core
  * is shared and may have been started by another copy of DUCCS, and these are about the copy
  * the command was typed into. */
-const own = new Map([
-  ["update", async (rest: string[]) => (await import("@duck/plugin-updater/command")).main(rest)],
+const own = new Map<string, (rest: string[]) => Promise<number>>([
+  ["update", async rest => (await import("@duck/plugin-updater/command")).main(rest)],
+  ["--version", async () => {
+    console.log(`DUCCS ${(await import("@duck/app/build")).APP_VERSION}`)
+    return 0
+  }],
 ])
 const args = process.argv.slice(2)
 try {
