@@ -57,7 +57,10 @@ describe("where a release is quoted", () => {
     const repo = resolve(import.meta.dir, "..")
     const current = tagOf(releaseOf(readVersion(repo)))
     for (const file of QUOTING) {
-      for (const tag of quoted(readFileSync(join(repo, file), "utf8"))) expect(`${file}: ${tag}`).toBe(`${file}: ${current}`)
+      const tags = quoted(readFileSync(join(repo, file), "utf8"))
+      // Each of them gives the line that runs a release with Nix, which is where the quote is.
+      expect(`${file}: ${tags.length > 0 ? "quotes a release" : "quotes none"}`).toBe(`${file}: quotes a release`)
+      for (const tag of tags) expect(`${file}: ${tag}`).toBe(`${file}: ${current}`)
     }
   })
 })

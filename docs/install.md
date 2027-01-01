@@ -3,11 +3,6 @@
 There are two things to install: the desktop app and the command line. They are separate
 downloads. You can have both.
 
-## Not there yet
-
-No stable release has been cut yet, and no build is published. The links and commands below
-work once a build is. Each Homebrew cask arrives with the first build it installs: the nightly one with the first nightly, the stable one with the first release.
-
 ## Stable or nightly
 
 A stable build is a numbered release. A nightly is a build of `main`, replaced after each push
@@ -73,8 +68,9 @@ Set `DUCC_INSTALL` or `DUCC_BIN` to use other folders. If the script says the `b
 not on your `PATH`, add it. The script does not install on NixOS.
 
 ```sh
-ducc web      # open the app in your browser
-ducc --help   # list the commands
+ducc --version   # say which build this is
+ducc web         # open the app in your browser
+ducc --help      # list the commands
 ```
 
 To remove it, delete `~/.local/lib/ducc` and `~/.local/bin/ducc`.
@@ -107,20 +103,20 @@ with. [Releasing](releasing.md) explains how updates are signed and checked.
 
 ## NixOS
 
-The flake packages a release's own files and runs them unchanged inside an FHS environment.
+Each release's tag is a flake that installs that release. It packages the release's own files
+and runs them unchanged inside an FHS environment.
 
 ```sh
-nix run github:yurifrl/duccs                            # the desktop app
-nix profile install github:yurifrl/duccs#ducc-desktop   # keep the desktop app
-nix profile install github:yurifrl/duccs#ducc           # the command line
+nix run github:yurifrl/duccs/v0.2.1 -- --version      # says which build it is
+nix run github:yurifrl/duccs/v0.2.1                   # the desktop app
+nix run github:yurifrl/duccs/v0.2.1#ducc -- --help    # the command line
+nix profile install github:yurifrl/duccs/v0.2.1       # keep the desktop app
 ```
 
-In a system flake, add `github:yurifrl/duccs` as an input and take
-`packages.${system}.ducc-desktop` or `packages.${system}.ducc` from it.
-
-The packages follow stable releases and appear with the first one. They update when you
-update the flake input. The app still shows when a newer build exists, and says that Nix
-installs it.
+Named without a tag, `github:yurifrl/duccs` is the newest release. In a system flake, add it
+as an input and take `packages.${system}.ducc-desktop` or `packages.${system}.ducc` from it;
+it moves to the next release when you update the input. The app still shows when a newer
+build exists, and says that Nix installs it.
 
 To follow nightlies on NixOS, or to update from inside the app, run the AppImage instead: set
 `programs.appimage = { enable = true; binfmt = true; };` in the system configuration, make the

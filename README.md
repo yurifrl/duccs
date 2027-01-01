@@ -74,28 +74,31 @@ marketplace.
 
 ### Desktop app
 
-| | Stable | Nightly |
-| --- | --- | --- |
-| **macOS**, Apple silicon | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-macos-arm64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-macos-arm64.dmg) |
-| **macOS**, Intel | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-macos-x64.dmg) | [dmg](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-macos-x64.dmg) |
-| **Windows**, x64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-windows-x64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-windows-x64-setup.exe) |
-| **Windows**, arm64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-windows-arm64-setup.exe) | [installer](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-windows-arm64-setup.exe) |
-| **Linux**, x64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-x64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-x64.deb) |
-| **Linux**, arm64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-arm64.deb) |
-
-**Stable** is a numbered release. **Nightly** is rebuilt from `main` on every push, so it has
-the newest work and can break.
-
-> **Nothing is published yet.** The first builds are on their way. Until they are out, the links
-> above and the commands below find nothing.
+| | Download |
+| --- | --- |
+| **macOS**, Apple silicon | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-macos-arm64.dmg) |
+| **macOS**, Intel | [dmg](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-macos-x64.dmg) |
+| **Windows**, x64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-windows-x64-setup.exe) |
+| **Windows**, arm64 | [installer](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-windows-arm64-setup.exe) |
+| **Linux**, x64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-x64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-x64.deb) |
+| **Linux**, arm64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.deb) |
 
 With Homebrew on macOS:
 
 ```sh
-brew install --cask yurifrl/casks/yurifrl-duccs@nightly   # or yurifrl-duccs for stable
+brew install --cask yurifrl/casks/yurifrl-duccs
 ```
 
-[The install guide](docs/install.md) covers each installer, NixOS and checking a download.
+With Nix, on NixOS or any Linux:
+
+```sh
+nix run github:yurifrl/duccs/v0.2.1 -- --version   # says which build it is
+nix run github:yurifrl/duccs/v0.2.1                # opens the app
+```
+
+Every push to `main` also comes out as a **nightly**: the newest work, and it can break.
+[The install guide](docs/install.md) has the nightly links, what each installer needs and how
+to check a download.
 
 ### Updates
 
@@ -113,9 +116,9 @@ curl -fsSL https://raw.githubusercontent.com/yurifrl/duccs/main/install.sh | sh
 
 This installs one program, `ducc`, for macOS and Linux. It is the command line, a terminal
 chat (`ducc tui`), an MCP server for other agents (`ducc mcp`) and the app in your browser
-(`ducc web`). Add `-s -- --nightly` to the line above for builds of `main`. `ducc update check`
-tells you when a newer build is out and `ducc update install` moves to it. The
-[reference](docs/clients.md) has every command and key.
+(`ducc web`). `ducc --version` says which build it is, `ducc update check` tells you when a
+newer one is out and `ducc update install` moves to it. Add `-s -- --nightly` to the line above
+for builds of `main`. The [reference](docs/clients.md) has every command and key.
 
 ## First five minutes
 
