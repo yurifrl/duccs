@@ -17,7 +17,7 @@ import {
 } from "@duck/contracts"
 
 import { appOpenedHook } from "./index"
-import { createFiredClaims, createScheduleTask, lastFiredAt, type ScheduleTimers } from "./task"
+import { createFiredClaims, createScheduleTask, lastFiredAt, scheduledRoutines, type ScheduleTimers } from "./task"
 
 const MINUTE = 60_000
 
@@ -304,6 +304,19 @@ describe("the schedule task", () => {
     } finally {
       disarm()
     }
+  })
+
+  test("a duck with a channel and a direct message fires in the channel alone", async () => {
+    const host = fakeHost([
+      ...seed([tidyRoutine("5m")]),
+      {
+        kind: "room",
+        id: "room-2",
+        body: { id: "room-2", kind: "direct", name: "Dana", duckIds: ["dana"], fanOutPerSave: 1 },
+      },
+    ])
+
+    expect((await scheduledRoutines(host.services)).map((plan) => plan.roomId)).toEqual(["room-1"])
   })
 
   test("a disarmed task fires nothing more", async () => {

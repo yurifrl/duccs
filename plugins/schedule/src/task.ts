@@ -1,5 +1,6 @@
 import {
   DuckSpecSchema,
+  isChannel,
   RoomSchema,
   type CoreServices,
   type DuckSpec,
@@ -66,8 +67,9 @@ export interface ScheduledRoutine {
 
 /**
  * Every routine in the engine whose trigger is a schedule (§3), one entry per
- * room and duck. A document the contract cannot read is skipped rather than
- * armed: a half-read spec is not a promise that anything should fire.
+ * channel and duck. A direct message is skipped, or opening one would fire every
+ * schedule a second time. A document the contract cannot read is skipped rather
+ * than armed: a half-read spec is not a promise that anything should fire.
  */
 export async function scheduledRoutines(services: CoreServices): Promise<ScheduledRoutine[]> {
   const rooms = await services.engine.reader.documents("room")
@@ -76,7 +78,7 @@ export async function scheduledRoutines(services: CoreServices): Promise<Schedul
 
   for (const document of rooms.items) {
     const room = RoomSchema.safeParse(document.body)
-    if (!room.success) continue
+    if (!room.success || !isChannel(room.data)) continue
 
     for (const duckId of room.data.duckIds) {
       if (!specs.has(duckId)) specs.set(duckId, await readDuck(services, duckId))
@@ -273,6 +275,7 @@ export function createScheduleTask(options: ScheduleTaskOptions): TaskDefinition
             conversationId: conversationFor(plan.roomId, plan.duck.id),
             instruction: plan.routine.instruction,
             digest: "",
+            pictures: [],
             blind: plan.duck.blind,
           })
         } catch (error) {
