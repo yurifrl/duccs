@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test"
-import { type DocumentEnvelope, type Message, roomLine } from "@duck/contracts"
+import { CHAT_MARK, type DocumentEnvelope, type Message, roomLine } from "@duck/contracts"
 
 import {
   applyPatch,
@@ -266,6 +266,27 @@ describe("store", () => {
       },
     ])
     expect(roomListings(read).get("quiet")?.unread).toBe(false)
+  })
+
+  test("the chat's own mark lights a room that has no tabs, and one never marked stays dark (§4)", () => {
+    const index = (roomId: string): DocumentEnvelope => ({
+      kind: "room-log-index",
+      id: roomId,
+      version: 1,
+      body: { roomId, segments: [{ index: 1, count: 1, bytes: 100 }], last: { at: 7, preview: "hello" } },
+    })
+    const chatMark = (version: number, at: number): DocumentEnvelope => ({
+      kind: "unread",
+      id: `bare:${CHAT_MARK}`,
+      version,
+      body: { roomId: "bare", tabId: CHAT_MARK, at },
+    })
+    const store = applySnapshot(snap(index("bare"), index("older"), chatMark(1, 7)))
+
+    expect(roomListings(store).get("bare")?.unread).toBe(true)
+    // A room stored before the chat had a mark holds none until a duck posts there again.
+    expect(roomListings(store).get("older")?.unread).toBe(false)
+    expect(roomListings(applyPatch(store, [chatMark(2, 8)])).get("bare")?.unread).toBe(false)
   })
 
   test("a room with no messages has a count of none and no line to show (§6)", () => {
