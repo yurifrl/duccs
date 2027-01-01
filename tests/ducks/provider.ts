@@ -4,8 +4,10 @@ import { basename, join } from "node:path"
 
 import { ducc, REPO } from "./ducc.ts"
 
-/** What a test file sets on the provider: who is in the channel, and the folder they work on. */
+/** What a test file sets on the provider: who is in the room, and the folder they work on. */
 interface Config {
+  /** Where the ducks are talked to: a channel of their own unless it says `direct`. */
+  kind?: keyof typeof OPEN_ROOM
   /** What the test's channel is named after: `test-<name>-<time>`. */
   name: string
   /** The ducks in the test's channel, by id. */
@@ -68,6 +70,19 @@ const PAGE_WRITERS = new Set(["explain_write", "write_page", "canvas_create", "c
 /** How much of a written page the judge is shown, in characters of each call's arguments. */
 const ARGS_SHOWN = 3000
 
+/** How a test gets its room, by kind. */
+const OPEN_ROOM = {
+  channel: ({ name, ducks }: Config) => {
+    const stamp = new Date().toISOString().slice(5, 19).replace(/[-:T]/g, "")
+    return ducc<{ id: string }>("room.create", { name: `test-${name}-${stamp}`, duckIds: ducks })
+  },
+  // A duck has one direct message, so two test files must not talk to the same duck in one.
+  direct: ({ ducks }: Config) => {
+    if (ducks.length !== 1) throw new Error("a direct message holds exactly one duck")
+    return ducc<{ id: string }>("room.direct.open", { duckId: ducks[0] })
+  },
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -91,11 +106,7 @@ export default class DuccProvider {
   /** The channel and the copy, made the first time a step needs them. */
   private open(): Promise<{ id: string; copy?: string }> {
     this.room ??= (async () => {
-      const stamp = new Date().toISOString().slice(5, 19).replace(/[-:T]/g, "")
-      const room = await ducc<{ id: string }>("room.create", {
-        name: `test-${this.config.name}-${stamp}`,
-        duckIds: this.config.ducks,
-      })
+      const room = await OPEN_ROOM[this.config.kind ?? "channel"](this.config)
       if (this.config.workspace === undefined) return { id: room.id }
       const source = join(REPO, this.config.workspace)
       const copy = join(mkdtempSync(join(tmpdir(), "duck-test-")), basename(source))
