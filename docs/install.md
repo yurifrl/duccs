@@ -124,7 +124,11 @@ installs it.
 
 To follow nightlies on NixOS, or to update from inside the app, run the AppImage instead: set
 `programs.appimage = { enable = true; binfmt = true; };` in the system configuration, make the
-file executable and start it.
+file executable and start it. Keep the file in a folder you can write to, because the app
+replaces that file when it updates. A system with no desktop also needs
+`hardware.graphics.enable = true;`. Each version you run stays unpacked under
+`~/.cache/appimage-run`, about 530 MB each; delete old folders there to free the space.
 
-Both ways were checked in containers only: the packages build and the app opens its window
-on a virtual display. Neither has been run on a NixOS desktop yet.
+Both ways were checked in containers only: the packages build, and the app opens its window
+on a virtual display from the package and from the AppImage. Neither has been run on a NixOS
+desktop yet, and an update from a published feed has not been run there either.
