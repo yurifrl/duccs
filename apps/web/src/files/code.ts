@@ -6,7 +6,20 @@ import {
   completeAnyWord,
   completionKeymap,
 } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
+import {
+  cursorCharBackward,
+  cursorCharForward,
+  cursorGroupBackward,
+  cursorGroupForward,
+  cursorLineEnd,
+  cursorLineStart,
+  defaultKeymap,
+  deleteCharForward,
+  deleteToLineEnd,
+  deleteToLineStart,
+  history,
+  historyKeymap,
+} from "@codemirror/commands"
 import { cpp } from "@codemirror/lang-cpp"
 import { rust } from "@codemirror/lang-rust"
 import {
@@ -21,12 +34,15 @@ import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
 import { Compartment, EditorState, type Extension } from "@codemirror/state"
 import { tags } from "@lezer/highlight"
 import {
+  type Command,
+  type KeyBinding,
   EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
   lineNumbers,
 } from "@codemirror/view"
+import { EDITING_KEYS, type EditingAction } from "@duck/contracts/editing"
 import { zig } from "@exercism/codemirror-lang-zig"
 
 // Saved tabs retain their EditorState across theme changes. Resolve colors at paint time.
@@ -56,6 +72,21 @@ const languages = [
 ]
 export const languageOf = (path: string) => languages.find((lang) => lang.match.test(path))
 
+const editingCommands: Record<EditingAction, Command> = {
+  "line-start": cursorLineStart,
+  "line-end": cursorLineEnd,
+  "char-back": cursorCharBackward,
+  "char-forward": cursorCharForward,
+  "word-back": cursorGroupBackward,
+  "word-forward": cursorGroupForward,
+  "delete-to-line-start": deleteToLineStart,
+  "delete-to-line-end": deleteToLineEnd,
+  "delete-char-forward": deleteCharForward,
+}
+const editingKeymap: KeyBinding[] = EDITING_KEYS.map(({ modifier, key, action }) => ({
+  key: `${modifier === "ctrl" ? "Ctrl" : "Alt"}-${key}`, run: editingCommands[action], preventDefault: true,
+}))
+
 /** Reconfiguring plugin behavior leaves the document, undo history and language intact. */
 export const editorContributions = new Compartment()
 
@@ -79,6 +110,8 @@ export function codeState(path: string, text: string, readOnly: boolean) {
     languageOf(path)?.load() ?? [],
     syntaxHighlighting(studioHighlight),
     keymap.of([
+      // First, so that no default binding takes an editing key.
+      ...editingKeymap,
       ...completionKeymap,
       ...closeBracketsKeymap,
       ...defaultKeymap,
