@@ -39,7 +39,9 @@ Words used throughout:
 | Word | Meaning |
 |---|---|
 | duck | An agent: a model driven by a prompt or, rarely, plain code (§3) |
-| room | One conversation with its ducks and tabs. The interface says **channel** |
+| room | One conversation with its ducks and tabs. Its kind is a channel or a direct message |
+| channel | A room you name and choose the ducks of. A room stored without a kind is one |
+| direct message | A room with exactly one duck. Each duck has at most one |
 | tab, page | Something shown beside the chat (§6) |
 | surface | A versioned body a renderer draws, in a message or in a tab (§6) |
 | capability | A grant: tools, prompt text and settings a duck can hold (§3) |
@@ -165,7 +167,7 @@ A duck is a spec: one versioned document, `DuckSpec` in
 | `origin`, `bundled` | Installed or your own. A bundled duck is read-only; you customize a copy |
 | `enabled` | Whether it joins new channels by itself. Channels it is already in are unaffected |
 | `instructions`, `replyStyle`, `model` | Its prompt and model |
-| `blind` | It is told only that something happened, or the words of a message that names it. No room history or files |
+| `blind` | It is told only that something happened, or the words of a message meant for it (§4). No room history or files |
 | `skills`, `capabilities` | What it can read and do. Each grant has its own config |
 | `caresAbout`, `routines` | What wakes it (§4). Patterns say which kinds of file; the watched files are chosen in the channel |
 | `wakesOnDucks`, `wakesDucks` | Whether it hears other ducks, and whether they may hear it. Both off by default |
@@ -199,6 +201,7 @@ a duck learned. You and the duck can both edit them.
 `schedule` plugin runs it with the routine's own instruction. Known limits:
 
 - Schedules are read when the core starts, so a changed one needs a restart (tk-ev5x).
+- Schedules belong to channels. A duck you only talk to in a direct message never runs them.
 - `file` and `comment` routines wake the duck but do not pass it their instruction. A `message` routine
   has no effect.
 - A window missed while the core was stopped is not made up.
@@ -225,7 +228,8 @@ are handled as ordinary saves; one message names the rest.
 
 **Who a message reaches.** Every duck in the room that is not blind reads it and decides whether to
 answer; a duck with nothing to add replies `[silent]` and nothing is posted. A blind duck hears only a
-message that names it.
+message that names it. In a direct message every message is for its one duck, blind or not, and the
+duck is told to answer each one.
 
 **The channel agent** changes that when a channel turns it on. It is the channel's own member, derived
 from the channel's settings, and never a duck in the library. A message then goes to:
@@ -350,7 +354,11 @@ by content hash.
 
 **Tabs.** The channel's own tabs come first; `files` is the one it has, with no duck behind it. A duck's
 tab appears when a call has something to show, never when the duck joins. Its title comes from the call,
-else the capability's config.
+else the capability's config. A direct message has no channel tabs: it is the chat and its duck's pages.
+
+**Unread marks.** The chat has a mark of its own, and so has each tab. A room shows a dot while any of
+them is unread. Opening a room reads all of them, and so does anything that arrives while the room is on
+screen in a visible window.
 
 **A renderer has two halves.** The core half validates, patches and lists element ids. The view half is
 the plugin's prebuilt browser module, imported when first needed. A view that fails costs its own tab,
@@ -498,7 +506,11 @@ a duck uses the server written in its own `mcp` grant.
 
 - React with Tamagui, one theme in `packages/ui/src/theme.ts`, light and dark.
 - A channel's ducks are managed in the channel. A new channel starts with the enabled ducks.
-- Notification is a mark inside the app: an unread dot on the channel and its tabs. There are no system
+- Direct messages are listed under the channels, by their duck's current name. One opens from the list's
+  + or with Message on the duck's settings sheet. `room.direct.open` is the only operation that makes one.
+- A direct message is not private. Every client sees it like any other room, and what the duck remembers
+  from it goes with the duck into its channels (§3).
+- Notification is a mark inside the app: an unread dot on the room and its tabs. There are no system
   notifications.
 - Words fit the screen. Long paths are shortened or wrapped, with no sideways scrolling.
 
@@ -566,6 +578,7 @@ Choices that would otherwise be reopened, with the reason:
 | Whole-surface versions only | "What did the model see" has one answer |
 | Markdown files, not an Obsidian connector | A folder is enough, and there is no sync to maintain |
 | Ducks install once for the app | Channels then choose from the library |
+| A direct message is a kind of room, one per duck | The log, queue, threads and conversations work as they are. Clearing the chat starts over |
 
 The original build plan, its numbered stages and its spikes are finished and were removed. Git history
 has them.

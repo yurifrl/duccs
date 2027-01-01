@@ -43,6 +43,33 @@ the client environment. Use HTTPS beyond loopback. The CLI also accepts a privat
 launch URL in `DUCC_URL`, `--local` to ignore the override or `--connect` to require a
 running session.
 
+A direct message is a chat with one duck. Open it by the duck's ID; the first time makes it, and
+later calls answer with the same room. Its ID works wherever a command takes a room, but its
+duck and channel settings cannot be changed.
+
+```sh
+bun run cli room direct open DUCK
+```
+
+## Editing keys in text boxes
+
+Every text box in the web app, the desktop app and the terminal chat takes the shell's editing keys:
+
+| Key | Does |
+| --- | --- |
+| Ctrl+A, Ctrl+E | Start, end of the line |
+| Ctrl+B, Ctrl+F | Back, forward one character |
+| Alt+B, Alt+F | Back, forward one word |
+| Ctrl+U, Ctrl+K | Delete to the start, end of the line |
+| Ctrl+D | Delete the next character |
+
+While you are typing these win over app and browser shortcuts, so Ctrl+K opens the command palette
+only outside a text box (Ctrl+Shift+P and F1 open it anywhere). Number fields keep the browser's
+keys, and content inside a sandboxed page is not covered. In the terminal chat, the leader chord
+(Ctrl+D by default) is taken first; choose another leader to delete with Ctrl+D.
+
+The list is `EDITING_KEYS` in `packages/contracts/src/editing.ts`.
+
 ## Terminal chat
 
 Run `bun run tui` or `ducc tui` in an interactive terminal. The terminal starts the local
@@ -109,8 +136,8 @@ The leader also opens these panels. Press the leader before each letter.
 
 | Key | Panel | What you can do |
 | --- | --- | --- |
-| `I` | Manage room | Invite a duck, remove a member, mark the room read, clear history or delete the room. Edit the description, parallel turns and channel agent, then press `s` to save settings. |
-| `D` | Duck workshop | Create and edit ducks, grant or revoke capabilities, edit their public options, manage memory, inspect prompts and versions, run routines or replay a change. |
+| `I` | Manage room | Invite a duck, remove a member, mark the room read, clear history or delete the room. Edit the description, parallel turns and channel agent, then press `s` to save settings. In a direct message, only mark it read, clear it or delete it. |
+| `D` | Duck workshop | Open a saved duck and choose **Message this duck** for its direct message. Create and edit ducks, grant or revoke capabilities, edit their public options, manage memory, inspect prompts and versions, run routines or replay a change. |
 | `T` | Threads | Search loaded messages, load earlier history or reply in a thread. |
 | `A` | Activity | Review duck reactions, token counts and costs in this room. |
 | `L` | Library | Browse, preview and link library items. |
