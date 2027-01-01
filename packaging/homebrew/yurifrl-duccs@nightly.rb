@@ -14,7 +14,7 @@ cask "yurifrl-duccs@nightly" do
   # The app offers each new build of main itself.
   auto_updates true
   conflicts_with cask: "yurifrl-duccs"
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "DUCCS.app"
 

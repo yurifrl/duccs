@@ -15,7 +15,7 @@ cask "yurifrl-duccs" do
   # The app offers each new release itself, so `brew upgrade` leaves it alone unless asked with --greedy.
   auto_updates true
   conflicts_with cask: "yurifrl-duccs@nightly"
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "DUCCS.app"
 
