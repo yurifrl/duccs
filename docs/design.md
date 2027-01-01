@@ -476,7 +476,8 @@ rooms. After a reconnect it reads a new snapshot.
 
 **Starting and attaching.** The first local client starts the core, and later ones attach over a private
 local socket. The core stops after the last client leaves and its work is done, so nothing runs in the
-background. A production server runs until it is stopped.
+background. The one exception is a desktop update, which ends the core with whatever is connected, because the
+build it runs from is being replaced. A production server runs until it is stopped.
 
 **Credentials.** The first frame must carry a token. Locally, the web token exists only in memory and in
 the printed address; the local socket's key is in `duck.lock`, readable only by you. Production sign-in

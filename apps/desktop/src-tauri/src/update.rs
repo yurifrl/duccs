@@ -8,13 +8,13 @@
 //! Nothing is installed unless the person asks, and nothing in a copy this process may not replace.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 use tauri::ipc::{CapabilityBuilder, Channel};
 use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Manager, State, Url};
-use tauri_plugin_updater::{Update, Updater, UpdaterExt};
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::WINDOW;
 
@@ -32,10 +32,30 @@ const BUSY: &str = "An update is already being installed.";
 /// would replace the same files while one of them restarts the app.
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 
-/// The build the feed last named, kept so that what the person installs is what they were shown.
-/// It stays here when an install fails, so the person can try the same build again.
+/// What the shell remembers about updates across the page's reloads.
 #[derive(Default)]
-pub struct Found(Mutex<Option<Update>>);
+pub struct Found(Mutex<Last>);
+
+#[derive(Default)]
+struct Last {
+    /// The build the feed last named, kept so that what the person installs is what they were
+    /// shown. It stays here when an install fails, so the person can try the same build again.
+    update: Option<Update>,
+    /// Why the last attempt to install failed. Stopping the core takes the page's connection
+    /// with it, so the next check says it.
+    failed: Option<Failed>,
+}
+
+struct Failed {
+    version: String,
+    why: String,
+}
+
+impl Found {
+    fn last(&self) -> MutexGuard<'_, Last> {
+        self.0.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+}
 
 /// The right to do something only one caller may do at a time. Dropping it lets the next one in,
 /// so a caller that fails cannot forget to.
@@ -118,15 +138,18 @@ pub async fn update_check(app: AppHandle, found: State<'_, Found>) -> Result<Opt
         eprintln!("ducc: update: {error}");
         said(error)
     })?;
+    let mut last = found.last();
     let shown = update.as_ref().map(|update| {
+        let failed = last.failed.as_ref().filter(|failed| failed.version == update.version);
         json!({
             "version": update.version,
             "current": update.current_version,
             "notes": update.body.as_deref().unwrap_or_default(),
             "blocked": managed().then_some(OWNED_BY_NIX),
+            "failure": failed.map(|failed| &failed.why),
         })
     });
-    *found.0.lock().unwrap_or_else(|poison| poison.into_inner()) = update;
+    last.update = update;
     Ok(shown)
 }
 
@@ -137,7 +160,7 @@ pub async fn update_install(app: AppHandle, found: State<'_, Found>, progress: C
     if managed() {
         return Err(OWNED_BY_NIX.to_string());
     }
-    let update = found.0.lock().unwrap_or_else(|poison| poison.into_inner()).clone();
+    let update = found.last().update.clone();
     let Some(update) = update else {
         return Err("No newer build was found. Check again.".to_string());
     };
@@ -149,25 +172,41 @@ pub async fn update_install(app: AppHandle, found: State<'_, Found>, progress: C
 
 /// Asks the feed for the build that replaces this one.
 async fn newer(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
-    updater(app)?.check().await
+    app.updater()?.check().await
 }
 
-/// On Windows the installer ends this process itself, so the core is stopped on its way out.
-fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<Updater> {
-    let stopping = app.clone();
-    app.updater_builder().on_before_exit(move || crate::stop(&stopping)).build()
-}
-
-/// Downloads and installs `update` and starts it, so it returns only when that failed. It says how
-/// far the download is to `heard` and to the system, which shows it on the Dock icon or the
-/// taskbar. The turn is kept until this process ends, so nothing else installs during the restart.
+/// Downloads `update`, stops everything that runs from this build, replaces it and starts it, so
+/// it returns only when that failed. The order interrupts nothing until the new build is here and
+/// verified, and a failure after the core was stopped starts it again. The turn is kept until this
+/// process ends, so nothing else installs during the restart.
 async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> Result<(), String> {
     let Some(_turn) = Turn::take(&INSTALLING) else {
         return Err(BUSY.to_string());
     };
+    app.state::<Found>().last().failed = None;
+    let failed = |why: String| {
+        eprintln!("ducc: update: {why}");
+        app.state::<Found>().last().failed = Some(Failed { version: update.version.clone(), why: why.clone() });
+        why
+    };
+    let bytes = download(app, update, heard).await.map_err(&failed)?;
+    // On Windows the installer ends this process inside `install`, and cannot overwrite a core
+    // that is still running.
+    if let Err(why) = crate::retire(app).and_then(|()| update.install(bytes).map_err(said)) {
+        // Recorded before the core is back, so the page it serves can already ask.
+        let why = failed(why);
+        crate::start(app);
+        return Err(why);
+    }
+    app.restart()
+}
+
+/// The new build's bytes, their signature checked. It says how far the download is to `heard` and
+/// to the system, which shows it on the Dock icon or the taskbar.
+async fn download(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> Result<Vec<u8>, String> {
     let mut progress = Progress::default();
-    let installed = update
-        .download_and_install(
+    let downloaded = update
+        .download(
             |piece, total| {
                 if let Some(percent) = progress.add(piece, total) {
                     bar(app, Some(percent));
@@ -178,9 +217,7 @@ async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> Resul
         )
         .await;
     bar(app, None);
-    installed.map_err(said)?;
-    crate::stop(app);
-    app.restart()
+    downloaded.map_err(said)
 }
 
 /// A copy this process cannot replace, because the folder it runs from is another program's.

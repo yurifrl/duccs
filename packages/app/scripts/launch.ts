@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { WIRE_LAUNCH_PREFIX } from "@duck/contracts"
 import { verifiedRelease } from "@duck/contracts/release"
 import { liveLockOwner, resolvePaths } from "@duck/core"
+import { STOP_SHARED_CORE } from "../src/runtime"
 
 /** Source and packaged launchers use the same two lines. Keep the token in memory
  * and return only the parsed fields, even if a launch fails halfway through. */
@@ -49,17 +50,32 @@ export async function launchPackaged(
   const binaries = core.files.filter(file => /^duck-core-[^/]+$/.test(file.path))
   if (binaries.length !== 1) throw new Error("Expected exactly one packaged executable")
   await mkdir(home, { recursive: true })
-  const child = Bun.spawn([join(core.dir, binaries[0].path)], {
-    cwd: home, stdin: "ignore", stdout: "pipe", stderr: "inherit",
+  const program = join(core.dir, binaries[0].path)
+  const options = {
+    cwd: home, stdin: "ignore", stderr: "inherit",
     env: {
       HOME: home, PATH: join(home, "no-native-tools"),
       DUCK_DATA_DIR: dataDir, DUCK_CONFIG_DIR: configDir,
     },
-  })
+  } as const
+  const child = Bun.spawn([program], { ...options, stdout: "pipe" })
   async function stop() {
     if (child.exitCode === null) child.kill("SIGTERM")
     await child.exited
     await awaitShutdown(lock)
+  }
+
+  /** What an update does first: end the shared core while the launcher is still connected. */
+  async function retire() {
+    const job = Bun.spawn([program, STOP_SHARED_CORE], { ...options, stdout: "ignore" })
+    const status = await job.exited
+    if (status !== 0) throw new Error(`Stopping the shared core exited with ${status}`)
+    if (existsSync(lock)) throw new Error("The stopped core did not release its lock")
+    // The launcher holds a pipe to the core and nothing else, so it ends once it is cut off.
+    const late = setTimeout(() => child.kill(), 10000)
+    await child.exited
+    clearTimeout(late)
+    if (child.signalCode !== null) throw new Error("The connected launcher was not cut off")
   }
 
   const timer = setTimeout(() => child.kill(), 30000)
@@ -73,7 +89,7 @@ export async function launchPackaged(
     }
     const owner = liveLockOwner(lock)
     if (!owner) throw new Error("The packaged core lost its isolated data folder")
-    return { core, web, origin, url, stop, pluginIds, corePid: owner.pid }
+    return { core, web, origin, url, stop, retire, pluginIds, corePid: owner.pid }
   } catch (error) {
     await stop()
     throw error

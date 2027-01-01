@@ -111,10 +111,18 @@ async function opened(core: Core) {
   )
 }
 
+/** What the process holding a session does about its launchers. */
+export interface SessionReactions {
+  /** The last pipe closed. */
+  onEmpty?: () => void
+  /** A launcher asked the owner to end. It may arrive before `openApplication` has returned. */
+  onStop?: () => void
+}
+
 export async function openApplication(
   options: StartOptions,
   mode: "command" | "session",
-  onEmpty?: () => void,
+  reactions: SessionReactions = {},
 ): Promise<Application> {
   const log = options.log ?? createLogger()
   const paths = resolvePaths(options.dataDir, options.configDir)
@@ -184,19 +192,23 @@ export async function openApplication(
       local = await serveLocal(
         channel,
         running.clients,
-        async () => {
-          const server = await web()
-          return {
-            url: server.appUrl(token),
-            built: server.built,
-            plugins: report.plugins.map(({ id }) => id),
-            failures: report.failures.map(
-              (failure) =>
-                `${failure.pluginId ?? failure.dir} (${failure.stage}): ${failure.reason}`,
-            ),
-          }
+        {
+          web: async () => {
+            const server = await web()
+            return {
+              url: server.appUrl(token),
+              built: server.built,
+              plugins: report.plugins.map(({ id }) => id),
+              failures: report.failures.map(
+                (failure) =>
+                  `${failure.pluginId ?? failure.dir} (${failure.stage}): ${failure.reason}`,
+              ),
+            }
+          },
+          // An embedded session has no process of its own to end: it releases what it holds.
+          stop: reactions.onStop ?? (() => void stop()),
         },
-        onEmpty,
+        reactions.onEmpty,
       )
     }
     return { core, engine, token, web, stop, connections: () => local?.count() ?? 0 }

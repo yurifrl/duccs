@@ -22,12 +22,26 @@ export interface WebLaunch {
   failures: string[]
 }
 
+/**
+ * What a launcher may ask of the owner instead of speaking wire frames. Its first line is
+ * `<word> <key>`; an answer, when there is one, goes back as one line of JSON.
+ */
+export interface LauncherRequests {
+  /** The browser app's address. */
+  web(): Promise<WebLaunch>
+  /** End the owner and everything connected to it. Closing the pipes is the answer. */
+  stop(): void
+}
+
 export async function serveLocal(
   channel: string,
   clients: ClientHub,
-  launch: () => Promise<WebLaunch>,
+  requests: LauncherRequests,
   onEmpty?: () => void,
 ) {
+  const asked = new Map<string, () => unknown>(
+    Object.entries(requests).map(([word, answer]) => [word + " " + channel, answer]),
+  )
   const sockets = new Set<Socket>()
   const server = createServer((socket) => {
     sockets.add(socket)
@@ -42,18 +56,21 @@ export async function serveLocal(
       },
       { transport: "pipe", token: channel },
     )
-    // A web launcher keeps this pipe open for its window's lifetime. It is the
-    // only peer that requests the browser URL. Other peers speak normal wire frames.
+    // A launcher opens with a request; a web launcher then keeps this pipe open for its
+    // window's lifetime. Other peers speak normal wire frames.
     let initial = true
     const lines = createInterface({ input: socket, crlfDelay: Infinity })
     lines.on("error", () => socket.destroy())
     lines.on("line", (line) => {
       if (initial) socket.setTimeout(0)
-      if (initial && line === "web " + channel) {
+      const answer = initial ? asked.get(line) : undefined
+      if (answer) {
         lines.close()
         socket.resume()
-        void launch().then(
-          (info) => socket.write(JSON.stringify(info) + "\n"),
+        void Promise.resolve(answer()).then(
+          (reply) => {
+            if (reply !== undefined) socket.write(JSON.stringify(reply) + "\n")
+          },
           () => socket.destroy(),
         )
         return
@@ -137,4 +154,15 @@ export async function requestWeb(socket: Socket, channel: string): Promise<WebLa
     lines.close()
     socket.resume()
   }
+}
+
+/** Asks the owner to end, and resolves once it has closed this pipe. */
+export function requestStop(socket: Socket, channel: string): Promise<void> {
+  return new Promise((resolve) => {
+    // A reset is the owner going away too, and "close" follows it.
+    socket.on("error", () => {})
+    socket.once("close", () => resolve())
+    socket.resume()
+    socket.write("stop " + channel + "\n")
+  })
 }

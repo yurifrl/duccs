@@ -13,6 +13,9 @@ export const AppUpdateSchema = z.strictObject({
   /** What the page says where the install button would be, when pressing one could do nothing:
    * another program owns this copy, or the build is installed and waits for a restart. */
   blocked: z.string().min(1).nullish(),
+  /** Why the last attempt to install this build failed. Installing stops the core and reloads the
+   * page, so the page that asked may never hear the error. */
+  failure: z.string().min(1).nullish(),
 })
 export type AppUpdate = z.infer<typeof AppUpdateSchema>
 

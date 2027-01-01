@@ -105,6 +105,17 @@ test("a failed install keeps the build in view with the reason, and a failed que
   await offline.unmount()
 })
 
+test("a failure that arrives with a check is shown until the next attempt", async () => {
+  const attempt = Promise.withResolvers<void>()
+  const failed = { ...found, failure: "the core did not stop in time" }
+  const hook = await use(async () => ({ check: async () => failed, install: () => attempt.promise }))
+  expect(hook.seen.current?.failure).toBe(failed.failure)
+  await act(async () => void hook.seen.current!.onInstall())
+  expect(hook.seen.current?.failure).toBeUndefined()
+  await act(async () => attempt.resolve())
+  await hook.unmount()
+})
+
 test("a failed install can be tried again, even when the feed cannot be reached in between", async () => {
   let checks = 0
   const second = Promise.withResolvers<void>()

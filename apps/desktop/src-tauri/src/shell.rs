@@ -8,6 +8,10 @@ pub const LAUNCH_PREFIX: &str = "ducc: ";
 /// The query parameter that carries the launch token (§11).
 pub const TOKEN_PARAM: &str = "token";
 
+/// The role of the core program that ends the shared core of its data folder;
+/// `STOP_SHARED_CORE` in `packages/app/src/runtime.ts`.
+pub const STOP_SHARED_CORE: &str = "--stop-shared-core";
+
 /// The address the core printed, and the token that travels with it. The token
 /// lives in this value and nowhere else: it is never written to a file, never
 /// put in the core's command line, and never logged (§11, Stage 10).
@@ -83,6 +87,14 @@ pub fn core_command(source: &CoreSource, home: &Path) -> Command {
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
+    command
+}
+
+/// The command that ends the shared core. It says nothing when it succeeds.
+pub fn stop_command(source: &CoreSource, home: &Path) -> Command {
+    let mut command = core_command(source, home);
+    command.arg(STOP_SHARED_CORE);
+    command.stdout(Stdio::null());
     command
 }
 
@@ -164,6 +176,30 @@ mod tests {
             command.get_envs().count(),
             0,
             "the compiled core finds its own folder, so it is handed nothing",
+        );
+    }
+
+    #[test]
+    fn the_stop_command_runs_the_core_in_its_stop_role() {
+        let home = Path::new("/Users/u");
+        let source = CoreSource::Source {
+            bun: PathBuf::from("/opt/bun"),
+            entry: PathBuf::from("/repo/packages/app/src/index.ts"),
+        };
+        assert_eq!(
+            args(&stop_command(&source, home)),
+            vec!["/repo/packages/app/src/index.ts".to_string(), STOP_SHARED_CORE.to_string()],
+        );
+        let binary = CoreSource::Binary { program: PathBuf::from("/core/duck-core") };
+        let command = stop_command(&binary, home);
+        assert_eq!(command.get_program(), OsStr::new("/core/duck-core"));
+        assert_eq!(args(&command), vec![STOP_SHARED_CORE.to_string()]);
+        assert_eq!(command.get_current_dir(), Some(home));
+        const RUNTIME_TS: &str = include_str!("../../../../packages/app/src/runtime.ts");
+        assert_eq!(
+            ts_const(RUNTIME_TS, "STOP_SHARED_CORE").as_deref(),
+            Some(STOP_SHARED_CORE),
+            "the role is declared in packages/app/src/runtime.ts",
         );
     }
 

@@ -141,7 +141,9 @@ with neither and never ask.
 
 The app's page shows a control at the bottom of its rail while a newer build
 exists, and installs that build when the person presses its button. A failed
-install can be tried again. It reaches
+install can be tried again. Once the new build is downloaded and verified, the shell stops
+the shared core (`--stop-shared-core`) before replacing the app, which cuts off terminal chats
+and MCP sessions and interrupts a duck's answer. It reaches
 the shell through two commands, `update_check` and `update_install`. They are
 the only commands web content may call, and the shell grants them at run time to
 the one address it opened ([`update.rs`](src-tauri/src/update.rs)). A page a duck

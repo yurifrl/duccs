@@ -59,6 +59,8 @@ async function checkPair(root: string, source?: string) {
     await refuseBroken(web, core, html)
     const assets = await verifyAssets(session.origin, session.web)
     console.log(JSON.stringify({ web: session.web.id, core: session.core.id, ...assets }))
+    // The first stop is the updater's. Only this gate runs it on Windows.
+    await session.retire()
   } finally {
     await session.stop()
   }

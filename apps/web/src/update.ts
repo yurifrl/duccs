@@ -106,5 +106,7 @@ export function useAppUpdate(find: () => Promise<Installer | undefined>): Omit<U
     await ask()
   }, [ask])
 
-  return update === undefined ? undefined : { update, installing, failure, onInstall }
+  // A failure from an earlier page arrives with the build; it is old news once a new attempt runs.
+  const shown = installing ? undefined : (failure ?? update?.failure ?? undefined)
+  return update === undefined ? undefined : { update, installing, failure: shown, onInstall }
 }

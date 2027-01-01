@@ -1,7 +1,7 @@
 import { WIRE_LAUNCH_PREFIX } from "@duck/contracts"
 import { StorageLockError } from "@duck/core"
 import { developmentOrigin, serveDevWeb } from "./dev-web"
-import { localOptions, openWindow } from "./runtime"
+import { localOptions, openWindow, stopSharedCore } from "./runtime"
 
 /** What a launcher's exit says when the data folder is another process's, so its starter tries again. */
 const LOCKED = 75
@@ -12,15 +12,17 @@ async function serve() {
   const { openApplication } = await import("./compose")
   let timer: ReturnType<typeof setTimeout>
   let stopping = false
-  const app = await openApplication(options, "session", () => check(300))
-
   async function stop() {
     if (stopping) return
     stopping = true
     clearTimeout(timer)
-    await app.stop()
+    // A launcher can ask before the application is returned, so wait for it rather than name it.
+    await (await opening).stop()
     process.exit(0)
   }
+
+  const opening = openApplication(options, "session", { onEmpty: () => check(300), onStop: stop })
+  const app = await opening
 
   function check(delay: number) {
     clearTimeout(timer)
@@ -84,6 +86,9 @@ async function run(role: () => Promise<unknown>) {
 
 /** The shared core that every launcher of one data folder connects to. */
 export const shared = () => run(serve)
+
+/** Ends the shared core, so that the build it runs from can be replaced. */
+export const stopping = () => run(stopSharedCore)
 
 /** A window's launcher, for whatever reads the launch line: the desktop shell, a script. */
 export const windowed = () => run(launchWindow)

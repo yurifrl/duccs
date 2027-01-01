@@ -144,6 +144,10 @@ exists, a control stays at the bottom of the rail. Pressing it shows what change
 installs the build. Nothing is installed until then, and a failed install can be tried again.
 The app in a browser shows the same control for a command line install.
 
+The desktop app downloads and verifies the build first, then stops the background core and
+replaces itself, so the window comes back on the new build. Connected terminal chats and MCP
+sessions are cut off, and a duck in the middle of an answer is interrupted.
+
 | Installed from | What installing an update does |
 | --- | --- |
 | The disk image, or a Homebrew cask | Replaces the app and restarts it. The casks say the app updates itself, so `brew upgrade` leaves it alone unless given `--greedy`. |

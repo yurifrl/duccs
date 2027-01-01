@@ -3,8 +3,10 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { connect } from "@duck/client"
-import { readLockOwner, resolvePaths } from "@duck/core"
+import { acquireLock, liveLockOwner, readLockOwner, resolvePaths } from "@duck/core"
 import { awaitShutdown, readLaunch } from "../scripts/launch"
+import { dial, requestStop } from "./pipe"
+import { STOP_SHARED_CORE, WORKER } from "./runtime"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
@@ -277,6 +279,93 @@ test("the CLI attaches to an already running web app", async () => {
   } finally {
     window.kill("SIGTERM")
     await window.exited
+    await app.dispose()
+  }
+}, 30000)
+
+const CORE = "packages/app/src/index.ts"
+
+/** Repeats `attempt` until it answers. */
+async function eventually<T>(attempt: () => T | Promise<T>): Promise<NonNullable<T>> {
+  const deadline = Date.now() + 15000
+  while (true) {
+    try {
+      const found = await attempt()
+      if (found) return found
+    } catch (error) {
+      if (Date.now() > deadline) throw error
+    }
+    if (Date.now() > deadline) throw new Error("Timed out")
+    await Bun.sleep(25)
+  }
+}
+
+/** A shared core as a launcher spawns it, and a client that stays connected to it. */
+async function sessionCore(app: ReturnType<typeof install>) {
+  const core = app.launch(CORE, WORKER)
+  const { channel, pid } = await eventually(() => liveLockOwner(app.lock))
+  // The lock is taken before the pipe listens.
+  const client = await eventually(() => dial(channel!))
+  client.on("error", () => {})
+  client.resume()
+  const cut = new Promise<void>((resolve) => client.once("close", () => resolve()))
+  return { core, client, cut, channel: channel!, pid }
+}
+
+async function stopRole(app: ReturnType<typeof install>) {
+  const role = app.launch(CORE, STOP_SHARED_CORE)
+  const [status, stderr] = await Promise.all([role.exited, new Response(role.stderr).text()])
+  expect(status, stderr).toBe(0)
+}
+
+test("the stop role ends the shared core, cuts off its clients and leaves the folder free", async () => {
+  const app = install()
+  try {
+    const first = await sessionCore(app)
+    await stopRole(app)
+    await first.cut
+    expect(await first.core.exited).toBe(0)
+    expect(existsSync(app.lock)).toBe(false)
+    const second = await sessionCore(app)
+    expect(second.pid).not.toBe(first.pid)
+    await requestStop(await dial(second.channel), second.channel)
+    await second.cut
+    expect(await second.core.exited).toBe(0)
+    expect(existsSync(app.lock)).toBe(false)
+  } finally {
+    await app.dispose()
+  }
+}, 30000)
+
+test("a stop with the wrong key ends nothing", async () => {
+  const app = install()
+  try {
+    const { core, client, channel, pid } = await sessionCore(app)
+    const stranger = await dial(channel)
+    stranger.on("error", () => {})
+    stranger.write("stop " + "0".repeat(channel.length) + "\n")
+    await app.cli("--connect", "room", "list")
+    expect(liveLockOwner(app.lock)?.pid).toBe(pid)
+    expect(core.exitCode).toBe(null)
+    stranger.destroy()
+    client.destroy()
+    await stopRole(app)
+  } finally {
+    await app.dispose()
+  }
+}, 30000)
+
+test("the stop role returns when nobody owns the folder and waits for a command that does", async () => {
+  const app = install()
+  try {
+    await stopRole(app)
+    expect(existsSync(join(app.dir, "duck.db"))).toBe(false)
+    const held = acquireLock(app.lock, app.dir, "command")
+    const role = app.launch(CORE, STOP_SHARED_CORE)
+    expect(await Promise.race([role.exited, Bun.sleep(1000).then(() => "waiting")])).toBe("waiting")
+    held.release()
+    expect(await role.exited).toBe(0)
+  } finally {
     await app.dispose()
   }
 }, 30000)

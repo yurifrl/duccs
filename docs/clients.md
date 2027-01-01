@@ -34,7 +34,8 @@ A standalone CLI command opens the local core in its own process and closes it a
 call. The TUI, MCP, web and desktop launchers start a shared core on demand. Clients using
 the same data folder attach automatically over a private local socket. Only a web or
 desktop launcher starts the browser server. The core stops after the last launcher or
-client exits and outstanding work finishes. Keep `duck.lock` private. It holds
+client exits and outstanding work finishes. A desktop update ends it at once, so terminal
+chats and MCP sessions have to be started again. Keep `duck.lock` private. It holds
 the local connection key. If an older app already owns the folder, restart it once.
 
 For production, set `DUCC_URL` to the server origin and supply `DUCC_TOKEN` separately in

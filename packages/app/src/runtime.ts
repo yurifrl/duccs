@@ -4,10 +4,12 @@ import { connect, connectLink, deploymentTransport } from "@duck/client"
 import type { OperationClient, SurfaceClient } from "@duck/contracts"
 import { createLogger, liveLockOwner, resolvePaths, StorageLockError } from "@duck/core"
 import { resolveConfigDir, resolveDataDir } from "./data-dir"
-import { dial, localSocket, requestWeb } from "./pipe"
+import { dial, localSocket, requestStop, requestWeb } from "./pipe"
 
 export { resolveConfigDir }
 export const WORKER = "--shared-core"
+/** The desktop shell runs this role before it replaces the build (`shell.rs`, same name). */
+export const STOP_SHARED_CORE = "--stop-shared-core"
 
 export async function loadAlternatives() {
   return (await import("./alternatives")).alternatives
@@ -101,6 +103,39 @@ async function resolveLocal(mode: Mode) {
     delay = Math.min(150, delay * 2)
   } while (Date.now() < deadline)
   throw new Error("DUCCS is still starting or busy with another command. Try again shortly.")
+}
+
+/**
+ * Ends whatever holds the data folder: a command is waited for, a shared core is told to stop
+ * and cuts off everything connected to it. Returns once the folder is free of that owner.
+ */
+export async function stopSharedCore(): Promise<void> {
+  const options = localOptions()
+  const { lock } = resolvePaths(options.dataDir, options.configDir)
+  const deadline = Date.now() + 15000
+  let asked: number | undefined
+  let delay = 15
+  do {
+    const owner = liveLockOwner(lock)
+    // A different process after the one asked is a new owner, not the one this was to end.
+    if (!owner || (asked !== undefined && owner.pid !== asked)) return
+    if (asked === undefined && owner.channel && owner.channel !== "command") {
+      try {
+        const socket = await dial(owner.channel)
+        // An owner that never answers must not hold this past the deadline.
+        socket.setTimeout(Math.max(1, deadline - Date.now()), () => socket.destroy())
+        await requestStop(socket, owner.channel)
+        asked = owner.pid
+        continue
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== "ENOENT" && code !== "ECONNREFUSED") throw error
+      }
+    }
+    await Bun.sleep(delay)
+    delay = Math.min(150, delay * 2)
+  } while (Date.now() < deadline)
+  throw new Error("DUCCS is still using its data folder. Close terminal chats and MCP sessions, then try again.")
 }
 
 interface ClientOptions {

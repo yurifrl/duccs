@@ -12,14 +12,13 @@ use std::process::Child;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 mod shell;
 mod update;
-use shell::{core_command, launch_of, CoreSource, Launch};
+use shell::{core_command, launch_of, stop_command, CoreSource, Launch};
 
 /// The one window, named in the capability file.
 const WINDOW: &str = "main";
@@ -43,6 +42,9 @@ const TAIL: usize = 8;
 /// How long the core gets to stop before it is killed.
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
+/// How long the shared core gets to end before a build replaces it. The core's own wait is
+/// shorter, so what it says is heard before this gives up on it.
+const RETIRE_LIMIT: Duration = Duration::from_secs(20);
 /// The menu item that asks the feed for a newer build.
 #[cfg(target_os = "macos")]
 const CHECK_FOR_UPDATES: &str = "check-for-updates";
@@ -150,6 +152,45 @@ fn stop(app: &AppHandle) {
     let state = app.state::<State>();
     let mut inner = inner(&state);
     inner.generation += 1;
+}
+
+/// Stops everything that runs from this build: the launcher the shell started, then the shared
+/// core, which cuts off every terminal chat and MCP session. An update does this before it
+/// replaces the files they run from.
+pub fn retire(app: &AppHandle) -> Result<(), String> {
+    stop(app);
+    let home = app.path().home_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut child = stop_command(&source(app), &home)
+        .spawn()
+        .map_err(|error| format!("the core could not be stopped: {error}"))?;
+    let tail = Arc::new(Mutex::new(Vec::<String>::new()));
+    let heard = child.stderr.take().map(|stderr| watch_errors(stderr, Arc::clone(&tail)));
+    let deadline = Instant::now() + RETIRE_LIMIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
+            Ok(Some(status)) => break status,
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("the core did not stop in time".to_string());
+            }
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    // The process has ended, so its last words are all in the pipe; read them before looking.
+    if let Some(heard) = heard {
+        let _ = heard.join();
+    }
+    let lines = tail.lock().unwrap_or_else(|poison| poison.into_inner());
+    Err(lines
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty())
+        .map_or_else(|| "the core could not be stopped".to_string(), str::to_string))
 }
 
 /// Asks the core to stop, and kills it when it does not (§1: the core closes
@@ -324,7 +365,7 @@ fn generation_of(app: &AppHandle) -> u64 {
 }
 
 /// Keeps the core's last error lines, the ones a refused start shows.
-fn watch_errors(stderr: impl Read + Send + 'static, tail: Arc<Mutex<Vec<String>>>) {
+fn watch_errors(stderr: impl Read + Send + 'static, tail: Arc<Mutex<Vec<String>>>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             let mut lines = tail.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -333,7 +374,7 @@ fn watch_errors(stderr: impl Read + Send + 'static, tail: Arc<Mutex<Vec<String>>
             }
             lines.push(line);
         }
-    });
+    })
 }
 
 /// What a start that ended before its address says: the core's own words when

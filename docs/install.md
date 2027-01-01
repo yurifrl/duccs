@@ -92,6 +92,9 @@ In the app, a control appears at the bottom of the rail when a newer build exist
 what changed. Nothing is installed until you press the button. If the install fails, you can
 try again. Updating a deb asks for an administrator's password.
 
+"Update and restart" restarts everything: connected terminal chats and MCP sessions are cut off
+and must be started again, and a duck in the middle of an answer is interrupted.
+
 For the command line:
 
 ```sh
