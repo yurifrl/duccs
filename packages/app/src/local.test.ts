@@ -337,6 +337,30 @@ test("the stop role ends the shared core, cuts off its clients and leaves the fo
   }
 }, 30000)
 
+test("an MCP server ends with its core, so its host sees it closed", async () => {
+  const app = install()
+  const mcp = new Client({ name: "ducc-test", version: "1" })
+  try {
+    const closed = new Promise<string>((resolve) => {
+      mcp.onclose = () => resolve("closed")
+    })
+    await mcp.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [join(root, "scripts/ducc.ts"), "mcp"],
+        env: app.env,
+      }),
+    )
+    expect(readLockOwner(app.lock)?.channel).toBeTruthy()
+    await stopRole(app)
+    expect(await Promise.race([closed, Bun.sleep(5000).then(() => "still open")])).toBe("closed")
+    expect(existsSync(app.lock)).toBe(false)
+  } finally {
+    await mcp.close()
+    await app.dispose()
+  }
+}, 30000)
+
 test("a stop with the wrong key ends nothing", async () => {
   const app = install()
   try {

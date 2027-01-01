@@ -35,8 +35,11 @@ export function createServer(client: OperationClient) {
 }
 
 export async function main() {
-  const client = await openClient("mcp")
-  const server = createServer(client)
+  let server: ReturnType<typeof createServer> | undefined
+  // The core can end under this server: the desktop app stops it when it updates. The server
+  // ends with it, so its host sees a server it can start again and not one whose every call fails.
+  const client = await openClient("mcp", { onDisconnect: () => void server?.close() })
+  server = createServer(client)
   try {
     process.stdin.once("end", () => void server.close())
     await server.connect(new StdioServerTransport())
