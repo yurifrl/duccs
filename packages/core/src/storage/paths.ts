@@ -23,6 +23,7 @@ export function resolvePaths(dataDir: string, configDir?: string): ProjectPaths 
     rooms: join(folder, "rooms"),
     market: join(folder, "market"),
     pub: join(folder, "pub"),
+    pictures: join(folder, "pictures"),
     configDir: config,
     settingsFile: join(config, "settings.json"),
   })
@@ -40,6 +41,7 @@ export function ensurePaths(paths: ProjectPaths): void {
     paths.rooms,
     paths.market,
     paths.pub,
+    paths.pictures,
   ]) {
     mkdirSync(dir, { recursive: true })
   }

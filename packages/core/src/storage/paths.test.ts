@@ -15,6 +15,7 @@ describe("resolvePaths", () => {
     expect(paths.rooms).toBe("/tmp/DUCC/rooms")
     expect(paths.market).toBe("/tmp/DUCC/market")
     expect(paths.pub).toBe("/tmp/DUCC/pub")
+    expect(paths.pictures).toBe("/tmp/DUCC/pictures")
     expect(paths.configDir).toBe("/tmp/DUCC/config")
     expect(paths.settingsFile).toBe("/tmp/DUCC/config/settings.json")
   })
