@@ -156,6 +156,20 @@ export const MAX_PAGE_FILES = 200
 /** A published page may be at most this large in total, in bytes (§6). */
 export const MAX_PAGE_BYTES = 8_388_608
 
+/**
+ * One picture may be at most this large, in bytes, and this long on its longer edge, in pixels: the
+ * most the model libraries accept (4,718,592 characters of base64, 2000 by 2000).
+ */
+export const MAX_PICTURE_BYTES = 3_538_944
+export const MAX_PICTURE_EDGE_PX = 2000
+
+/** One message may carry at most this many pictures, and this many bytes of them together. */
+export const MAX_MESSAGE_PICTURES = 6
+export const MAX_MESSAGE_PICTURE_BYTES = 10 * 1024 * 1024
+
+/** An uploaded picture that no message holds is removed after this long, in ms. */
+export const UNPOSTED_PICTURE_TTL_MS = 86_400_000
+
 /** A shell command that sets no timeout of its own runs for at most this long, in ms (§7). */
 export const SHELL_TIMEOUT_MS = 120_000
 

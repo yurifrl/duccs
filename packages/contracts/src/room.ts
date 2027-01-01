@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { checkVersion } from "./command-error"
+import { checkVersion, CommandError } from "./command-error"
 import type { ChannelWorkspace } from "./workspace"
 import { ModelRefSchema } from "./duck"
 import { DEFAULT_PARALLEL_TURNS_PER_ROOM, MAX_FANOUT_PER_SAVE, MAX_PARALLEL_TURNS_PER_ROOM } from "./limits"
@@ -78,10 +78,16 @@ export const RoomSettingsUpdateSchema = z.strictObject({
 })
 export type RoomSettingsUpdate = z.infer<typeof RoomSettingsUpdateSchema>
 
+/** What a room is: a channel, or the direct message with one duck. Clients list the kinds in this order. */
+export const RoomKindSchema = z.enum(["channel", "direct"])
+export type RoomKind = z.infer<typeof RoomKindSchema>
+
 /** One room's identity and settings (§1, §4). */
 export const RoomSchema = z.object({
   ...RoomSettingsSchema.partial().shape,
   id: z.string().min(1),
+  /** Absent on a room stored before there were kinds; `roomKindOf` reads it. */
+  kind: RoomKindSchema.optional(),
   name: z.string().min(1),
   /** Retain even unreadable layout data until the user explicitly resets it. */
   layout: z.unknown().optional(),
@@ -91,6 +97,66 @@ export const RoomSchema = z.object({
   fanOutPerSave: z.number().int().positive().max(MAX_FANOUT_PER_SAVE),
 })
 export type Room = z.infer<typeof RoomSchema>
+
+/** A room's kind. This is the one place a missing kind, or no room at all, is read as a channel. */
+export function roomKindOf(room: Pick<Room, "kind"> | undefined): RoomKind {
+  return room?.kind ?? "channel"
+}
+
+export function isChannel(room: Pick<Room, "kind">): boolean {
+  return roomKindOf(room) === "channel"
+}
+
+/** The same room, when it is a channel; refuses any other kind, which has no members or settings to change. */
+export function requireChannel(room: Room): Room {
+  if (isChannel(room)) return room
+  throw new CommandError("invalid", "A direct message holds one duck and has no channel settings.")
+}
+
+export function roomsOfKind<T extends Pick<Room, "kind">>(rooms: readonly T[], kind: RoomKind): T[] {
+  return rooms.filter((room) => roomKindOf(room) === kind)
+}
+
+/** Rooms in the order every client lists them: by kind, each group as given. */
+export function roomsInOrder<T extends Pick<Room, "kind">>(rooms: readonly T[]): T[] {
+  return RoomKindSchema.options.flatMap((kind) => roomsOfKind(rooms, kind))
+}
+
+/** The one duck a direct message is with. */
+export function directDuckId({ duckIds: [duckId] }: Pick<Room, "duckIds">): string | undefined {
+  return duckId
+}
+
+/** The direct message with one duck, when there is one. */
+export function directWith<T extends Pick<Room, "kind" | "duckIds">>(rooms: readonly T[], duckId: string): T | undefined {
+  return roomsOfKind(rooms, "direct").find((room) => directDuckId(room) === duckId)
+}
+
+type DuckNameOf = (duckId: string) => string | undefined
+
+const ROOM_LABELS: Record<RoomKind, (room: Pick<Room, "name" | "duckIds">, nameOf: DuckNameOf) => string> = {
+  channel: (room) => `#${room.name}`,
+  // The duck's current name, so a renamed duck is not shown under its old one.
+  direct: (room, nameOf) => {
+    const duckId = directDuckId(room)
+    return (duckId === undefined ? undefined : nameOf(duckId)) ?? room.name
+  },
+}
+
+/** What every client calls a room. `nameOf` answers a duck's name, or nothing when the duck is gone. */
+export function roomLabel(room: Pick<Room, "kind" | "name" | "duckIds">, nameOf: DuckNameOf): string {
+  return ROOM_LABELS[roomKindOf(room)](room, nameOf)
+}
+
+const ROOM_PHRASES: Record<RoomKind, (label: string) => string> = {
+  channel: (label) => label,
+  direct: (label) => `direct message with ${label}`,
+}
+
+/** How a sentence names a room: a direct message's label alone would read as its duck. */
+export function roomPhrase(kind: RoomKind, label: string): string {
+  return ROOM_PHRASES[kind](label)
+}
 
 /** How many ducks run a turn in this room at once: its own setting, or the app's (§4). */
 export function parallelLimitOf(room: Pick<Room, "parallelLimit">): number {
@@ -151,9 +217,18 @@ export function tabsInOrder<T extends Pick<Tab, "duckId">>(tabs: readonly T[]): 
   return [...tabs.filter(isChannelTab), ...tabs.filter((tab) => !isChannelTab(tab))]
 }
 
-/** An unread mark on a tab (§1, §4). */
+/** The mark of the chat itself, which is no tab, so a room's dot does not depend on it having one (§4). */
+export const CHAT_MARK = "chat"
+
+/** Every mark of a room with these tabs: the chat's own, then one per tab (§4). */
+export function markIdsOf(tabs: readonly Pick<Tab, "id">[]): string[] {
+  return [CHAT_MARK, ...tabs.map((tab) => tab.id)]
+}
+
+/** An unread mark on a tab, or on the chat (§1, §4). */
 export const UnreadSchema = z.object({
   roomId: z.string().min(1),
+  /** The tab's id, or `CHAT_MARK`. */
   tabId: z.string().min(1),
   at: z.number().int().nonnegative(),
 })

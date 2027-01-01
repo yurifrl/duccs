@@ -3,6 +3,7 @@ import { z } from "zod"
 import { DebugQueueSchema, DebugSnapshotSchema } from "./debug"
 import { CapabilityContributionsSchema, DuckMemorySchema, DuckSpecSchema, ModelRefSchema } from "./duck"
 import { TurnStepSchema } from "./engine"
+import { MAX_MESSAGE_PICTURES, MAX_PICTURE_BYTES } from "./limits"
 import {
   DuckExportSchema,
   DuckImportSchema,
@@ -14,7 +15,8 @@ import {
   MarketQuerySchema,
   MarketTargetSchema,
 } from "./market"
-import { ComposerRefSchema, LogEpochSchema, MessageRefSchema, MessageSchema } from "./message"
+import { ComposerRefSchema, LogEpochSchema, type MessageRef, MessageRefSchema, MessageSchema } from "./message"
+import { PictureIdSchema, PictureSchema } from "./picture"
 import {
   FoundProviderSchema,
   ProviderCatalogSchema,
@@ -168,6 +170,7 @@ function group<const Owner extends "core" | "plugin">(
 const query = group("core", "read", "web", "cli", "mcp")
 const write = group("core", "write", "web", "cli", "mcp")
 const libraryQuery = group("core", "read", "web", "tui")
+const webQuery = group("core", "read", "web")
 const webWrite = group("core", "write", "web")
 const published = group("core", "read", "web", "cli", "mcp", "tui")
 const conversation = group("core", "read", "web", "cli", "mcp", "tui")
@@ -187,11 +190,16 @@ const replay = roomScope.extend({
 const memory = DuckMemorySchema.extend({ expectedVersion: ExpectedDuckVersionSchema.optional() })
 const action = SurfaceActionSchema.extend(roomScope.shape)
 const comment = SurfaceCommentSchema.extend(roomScope.shape)
+const refsOf = <Ref extends z.ZodType<MessageRef>>(ref: Ref) => z.array(ref)
+  .refine((refs) => refs.filter(({ kind }) => kind === "picture").length <= MAX_MESSAGE_PICTURES,
+    `A message holds at most ${MAX_MESSAGE_PICTURES} pictures.`)
+  .optional()
+const pictureData = z.base64().min(1).max(Math.ceil(MAX_PICTURE_BYTES / 3) * 4)
 const post = z.object({
   roomId: z.string().min(1),
   text: z.string(),
   threadRoot: z.string().min(1).optional(),
-  refs: z.array(MessageRefSchema).optional(),
+  refs: refsOf(MessageRefSchema),
   sendId: z.uuid().optional(),
   logEpoch: LogEpochSchema.optional(),
   contextId: z.string().min(1).optional(),
@@ -240,7 +248,11 @@ const providerRestart = z.object({ providerId: z.string().trim().min(1).optional
 /** Public names, validation and client types all come from these entries. */
 export const operations = {
   "room.list": {
-    ...published("List rooms and their duck rosters", z.object({}), z.object({ rooms: z.array(RoomSchema) })),
+    ...published(
+      "List channels, then direct messages, with their duck rosters",
+      z.object({}),
+      z.object({ rooms: z.array(RoomSchema) }),
+    ),
     outputBySurface: { tui: z.object({ rooms: z.array(roomOutput.tui) }) },
   },
   "duck.list": published(
@@ -277,6 +289,15 @@ export const operations = {
       }),
       RoomSchema,
       ["name"],
+    ),
+    outputBySurface: roomOutput,
+  },
+  "room.direct.open": {
+    ...roomWrite(
+      "Open the direct message with a duck, making it the first time",
+      z.object({ duckId: DuckSpecSchema.shape.id }),
+      RoomSchema,
+      ["duckId"],
     ),
     outputBySurface: roomOutput,
   },
@@ -335,8 +356,25 @@ export const operations = {
     ),
     inputBySurface: {
       tui: post.omit({ ticket: true, contextId: true }).required({ sendId: true, logEpoch: true })
-        .extend({ refs: z.array(ComposerRefSchema.strict()).optional() }).strict(),
+        .extend({ refs: refsOf(ComposerRefSchema) }).strict(),
     },
+  },
+  // Not `browserOnly`, which caps a request far below one picture.
+  "picture.add": {
+    ...webWrite(
+      "Upload a picture for a message that is not posted yet",
+      roomScope.required().extend({ data: pictureData }),
+      PictureSchema,
+    ),
+    execution: "parallel",
+  },
+  "picture.read": {
+    ...webQuery(
+      "Read a picture a message in this room holds",
+      roomScope.required().extend({ id: PictureIdSchema }),
+      PictureSchema.pick({ mediaType: true }).extend({ data: pictureData }),
+    ),
+    execution: "parallel",
   },
   "surface.action": {
     ...roomWrite("Run a surface action", action, SurfaceActionOutcomeSchema),

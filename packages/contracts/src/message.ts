@@ -4,13 +4,25 @@ import { type MessagePart, MessagePartSchema } from "./catalog"
 import type { RoomLogLast } from "./documents"
 import type { DuckId } from "./duck"
 import { MAX_ROOM_LINE_CHARS } from "./limits"
-import { type MessageRef, MessageRefSchema } from "./part"
+import { DuckRefSchema, FileRefSchema, type MessageRef, PictureRefSchema, SurfaceRefSchema } from "./part"
+import { PictureTypeSchema } from "./picture"
 
 export { type MessagePart, MessagePartSchema } from "./catalog"
 
-/** A composer can attach files and address ducks. Published pages are referenced by their producers. */
-export const ComposerRefSchema = MessageRefSchema.extend({ kind: MessageRefSchema.shape.kind.extract(["file", "duck"]) })
+/** A composer can attach files and pictures and address ducks. Published pages are referenced by their producers. */
+export const ComposerRefSchema = z.discriminatedUnion("kind", [
+  FileRefSchema.strict(), DuckRefSchema.strict(), PictureRefSchema.strict(),
+])
 export type ComposerRef = z.infer<typeof ComposerRefSchema>
+
+/** A ref as the log keeps it. Only the server pins a file's revision and a picture's type, on first admission. */
+export const StoredMessageRefSchema = z.discriminatedUnion("kind", [
+  FileRefSchema.extend({ version: z.number().int().positive().optional() }),
+  DuckRefSchema,
+  SurfaceRefSchema,
+  PictureRefSchema.extend({ mediaType: PictureTypeSchema }),
+])
+export type StoredMessageRef = z.infer<typeof StoredMessageRefSchema>
 
 export {
   type MessageRef,
@@ -108,8 +120,7 @@ export const MessageSchema = z.object({
   at: z.number().int().nonnegative(),
   parts: z.array(MessagePartSchema),
   threadRoot: z.string().min(1).optional(),
-  /** Only the server pins a file revision, on first admission. */
-  refs: z.array(MessageRefSchema.extend({ version: z.number().int().positive().optional() })).optional(),
+  refs: z.array(StoredMessageRefSchema).optional(),
   receipt: ReceiptSchema.optional(),
   review: ReviewActionSchema.optional(),
   deliveries: z.array(z.strictObject({
@@ -148,12 +159,18 @@ export const SYSTEM_AUTHOR = "system"
 /** Who wrote a message: you, a duck, or the system itself. */
 export type MessageAuthor = typeof YOU_AUTHOR | typeof SYSTEM_AUTHOR | DuckId
 
+function picturesLine({ refs = [] }: Message): string | undefined {
+  const count = refs.filter(({ kind }) => kind === "picture").length
+  if (count === 0) return undefined
+  return count === 1 ? "picture" : `${count} pictures`
+}
+
 /**
  * The one line a room's entry shows for a message (§6): its text, or, with no text, the type name
- * of its first block, or a dash when it carries neither. The line travels in the log index, which
- * every connection holds for every room, so a longer one is cut and marked cut rather than sent
- * whole (§11). The core fills the index with it and the client reads the same line, so the rule
- * is stated once, here.
+ * of its first block, or how many pictures it holds, or a dash when it carries none of them. The
+ * line travels in the log index, which every connection holds for every room, so a longer one is cut
+ * and marked cut rather than sent whole (§11). The core fills the index with it and the client reads
+ * the same line, so the rule is stated once, here.
  */
 export function roomLine(message: Message): string {
   const text = message.parts
@@ -163,7 +180,7 @@ export function roomLine(message: Message): string {
     .join(" ")
     .trim()
   const block = message.parts.find((part) => "data" in part)
-  const line = text.length > 0 ? text : (block?.type.replace(/^data-/, "") ?? "—")
+  const line = text.length > 0 ? text : (block?.type.replace(/^data-/, "") ?? picturesLine(message) ?? "—")
   if (line.length <= MAX_ROOM_LINE_CHARS) return line
   // The cut is in code units, and a character outside the basic plane is two of them: cutting
   // between the halves would leave half a character in every connection's index, so the line

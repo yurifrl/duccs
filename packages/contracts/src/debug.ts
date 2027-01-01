@@ -97,6 +97,7 @@ export type DebugTraceEntry = z.infer<typeof DebugTraceEntrySchema>
 export const DebugAgentSchema = z.object({
   conversationId: z.string(),
   roomId: z.string(),
+  /** The room as `roomLabel` writes it, so a view draws it as given. */
   roomName: z.string(),
   duckId: z.string(),
   duckName: z.string(),
@@ -143,6 +144,7 @@ export type DebugRouteStep = z.infer<typeof DebugRouteStepSchema>
 export const DebugRouteSchema = z.object({
   eventId: z.string(),
   roomId: z.string(),
+  /** The room as `roomLabel` writes it, so a view draws it as given. */
   roomName: z.string(),
   at: z.number(),
   /** The message's own words, cut short. */

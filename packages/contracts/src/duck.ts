@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import type { MessagePart } from "./message"
+import type { TurnPicture } from "./picture"
 import type { HarnessTurn } from "./services"
 import type { HOME_MOUNT, Tool, WORK_MOUNT } from "./tools"
 import type { StorageMode } from "./wire"
@@ -232,6 +233,8 @@ export interface DuckInput {
   instruction: string
   /** The room digest a blind duck does not receive (§3). */
   digest: string
+  /** The pictures of the message this duck was sent, as `turnPictures` in the core decides. */
+  pictures: readonly TurnPicture[]
   blind: boolean
 }
 

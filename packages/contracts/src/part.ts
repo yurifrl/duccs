@@ -1,16 +1,25 @@
 import { z } from "zod"
 
+import { PictureIdSchema, PictureNameSchema } from "./picture"
+
 /**
  * The parts that reference no other part (§6): the text block, a tool call and
  * a message reference. The catalog's blocks and the message itself point back
  * into these, so they live below both and import neither.
  */
 
-/** What a save, a reaction or a link follows (§6). */
-export const MessageRefSchema = z.object({
-  kind: z.enum(["file", "duck", "surface"]),
-  id: z.string().min(1),
+const id = z.string().min(1)
+export const FileRefSchema = z.object({ kind: z.literal("file"), id })
+export const DuckRefSchema = z.object({ kind: z.literal("duck"), id })
+export const SurfaceRefSchema = z.object({ kind: z.literal("surface"), id })
+export const PictureRefSchema = z.object({
+  kind: z.literal("picture"), id: PictureIdSchema, name: PictureNameSchema,
 })
+
+/** What a save, a reaction or a link follows (§6). */
+export const MessageRefSchema = z.discriminatedUnion("kind", [
+  FileRefSchema, DuckRefSchema, SurfaceRefSchema, PictureRefSchema,
+])
 export type MessageRef = z.infer<typeof MessageRefSchema>
 
 /**

@@ -126,6 +126,8 @@ export const ProjectPathsSchema = z.object({
   market: z.string().min(1),
   /** `<dataDir>/pub/`, where a published page version lands (§6). */
   pub: z.string().min(1),
+  /** `<dataDir>/pictures/`, where the pictures of each room's messages are kept. */
+  pictures: z.string().min(1),
   /**
    * The folder a person may edit by hand (§11): the settings file and the definition folders.
    * Nothing the app needs lives only here; everything in it can also be done in the interface.

@@ -132,6 +132,8 @@ export interface EventPayloads {
     roomId?: string
     documents: z.infer<typeof DocumentEnvelopeSchema>[]
     storageMode?: StorageMode
+    /** Whether this core can keep pictures. An older host sends nothing, which reads as no. */
+    pictures?: boolean
     /**
      * The home folder, so the client shows a path as `~/…` without asking the
      * page where it runs (§7, §11).
@@ -179,6 +181,7 @@ export const EVENT_PAYLOAD_SCHEMAS: { [K in EventName]: z.ZodType<EventPayloads[
     ...SessionFeaturesSchema.shape,
     documents: z.array(DocumentEnvelopeSchema),
     storageMode: StorageModeSchema.optional(),
+    pictures: z.boolean().optional(),
     home: z.string().min(1).optional(),
     definitionFolder: z.string().min(1).optional(),
   }),

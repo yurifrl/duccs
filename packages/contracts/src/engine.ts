@@ -4,6 +4,7 @@ import type { DebugEngine } from "./debug"
 import type { DocumentKind, DocumentRetire, DocumentWrite } from "./documents"
 import type { ModelRef } from "./duck"
 import { type MessagePart, MessagePartSchema } from "./message"
+import type { TurnPicture } from "./picture"
 import type { CrashPolicy, ToolSpec, WaitKey } from "./tools"
 
 /** An id of one duck's whole history in one room, kept by the engine (§5). */
@@ -40,6 +41,12 @@ export interface EngineConfig {
   system: string
   tools: ToolSpec[]
   model: ModelRef
+}
+
+/** What one turn says to the model (§5): its text, and the pictures its duck is shown. */
+export interface EngineInput {
+  readonly text: string
+  readonly pictures: readonly TurnPicture[]
 }
 
 /** One transcript record the engine stores (§5). */
@@ -221,7 +228,7 @@ export interface EngineReader {
  */
 export interface AdmittedSubmission {
   conversation: ConversationId
-  input: string
+  input: EngineInput
   /** The request id the client awaits; the engine settles it when the turn ends. */
   ref: SubmissionRef
 }
@@ -248,7 +255,7 @@ export interface Engine {
   /** Absent when this host cannot guarantee a private in-memory lifetime. */
   transient?(): Promise<TransientEngine>
   configure(conversationId: ConversationId, config: EngineConfig): Promise<void>
-  submit(conversationId: ConversationId, input: string, ref: SubmissionRef): Promise<void>
+  submit(conversationId: ConversationId, input: EngineInput, ref: SubmissionRef): Promise<void>
   commit(unit: CommitUnit): Promise<void>
   /** Answers a parked call; the ref names the task and the one-use key (§5). */
   signal(ref: WaitRef, value: unknown): Promise<void>
