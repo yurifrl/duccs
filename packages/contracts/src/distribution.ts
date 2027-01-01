@@ -1,12 +1,15 @@
 import { type Channel, channelOf } from "./version"
 import { z } from "zod"
 
+/** The repository this app is built in. Its releases and its issues are both found from here. */
+export const REPOSITORY = "https://github.com/yurifrl/duccs"
+
 /**
  * Where this app is published and what each published file is called. A build names its outputs
  * from here, the feed lists them from here, and an installed copy finds the build that replaces
  * it from here, so the three cannot drift apart.
  */
-const RELEASES = "https://github.com/yurifrl/duccs/releases"
+const RELEASES = `${REPOSITORY}/releases`
 
 /** The rolling release that every build of main replaces. */
 export const NIGHTLY_TAG = "nightly"
