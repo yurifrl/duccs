@@ -88,7 +88,7 @@ async function run(role: () => Promise<unknown>) {
 export const shared = () => run(serve)
 
 /** Ends the shared core, so that the build it runs from can be replaced. */
-export const stopping = () => run(stopSharedCore)
+export const retiring = () => run(stopSharedCore)
 
 /** A window's launcher, for whatever reads the launch line: the desktop shell, a script. */
 export const windowed = () => run(launchWindow)
