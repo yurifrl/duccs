@@ -107,10 +107,10 @@ Each release's tag is a flake that installs that release. It packages the releas
 and runs them unchanged inside an FHS environment.
 
 ```sh
-nix run github:yurifrl/duccs/v0.2.1 -- --version      # says which build it is
-nix run github:yurifrl/duccs/v0.2.1                   # the desktop app
-nix run github:yurifrl/duccs/v0.2.1#ducc -- --help    # the command line
-nix profile install github:yurifrl/duccs/v0.2.1       # keep the desktop app
+nix run github:yurifrl/duccs/v1.0.0 -- --version      # says which build it is
+nix run github:yurifrl/duccs/v1.0.0                   # the desktop app
+nix run github:yurifrl/duccs/v1.0.0#ducc -- --help    # the command line
+nix profile install github:yurifrl/duccs/v1.0.0       # keep the desktop app
 ```
 
 Named without a tag, `github:yurifrl/duccs` is the newest release. In a system flake, add it

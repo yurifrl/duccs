@@ -92,8 +92,8 @@ brew install --cask yurifrl/casks/yurifrl-duccs
 With Nix, on NixOS or any Linux:
 
 ```sh
-nix run github:yurifrl/duccs/v0.2.1 -- --version   # says which build it is
-nix run github:yurifrl/duccs/v0.2.1                # opens the app
+nix run github:yurifrl/duccs/v1.0.0 -- --version   # says which build it is
+nix run github:yurifrl/duccs/v1.0.0                # opens the app
 ```
 
 Every push to `main` also comes out as a **nightly**: the newest work, and it can break.
