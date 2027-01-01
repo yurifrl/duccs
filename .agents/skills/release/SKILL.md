@@ -23,9 +23,10 @@ every platform and publishes it. `docs/releasing.md` describes what those do.
    ```
 
    It prints the version, how many commits go in, and anything that stops the release. Nothing
-   is written. If it stops, fix what it names and run it again (see Refusals).
+   is written. If it refuses, do what Refusals says for that line and nothing more. Most
+   refusals end the skill: report to the user and stop, without running the checks below.
 
-3. **Check the code.** Both must pass:
+3. **Check the code.** Only after a dry run that refused nothing. Both must pass:
 
    ```sh
    bun run typecheck
@@ -65,5 +66,5 @@ every platform and publishes it. `docs/releasing.md` describes what those do.
 | … does not come after … / is not a version | Ask the user for a version that follows the current one. |
 | the tag already exists on GitHub | That version is taken. Tell the user, and ask for the next one. |
 | these files hold changes that are not committed | They are `VERSION` or a file that quotes it. Commit them if they are this session's; otherwise stop and tell the user. |
-| the last build of main failed | Say which jobs failed. Fix the build first; the release would fail the same way. |
+| the last build of main failed | Stop. Tell the user which jobs failed and that the release would fail the same way. Repairing the build is separate work: do not start it from here. |
 | it was not pushed | The version commit exists locally. Push `main`; nothing else is needed. |
