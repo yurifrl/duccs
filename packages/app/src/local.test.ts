@@ -170,7 +170,7 @@ test("a real terminal pipe can post, inspect linked files and save only publishe
       "market.uninstall", "market.update", "message.list", "message.post", "page.update", "prompt.resolve",
       "providers.checkUpdate", "providers.list", "providers.registry.install", "providers.registry.remove",
       "providers.registry.search", "providers.restart", "providers.scan", "reactions.list", "replay.list", "replay.run", "room.clear",
-      "room.create", "room.delete", "room.list", "room.read", "room.roster.add", "room.roster.remove", "room.settings.set",
+      "room.create", "room.delete", "room.direct.open", "room.list", "room.read", "room.roster.add", "room.roster.remove", "room.settings.set",
       "routine.run", "save.run", "save.targets", "settings.public", "settings.update", "skill.create", "skill.list", "surface.action",
       "surface.comment", "surface.list", "surface.read", "surface.versions", "tab.list", "watch.get", "watch.set",
       "workspace.browse", "workspace.change", "workspace.list", "workspace.open",

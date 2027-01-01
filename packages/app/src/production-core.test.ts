@@ -20,8 +20,9 @@ async function start(url: string) {
   const storage = await openPostgresStorage(url)
   const { faux, models, model } = scripted()
   const engine = await createEngine({ storage, models })
+  const token = crypto.randomUUID()
   const core = await createCore({
-    storage, engine, bundled: [], token: crypto.randomUUID(), appVersion: "1.0.0",
+    storage, engine, bundled: [], token, appVersion: "1.0.0",
     log: createLogger({ sink() {} }),
     pages: { file: unexpectedPage, page: unexpectedPage, preview: unexpectedPage, publish: unexpectedPage },
     providers: [engineProviders(models)], secrets: memorySecrets(),
@@ -36,7 +37,7 @@ async function start(url: string) {
   }
 
   return {
-    core, command, faux, model, host: storage.host,
+    core, command, faux, model, token, host: storage.host,
     async stop() {
       core.close()
       await engine.close()
@@ -174,6 +175,27 @@ describe.skipIf(!database)("production core with Pi and PostgreSQL", () => {
     expect(await app.core.deliveries.open()).toEqual([])
     expect(app.faux.state.callCount).toBe(0)
   }, 20_000)
+
+  test("with no data folder there are no pictures, and the snapshot says so", async () => {
+    const { command, core } = app
+    const { id: roomId } = await command("room.create", { name: "No pictures", duckIds: [] })
+    const id = "pic_00000000-0000-4000-8000-000000000001.png"
+    const unavailable = { code: "unavailable" }
+    await expect(command("picture.add", { roomId, data: Buffer.from("\x89PNG\r\n\x1a\n", "latin1").toString("base64") }))
+      .rejects.toMatchObject(unavailable)
+    await expect(command("picture.read", { roomId, id })).rejects.toMatchObject(unavailable)
+    await expect(command("message.post", { roomId, text: "look", refs: [{ kind: "picture", id, name: "shot.png" }] }))
+      .rejects.toMatchObject(unavailable)
+    expect(await core.roomLog.messages(roomId)).toEqual([])
+    await command("room.clear", { roomId })
+
+    const frames: { payload?: { pictures?: boolean } }[] = []
+    const client = core.clients.attach({ send: (text) => { frames.push(JSON.parse(text)) }, close() {} })
+    client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: app.token } }))
+    for (let wait = 0; frames.length === 0 && wait < 200; wait++) await Bun.sleep(10)
+    expect(frames[0]?.payload?.pictures).toBe(false)
+    await command("room.delete", { roomId })
+  })
 
   test("channel removal unlinks files and honors only reviewed, unshared versions", async () => {
     const { command } = app
