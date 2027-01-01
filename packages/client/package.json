@@ -8,6 +8,7 @@
     "./commands": "./src/commands.ts",
     "./composer": "./src/composer.ts",
     "./drafts": "./src/drafts.ts",
+    "./editing": "./src/editing.ts",
     "./capability-settings": "./src/capability-settings.ts"
   },
   "scripts": {
