@@ -99,7 +99,9 @@ brew install --cask yurifrl/casks/yurifrl-duccs@nightly   # or yurifrl-duccs for
 
 DUCCS looks for a newer build of the kind you installed. When there is one, a mark appears at
 the bottom left of the window and stays until you update. Click it to read what changed and
-install it. Nothing installs unless you ask. A copy installed with Nix is updated by Nix.
+install it. Nothing installs unless you ask. Updating restarts everything: a terminal chat or an
+agent connected to DUCCS is cut off and has to be started again. A copy installed with Nix is
+updated by Nix.
 
 ### Command line (optional)
 
