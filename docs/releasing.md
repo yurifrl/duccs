@@ -30,6 +30,9 @@ The [Nightly workflow](../.github/workflows/nightly.yml) runs on each push to `m
 3. It publishes the result as the release tagged `nightly`, replacing the files of the
    build before. The tag is moved to the commit that was built, and the notes list the commits
    since the previous nightly.
+4. With the release published, it writes the nightly Homebrew cask, `yurifrl-duccs@nightly`, to
+   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks). Without
+   `HOMEBREW_TAP_TOKEN` it warns and skips the cask, and the nightly is still published.
 
 Only `main` is published: running the workflow by hand on a branch builds it and stops there.
 A run of a commit older than the published nightly fails without publishing, so running an old
@@ -49,7 +52,7 @@ newest numbered one.
    GitHub Release. The notes are the commits since the release before, grouped by their type.
 4. The same workflow then points the two package managers at the release. It commits
    `packaging/nix/sources.json` to `main`, with the address and hash of each Linux file, which
-   is what the flake's packages are built from. And it writes the Homebrew casks to
+   is what the flake's packages are built from. And it writes the pinned Homebrew cask, `yurifrl-duccs`, to
    [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks).
 
 Pushing a `v*` tag by hand starts the same release.
@@ -59,7 +62,7 @@ A published numbered release's files stay as they are. A rebuild is not byte-ide
 Homebrew and in `sources.json`, including the ones older commits pin. Running the Release
 workflow for a published tag builds nothing, uploads nothing and leaves the notes; it only
 points the package managers at what is published, taking their checksums from the release's
-own `SHA256SUMS`. A step that failed after publishing, such as writing the casks with a
+own `SHA256SUMS`. A step that failed after publishing, such as writing the cask with a
 missing tap token, is fixed by running it again. A release still in draft, left by a job that
 died while uploading, is built, filled and published.
 
@@ -67,7 +70,7 @@ A Tag run that failed can be run again. It keeps a tag that already names its co
 the image again, and starts the release unless it is already published.
 
 An older tag can be released without moving anyone back. Only the newest numbered
-release becomes GitHub's latest one, writes the casks and moves the Nix packages.
+release becomes GitHub's latest one, writes the pinned cask and moves the Nix packages.
 Releases of different tags do not wait for each other.
 
 ## What a build holds
@@ -174,7 +177,7 @@ The workflows read one variable and seven secrets from the repository's settings
 | `MACOS_SIGNING_P12_BASE64`, `MACOS_SIGNING_P12_PASSWORD` | secrets | That identity's certificate and key |
 | `ASC_API_KEY_P8_BASE64`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | secrets | The App Store Connect key that notarizes the app and the disk image |
 | `TAURI_SIGNING_PRIVATE_KEY` | secret | The private half of the key updates are signed with |
-| `HOMEBREW_TAP_TOKEN` | secret | Writing the casks to the tap. Only a release needs it. |
+| `HOMEBREW_TAP_TOKEN` | secret | Writing the casks to the tap. Only a release needs it: a nightly without it publishes and skips its cask. |
 
 A macOS build checks its signing values after it has installed its tools and fetched the web
 release, and stops at the first one that is missing. It names one at a time, so a second run

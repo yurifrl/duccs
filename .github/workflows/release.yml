@@ -2,7 +2,7 @@ name: Release
 
 # Every v* tag becomes a release: the installers the Build workflow makes,
 # published on the GitHub Release with the notes its commits give and the
-# latest.json a stable copy reads, and the Homebrew casks written to the tap.
+# latest.json a stable copy reads, and the pinned Homebrew cask written to the tap.
 # The Tag workflow starts this for the tags it creates; a tag pushed by a
 # person starts it directly.
 #
@@ -193,10 +193,10 @@ jobs:
           message: 'chore(nix): package ${{ needs.plan.outputs.version }} [skip ci]'
           files: packaging/nix/sources.json=packaging/nix/sources.json
           only-if: bash -c "$STILL_NEWEST"
-      # The casks are kept in this repository, next to what they install. The tap gets a copy: the
-      # pinned one with this release's version and checksums, the nightly one as it is. An older tag
-      # holds older copies of both, so only the newest release writes them.
-      - name: Fill in the pinned Homebrew cask
+      # The casks are kept in this repository, next to what they install, and the tap gets a copy.
+      # This one names this release's version and checksums; the nightly one is the Nightly
+      # workflow's to write. An older tag holds an older cask, so only the newest release writes it.
+      - name: Fill in the Homebrew cask
         run: |
           set -euo pipefail
           checksum() { awk -v file="$1" '$2 == file { print $1 }' "$RUNNER_TEMP/published/SHA256SUMS"; }
@@ -209,13 +209,11 @@ jobs:
             echo "::error::the pinned cask still has a value that was not filled in" >&2
             exit 1
           fi
-      - name: Write the Homebrew casks to the tap
+      - name: Write the Homebrew cask to the tap
         uses: ./.github/actions/commit-files
         with:
           repository: yurifrl/homebrew-casks
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           message: yurifrl-duccs ${{ needs.plan.outputs.version }}
-          files: |
-            ${{ runner.temp }}/yurifrl-duccs.rb=Casks/yurifrl-duccs.rb
-            packaging/homebrew/yurifrl-duccs@nightly.rb=Casks/yurifrl-duccs@nightly.rb
+          files: ${{ runner.temp }}/yurifrl-duccs.rb=Casks/yurifrl-duccs.rb
           only-if: bash -c "$STILL_NEWEST"

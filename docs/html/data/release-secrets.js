@@ -85,12 +85,12 @@ window.DATA.releaseSecrets = {
       title: "The Homebrew tap token",
       names: ["HOMEBREW_TAP_TOKEN"],
       time: "2 minutes",
-      why: "A release commits its casks to the tap, which is another repository. The workflow's own token reaches only the repository it runs in. A nightly does not need this one.",
+      why: "A release and a nightly each commit their cask to the tap, which is another repository. The workflow's own token reaches only the repository it runs in. A nightly without this one still publishes, and only leaves its cask unwritten.",
       blocks: [
-        { p: "A fork needs its own tap: a public repository with a `Casks` folder. Name it in `.github/workflows/release.yml`, and point the casks in `packaging/homebrew` at the fork's releases." },
+        { p: "A fork needs its own tap: a public repository with a `Casks` folder. Name it in `.github/workflows/release.yml` and `.github/workflows/nightly.yml`, and point the casks in `packaging/homebrew` at the fork's releases." },
         { steps: [
           "Open the new fine-grained token page (link below).",
-          "Name the token and pick an expiration. After it expires, a release fails until the token is replaced.",
+          "Name the token and pick an expiration. After it expires, a release fails, and so does a nightly once it has published, until the token is replaced.",
           "Under **Repository access** choose **Only select repositories** and pick the tap.",
           "Under **Permissions**, **Repository permissions**, set **Contents** to **Read and write**. Leave everything else as it is.",
           "Generate the token and copy it.",

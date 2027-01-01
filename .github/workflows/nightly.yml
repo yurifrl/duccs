@@ -201,3 +201,25 @@ jobs:
           done
           # Last, so a draft is published only once it holds this build.
           gh release edit nightly --draft=false --prerelease
+
+      # The cask is kept in this repository and always names the nightly release's newest files, so
+      # it is written only now that they are there. A nightly is still worth publishing where there
+      # is no tap token, as in a fork; an `if:` cannot read a secret, so a step answers.
+      - name: Look for the tap token
+        id: tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -n "$TAP_TOKEN" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::the nightly cask was not written: secret HOMEBREW_TAP_TOKEN is not set"
+          fi
+      - name: Write the nightly Homebrew cask to the tap
+        if: steps.tap.outputs.present == 'true'
+        uses: ./.github/actions/commit-files
+        with:
+          repository: yurifrl/homebrew-casks
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          message: yurifrl-duccs@nightly ${{ needs.plan.outputs.version }}
+          files: packaging/homebrew/yurifrl-duccs@nightly.rb=Casks/yurifrl-duccs@nightly.rb

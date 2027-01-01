@@ -6,7 +6,7 @@ downloads. You can have both.
 ## Not there yet
 
 No stable release has been cut yet, and no build is published. The links and commands below
-work once a build is. The Homebrew casks are written by the first release, the nightly one too.
+work once a build is. Each Homebrew cask arrives with the first build it installs: the nightly one with the first nightly, the stable one with the first release.
 
 ## Stable or nightly
 
