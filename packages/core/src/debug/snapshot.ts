@@ -1,6 +1,7 @@
 import {
   CHANNEL_AGENT_ID,
   parallelLimitOf,
+  roomLabel,
   type DebugRoute,
   type DebugAgent,
   type DebugEngine,
@@ -52,6 +53,7 @@ async function routesOf(
   options: DebugSnapshotOptions,
   rooms: readonly Room[],
   specById: ReadonlyMap<string, DuckSpec>,
+  labelOf: (room: Room) => string,
 ): Promise<DebugRoute[]> {
   const perRoom = await Promise.all(rooms.map(async (room) => {
     const rows = (await options.deliveries.list(room.id, 200)).filter((row) => row.event.kind === "message")
@@ -67,13 +69,13 @@ async function routesOf(
       return {
         eventId,
         roomId: room.id,
-        roomName: room.name,
+        roomName: labelOf(room),
         at: message?.at ?? steps[0]?.at ?? 0,
         text: text.length > ROUTE_TEXT_CHARS ? `${text.slice(0, ROUTE_TEXT_CHARS - 1)}…` : text,
         steps: steps.map((row) => ({
           id: row.id,
           duckId: row.duckId,
-          duckName: row.duckId === CHANNEL_AGENT_ID ? `#${room.name}` : specById.get(row.duckId)?.name ?? row.duckId,
+          duckName: row.duckId === CHANNEL_AGENT_ID ? labelOf(room) : specById.get(row.duckId)?.name ?? row.duckId,
           cause: row.cause,
           ...(row.causedBy === undefined ? {} : { causedBy: row.causedBy }),
           why: row.why,
@@ -109,6 +111,7 @@ export async function buildDebugSnapshot(options: DebugSnapshotOptions): Promise
   const [roomList, specs] = await Promise.all([options.rooms.list(), options.registry.list()])
   const roomById = new Map<string, Room>(roomList.map((room) => [room.id, room]))
   const specById = new Map<string, DuckSpec>(specs.map((spec) => [spec.id, spec]))
+  const labelOf = (room: Room) => roomLabel(room, (duckId) => specById.get(duckId)?.name)
 
   const targets = new Map<string, { roomId: string; duckId: string }>()
   const offer = (roomId: string, duckId: string): void => {
@@ -150,7 +153,7 @@ export async function buildDebugSnapshot(options: DebugSnapshotOptions): Promise
       return {
         conversationId,
         roomId,
-        roomName: room?.name ?? roomId,
+        roomName: room ? labelOf(room) : roomId,
         duckId,
         duckName: spec?.name ?? duckId,
         ...(model === undefined ? {} : { model: `${model.provider}/${model.model}` }),
@@ -177,7 +180,7 @@ export async function buildDebugSnapshot(options: DebugSnapshotOptions): Promise
     }),
   )
 
-  const routes = await routesOf(options, roomList, specById)
+  const routes = await routesOf(options, roomList, specById, labelOf)
   return { generatedAt: options.now(), roomLimit: queue.roomLimit, agents, routes }
 }
 
