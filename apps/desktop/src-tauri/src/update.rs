@@ -192,7 +192,11 @@ async fn install(app: &AppHandle, update: &Update, heard: impl Fn(u64)) -> Resul
     let bytes = download(app, update, heard).await.map_err(&failed)?;
     // On Windows the installer ends this process inside `install`, and cannot overwrite a core
     // that is still running.
-    if let Err(why) = crate::retire(app).and_then(|()| update.install(bytes).map_err(said)) {
+    let stopping = app.clone();
+    let retired = tauri::async_runtime::spawn_blocking(move || crate::retire(&stopping))
+        .await
+        .unwrap_or_else(|error| Err(error.to_string()));
+    if let Err(why) = retired.and_then(|()| update.install(bytes).map_err(said)) {
         // Recorded before the core is back, so the page it serves can already ask.
         let why = failed(why);
         crate::start(app);
