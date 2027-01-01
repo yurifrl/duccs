@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
+mod links;
 mod shell;
 mod update;
 use shell::{core_command, launch_of, stop_command, CoreSource, Launch};
@@ -80,6 +81,7 @@ pub fn run() {
                 .title("DUCCS")
                 .inner_size(1180.0, 800.0)
                 .min_inner_size(360.0, 520.0)
+                .on_new_window(links::new_window)
                 .build()?;
             let handle = app.handle().clone();
             start(&handle);

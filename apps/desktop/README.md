@@ -27,6 +27,12 @@ to prepare the app using cached tools without a download. If none are available,
 the app starts with browser tools unavailable. The app uses `DUCK_DATA_DIR`
 when set.
 
+## Links
+
+A link that asks for a new window (`target="_blank"`, `window.open`) opens in the default browser
+when its address is `http` or `https`, and does nothing otherwise
+([`links.rs`](src-tauri/src/links.rs)). The app never makes a second window.
+
 ## Building it
 
 ```sh
