@@ -74,7 +74,8 @@
       }
     </style>
   </head>
-  <body>
+  <!-- On macOS the window has no title bar: the whole loading page moves it (src/titlebar.rs). -->
+  <body data-tauri-drag-region="deep">
     <main>
       <h1>DUCCS</h1>
       <p id="status">starting the shell</p>

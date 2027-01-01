@@ -18,6 +18,8 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder}
 
 mod links;
 mod shell;
+#[cfg(target_os = "macos")]
+mod titlebar;
 mod update;
 use shell::{core_command, launch_of, stop_command, CoreSource, Launch};
 
@@ -77,12 +79,15 @@ pub fn run() {
             watch_signals(app.handle());
             #[cfg(target_os = "macos")]
             build_menu(app)?;
-            WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(LOCAL_PAGE.into()))
+            let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App(LOCAL_PAGE.into()))
                 .title("DUCCS")
                 .inner_size(1180.0, 800.0)
                 .min_inner_size(360.0, 520.0)
-                .on_new_window(links::new_window)
-                .build()?;
+                .on_new_window(links::new_window);
+            #[cfg(target_os = "macos")]
+            titlebar::open(app.handle(), window)?;
+            #[cfg(not(target_os = "macos"))]
+            window.build()?;
             let handle = app.handle().clone();
             start(&handle);
             update::start(&handle)?;
@@ -326,6 +331,8 @@ fn open(app: &AppHandle, generation: u64, launch: Launch) {
         Ok(url) => {
             eprintln!("ducc: showing {}", launch.shown());
             update::admit(app, &url);
+            #[cfg(target_os = "macos")]
+            titlebar::admit(app, Some(&url));
             if let Err(error) = window.navigate(url) {
                 fail(app, generation, &format!("the window refused the address: {error}"));
             }

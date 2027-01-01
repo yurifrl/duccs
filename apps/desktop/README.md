@@ -33,6 +33,13 @@ A link that asks for a new window (`target="_blank"`, `window.open`) opens in th
 when its address is `http` or `https`, and does nothing otherwise
 ([`links.rs`](src-tauri/src/links.rs)). The app never makes a second window.
 
+## Title bar
+
+On macOS the window buttons share a line with the page's header, which drags the window and zooms it
+on a double click. The shell sets `--window-controls-inset` for the header's padding and grants the
+core's address the two window commands that takes ([`titlebar.rs`](src-tauri/src/titlebar.rs)).
+Windows and Linux keep their own title bar.
+
 ## Building it
 
 ```sh
