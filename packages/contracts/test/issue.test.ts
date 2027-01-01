@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { REPOSITORY } from "../src/distribution"
+import { REPOSITORY } from "../src/repository"
 import { newIssueUrl } from "../src/issue"
 
 describe("the page a report is filed on", () => {

@@ -1,4 +1,4 @@
-import { REPOSITORY } from "./distribution"
+import { REPOSITORY } from "./repository"
 
 /** What a person reports about this app, and the label the repository files each kind under. */
 export const ISSUE_KINDS = {
