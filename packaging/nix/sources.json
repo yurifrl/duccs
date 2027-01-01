@@ -1,0 +1,26 @@
+{
+  "version": "1.0.0",
+  "commit": "a108d9141fc4cc581f3946a98e23ba8592ad9bd9",
+  "systems": {
+    "x86_64-linux": {
+      "desktop": {
+        "url": "https://github.com/yurifrl/duccs/releases/download/v1.0.0/DUCCS-linux-x64.deb",
+        "hash": "sha256-0Ljs7A9DdqyRSwIcafIFfwnbOBbM6BRafNgHr8iShGM="
+      },
+      "cli": {
+        "url": "https://github.com/yurifrl/duccs/releases/download/v1.0.0/ducc-linux-x64.tar.gz",
+        "hash": "sha256-eQu7HZ7ixhNR0DGcG8zvcyKV5+fxBKZxcDuvIf7G2PY="
+      }
+    },
+    "aarch64-linux": {
+      "desktop": {
+        "url": "https://github.com/yurifrl/duccs/releases/download/v1.0.0/DUCCS-linux-arm64.deb",
+        "hash": "sha256-8SHXmvQNovn8izZx7b8y3hJ/miXAK7+1+c+9d2K+UDo="
+      },
+      "cli": {
+        "url": "https://github.com/yurifrl/duccs/releases/download/v1.0.0/ducc-linux-arm64.tar.gz",
+        "hash": "sha256-axv/31oaCeqXv13Ip7SMY5zBSuZnEZSXfjqMXYrDda8="
+      }
+    }
+  }
+}
