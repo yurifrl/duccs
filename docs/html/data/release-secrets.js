@@ -16,7 +16,7 @@ window.DATA.releaseSecrets = {
       blocks: [
         { steps: [
           "In Keychain Access, open **Certificate Assistant**, choose **Request a Certificate From a Certificate Authority**, and save the request to disk.",
-          "On Apple's certificates page (link below), add a **Developer ID Application** certificate from that request, download it and open it.",
+          "On Apple's certificates page (link below), add a **Developer ID Application** certificate from that request. When Apple asks which intermediary, choose **G2 Sub-CA**: a certificate from the previous one ends on 1 February 2027, whenever it was made. Download it and open it.",
           "In Keychain Access, pick the **login** keychain and the **My Certificates** tab, and check that a private key sits under the certificate.",
           "Right-click the certificate, choose **Export**, keep the format **Personal Information Exchange (.p12)** and save it as `developer-id.p12`.",
           "Give the file a password when asked. It cannot be empty: the workflow refuses an empty value.",
