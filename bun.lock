@@ -210,7 +210,7 @@
         "cacache": "21.0.2",
         "react": "19.3.1",
         "react-dom": "19.3.1",
-        "tar": "8.2.1",
+        "tar": "8.2.2",
         "xz-decompress": "0.2.3",
       },
       "peerDependencies": {
@@ -1786,7 +1786,7 @@
 
     "tamagui": ["tamagui@3.3.3", "", { "dependencies": { "@tamagui/accordion": "3.3.3", "@tamagui/adapt": "3.3.3", "@tamagui/alert-dialog": "3.3.3", "@tamagui/animate": "3.3.3", "@tamagui/animate-presence": "3.3.3", "@tamagui/avatar": "3.3.3", "@tamagui/button": "3.3.3", "@tamagui/card": "3.3.3", "@tamagui/checkbox": "3.3.3", "@tamagui/checkbox-headless": "3.3.3", "@tamagui/collapsible": "3.3.3", "@tamagui/compose-refs": "3.3.3", "@tamagui/constants": "3.3.3", "@tamagui/context-menu": "3.3.3", "@tamagui/core": "3.3.3", "@tamagui/create-context": "3.3.3", "@tamagui/create-menu": "3.3.3", "@tamagui/dialog": "3.3.3", "@tamagui/dismissable": "3.3.3", "@tamagui/element": "3.3.3", "@tamagui/fake-react-native": "3.3.3", "@tamagui/field": "3.3.3", "@tamagui/floating": "3.3.3", "@tamagui/focus-scope": "3.3.3", "@tamagui/focusable": "3.3.3", "@tamagui/font-size": "3.3.3", "@tamagui/form": "3.3.3", "@tamagui/get-font-sized": "3.3.3", "@tamagui/get-token": "3.3.3", "@tamagui/group": "3.3.3", "@tamagui/helpers-tamagui": "3.3.3", "@tamagui/image": "3.3.3", "@tamagui/input": "3.3.3", "@tamagui/label": "3.3.3", "@tamagui/linear-gradient": "3.3.3", "@tamagui/list-item": "3.3.3", "@tamagui/menu": "3.3.3", "@tamagui/polyfill-dev": "3.3.3", "@tamagui/popover": "3.3.3", "@tamagui/popper": "3.3.3", "@tamagui/portal": "3.3.3", "@tamagui/progress": "3.3.3", "@tamagui/radio-group": "3.3.3", "@tamagui/react-native-media-driver": "3.3.3", "@tamagui/react-native-types": "3.3.3", "@tamagui/roving-focus": "3.3.3", "@tamagui/scroll-view": "3.3.3", "@tamagui/select": "3.3.3", "@tamagui/separator": "3.3.3", "@tamagui/shapes": "3.3.3", "@tamagui/sheet": "3.3.3", "@tamagui/slider": "3.3.3", "@tamagui/spacer": "3.3.3", "@tamagui/spinner": "3.3.3", "@tamagui/stacks": "3.3.3", "@tamagui/switch": "3.3.3", "@tamagui/switch-headless": "3.3.3", "@tamagui/tabs": "3.3.3", "@tamagui/text": "3.3.3", "@tamagui/theme": "3.3.3", "@tamagui/toast": "3.3.3", "@tamagui/toggle-group": "3.3.3", "@tamagui/tooltip": "3.3.3", "@tamagui/ui": "3.3.3", "@tamagui/use-controllable-state": "3.3.3", "@tamagui/use-debounce": "3.3.3", "@tamagui/use-force-update": "3.3.3", "@tamagui/use-window-dimensions": "3.3.3", "@tamagui/visually-hidden": "3.3.3", "@tamagui/z-index-stack": "3.3.3" }, "peerDependencies": { "react": ">=19", "react-native-safe-area-context": "*" }, "optionalPeers": ["react-native-safe-area-context"] }, "sha512-eDd9Yg3qcv1EkTFzXVrmrIbv+5trMoow9ovFM+xZ5oTe/lbJhoyOt/n9wUy3SQvd8Xn3XkG+QTUPR2qibaig+Q=="],
 
-    "tar": ["tar@8.2.1", "", {}, "sha512-UEFA/1FvBZJDftJjqng+aNGmjCOno9kKg2dpKeXDFwn08CwPCfkPOsVj1ChABiMDs/BMPvRMo11KAsKAxh+C5A=="],
+    "tar": ["tar@8.2.2", "", {}, "sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w=="],
 
     "terser": ["terser@5.51.4", "", { "dependencies": { "@jridgewell/source-map": "^0.3.3", "acorn": "^8.15.0", "commander": "^2.20.0", "source-map-support": "~0.5.20" }, "bin": { "terser": "bin/terser" } }, "sha512-VPi1CkDvCWLGUVIToctNBG+NdHbSXwOPjHJnQ3pdB0XknaldnI76wSkAFOGxV2ZdkzOP5d6gpQ5c58XvDghRvw=="],
 
