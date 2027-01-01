@@ -86,7 +86,7 @@ export {
 
 export { Avatar, initials, TINT_COLORS, tintOf, type Tint } from "./shell/Avatar"
 export { pressable } from "./shell/pressable"
-export { Rail, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
+export { Rail, RailItem, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
 export {
   Sidebar,
   type SidebarRoom,
@@ -137,5 +137,6 @@ export { CreateChannel, type CreateChannelProps } from "./shell/CreateChannel"
 export { MessageDuck, type MessageDuckProps } from "./shell/MessageDuck"
 export { DebugDot, type DebugAction } from "./shell/DebugDot"
 export { UpdateControl, type UpdateControlProps } from "./shell/UpdateControl"
+export { IssueReport, type IssueReportProps } from "./shell/IssueReport"
 export { DebugWorkspace, type DebugView, type DebugWorkspaceProps } from "./shell/DebugWorkspace"
 export { debounce, type Debounced, type Timer } from "./shell/debounce"

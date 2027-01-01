@@ -58,6 +58,50 @@ const SECTIONS: { id: RailSection; label: string; icon: string[] }[] = [
   },
 ]
 
+/** One icon control of the rail: a section, or an action that sits among them. */
+export function RailItem({
+  label,
+  icon,
+  on,
+  onPress,
+}: {
+  label: string
+  /** Stroked paths on a 20 by 20 grid. */
+  icon: readonly string[]
+  /** Set for a control that can be the current one; an action leaves it out. */
+  on?: boolean
+  onPress: () => void
+}) {
+  return (
+    <View
+      width={34}
+      height={34}
+      alignItems="center"
+      justifyContent="center"
+      borderRadius={8}
+      backgroundColor={{ default: on ? palette.accent : "transparent", hover: on ? palette.accent : palette.railHover }}
+      color={{ default: on ? palette.railOnFg : palette.railFg, hover: on ? palette.railOnFg : palette.railHoverFg }}
+      {...pressable(onPress, label, on)}
+    >
+      <svg
+        viewBox="0 0 20 20"
+        width={20}
+        height={20}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        {icon.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </svg>
+    </View>
+  )
+}
+
 /** How tall the rail is when it lies along the top; what sticks under it stops this far down. */
 export const RAIL_BAR_HEIGHT = 42
 
@@ -106,38 +150,15 @@ export function Rail({
       flexShrink={0}
     >
 
-      {SECTIONS.filter(item => market || item.id !== "market").map((item) => {
-        const on = item.id === section
-        return (
-          <View
-            key={item.id}
-            width={34}
-            height={34}
-            alignItems="center"
-            justifyContent="center"
-            borderRadius={8}
-            backgroundColor={{ default: on ? palette.accent : "transparent", hover: on ? palette.accent : palette.railHover }}
-            color={{ default: on ? palette.railOnFg : palette.railFg, hover: on ? palette.railOnFg : palette.railHoverFg }}
-            {...pressable(() => onSection(item.id), item.label, on)}
-          >
-            <svg
-              viewBox="0 0 20 20"
-              width={20}
-              height={20}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.6}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-            >
-              {item.icon.map((d) => (
-                <path key={d} d={d} />
-              ))}
-            </svg>
-          </View>
-        )
-      })}
+      {SECTIONS.filter(item => market || item.id !== "market").map((item) => (
+        <RailItem
+          key={item.id}
+          label={item.label}
+          icon={item.icon}
+          on={item.id === section}
+          onPress={() => onSection(item.id)}
+        />
+      ))}
 
       <View flex={1} />
 

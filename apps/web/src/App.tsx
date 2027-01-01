@@ -74,6 +74,7 @@ import {
   BrowseFiles,
   shortPath,
   InlineSurface,
+  IssueReport,
   LibraryPane,
   marketCountsOf,
   type MarketListKind,
@@ -88,6 +89,7 @@ import {
   palette,
   ProvidersPane,
   Rail,
+  RailItem,
   type RailSection,
   RoomHeader,
   PanelToggle,
@@ -330,6 +332,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
   const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
+  const [reporting, setReporting] = useState(false)
   /** The dialog that picks the duck to message is open. */
   const [choosingDuck, setChoosingDuck] = useState(false)
   const [watchRevision, refreshWatches] = useState(0)
@@ -1585,6 +1588,15 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       >
         {appUpdate && <UpdateControl {...appUpdate} top={narrow} />}
         {!inRoom && debugControl}
+        <RailItem
+          label="report a bug or ask for a feature"
+          icon={["M5 17V3.5", "M5 4h10l-2.4 3.5L15 11H5"]}
+          onPress={() => {
+            // The drawer is a modal dialog: anything opened while it is up would lie under it.
+            if (drawer) setChannelListOpen(undefined)
+            setReporting(true)
+          }}
+        />
       </Rail>
 
       <Sidebar
@@ -1912,6 +1924,10 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           onClose={handleWorkshopClose}
         />
       )}
+
+      {reporting ? (
+        <IssueReport onClose={() => setReporting(false)} openPage={(url) => window.open(url, "_blank", "noopener")} />
+      ) : null}
 
       {creating ? (
         <CreateChannel

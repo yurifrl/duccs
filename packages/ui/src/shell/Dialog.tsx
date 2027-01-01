@@ -14,6 +14,7 @@ export function Dialog({
   busy = false,
   onClose,
   footer,
+  width = 440,
   children,
 }: {
   /** What a screen reader calls the dialog. */
@@ -22,6 +23,8 @@ export function Dialog({
   busy?: boolean
   onClose: () => void
   footer?: ReactNode
+  /** For a form that needs more room than the usual one. */
+  width?: number
   children: ReactNode
 }) {
   useEffect(() => {
@@ -52,7 +55,7 @@ export function Dialog({
         role="dialog"
         aria-modal
         aria-label={label}
-        width={440}
+        width={width}
         maxWidth="calc(100vw - 32px)"
         maxHeight="85vh"
         flexDirection="column"
