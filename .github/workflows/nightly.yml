@@ -66,11 +66,12 @@ jobs:
             exit 0
           fi
           changed="$(git diff --name-only "$last"..HEAD)"
-          # Documentation, the image and chart, the duck tests, the Homebrew and Nix packaging
-          # and the tools around the repository never reach an installer. Anything else may,
-          # so a new path counts.
+          # Documentation, the image and chart, the duck tests, what only a release publishes
+          # (the Nix sources and the pinned cask) and the tools around the repository never
+          # reach a nightly. Anything else may, so a new path counts. The nightly cask counts:
+          # this workflow is what writes it to the tap.
           relevant="$(printf '%s\n' "$changed" \
-            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|packaging/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|renovate\.json|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
+            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|packaging/nix/|packaging/homebrew/yurifrl-duccs\.rb|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|renovate\.json|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
           if [[ -z "$changed" ]]; then
             echo "main is at ${last:0:8}, which the last nightly built."
             echo "relevant=false" >> "$GITHUB_OUTPUT"
