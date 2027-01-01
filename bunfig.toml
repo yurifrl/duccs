@@ -2,6 +2,10 @@
 # Workspace packages link automatically, and every declared version is exact so
 # a lockfile change is always intentional.
 exact = true
+# Packages come from the public registry, whatever a developer's own npm settings name. A
+# lockfile written through a private registry names it for every package, and the build
+# machines are refused there.
+registry = "https://registry.npmjs.org"
 
 [test]
 # The desktop build copies the plugins beside the compiled core; those copies
