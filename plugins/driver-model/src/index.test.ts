@@ -95,6 +95,7 @@ const INPUT = (overrides: Partial<DuckInput> = {}): DuckInput => ({
   conversationId: "conv-1",
   instruction: "the router changed",
   digest: "you said the retry loop was fine",
+  pictures: [],
   blind: false,
   ...overrides,
 })
