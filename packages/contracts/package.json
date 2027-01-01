@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./watch-paths": "./src/watch-paths.ts",
+    "./editing": "./src/editing.ts",
     "./limits": "./src/limits.ts",
     "./measurements": "./src/measurements.ts",
     "./distribution": "./src/distribution.ts",
