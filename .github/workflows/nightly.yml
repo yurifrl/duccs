@@ -70,7 +70,7 @@ jobs:
           # and the tools around the repository never reach an installer. Anything else may,
           # so a new path counts.
           relevant="$(printf '%s\n' "$changed" \
-            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|packaging/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
+            | grep -vE '^(README\.md|AGENTS\.md|CLAUDE\.md|docs/|hack/|demo/|tests/|charts/|packaging/|\.agents/|\.claude/|\.tasks/|flake\.(nix|lock)|renovate\.json|compose\.yaml|Dockerfile|\.dockerignore|install\.sh|\.github/workflows/image\.yml)' || true)"
           if [[ -z "$changed" ]]; then
             echo "main is at ${last:0:8}, which the last nightly built."
             echo "relevant=false" >> "$GITHUB_OUTPUT"
