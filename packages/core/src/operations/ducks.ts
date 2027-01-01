@@ -10,7 +10,7 @@ import { publicGrant } from "./public-settings"
 
 type Capabilities = Readonly<Record<string, Capability>>
 type Ports = Pick<Core, "commands" | "registry" | "documents"> & {
-  rooms: Pick<Core["rooms"], "list">
+  rooms: Pick<Core["rooms"], "list" | "channels">
   session: Pick<Core["session"], "run">
   settings: Pick<SettingsStore, "read">
   capabilities: Capabilities
@@ -144,8 +144,9 @@ export function registerDucks({ commands, registry, rooms, documents, session, s
     const routine = spec.routines.find((r) => r.id === payload.routineId && (!payload.roomId || publicRoutine(r)))
     if (routine === undefined)
       throw new Error(`routine "${payload.routineId}" not found on duck "${payload.duckId}"`)
-    const allRooms = await rooms.list()
-    const room = allRooms.find((r) => (!payload.roomId || r.id === payload.roomId) && r.duckIds.includes(payload.duckId))
+    // Routines belong to channels; one runs in a direct message only when the caller names it.
+    const candidates = await (payload.roomId ? rooms.list() : rooms.channels())
+    const room = candidates.find((r) => (!payload.roomId || r.id === payload.roomId) && r.duckIds.includes(payload.duckId))
     if (room === undefined) throw new Error(`no room found for duck "${payload.duckId}"`)
     await session.run({
       roomId: room.id,

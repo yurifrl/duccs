@@ -1,7 +1,8 @@
 import {
-  CommandError, isEnabled, parallelLimitOf, publicMessagePart, stepsOf, type DuckSpec, type Message, type MessageContextProvider,
-  type CommandPayloads, type MessageRef, type MessageReservation, type Room, type WakeEvent,
+  CommandError, isEnabled, parallelLimitOf, publicMessagePart, roomsInOrder, stepsOf, type DuckSpec, type Message, type MessageContextProvider,
+  type CommandPayloads, type MessageRef, type MessageReservation, type Room, type StoredMessageRef, type WakeEvent,
 } from "@duck/contracts"
+import type { PictureStore } from "../rooms/pictures"
 import type { TurnQueue } from "../ducks/queue"
 import { routeEvent, type RoutedWake, threadDucks } from "../ducks/router"
 import { conversationFor } from "../ducks/resolve"
@@ -25,7 +26,8 @@ type Ports = Pick<
   provider(): MessageContextProvider | undefined
   deliver(post: PostedMessage): void
   queue: Pick<TurnQueue, "cancel" | "state" | "limit">
-  prepareRefs(roomId: string, refs: MessageRef[]): Promise<MessageRef[]>
+  prepareRefs(roomId: string, refs: MessageRef[]): Promise<StoredMessageRef[]>
+  pictures: Pick<PictureStore, "add" | "read" | "remove">
   deleteRoom(roomId: string, deleteFiles?: CommandPayloads["room.delete"]["deleteFiles"]): Promise<void>
 }
 
@@ -43,8 +45,15 @@ export function registerRooms({
   queue,
   deleteRoom,
   prepareRefs,
+  pictures,
 }: Ports): void {
-  commands.on("room.list", async () => ({ rooms: await rooms.list() }))
+  async function existing(roomId: string): Promise<Room> {
+    const room = await rooms.get(roomId)
+    if (!room) throw new CommandError("invalid", "This chat no longer exists.")
+    return room
+  }
+
+  commands.on("room.list", async () => ({ rooms: roomsInOrder(await rooms.list()) }))
 
   commands.on("message.list", async ({ roomId, limit = 50, ...cursor }, client) => {
     const terminal = client.surface === "tui"
@@ -70,6 +79,12 @@ export function registerRooms({
     return room
   })
 
+  commands.on("room.direct.open", async ({ duckId }) => {
+    const spec = await registry.get(duckId)
+    if (spec === undefined) throw new CommandError("invalid", "No such duck.")
+    return rooms.openDirect({ duckId, name: spec.name })
+  })
+
   commands.on("room.open", async (payload, client) => {
     await rooms.markRead(payload.roomId)
     await client.snapshot(payload.roomId)
@@ -93,7 +108,8 @@ export function registerRooms({
     // The log and each duck's conversation are independent, so they go at once. A duck that
     // kept its context would answer the next message from a chat nobody can see (§4, §5).
     await Promise.all([
-      roomLog.clear(room.id),
+      roomLog.clear(room.id).then((refs) =>
+        pictures.remove(room.id, refs.flatMap((ref) => (ref.kind === "picture" ? [ref.id] : [])))),
       ...room.duckIds.map((duckId) => engine.reset(conversationFor(room.id, duckId))),
     ])
     return null
@@ -117,14 +133,26 @@ export function registerRooms({
   })
 
   commands.on("room.roster.remove", async (payload) => {
+    // Asked first, so a refused removal has not already taken the duck's files or stopped its turn.
+    await rooms.channel(payload.roomId)
     await revoke(payload.roomId, payload.duckId)
     queue.cancel(conversationFor(payload.roomId, payload.duckId))
     return rooms.removeDuck(payload.roomId, payload.duckId)
   })
 
+  commands.on("picture.add", async ({ roomId, data }) => {
+    await existing(roomId)
+    return pictures.add(roomId, Buffer.from(data, "base64"))
+  })
+
+  commands.on("picture.read", async ({ roomId, id }) => {
+    await existing(roomId)
+    const { mediaType, bytes } = await pictures.read(roomId, id)
+    return { mediaType, data: Buffer.from(bytes).toString("base64") }
+  })
+
   commands.on("message.post", async (payload, client) => {
-    const [room, specs] = await Promise.all([rooms.get(payload.roomId), roster(payload.roomId)])
-    if (!room) throw new CommandError("invalid", "This chat no longer exists.")
+    const [room, specs] = await Promise.all([existing(payload.roomId), roster(payload.roomId)])
     const source = (message: Message) => ({
       kind: "message" as const, id: message.id, roomId: room.id, message,
     })

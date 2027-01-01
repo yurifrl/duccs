@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { isOpen, type Settings } from "@duck/contracts"
+import { isOpen, type RoomKind, type Settings } from "@duck/contracts"
 import { type DuckCatalog, resolveDuck } from "../ducks/resolve"
 import type { Core } from "../core"
 import { CommandRefusedError } from "../client/commands"
@@ -8,7 +8,13 @@ import { watchPermissions } from "../rooms/watch"
 type Ports = Pick<
   Core,
   "commands" | "registry" | "watch" | "rooms" | "session" | "deliveries"
-> & { catalog: DuckCatalog; settings?: Settings; paths?: Core["paths"] }
+> & {
+  catalog: DuckCatalog
+  /** The kind whose reply rules a prompt carries; a prompt read for no room gets a channel's. */
+  roomKind(roomId?: string): Promise<RoomKind>
+  settings?: Settings
+  paths?: Core["paths"]
+}
 
 export function registerWorkshop({
   commands,
@@ -18,6 +24,7 @@ export function registerWorkshop({
   settings,
   watch,
   rooms,
+  roomKind,
   session,
   deliveries,
 }: Ports): void {
@@ -27,6 +34,7 @@ export function registerWorkshop({
     const defaultModel = settings?.defaultModel
     const resolved = await resolveDuck(spec, {
       roomId: payload.roomId ?? "",
+      kind: await roomKind(payload.roomId),
       catalog,
       defaultModel,
       paths,

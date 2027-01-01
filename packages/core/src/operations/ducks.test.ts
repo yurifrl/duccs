@@ -24,7 +24,7 @@ async function workshop() {
   const registry = openDuckRegistry({ documents, capabilities })
   const commands = createCommandTable()
   registerDucks({ commands, registry, documents, settings, capabilities,
-    rooms: { list: async () => [] }, session: { async run() { throw new Error("Unexpected routine") } },
+    rooms: { list: async () => [], channels: async () => [] }, session: { async run() { throw new Error("Unexpected routine") } },
   })
   const duckId = "reader"
   const stored = { token: "hidden", titles: { main: "Page", legacy: "hidden" } }
