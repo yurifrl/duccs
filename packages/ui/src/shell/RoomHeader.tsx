@@ -108,10 +108,10 @@ export function RoomHeader({
         {navigation}
         <div className="home" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="32" height="32">
-            <path fill="#fff" d="M6 16q4 1 7-1a8 8 0 1 1 12 2c3 13-18 15-21 2l-1-5z" />
+            <path fill="#ffd43b" d="M6 16q4 1 7-1a8 8 0 1 1 12 2c3 13-18 15-21 2l-1-5z" />
             <circle cx="21" cy="10" r="1.6" fill="#303338" />
-            <path fill="#ffc269" d="m25 11 6 2-6 2z" />
-            <path d="M9 20q6 6 11 0" stroke="#bbc4ff" strokeWidth="2" fill="none" />
+            <path fill="#ff8a1f" d="m25 11 6 2-6 2z" />
+            <path d="M9 20q6 6 11 0" stroke="#f0a800" strokeWidth="2" fill="none" />
           </svg>
         </div>
         <b>{project}</b>
