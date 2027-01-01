@@ -132,7 +132,7 @@ const DUCK: DuckSpec = DuckSpecSchema.parse({
 })
 
 const SYSTEM = joinSections(
-  buildSections({ spec: DUCK, memories: [], capabilities: [blocksCapability] }),
+  buildSections({ spec: DUCK, kind: "channel", memories: [], capabilities: [blocksCapability] }),
 )
 const INPUT = changeInput({ change: CHANGE, content: CONTENT }, WATCH)
 
@@ -271,7 +271,7 @@ async function run(engine: EngineHandle, conversation: string, model: ModelRef):
   try {
     await engine.configure(conversation, { system: SYSTEM, tools: [POST_BLOCK], model })
     attempt.origin = now()
-    await engine.submit(conversation, INPUT, `probe-${conversation}-${model.provider}`)
+    await engine.submit(conversation, { text: INPUT, pictures: [] }, `probe-${conversation}-${model.provider}`)
     while (now() < deadline) {
       await answer(engine, conversation, attempt)
       if ((await engine.reader.pending(conversation)).length > 0) continue
