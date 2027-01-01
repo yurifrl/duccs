@@ -11,6 +11,7 @@ import type {
   DuckSpec,
   Engine,
   EngineConfig,
+  EngineInput,
   HostDatabase,
   HostExecutor,
   PageServer,
@@ -42,6 +43,13 @@ export function tempProject(): TempProject {
   // that does, so a test would be refused for where the computer keeps scratch files.
   const root = realpathSync(mkdtempSync(join(tmpdir(), "duck-core-")))
   return { root, done: () => rmSync(root, { recursive: true, force: true }) }
+}
+
+/** Bytes the picture store takes for a PNG: its signature, padded to the size asked for. */
+export function pictureBytes(size = 64): Buffer {
+  const bytes = Buffer.alloc(size, 7)
+  bytes.write("\x89PNG\r\n\x1a\n", "latin1")
+  return bytes
 }
 
 /** The core's logger with the console sink off, so a test's output stays readable. */
@@ -137,7 +145,7 @@ export interface ScriptedCall {
 /** What the scripted engine remembers, so a test can assert on it. */
 export interface ScriptedEngine extends Engine {
   /** Every turn it was asked to run, in order. */
-  readonly turns: { conversation: string; input: string; ref: string }[]
+  readonly turns: { conversation: string; input: string; pictures: EngineInput["pictures"]; ref: string }[]
   /** Every configuration it was given, in order. */
   readonly configs: { conversation: string; config: EngineConfig }[]
   /** Every answer the core signalled, in order. */
@@ -233,7 +241,7 @@ export function scriptedEngine(): ScriptedEngine {
     },
 
     async submit(conversationId, input, ref) {
-      turns.push({ conversation: conversationId, input, ref })
+      turns.push({ conversation: conversationId, input: input.text, pictures: input.pictures, ref })
       const text = scripts.get(conversationId) ?? "ok"
       scripts.delete(conversationId)
       append(conversationId, {
@@ -462,6 +470,7 @@ export function fakeServices(engine: Engine = fakeEngine()): CoreServices {
       skills: "/tmp/ducc/skills",
       market: "/tmp/ducc/market",
       pub: "/tmp/ducc/pub",
+      pictures: "/tmp/ducc/pictures",
       configDir: "/tmp/ducc",
       settingsFile: "/tmp/ducc/settings.json",
     },

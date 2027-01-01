@@ -18,14 +18,18 @@ import {
   EVENT_PAYLOAD_SCHEMAS,
   type EventName,
   type EventPayloads,
+  CHAT_MARK,
   type HostDatabase,
   type DebugSnapshot,
   DEFAULT_PARALLEL_TURNS_PER_ROOM,
   operations,
   type Message,
+  MAX_PICTURE_BYTES,
   type Provider,
   type ProviderSource,
+  type Room,
   memorySecrets,
+  roomKindOf,
   SYSTEM_AUTHOR,
   SILENT_REPLY,
   type SecretStore,
@@ -37,6 +41,7 @@ import { readVersion } from "@duck/contracts/version"
 import { roomRules } from "@duck/contracts/watch-paths"
 import { CommandRefusedError } from "./client/commands"
 import { createCore } from "./core"
+import { REPLY_RULES } from "./ducks/prompt"
 import { conversationFor } from "./ducks/resolve"
 import { createLogger, type Logger } from "./log"
 import { segmentDocumentId, unreadDocumentId } from "./rooms/log"
@@ -47,6 +52,7 @@ import {
   duckSpec,
   engineSource,
   fakePages,
+  pictureBytes,
   quietLogger,
   type ScriptedEngine,
   scriptedEngine,
@@ -300,6 +306,51 @@ describe("core", () => {
     await core.commands.handle("message.post", { roomId, text: "@Listener why?" }, STUB_CLIENT)
     await core.idle()
     expect(engine.turns.map(({ input }) => input)).toEqual(["@Listener why?"])
+  })
+
+  test("a blind duck is given every message of its direct message, one a restart found waiting too", async () => {
+    const engine = scriptedEngine()
+    const host = testHost()
+    const folder = project()
+    const first = await coreFor(folder, { engine, host })
+    await first.registry.save(duckSpec({ id: "listener", name: "Listener", blind: true }))
+    const { id: roomId } = await first.rooms.openDirect({ duckId: "listener", name: "Listener" })
+    await first.commands.handle("message.post", { roomId, text: "why?" }, STUB_CLIENT)
+    await first.idle()
+
+    const waiting = await first.roomLog.append({ roomId, author: "you", parts: [{ type: "text", text: "and now?" }] })
+    await first.deliveries.enqueue({
+      roomId, duckId: "listener", event: { kind: "message", id: waiting.id },
+      cause: "person", why: "waiting", lane: "manual", resumable: true, queue: "queued",
+    })
+    first.close()
+    const second = await coreFor(folder, { engine, host })
+    await second.load()
+    await second.idle()
+
+    expect(engine.turns.map(({ input }) => input)).toEqual(["why?", "and now?"])
+  })
+
+  test("a turn and prompt.resolve tell a duck the same reply rules, those of the room's kind", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    await core.registry.save(duckSpec({ id: "a" }))
+    const channel = await core.rooms.create({ name: "hall", duckIds: ["a"] })
+    const direct = await core.rooms.openDirect({ duckId: "a", name: "A" })
+    const resolve = async (roomId?: string) =>
+      (await core.commands.handle("prompt.resolve", { duckId: "a", roomId }, STUB_CLIENT)).payload as { system: string }
+
+    for (const room of [channel, direct]) {
+      await core.commands.handle("message.post", { roomId: room.id, text: "hello" }, STUB_CLIENT)
+      await core.idle()
+      const turn = engine.configs.findLast(({ conversation }) => conversation === conversationFor(room.id, "a"))
+      const { system } = await resolve(room.id)
+      expect(turn?.config.system).toBe(system)
+      expect(system).toContain(REPLY_RULES[roomKindOf(room)])
+    }
+    // With no room in view, the prompt shown is the one a channel gives.
+    expect((await resolve()).system).toContain(REPLY_RULES.channel)
   })
 
   test("blind wake replacements and quoted fan-out both preserve the generic instruction", async () => {
@@ -714,7 +765,10 @@ describe("core", () => {
     client.receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
     await waitFor(() => socket.frames.length === 1, "the snapshot")
     client.receive(JSON.stringify({ v: 1, type: "room.open", payload: { roomId: roomA.id } }))
-    await waitFor(() => socket.frames.length === 2, "room A's snapshot")
+    await waitFor(
+      () => socket.frames.filter((frame) => frame.type === "snapshot").length === 2,
+      "room A's snapshot",
+    )
 
     /** The newest body one socket's patches from `from` on carried, of a kind, for one room. */
     const carried = (from: number, kind: string, roomId: string): unknown => {
@@ -997,6 +1051,96 @@ describe("core", () => {
       expect(tabs.map((tab) => [tab.type, tab.duckId])).toEqual([[FILES_TAB_TYPE, undefined]])
     }
     expect((await core.rooms.tabs(early.id))[0]?.title).toBe("files")
+  })
+
+  describe("a direct message", () => {
+    test("is opened once per duck, listed after the channels, with no channel tabs even after a restart", async () => {
+      const core = await coreFor(project(), { bundled: true })
+      await core.load()
+      await core.registry.save(duckSpec({ id: "a", name: "Ada" }))
+      const call = async (name: string, data: object) => (await core.commands.handle(name, data, STUB_CLIENT)).payload
+
+      const opened = await call("room.direct.open", { duckId: "a" })
+      expect(opened).toMatchObject({ kind: "direct", name: "Ada", duckIds: ["a"] })
+      const channel = await call("room.create", { name: "hall", duckIds: ["a"], kind: "direct" })
+      // Only `room.direct.open` makes a direct message, whatever a caller adds to `room.create`.
+      expect(channel).not.toHaveProperty("kind")
+      await core.load()
+
+      expect(await call("room.direct.open", { duckId: "a" })).toEqual(opened)
+      expect(await call("room.list", {})).toEqual({ rooms: [channel, opened] })
+      const { id: roomId } = opened as Room
+      expect(await core.rooms.tabs(roomId)).toEqual([])
+    })
+
+    test("is refused for a duck that does not exist, the channel's own agent included", async () => {
+      const core = await coreFor(project())
+      for (const duckId of ["unknown", "channel"]) {
+        await expect(core.commands.handle("room.direct.open", { duckId }, STUB_CLIENT))
+          .rejects.toMatchObject({ code: "invalid" })
+      }
+      expect(await core.rooms.list()).toEqual([])
+    })
+
+    test("carries its duck's current name in the debugger, with no channel mark", async () => {
+      const engine = scriptedEngine()
+      const core = await coreFor(project(), { engine })
+      await core.load()
+      const saved = await core.registry.save(duckSpec({ id: "a", name: "Old name" }))
+      const { id: roomId } = await core.rooms.openDirect({ duckId: "a", name: "Old name" })
+      await core.registry.save(duckSpec({ id: "a", name: "Ada" }), saved.version)
+      engine.say(conversationFor(roomId, "a"), "Here.")
+      const message = await core.roomLog.append({
+        roomId, author: "you", parts: [{ type: "text", text: "hello" }], unreadMarks: [],
+      })
+      await core.wake({ kind: "message", id: message.id, roomId, message })
+      await core.idle()
+
+      const snapshot = (await core.commands.handle("debug.snapshot", {}, STUB_CLIENT)).payload as DebugSnapshot
+      expect(snapshot.routes.find((route) => route.eventId === message.id)?.roomName).toBe("Ada")
+      expect(snapshot.agents.find((agent) => agent.roomId === roomId)?.roomName).toBe("Ada")
+    })
+
+    test("is offered to every client", () => {
+      expect([...operations["room.direct.open"].expose].sort()).toEqual(["cli", "mcp", "tui", "web"])
+    })
+
+    test("refuses to remove its duck without stopping the duck's turn or taking its files", async () => {
+      const engine = scriptedEngine()
+      const folder = project()
+      const core = await coreFor(folder, { engine })
+      await core.load()
+      await core.registry.save(duckSpec({ id: "a" }))
+      const { id: roomId } = await core.rooms.openDirect({ duckId: "a", name: "a" })
+      engine.say(conversationFor(roomId, "a"), "Still here.")
+      const call = async (name: string, data: object) =>
+        (await core.commands.handle(name, { roomId, ...data }, STUB_CLIENT)).payload
+      const { id } = await call("workspace.open", { path: folder.root }) as Workspace
+      const grant = { duckId: "a", access: "read", context: false, wake: false }
+      await call("workspace.change", { id, kind: "grant", grant })
+
+      const started = Promise.withResolvers<void>()
+      const gate = Promise.withResolvers<void>()
+      const submit = engine.submit.bind(engine)
+      engine.submit = async (...args) => {
+        started.resolve()
+        await gate.promise
+        await submit(...args)
+      }
+      const message = await core.roomLog.append({ roomId, author: "you", parts: [{ type: "text", text: "@a hello" }] })
+      const woken = core.wake({ kind: "message", id: message.id, roomId, message })
+      await started.promise
+
+      await expect(call("room.roster.remove", { duckId: "a" })).rejects.toMatchObject({ code: "invalid" })
+
+      const library = await core.documents.read("workspaces", WORKSPACE_LIBRARY)
+      expect(library?.body).toMatchObject({ folders: [{ channels: [{ roomId, grants: [grant] }] }] })
+      gate.resolve()
+      await woken
+      expect((await core.roomLog.messages(roomId)).at(-1)).toMatchObject({
+        author: "a", parts: [{ type: "text", text: "Still here." }],
+      })
+    })
   })
 
   test("a duck-owned files tab from before the channel owned it becomes the channel's own", async () => {
@@ -1293,7 +1437,7 @@ describe("core", () => {
       roomId: room.id,
       author: "you",
       parts: [{ type: "text", text: "why does this loop twice?" }],
-      unreadTabs: [],
+      unreadMarks: [],
     })
 
     await core.wake({ kind: "message", id: "wake_m", roomId: room.id, message })
@@ -1304,6 +1448,34 @@ describe("core", () => {
     )
     const authors = (await core.roomLog.messages(room.id)).map((posted) => posted.author)
     expect(authors).toEqual(["you", "loop"])
+  })
+
+  test("a duck's answer raises the chat's mark in a room with no tabs, and room.read moves it past (§4)", async () => {
+    const engine = scriptedEngine()
+    const core = await coreFor(project(), { engine })
+    await core.load()
+    const loop = await core.registry.save(duckSpec({ id: "loop", name: "Loop Duck" }))
+    const room = await core.rooms.create({ name: "bare", duckIds: [loop.spec.id] })
+    engine.say(conversationFor(room.id, "loop"), "Look at the loop.")
+    const message = await core.roomLog.append({
+      roomId: room.id,
+      author: "you",
+      parts: [{ type: "text", text: "why does this loop twice?" }],
+    })
+    expect(await core.rooms.unread(room.id)).toEqual([])
+
+    await core.wake({ kind: "message", id: "wake_bare", roomId: room.id, message })
+
+    const answer = (await core.roomLog.messages(room.id)).at(-1)
+    if (answer === undefined) throw new Error("the duck posted nothing")
+    expect(answer.author).toBe("loop")
+    expect(await core.rooms.unread(room.id)).toEqual([{ roomId: room.id, tabId: CHAT_MARK, at: answer.at }])
+
+    // A mark reads as unread up to and including its own time, so the read has to land after it.
+    await waitFor(() => Date.now() > answer.at, "the next millisecond")
+    await core.commands.handle("room.read", { roomId: room.id }, STUB_CLIENT)
+    const [read] = await core.rooms.unread(room.id)
+    expect(read?.at).toBeGreaterThan(answer.at)
   })
 
   test("a room still answers when one of its ducks is a stored spec this build dropped", async () => {
@@ -1324,7 +1496,7 @@ describe("core", () => {
       roomId: room.id,
       author: "you",
       parts: [{ type: "text", text: "why does this loop twice?" }],
-      unreadTabs: [],
+      unreadMarks: [],
     })
 
     await core.wake({ kind: "message", id: "wake_stale", roomId: room.id, message })
@@ -1357,7 +1529,7 @@ describe("core", () => {
       roomId: room.id,
       author: "you",
       parts: [{ type: "text", text: "what do you all think?" }],
-      unreadTabs: [],
+      unreadMarks: [],
     })
 
     await core.wake({ kind: "message", id: "wake_p", roomId: room.id, message })
@@ -1400,7 +1572,7 @@ describe("core", () => {
       roomId: room.id,
       author: "you",
       parts: [{ type: "text", text: "where?" }],
-      unreadTabs: [],
+      unreadMarks: [],
     })
     await core.wake({ kind: "message", id: "wake_s", roomId: room.id, message })
 
@@ -1909,7 +2081,7 @@ describe("core", () => {
       }
       engine.say(conversationFor(room.id, "loop"), "Which file?")
       const message = await core.roomLog.append({
-        roomId: room.id, author: "you", parts: [{ type: "text", text: "where?" }], unreadTabs: [],
+        roomId: room.id, author: "you", parts: [{ type: "text", text: "where?" }], unreadMarks: [],
       })
 
       await core.wake({ kind: "message", id: message.id, roomId: room.id, message })
@@ -1935,7 +2107,7 @@ describe("core", () => {
         for (const id of ducks) await first.registry.save(duckSpec({ id, name: `${id} duck` }))
         const room = await first.rooms.create({ name: "Hall", duckIds: ducks })
         const message = await first.roomLog.append({
-          roomId: room.id, author: "you", parts: [{ type: "text", text: "what do you think?" }], unreadTabs: [],
+          roomId: room.id, author: "you", parts: [{ type: "text", text: "what do you think?" }], unreadMarks: [],
         })
         void first.wake({ kind: "message", id: message.id, roomId: room.id, message }).catch(() => {})
         const states = async (core: typeof first) =>
@@ -1996,7 +2168,7 @@ describe("core", () => {
       for (const id of ducks) await core.registry.save(duckSpec({ id, name: `${id} duck` }))
       const room = await core.rooms.create({ name: "Hall", duckIds: ducks })
       const message = await core.roomLog.append({
-        roomId: room.id, author: "you", parts: [{ type: "text", text: "all of you?" }], unreadTabs: [],
+        roomId: room.id, author: "you", parts: [{ type: "text", text: "all of you?" }], unreadMarks: [],
       })
       const woken = core.wake({ kind: "message", id: message.id, roomId: room.id, message })
       const waitFor = async (count: number) => {
@@ -2031,7 +2203,7 @@ describe("core", () => {
         const asked: unknown[] = []
         const post = async (text: string) => {
           const message = await core.roomLog.append({
-            roomId: room.id, author: "you", parts: [{ type: "text", text }], unreadTabs: [],
+            roomId: room.id, author: "you", parts: [{ type: "text", text }], unreadMarks: [],
           })
           const real = globalThis.fetch
           globalThis.fetch = (async (_url: string, init: RequestInit) => {
@@ -2079,7 +2251,7 @@ describe("core", () => {
         const snapshot = (await core.commands.handle("debug.snapshot", {}, STUB_CLIENT)).payload as DebugSnapshot
         const route = snapshot.routes.find((item) => item.eventId === message.id)
 
-        expect(route).toMatchObject({ roomName: "Hall", text: "a question for one" })
+        expect(route).toMatchObject({ roomName: "#Hall", text: "a question for one" })
         expect(route?.steps.map((step) => [step.duckName, step.cause, step.state])).toEqual([
           ["#Hall", "person", "ok"],
           ["one duck", "channel", "ok"],
@@ -2739,7 +2911,7 @@ describe("core", () => {
       expect(await core.roomLog.messages(roomId)).toHaveLength(1)
       expect(await core.watch.changes(roomId)).toHaveLength(1)
       const message = await core.roomLog.append({
-        roomId, author: "you", parts: [{ type: "text", text: "question" }], unreadTabs: [],
+        roomId, author: "you", parts: [{ type: "text", text: "question" }], unreadMarks: [],
       })
       await core.wake({ kind: "message", roomId, id: "msg1", message })
       expect(engine.turns[0]?.input).not.toContain("saved-secret")
@@ -2820,6 +2992,27 @@ describe("core", () => {
       expect(answer.payload).toBeNull()
     })
 
+    test("routine.run with no room stays out of the duck's direct message, and runs there when it is named", async () => {
+      const engine = scriptedEngine()
+      const core = await coreFor(project(), { engine })
+      await core.registry.save(duckSpec({
+        id: "rout",
+        routines: [{ id: "greet", name: "Greet", instruction: "Say hello", on: { kind: "message" } }],
+      }))
+      const direct = await core.rooms.openDirect({ duckId: "rout", name: "rout" })
+      const run = (data: object) =>
+        core.commands.handle("routine.run", { duckId: "rout", routineId: "greet", ...data }, STUB_CLIENT)
+
+      await expect(run({})).rejects.toThrow(/no room found/)
+      const channel = await core.rooms.create({ name: "Rout", duckIds: ["rout"] })
+      await run({})
+      await run({ roomId: direct.id })
+
+      expect(engine.turns.map((turn) => turn.conversation)).toEqual([
+        conversationFor(channel.id, "rout"), conversationFor(direct.id, "rout"),
+      ])
+    })
+
     test("surface.read throws for unknown surface", async () => {
       const core = await coreFor(project())
       await expect(
@@ -2833,6 +3026,233 @@ describe("core", () => {
         core.commands.handle("prompt.resolve", { duckId: "unknown" }, STUB_CLIENT),
       ).rejects.toThrow(/not found/)
     })
+  })
+})
+
+/** A core whose ducks are these, one room holding them all, and what a picture test does with it. */
+async function picturesIn(ducks: Parameters<typeof duckSpec>[0][], options: CoreForOptions = {}) {
+  const engine = options.engine ?? scriptedEngine()
+  const core = await coreFor(project(), { ...options, engine })
+  await core.load()
+  await Promise.all(ducks.map((duck) => core.registry.save(duckSpec(duck))))
+  const { id: roomId } = await core.rooms.create({ name: "pictures", duckIds: ducks.map((duck) => duck!.id!) })
+  const command = async (name: string, payload: object) =>
+    (await core.commands.handle(name, { roomId, ...payload }, STUB_CLIENT)).payload
+  const attach = async (size?: number, name = "shot.png") => {
+    const { id } = await command("picture.add", { data: pictureBytes(size).toString("base64") }) as { id: string }
+    return { kind: "picture" as const, id, name }
+  }
+  const post = async (text: string, refs: object[], payload: object = {}) => {
+    const receipt = await command("message.post", { text, refs, sendId: crypto.randomUUID(), logEpoch: 0, ...payload })
+    await core.idle()
+    return receipt
+  }
+  /** What each turn of one duck was given: its text, and the names of its pictures. */
+  const given = (duckId: string, room = roomId) => engine.turns
+    .filter(({ conversation }) => conversation === conversationFor(room, duckId))
+    .map(({ input, pictures }) => [input, pictures.map(({ name }) => name)])
+  const folder = join(core.paths.pictures, roomId)
+  const files = () => existsSync(folder) ? readdirSync(folder).filter((name) => name !== "unposted") : []
+  return { core, engine, roomId, command, attach, post, given, files, folder }
+}
+
+describe("the pictures of a message", () => {
+  test("are kept with the message, read back whole, and pinned once for a retried post", async () => {
+    const { core, roomId, command, attach, post, files } = await picturesIn([])
+    const picture = await attach(5000)
+    await expect(command("picture.read", { id: picture.id })).rejects.toMatchObject({ code: "missing" })
+    const sendId = crypto.randomUUID()
+
+    const receipt = await post("look", [picture], { sendId })
+
+    expect(await post("look", [picture], { sendId })).toEqual(receipt)
+    const messages = await core.roomLog.messages(roomId)
+    expect(messages.map(({ refs }) => refs)).toEqual([[{ ...picture, mediaType: "image/png" }]])
+    expect(files()).toEqual([picture.id])
+    expect(await command("picture.read", { id: picture.id })).toEqual({
+      mediaType: "image/png", data: pictureBytes(5000).toString("base64"),
+    })
+    await expect(post("look", [await attach()], { sendId })).rejects.toMatchObject({ code: "conflict" })
+  })
+
+  test("keep their place among the other refs", async () => {
+    const { core, roomId, attach, post } = await picturesIn([{ id: "a" }])
+    const [first, second] = [await attach(), await attach()]
+    const refs = [first, { kind: "duck", id: "a" }, second, { kind: "file", id: "src/a.ts" }]
+    await post("look", refs)
+    const [message] = await core.roomLog.messages(roomId)
+    expect(message?.refs?.map(({ id }) => id)).toEqual(refs.map(({ id }) => id))
+  })
+
+  test("from another room, or too large together, refuse the post", async () => {
+    const { core, roomId, attach, post, files } = await picturesIn([])
+    const picture = await attach()
+    const other = await core.rooms.create({ name: "other" })
+    await expect(post("look", [picture], { roomId: other.id })).rejects.toMatchObject({ code: "stale" })
+    const large = await Promise.all([1, 2, 3].map(() => attach(MAX_PICTURE_BYTES)))
+    await expect(post("look", large)).rejects.toMatchObject({ code: "too_large" })
+    expect(await core.roomLog.messages(roomId)).toEqual([])
+    expect(files()).toEqual([])
+  })
+
+  test("go with a cleared chat, while a draft's upload and the next post keep theirs", async () => {
+    const { command, attach, post, files } = await picturesIn([])
+    await post("look", [await attach(), await attach()])
+    const draft = await attach()
+    expect(files()).toHaveLength(2)
+
+    await command("room.clear", {})
+    await post("again", [draft], { logEpoch: 1 })
+
+    expect(files()).toEqual([draft.id])
+  })
+
+  test("go with a deleted chat, and a chat that is gone takes none", async () => {
+    const { command, attach, post, folder } = await picturesIn([])
+    await post("look", [await attach()])
+    await attach()
+
+    await command("room.delete", {})
+
+    expect(existsSync(folder)).toBe(false)
+    await expect(attach()).rejects.toMatchObject({ code: "invalid" })
+    await expect(command("picture.read", { id: "pic_00000000-0000-4000-8000-000000000001.png" }))
+      .rejects.toMatchObject({ code: "invalid" })
+  })
+
+  test("a snapshot says they can be kept", async () => {
+    const { core } = await picturesIn([])
+    const socket = testSocket()
+    core.clients.attach(socket).receive(JSON.stringify({ v: 1, type: "auth", payload: { token: "minted-at-launch" } }))
+    await waitFor(() => socket.frames.length === 1, "the snapshot")
+    expect(payloadOf(socket.frames[0], "snapshot").pictures).toBe(true)
+  })
+
+  test("reach every duck that reads the message, and a blind one only when it is named", async () => {
+    const { attach, post, given } = await picturesIn([
+      { id: "reader" }, { id: "listener", name: "Listener", blind: true },
+    ])
+    const picture = await attach()
+    await post("why?", [picture])
+    await post("@Listener why?", [picture])
+
+    expect(given("reader")).toEqual([
+      ["why?\n[picture: shot.png]", ["shot.png"]], ["@Listener why?\n[picture: shot.png]", ["shot.png"]],
+    ])
+    expect(given("listener")).toEqual([["@Listener why?\n[picture: shot.png]", ["shot.png"]]])
+  })
+
+  test("reach the engine byte for byte, also when a wake hook replaced the words", async () => {
+    const { core, engine, attach, post } = await picturesIn([{ id: "a" }])
+    const heard: string[] = []
+    core.hooks.register({
+      hook: "duck.wake", handler: ({ input }) => { heard.push(input); return { input: "replaced" } },
+    }, "rewriter")
+    const picture = await attach(900)
+    await post("why?", [picture])
+
+    expect(heard).toEqual(["why?\n[picture: shot.png]"])
+    expect(engine.turns.map(({ input, pictures }) => ({ input, pictures }))).toEqual([{
+      input: "replaced",
+      pictures: [{ id: picture.id, name: "shot.png", mediaType: "image/png", bytes: pictureBytes(900) }],
+    }])
+  })
+
+  test("go with a private turn, whose digest names the ones before", async () => {
+    const engine = scriptedEngine()
+    const transient = scriptedEngine()
+    engine.transient = async () => Object.assign(transient, { async close() {} })
+    const { core, roomId, attach, post } = await picturesIn([{ id: "a" }], { engine })
+    await post("before", [await attach(64, "earlier.png")])
+    const { signal } = new AbortController()
+    core.services.messageContext!.register({
+      reserve: async () => ({
+        bind() {}, release() {},
+        turn: () => ({ signal, async authorize() {}, instruction: async () => ({ text: "the selection" }), release() {} }),
+      }),
+    })
+    await core.commands.handle("message.post", {
+      roomId, text: "and this?", refs: [await attach()], sendId: crypto.randomUUID(), logEpoch: 0,
+      contextId: "ctx", ticket: "ticket",
+    }, { ...STUB_CLIENT, surface: "web", sender: { id: "window", transport: "web", signal, send() {} } })
+    await core.idle()
+
+    expect(transient.turns).toHaveLength(1)
+    expect(transient.turns[0]?.input).toContain("you: before\n[picture: earlier.png]")
+    expect(transient.turns[0]?.pictures.map(({ name }) => name)).toEqual(["shot.png"])
+  })
+
+  test("are not shown again to a duck another duck's answer woke", async () => {
+    const { engine, roomId, attach, post, given } = await picturesIn([
+      { id: "speaker", wakesDucks: true }, { id: "listener", name: "Listener", blind: true, wakesOnDucks: true },
+    ])
+    engine.say(conversationFor(roomId, "speaker"), "quoted speech")
+    await post("why?", [await attach()])
+    expect(given("speaker")).toEqual([["why?\n[picture: shot.png]", ["shot.png"]]])
+    expect(given("listener")).toEqual([["Something happened in this room that matches your routines.", []]])
+  })
+
+  test("are shown to a duck the channel handed the message to, and to one a restart found waiting", async () => {
+    const engine = scriptedEngine()
+    const host = testHost()
+    const { core, roomId, command, attach, post, given } = await picturesIn([{ id: "one", name: "one duck" }], {
+      engine, host, bundled: true,
+    })
+    await command("room.settings.set", { settings: { agent: { enabled: true, rules: [], certainty: 0.6 } } })
+    engine.park({
+      conversationId: conversationFor(roomId, "channel"), callId: "call_h", name: "hand_off", args: { duckIds: ["one"] },
+    })
+    await post("who knows this?", [await attach()])
+    const shown = ["who knows this?\n[picture: shot.png]", ["shot.png"]]
+    expect(given("channel")).toEqual([shown])
+    expect(given("one")).toEqual([shown])
+
+    const [message] = await core.roomLog.messages(roomId)
+    await core.deliveries.enqueue({
+      roomId, duckId: "one", event: { kind: "message", id: message!.id },
+      cause: "person", why: "waiting", lane: "manual", resumable: true, queue: "queued",
+    })
+    core.close()
+    const second = await coreFor(folders.at(-1)!, { engine, host })
+    await second.load()
+    await second.idle()
+    expect(given("one")).toEqual([shown, shown])
+  })
+
+  test("do not change who an opening @name reaches", async () => {
+    const { command, attach, post, given } = await picturesIn(
+      [{ id: "one", name: "one duck" }, { id: "two", name: "two duck" }], { bundled: true },
+    )
+    await command("room.settings.set", { settings: { agent: { enabled: true, rules: [], certainty: 0.6 } } })
+    await post("@two duck look at this", [await attach(64, "@one duck.png")])
+    expect(given("two")).toEqual([["@two duck look at this\n[picture: @one duck.png]", ["@one duck.png"]]])
+    expect([...given("one"), ...given("channel")]).toEqual([])
+  })
+
+  test("whose file is gone leave the turn running with the name only", async () => {
+    const { core, attach, post, given, folder } = await picturesIn([{ id: "a" }])
+    const [kept, lost] = [await attach(64, "kept.png"), await attach(64, "lost.png")]
+    core.hooks.register({ hook: "duck.wake", handler: () => { rmSync(join(folder, lost.id)); return {} } }, "remover")
+    await post("look", [kept, lost])
+    expect(given("a")).toEqual([["look\n[picture: kept.png]\n[picture: lost.png]", ["kept.png"]]])
+  })
+
+  test("are read once for a turn, whatever the provider makes it offer again", async () => {
+    const engine = scriptedEngine()
+    const { attach, post, given, folder } = await picturesIn([{ id: "a" }], { engine })
+    const picture = await attach()
+    const submit = engine.submit.bind(engine)
+    engine.submit = async (...args) => {
+      await submit(...args)
+      rmSync(join(folder, picture.id), { force: true })
+    }
+    const live = engine.reader.live.bind(engine.reader)
+    engine.reader.live = async (id) => ({
+      ...await live(id),
+      ...(engine.turns.length === 1 ? { failure: { reason: "model_error", detail: "503: try again" } } : {}),
+    })
+    await post("look", [picture])
+    expect(given("a").map(([, pictures]) => pictures)).toEqual([["shot.png"], ["shot.png"]])
   })
 })
 

@@ -8,6 +8,8 @@ import { openFileLibrary } from "./file-library"
 import { registerLibrary } from "./operations/library"
 import { registerPages } from "./operations/pages"
 import { fileMentions, openMentionWatch } from "./rooms/file-mentions"
+import { asPosted, messageRefs } from "./rooms/message-refs"
+import { absentPictureStore, openPictureStore } from "./rooms/pictures"
 import { openSettings } from "./storage/settings"
 import { openWorkspaces } from "./workspaces"
 import { registerWorkspace } from "./operations/workspace"
@@ -34,6 +36,7 @@ import {
   type HandOffOutcome,
   type HandOffRequest,
   hasChannelAgent,
+  roomKindOf,
   runsIn,
   type DeliveryCause,
   type DuckSpec,
@@ -55,6 +58,7 @@ import {
   type SecretStore,
   type Settings,
   type SurfacePort,
+  type TurnPicture,
   type WakeEvent,
   type WakeRequest,
   YOU_AUTHOR,
@@ -68,7 +72,7 @@ import {
 import { type ClientHub, createClientHub, SESSION_FEATURES, type SnapshotPayload } from "./client/connection"
 import { inRoom } from "./client/scope"
 import { createTurnClock, type TurnClock } from "./ducks/clock"
-import { type ChangeContext, turnInput } from "./ducks/input"
+import { type ChangeContext, turnInput, turnPictures } from "./ducks/input"
 
 import { messageText, partText } from "./ducks/parts"
 import { createDuckPorts } from "./ducks/ports"
@@ -85,7 +89,7 @@ import {
   sourcesOf,
   toolsOf,
 } from "./ducks/resolve"
-import { type RoutedWake, threadDucks, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
+import { isAddressed, type RoutedWake, threadDucks, routeEvent, routeSpoken, routeWakes } from "./ducks/router"
 import { buildDebugSnapshot } from "./debug/snapshot"
 import { createDebugTrace } from "./debug/trace"
 import { createDuckSession, type DuckSession } from "./ducks/session"
@@ -284,7 +288,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
     const roomLog = openRoomLog({
       documents,
       now,
-      tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+      markIds: rooms.markIds,
     })
     const tables: RegistrationTables = createTableSet()
     const surfaces = openSurfaceStore({ documents, host })
@@ -301,6 +305,9 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
     const clock: TurnClock = createTurnClock()
     const trace = createDebugTrace({ now })
     const mailbox = openDeliveryStore({ host, now })
+    const pictures = paths ? openPictureStore({ dir: paths.pictures, now, log }) : absentPictureStore()
+    // The start does not wait for the last run's expired uploads to go.
+    void pictures.prune()
     // What the last run left unfinished (§4). A message the person posted whose turn never began is
     // answered once the plugins are loaded; anything else ended with the process, as its row now says.
     const unfinished = await mailbox.open()
@@ -367,6 +374,9 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       },
     })
 
+    /** One room's kind; no room named, and a room that is gone, read as a channel. */
+    const roomKind = async (roomId?: string) => roomKindOf(roomId === undefined ? undefined : await rooms.get(roomId))
+
     const session = createDuckSession({
       engine,
       hooks,
@@ -381,7 +391,8 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       paths,
       clock,
       trace,
-      tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+      markIds: rooms.markIds,
+      roomKind,
       onTurn: (edge) => clients.turn(edge),
       get defaultModel() { return defaultModel },
     })
@@ -406,7 +417,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       log,
       now,
       fanOut: (event, requests) => wake(event, requests),
-      tabIds: async (roomId) => (await rooms.tabs(roomId)).map((tab) => tab.id),
+      markIds: rooms.markIds,
       dataDir: paths.dataDir,
     }) : openMentionWatch()
 
@@ -560,7 +571,10 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
     registerRooms({
       commands, rooms, registry, roomLog, engine, openChannelTabs,
       revoke: async (roomId, duckId) => { await workspaces?.revoke(roomId, duckId) },
-      prepareRefs: mentions.pin,
+      pictures,
+      prepareRefs: messageRefs({
+        file: mentions.pin, duck: asPosted, surface: asPosted, picture: pictures.pin,
+      }).pin,
       roster, deliver, provider: () => provider, queue,
       deleteRoom: async (roomId, deleteFiles) => {
         const room = await rooms.get(roomId)
@@ -580,12 +594,12 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
           return typeof body === "object" && body !== null && "roomId" in body && body.roomId === roomId
         }).map(({ kind, id }) => ({ kind, id }))
         await library.deleteRoom(roomId, retires, deleteFiles)
-        await Promise.all([watch.remove(roomId), mailbox.remove(roomId)])
+        await Promise.all([watch.remove(roomId), mailbox.remove(roomId), pictures.removeRoom(roomId)])
       },
     })
     registerSurfaces({ commands, surfaces, renderers: services.renderers, hooks, roomLog, wake })
     registerWorkshop({
-      commands, registry, catalog, paths, watch, rooms, session, deliveries: mailbox,
+      commands, registry, catalog, paths, watch, rooms, roomKind, session, deliveries: mailbox,
       settings: { ...initial, get defaultModel() { return defaultModel } },
     })
     registerPages({ commands, documents })
@@ -829,6 +843,28 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
       const next = [...chain, duckId]
       let speaker: DuckSpec | undefined
       let opted: Partial<HookDraft["duck.wake"]> = {}
+      // A turn another duck's turn woke it for is not the message being sent to it again.
+      const secondhand = chain.length > 0
+      const addressed = (spec: DuckSpec) =>
+        !secondhand && event.kind === "message" && isAddressed(room, event.message, spec)
+      /** The turn's pictures, by id: a retry and a hand-over to the model read none of them again. */
+      const pictureReads = new Map<string, ReturnType<typeof pictures.read>>()
+
+      async function picturesFor(spec: DuckSpec): Promise<TurnPicture[]> {
+        const refs = turnPictures(spec, event, { addressed: addressed(spec), secondhand })
+        const shown = await Promise.all(refs.map(async ({ id, name }) => {
+          const reading = pictureReads.get(id) ?? pictures.read(room.id, id)
+          pictureReads.set(id, reading)
+          try {
+            return [{ id, name, ...await reading }]
+          } catch (error) {
+            // The turn goes on without it: the text still names the picture.
+            log.warn("pictures", "a picture could not be shown to a duck", { roomId: room.id, duckId, id, error: describeError(error) })
+            return []
+          }
+        }))
+        return shown.flat()
+      }
 
       /** Resolve grants where the input is used. Only public text is ever sent to wake hooks. */
       async function inputFor(spec: DuckSpec, publicOnly: boolean, omitPath?: string): Promise<string> {
@@ -854,7 +890,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
           mentions: attached,
           files: state?.files.filter(({ path }) => permission?.(path)?.context),
           omitPath,
-          secondhand: chain.length > 0,
+          addressed: addressed(spec),
           change: !publicOnly && !spec.blind && event.kind === "file" && permission?.(event.change.path)?.context
             ? await changeContext(room.id, event) : undefined,
         })
@@ -885,10 +921,10 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
           return !opted.drop
         },
         async instruction(spec, omitPath) {
-          const [instruction, digest] = await Promise.all([
-            inputFor(spec, false, omitPath), spec.blind ? "" : digestFor(room.id, specs),
+          const [instruction, digest, shown] = await Promise.all([
+            inputFor(spec, false, omitPath), spec.blind ? "" : digestFor(room.id, specs), picturesFor(spec),
           ])
-          return { instruction, digest }
+          return { instruction, digest, pictures: shown }
         },
       })
       running.delete(conversationId)
@@ -953,6 +989,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
         documents: groups.flat().filter((document) => inRoom(document, roomId)).map(clientDocument),
         ...registrationsOf(),
         storageMode: mode,
+        pictures: pictures.available,
         ...(paths && { home: homedir(), definitionFolder: ownDefinitionFolder(paths) }),
       }
     }
@@ -1048,7 +1085,7 @@ export async function createCore(options: CoreOptions | ProductionCoreOptions): 
         const loaded = await plugins.load()
         await registry.installBundled()
         // The channels made before a plugin was there get the tabs it gives every channel (§6).
-        await Promise.all((await rooms.list()).map((room) => openChannelTabs(room.id)))
+        await Promise.all((await rooms.channels()).map((room) => openChannelTabs(room.id)))
         resume(waiting.splice(0))
         return loaded
       },
