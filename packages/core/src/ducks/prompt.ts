@@ -5,6 +5,7 @@ import {
   type MessagePart,
   type PromptSection,
   type PromptSectionSource,
+  type RoomKind,
   SILENT_REPLY,
 } from "@duck/contracts"
 
@@ -27,15 +28,22 @@ export const BASE_RULES = [
   "Say what you are unsure about instead of filling the gap with a guess.",
 ].join(" ")
 
-/** How a duck decides whether a message is its to answer: the one home of that rule (§4). */
-export const REPLY_RULES = [
-  "Every duck in the channel reads every message the person sends, and each decides for itself whether to reply.",
-  "Decide from your instructions, your memories and your skills.",
-  "Reply when the message names you or is clearly meant for you.",
-  "Reply too when you have something useful to add that nobody has said; do not repeat another duck.",
-  `Otherwise stay silent: answer with exactly ${SILENT_REPLY} and nothing else, and no message is posted for you.`,
-  "Reading a message is not a task: start work only when someone asks you to.",
-].join(" ")
+/** How a duck decides whether a message is its to answer, by the kind of room: the one home of that rule (§4). */
+export const REPLY_RULES: Record<RoomKind, string> = {
+  channel: [
+    "Every duck in the channel reads every message the person sends, and each decides for itself whether to reply.",
+    "Decide from your instructions, your memories and your skills.",
+    "Reply when the message names you or is clearly meant for you.",
+    "Reply too when you have something useful to add that nobody has said; do not repeat another duck.",
+    `Otherwise stay silent: answer with exactly ${SILENT_REPLY} and nothing else, and no message is posted for you.`,
+    "Reading a message is not a task: start work only when someone asks you to.",
+  ].join(" "),
+  direct: [
+    "This is a direct message with the person, and you are the only duck here.",
+    "Every message is meant for you, so answer every one.",
+    "Reading a message is not a task: start work only when the person asks you to.",
+  ].join(" "),
+}
 
 /** The parts a turn posts: what it wrote, without the reply that only says it stays silent. */
 export function spokenParts(parts: readonly MessagePart[]): MessagePart[] {
@@ -44,6 +52,8 @@ export function spokenParts(parts: readonly MessagePart[]): MessagePart[] {
 
 export interface PromptInput {
   spec: DuckSpec
+  /** The kind of room the duck answers in, which picks its reply rules (§4). */
+  kind: RoomKind
   /** What the duck remembers, outside the conversation (§3). */
   memories: readonly string[]
   /** The registered capabilities the spec grants, with each grant's own config (§3). */
@@ -64,7 +74,7 @@ export function buildSections(input: PromptInput): BuiltSection[] {
     {
       id: "base",
       order: 10,
-      text: `${BASE_RULES}\n\n${REPLY_RULES}\n\nYou are ${spec.name}: ${spec.title}.`,
+      text: `${BASE_RULES}\n\n${REPLY_RULES[input.kind]}\n\nYou are ${spec.name}: ${spec.title}.`,
       source: "base",
     },
   ]

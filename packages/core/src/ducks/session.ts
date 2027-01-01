@@ -26,6 +26,7 @@ import {
   PASS_TO_MODEL,
   type PromptSection,
   partsOf,
+  type RoomKind,
   type TurnOutcome,
   type WakeRequest,
   SYSTEM_AUTHOR,
@@ -56,6 +57,9 @@ import { toolAvailable, type ToolPipeline } from "./tool-pipeline"
  * Admission comes before resolution so pending work cannot hold an obsolete prompt.
  */
 
+/** What a turn says to its duck, as a driver and the engine are handed it. */
+export type TurnContent = Pick<DuckInput, "instruction" | "digest" | "pictures">
+
 export interface TurnRequest {
   roomId: string
   duckId: string
@@ -63,8 +67,10 @@ export interface TurnRequest {
    * The wake's or the routine's instruction, the turn's input (§4). A builder answers with what this
    * duck may be told (`turnInput`); a given string is held to the blind rule by the session.
    */
-  instruction: string | ((spec: DuckSpec, omitPath?: string) => Promise<{ instruction: string; digest: string }>)
+  instruction: string | ((spec: DuckSpec, omitPath?: string) => Promise<TurnContent>)
+  /** What goes with a given string; a builder answers with its own. */
   digest?: string
+  pictures?: DuckInput["pictures"]
   origin?: WakeEvent
   lane?: QueuedTurn["lane"]
   before?: (spec: DuckSpec) => Promise<boolean>
@@ -123,8 +129,10 @@ export interface SessionOptions {
   catalog: DuckCatalog
   waits: WaitTable
   paths?: Pick<ProjectPaths, "dataDir" | "rooms" | "ducks" | "skills">
-  /** One room's tab ids, so a duck's message raises their unread marks (§1, §4). */
-  tabIds: (roomId: string) => Promise<string[]>
+  /** One room's unread marks, the chat's and each tab's, which a duck's message raises (§1, §4). */
+  markIds: (roomId: string) => Promise<string[]>
+  /** One room's kind, which picks the reply rules of the ducks that answer in it (§4). */
+  roomKind: (roomId: string) => Promise<RoomKind>
   /** The app's default model, used by a duck that names none (§3, §11). */
   defaultModel?: ModelRef
   /**
@@ -149,11 +157,13 @@ export function createDuckSession(options: SessionOptions): DuckSession {
 
   /** A spec resolved for one room: the prompt, the tools, the model and the mounts (§3). */
   async function resolveFor(spec: DuckSpec, roomId: string): Promise<ResolvedDuck> {
+    const [kind, memories] = await Promise.all([options.roomKind(roomId), readMemories(spec.id)])
     return resolveDuck(spec, {
       roomId,
+      kind,
       catalog: options.catalog,
       defaultModel: options.defaultModel,
-      memories: await readMemories(spec.id),
+      memories,
       paths: options.paths,
       addSections: (sections) => addHookSections(spec, sections),
     })
@@ -294,21 +304,22 @@ export function createDuckSession(options: SessionOptions): DuckSession {
   }
 
   /** Only the final submission sees the excerpt. A retry always rechecks its own live inputs. */
-  async function contentOf(request: TurnRequest, spec: DuckSpec, turn: TurnRef) {
+  async function contentOf(request: TurnRequest, spec: DuckSpec, turn: TurnRef): Promise<TurnContent> {
     await turn.authorize?.()
     const capture = await request.protectedTurn?.instruction(turn.id, turn.signal)
     const { instruction } = request
     const given = typeof instruction === "string"
     const content = given
-      ? { instruction, digest: request.digest ?? "" }
+      ? { instruction, digest: request.digest ?? "", pictures: request.pictures ?? [] }
       : await instruction(spec, capture?.path)
     await turn.authorize?.()
     if (spec.blind) {
-      if (!given) return { instruction: content.instruction, digest: "" }
+      if (!given) return { ...content, digest: "" }
       const event = request.origin ?? {
         kind: "call" as const, id: request.ref, roomId: request.roomId, duckId: spec.id, input: "",
       }
-      return { instruction: turnInput(spec, event), digest: "" }
+      // It is told only that something matched, so a picture would say more than its words do.
+      return { instruction: turnInput(spec, event), digest: "", pictures: [] }
     }
     if (!capture) return content
     return { ...content, instruction: [content.digest, content.instruction, capture.text].filter(Boolean).join("\n\n") }
@@ -428,8 +439,8 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       )
     }
     const submit = async (ref: string) => {
-      const { instruction } = await contentOf(request, resolved.spec, turn)
-      await engine.submit(conversationId, instruction, ref)
+      const { instruction, pictures } = await contentOf(request, resolved.spec, turn)
+      await engine.submit(conversationId, { text: instruction, pictures }, ref)
     }
     await submit(request.ref)
     options.clock?.mark(conversationId, "submitted")
@@ -612,7 +623,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       logEpoch: request.logEpoch,
       threadRoot: request.threadRoot,
       parts: [{ type: "data-warning", data: { level: "warn", title: `${name} could not answer`, text: reason } }],
-      unreadTabs: [],
+      unreadMarks: [],
     })
   }
 
@@ -651,7 +662,7 @@ export function createDuckSession(options: SessionOptions): DuckSession {
       logEpoch: request.logEpoch,
       answerTo: request.answerTo,
       parts: withCutOffNote(parts, turn.cutOff),
-      unreadTabs: await options.tabIds(request.roomId),
+      unreadMarks: await options.markIds(request.roomId),
       authorize: turn.authorize,
       ...(request.threadRoot === undefined ? {} : { threadRoot: request.threadRoot }),
       ...(span === undefined ? {} : { turn: span }),

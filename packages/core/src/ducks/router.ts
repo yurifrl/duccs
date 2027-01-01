@@ -10,10 +10,12 @@ import {
   MAX_WAKE_DEPTH,
   hearsDuck,
   markedGrant,
+  roomKindOf,
   type ChannelWorkspace,
   type DuckSpec,
   type Message,
   type Room,
+  type RoomKind,
   type WakeEvent,
   type WakeRequest,
   type WatchList,
@@ -69,7 +71,7 @@ export function routeEvent(input: RouteInput): RoutedWake[] {
       ? MAX_WAKES_PER_CAUSALITY
       : Math.max(1, Math.min(input.fanOutPerSave ?? MAX_FANOUT_PER_SAVE, MAX_WAKES_PER_CAUSALITY))
 
-  return candidates.slice(0, cap).map((spec) => ({ duckId: spec.id, why: whyCause(input.event, spec) }))
+  return candidates.slice(0, cap).map((spec) => ({ duckId: spec.id, why: whyCause(input.event, input.room, spec) }))
 }
 
 /**
@@ -136,15 +138,13 @@ export function matches(pattern: string, path: string): boolean {
 }
 
 function candidatesFor(input: RouteInput): DuckSpec[] {
-  const { event, specs, watch } = input
+  const { event, room, specs, watch } = input
 
   switch (event.kind) {
     // Every duck that sees the channel reads the message and decides for itself. A blind
-    // duck does not see the channel, so it hears a message only when the message names it:
-    // `@Loop Duck` and `@loop` are the same duck, and a name may hold spaces, so it is
-    // found in the text rather than tokenized (§4).
+    // duck does not see the channel, so it hears only a message addressed to it (§4).
     case "message":
-      return specs.filter((spec) => !spec.blind || mentions(event.message, spec))
+      return specs.filter((spec) => !spec.blind || isAddressed(room, event.message, spec))
     case "file": {
       // Each workspace opts ducks in separately. Loose watches retain pattern routing.
       if (watch === undefined) return []
@@ -210,12 +210,12 @@ export function routeSpoken(options: {
 }
 
 /** Why the router chose one duck, in the words the reaction record shows (§8). */
-function whyCause(event: WakeEvent, spec: DuckSpec): string {
+function whyCause(event: WakeEvent, room: Room, spec: DuckSpec): string {
   switch (event.kind) {
     case "message": {
       const mention = mentionOf(event.message, spec)
       return mention === undefined
-        ? "it reads every message in the channel"
+        ? MESSAGE_RULES[roomKindOf(room)].why
         : `the message names ${mention}`
     }
     case "file":
@@ -251,12 +251,33 @@ function caresAboutSurface(spec: DuckSpec, surfaceId: string): boolean {
   return spec.caresAbout.includes(surfaceId) || spec.routines.some((routine) => routine.on.kind === "comment")
 }
 
-/** True when the message names this duck, by id or by name, whatever its case (§4). */
-export function mentions(message: Message, spec: DuckSpec): boolean {
-  return mentionOf(message, spec) !== undefined
+interface MessageRule {
+  /** Whether a message is sent to this duck itself, so that even a blind one is told its words. */
+  addresses(message: Message, spec: DuckSpec): boolean
+  /** Why a duck the message does not name hears it, in the reaction record's words (§8). */
+  why: string
 }
 
-/** The mention as the message wrote it, so the reaction record can quote it (§8). */
+/** What a message in each kind of room means to the ducks in it (§4). */
+const MESSAGE_RULES: Record<RoomKind, MessageRule> = {
+  channel: {
+    addresses: (message, spec) => mentionOf(message, spec) !== undefined,
+    why: "it reads every message in the channel",
+  },
+  // One duck is here, so the person never has to name it.
+  direct: { addresses: () => true, why: "the person wrote to it directly" },
+}
+
+/** Whether a message posted in this room is sent to this duck itself (§3, §4). */
+export function isAddressed(room: Pick<Room, "kind">, message: Message, spec: DuckSpec): boolean {
+  return MESSAGE_RULES[roomKindOf(room)].addresses(message, spec)
+}
+
+/**
+ * The mention as the message wrote it, so the reaction record can quote it (§8). A duck is named
+ * by id or by name, whatever the case: `@Loop Duck` and `@loop` are the same duck, and a name may
+ * hold spaces, so it is found in the text rather than tokenized (§4).
+ */
 function mentionOf(message: Message, spec: DuckSpec): string | undefined {
   const text = message.parts.map(partText).join("\n")
   for (const name of [spec.id, spec.name]) {

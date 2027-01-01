@@ -4,6 +4,7 @@ import {
   type DuckSpec,
   MODEL_DRIVER_ID,
   type ProviderSource,
+  type RoomKind,
   SILENT_REPLY,
   type Tool,
 } from "@duck/contracts"
@@ -138,6 +139,7 @@ describe("prompt assembly", () => {
   test("no skills does not crash, even when the field is missing", () => {
     const input: Record<string, unknown> = {
       spec: spec({ instructions: "Be helpful." }),
+      kind: "channel",
       memories: [],
       capabilities: [],
     }
@@ -150,6 +152,7 @@ describe("prompt assembly", () => {
   test("sections come in the design's order, capabilities last", () => {
     const sections = buildSections({
       spec: spec({ instructions: "Explain with diagrams.", replyStyle: "Short." }),
+      kind: "channel",
       memories: ["the build is Bun"],
       capabilities: [{ capability, config: {} }],
       skills: [],
@@ -168,6 +171,7 @@ describe("prompt assembly", () => {
   test("a section with nothing in it is left out", () => {
     const sections = buildSections({
       spec: spec({ instructions: "", replyStyle: undefined }),
+      kind: "channel",
       memories: [],
       capabilities: [],
       skills: [],
@@ -179,6 +183,7 @@ describe("prompt assembly", () => {
   test("the joined system text is the sections in order", () => {
     const sections = buildSections({
       spec: spec({ instructions: "Second.", replyStyle: "Third." }),
+      kind: "channel",
       memories: [],
       capabilities: [],
       skills: [],
@@ -191,11 +196,18 @@ describe("prompt assembly", () => {
 })
 
 describe("deciding whether to reply", () => {
-  test("every duck is told the reply rules and the reply that means silence", () => {
-    const [base] = buildSections({ spec: duckSpec(), memories: [], capabilities: [], skills: [] })
+  const baseIn = (kind: RoomKind) =>
+    buildSections({ spec: duckSpec(), kind, memories: [], capabilities: [], skills: [] })[0]?.text
 
-    expect(base?.text).toContain(REPLY_RULES)
-    expect(REPLY_RULES).toContain(SILENT_REPLY)
+  test("every duck in a channel is told the reply rules and the reply that means silence", () => {
+    expect(baseIn("channel")).toContain(REPLY_RULES.channel)
+    expect(REPLY_RULES.channel).toContain(SILENT_REPLY)
+  })
+
+  test("the duck in a direct message is told to answer, and never how to stay silent", () => {
+    expect(baseIn("direct")).toContain(REPLY_RULES.direct)
+    expect(baseIn("direct")).not.toContain(REPLY_RULES.channel)
+    expect(baseIn("direct")).not.toContain(SILENT_REPLY)
   })
 
   test("the silent reply is dropped, and anything else the turn wrote is kept", () => {
@@ -230,6 +242,7 @@ describe("resolving a duck", () => {
 
     const resolved = await resolveDuck(spec({ capabilities: [{ id: "blocks", config: {} }] }), {
       roomId: "room_1",
+      kind: "channel" as const,
       catalog: {
         capabilities: { blocks: capability },
         drivers: {},
@@ -261,6 +274,7 @@ describe("resolving a duck", () => {
     }
     const options = {
       roomId: "room_1",
+      kind: "channel" as const,
       catalog: {
         capabilities: { blocks: capability },
         drivers: {},
@@ -285,6 +299,7 @@ describe("resolving a duck", () => {
     await expect(
       resolveDuck(spec({ model: undefined }), {
         roomId: "room_1",
+        kind: "channel",
         catalog: { capabilities: {}, drivers: {}, providers: {} },
         paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
       }),
@@ -295,6 +310,7 @@ describe("resolving a duck", () => {
     await expect(
       resolveDuck(spec({ driver: "ghost" }), {
         roomId: "room_1",
+        kind: "channel",
         catalog: { capabilities: {}, drivers: {}, providers: {} },
         defaultModel: { provider: "openai", model: "gpt-5" },
         paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
@@ -328,6 +344,7 @@ describe("resolving a duck", () => {
       spec({ model: { provider: "claude", model: "claude-sonnet-5" } }),
       {
         roomId: "room_1",
+        kind: "channel",
         catalog: {
           capabilities: {},
           drivers: { "claude-agent": claude },
@@ -345,6 +362,7 @@ describe("resolving a duck", () => {
     await expect(
       resolveDuck(spec({ model: { provider: "nowhere", model: "x" } }), {
         roomId: "room_1",
+        kind: "channel",
         catalog: { capabilities: {}, drivers: {}, providers: {} },
         paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
       }),
@@ -369,6 +387,7 @@ describe("resolving a duck", () => {
 
     const resolved = await resolveDuck(spec({ model: { provider: "aihub", model: "deepseek" } }), {
       roomId: "room_1",
+      kind: "channel" as const,
       catalog: { capabilities: {}, drivers: {}, providers: { engine: source } },
       paths: { rooms: "/p/rooms", ducks: "/p/ducks", skills: "/p/skills" },
     })

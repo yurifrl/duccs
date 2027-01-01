@@ -123,6 +123,7 @@ export function createDuckPorts(options: DuckPortsOptions): DuckPorts {
         duckId: input.spec.id,
         instruction: input.instruction,
         digest: input.blind ? "" : input.digest,
+        pictures: input.pictures,
         ref: `run_${randomUUID()}`,
       })
       return engine.reader.entries(

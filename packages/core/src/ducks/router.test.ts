@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test"
 
 import { duckSpec } from "../testing"
 import { createTurnQueue } from "./queue"
-import { matches, routeEvent, routeSpoken, routeWakes, threadDucks } from "./router"
+import { isAddressed, matches, routeEvent, routeSpoken, routeWakes, threadDucks } from "./router"
 
 const ROOM: Room = { id: "room_1", name: "Hall", duckIds: [], fanOutPerSave: 4 }
 const WATCH = { roomId: "room_1", paths: ["src/**"] }
@@ -80,6 +80,20 @@ describe("routing an event", () => {
         specs,
       }),
     ).toEqual([])
+  })
+
+  test("a direct message is addressed to its duck without a name, blind or not", () => {
+    const direct: Room = { ...ROOM, kind: "direct" }
+    const said = message("you", "why does this loop?")
+    for (const blind of [true, false]) {
+      const spec = duckSpec({ id: "loop", name: "Loop Duck", blind })
+      expect(isAddressed(direct, said, spec)).toBe(true)
+      expect(isAddressed(ROOM, said, spec)).toBe(false)
+      const event = { kind: "message" as const, id: "e4", roomId: ROOM.id, message: said }
+      expect(routeEvent({ event, room: direct, specs: [spec] })).toEqual([
+        { duckId: "loop", why: "the person wrote to it directly" },
+      ])
+    }
   })
 
   test("a save reaches the ducks whose file patterns cover the path", () => {

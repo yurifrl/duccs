@@ -15,6 +15,7 @@ import {
   type PromptSection,
   type ProviderSource,
   type ResolvedSection,
+  type RoomKind,
   type Tool,
 } from "@duck/contracts"
 
@@ -58,6 +59,8 @@ export interface ResolvedDuck {
 export interface ResolveOptions {
   /** The room the duck answers in; its conversation is per room (§3, §5). */
   roomId: string
+  /** That room's kind, which picks the duck's reply rules (§4). */
+  kind: RoomKind
   catalog: DuckCatalog
   /** The app's default model, used by a duck that names none (§3, §11). */
   defaultModel?: ModelRef
@@ -78,6 +81,7 @@ export async function resolveDuck(spec: DuckSpec, options: ResolveOptions): Prom
 
   const sections = buildSections({
     spec,
+    kind: options.kind,
     memories: options.memories?.entries.map((entry) => entry.text) ?? [],
     capabilities: grants,
     skills: options.paths ? readSkillIndex(spec.skills, options.paths.skills) : [],

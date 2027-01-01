@@ -3,16 +3,16 @@ import {
   type DuckSpec,
   MAX_DIFF_FILE_BYTES,
   MAX_WATCHED_INPUT_BYTES,
+  type StoredMessageRef,
   type WakeEvent,
   type WatchList,
 } from "@duck/contracts"
 
 import { messageText } from "./parts"
-import { mentions } from "./router"
 
 /**
  * What a duck is told happened (§3, §4). One pure function, so the rule lives in
- * one place: a blind duck hears a message sent to it by name, or else only that something
+ * one place: a blind duck hears a message addressed to it, or else only that something
  * matched its routines, and a
  * duck that is not blind hears the message with the files the room watches, or
  * the save — its path, its stat, its diff and the file's text when the room still
@@ -34,8 +34,9 @@ export interface WatchedFile {
 
 /**
  * What a blind duck hears: that something happened, not what, where or what was said (§3). The one
- * exception is a message that names it: those words are addressed to it, so they are its
- * instruction. It still gets no files, no room history and no digest. A turn another duck's turn
+ * exception is a message addressed to it (`isAddressed` in `router.ts`): those words are its
+ * instruction, and the pictures attached to it are part of them (`turnPictures`). It still gets no
+ * files of the library or the watch list, no room history and no digest. A turn another duck's turn
  * woke it for is not that: the message is not being sent to it again.
  */
 const BLIND = "Something happened in this room that matches your routines."
@@ -51,13 +52,12 @@ export function turnInput(
     mentions?: readonly WatchedFile[]
     publicInput?: string
     omitPath?: string
-    /** Set when another duck's turn woke this one, rather than the event itself. */
-    secondhand?: boolean
+    /** Set when the event is a message sent to this duck, and the event itself woke it. */
+    addressed?: boolean
   } = {},
 ): string {
   if (spec.blind) {
-    const named = !context.secondhand && event.kind === "message" && mentions(event.message, spec)
-    return named ? context.publicInput ?? messageText(event.message) : BLIND
+    return context.addressed && event.kind === "message" ? context.publicInput ?? messageText(event.message) : BLIND
   }
   if (context.publicInput !== undefined && event.kind !== "message") return context.publicInput
   switch (event.kind) {
@@ -83,6 +83,20 @@ export function turnInput(
     case "app":
       return batchInput(event.changes, context.watch)
   }
+}
+
+/**
+ * The pictures one turn shows its duck (§3, §4): those of a message it gets first-hand. A turn
+ * another duck's turn asked for is second-hand, and only names them in its text. A blind duck gets
+ * them when it gets the message's words, which is when the message is addressed to it.
+ */
+export function turnPictures(
+  spec: DuckSpec,
+  event: WakeEvent,
+  context: { addressed?: boolean; secondhand?: boolean } = {},
+): Extract<StoredMessageRef, { kind: "picture" }>[] {
+  if (event.kind !== "message" || context.secondhand || (spec.blind && !context.addressed)) return []
+  return (event.message.refs ?? []).filter((ref) => ref.kind === "picture")
 }
 
 /** A grouped save, as the reacting duck reads it: the file, the stat, the diff, the text (§4). */

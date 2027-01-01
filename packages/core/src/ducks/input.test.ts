@@ -1,8 +1,8 @@
-import { type ChangeRecord, type DuckSpec, MAX_WATCHED_INPUT_BYTES, type WakeEvent, type WatchList } from "@duck/contracts"
+import { type ChangeRecord, type DuckSpec, MAX_WATCHED_INPUT_BYTES, type StoredMessageRef, type WakeEvent, type WatchList } from "@duck/contracts"
 import { describe, expect, test } from "bun:test"
 
 import { duckSpec } from "../testing"
-import { changeInput, turnInput } from "./input"
+import { changeInput, turnInput, turnPictures } from "./input"
 
 const PATH = "src/main.go"
 const DIFF = ["@@ -1,3 +1,4 @@", " ctx", "+added", "-gone", " ctx"].join("\n")
@@ -38,12 +38,12 @@ const MESSAGE_EVENT: WakeEvent = {
   },
 }
 
-function messageEvent(text: string): WakeEvent {
+function messageEvent(text: string, refs?: StoredMessageRef[]): WakeEvent {
   return {
     kind: "message",
     id: "event_3",
     roomId: "room_1",
-    message: { id: "message_2", roomId: "room_1", author: "you", at: 12, parts: [{ type: "text", text }] },
+    message: { id: "message_2", roomId: "room_1", author: "you", at: 12, parts: [{ type: "text", text }], refs },
   }
 }
 
@@ -63,15 +63,16 @@ describe("the input a turn carries", () => {
     expect(input).not.toContain("obsolete")
   })
 
-  test("a blind duck named in a message hears those words and nothing of the room", () => {
-    const input = turnInput(spec({ blind: true }), MESSAGE_EVENT, {
+  test("a blind duck a message is addressed to hears those words and nothing of the room", () => {
+    const input = turnInput(spec({ blind: true }), messageEvent("why"), {
+      addressed: true,
       files: [{ path: PATH, content: "package main\n" }],
     })
 
-    expect(input).toBe("@Loop Duck why")
+    expect(input).toBe("why")
   })
 
-  test("a blind duck that was not named hears that something matched, and nothing else", () => {
+  test("a blind duck a message is not addressed to hears that something matched, and nothing else", () => {
     const blind = spec({ blind: true })
     const message = turnInput(blind, messageEvent("why"))
     const file = turnInput(blind, FILE_EVENT, {
@@ -141,5 +142,32 @@ describe("the input a turn carries", () => {
     expect(
       changeInput({ change: { ...CHANGE, tooLarge: true, diff: undefined } }, WATCH),
     ).toContain("too large")
+  })
+})
+
+describe("the pictures a turn shows", () => {
+  const picture = {
+    kind: "picture" as const, id: "pic_00000000-0000-4000-8000-000000000001.png",
+    name: "login screen.png", mediaType: "image/png" as const,
+  }
+  const event = messageEvent("why?", [{ kind: "duck", id: "loop" }, picture])
+  const blind = spec({ blind: true })
+
+  test("are those of a message the duck gets first-hand", () => {
+    expect(turnPictures(spec(), event)).toEqual([picture])
+    expect(turnPictures(spec(), event, { secondhand: true })).toEqual([])
+    expect(turnPictures(spec(), messageEvent("why?"))).toEqual([])
+    expect(turnPictures(spec(), FILE_EVENT)).toEqual([])
+  })
+
+  test("reach a blind duck only with a message addressed to it", () => {
+    expect(turnPictures(blind, event, { addressed: true })).toEqual([picture])
+    expect(turnPictures(blind, event)).toEqual([])
+    expect(turnInput(blind, event)).not.toContain("login screen")
+  })
+
+  test("are named in the text, whoever is shown them, and a message of pictures alone is their names", () => {
+    expect(turnInput(spec(), event)).toBe("why?\n[picture: login screen.png]")
+    expect(turnInput(spec(), messageEvent("", [picture]))).toBe("[picture: login screen.png]")
   })
 })

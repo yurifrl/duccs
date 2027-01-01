@@ -11,9 +11,13 @@ export function partText(part: MessagePart): string {
   return `[${part.type}]`
 }
 
-/** One message as one line block, for a digest or an input (§3, §4). */
+/**
+ * One message as one line block, for a digest or an input (§3, §4). Each picture is named, so a duck
+ * that is not shown it, and a reader of the history, still know it was there.
+ */
 export function messageText(message: Message): string {
-  return message.parts.map(partText).join("\n")
+  const pictures = (message.refs ?? []).flatMap((ref) => (ref.kind === "picture" ? [`[picture: ${ref.name}]`] : []))
+  return [...message.parts.map(partText), ...pictures].filter(Boolean).join("\n")
 }
 
 /**
