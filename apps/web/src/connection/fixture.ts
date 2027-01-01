@@ -878,6 +878,12 @@ export const MOCK_DOCUMENTS: DocumentEnvelope[] = [
     version: 1,
     body: { id: "messages-catalog", name: "messages-catalog", duckIds: ROSTER, fanOutPerSave: 4 },
   },
+  {
+    kind: "room",
+    id: "direct-with-duck",
+    version: 1,
+    body: { id: "direct-with-duck", kind: "direct", name: "duck", duckIds: ["duck"], fanOutPerSave: 4 },
+  },
 
   {
     kind: "duck-spec",

@@ -4,6 +4,7 @@ import {
   type CommandName,
   type OperationClient,
   CommandNameSchema,
+  directWith,
   COMMAND_PAYLOAD_SCHEMAS,
   type CommandPayloads,
   type DebugAgent,
@@ -13,19 +14,25 @@ import {
   type DuckSpec,
   DuckSpecSchema,
   InstalledSkillSchema,
+  isChannel,
   isEnabled,
   MAX_PARALLEL_TURNS_PER_ROOM,
   MAX_PATH_CHOICES,
   MAX_TREE_FILES,
   type Message,
+  markIdsOf,
   MessageSchema,
   messageDigest,
   RoomLogIndexBodySchema,
   MODEL_DRIVER_ID,
   type PathChoice,
+  pictureType,
   type ProviderKey,
   type Room,
+  requireChannel,
+  roomLabel,
   RoomSchema,
+  roomsInOrder,
   SurfaceSchema,
   type Tab,
   TabSchema,
@@ -222,6 +229,13 @@ export function openMock(
     return room.success ? room.data : undefined
   }
 
+  const rooms = (): Room[] =>
+    all().flatMap((document) => {
+      if (document.kind !== "room") return []
+      const room = RoomSchema.safeParse(document.body)
+      return room.success ? [room.data] : []
+    })
+
   const ducks = (): DuckSpec[] =>
     all().flatMap((document) => {
       if (document.kind !== "duck-spec") return []
@@ -231,14 +245,9 @@ export function openMock(
 
   /** The sample debug snapshot: every room's ducks, with a few active states so the views draw without a core (§8). */
   const debugSnapshot = (): DebugSnapshot => {
-    const rooms = all().flatMap((document) => {
-      if (document.kind !== "room") return []
-      const parsed = RoomSchema.safeParse(document.body)
-      return parsed.success ? [parsed.data] : []
-    })
     const specs = new Map(ducks().map((spec) => [spec.id, spec]))
     const agents: DebugAgent[] = []
-    for (const room of rooms) {
+    for (const room of rooms()) {
       for (const duckId of room.duckIds) {
         const spec = specs.get(duckId)
         if (spec === undefined) continue
@@ -246,7 +255,7 @@ export function openMock(
         agents.push({
           conversationId: `${room.id}#${duckId}`,
           roomId: room.id,
-          roomName: room.name,
+          roomName: roomLabel(room, (id) => specs.get(id)?.name),
           duckId,
           duckName: spec.name,
           ...(model === undefined ? {} : { model: `${model.provider}/${model.model}` }),
@@ -344,7 +353,7 @@ export function openMock(
         text: "make me a page that shows two pointers walking a sorted array",
         steps: [
           {
-            id: "s1", duckId: "channel", duckName: `#${agents[0]?.roomName ?? "sample"}`, cause: "person",
+            id: "s1", duckId: "channel", duckName: agents[0]?.roomName ?? "sample", cause: "person",
             why: "the channel decides who answers", state: "ok",
             decision: { certainty: 0.6, scores: { html: 0.92, canvas: 0.64, duck: 0.55, structures: 0.23, docs: 0.04, channel: 0.41 } },
           },
@@ -435,11 +444,11 @@ export function openMock(
 
   /**
    * A mark is a cursor, not a queue (§4): it says when a tab last read the room.
-   * The core writes one per tab in the commit that moves it, and deletes none.
+   * The core writes the chat's and one per tab in the commit that moves them, and deletes none.
    */
   const unreadWrites = (roomId: string, at: number): Held[] =>
-    tabsOf(roomId).map((tab) =>
-      wrote("unread", `${roomId}:${tab.id}`, { roomId, tabId: tab.id, at }),
+    markIdsOf(tabsOf(roomId)).map((tabId) =>
+      wrote("unread", `${roomId}:${tabId}`, { roomId, tabId, at }),
     )
 
   const roomOfSurface = (surfaceId: string): string | undefined => {
@@ -460,7 +469,7 @@ export function openMock(
 
   /**
    * One message, committed with its segment and index; a duck's message also
-   * moves every tab's mark to the moment it landed, as the core's log does (§4).
+   * moves every mark of the room to the moment it landed, as the core's log does (§4).
    */
   const commitMessage = (posted: Message, movesMarks: boolean): void => {
     commitAll([
@@ -500,12 +509,14 @@ export function openMock(
   }
 
   /**
-   * A message's path (§4): every duck that sees the channel reads it and thinks at once; the
+   * A message's path (§4): every duck that sees the room reads it and thinks at once, and a
+   * direct message reaches its duck even when that duck sees only what is addressed to it; the
    * first answers and the rest stay silent, each leaving a little after the one before.
    */
   const simulateRead = (roomId: string): void => {
+    const room = roomBody(roomId)
     const readers = ducks().filter(
-      (duck) => roomBody(roomId)?.duckIds.includes(duck.id) === true && !duck.blind,
+      (duck) => room?.duckIds.includes(duck.id) === true && (!duck.blind || !isChannel(room)),
     )
     readers.forEach((duck, index) => {
       const turnId = `turn-${++counter}`
@@ -614,8 +625,7 @@ export function openMock(
       deliver()
       return { ok: true, payload: null }
     },
-    "room.list": () => ({ ok: true, payload: { rooms: all().flatMap((doc) =>
-      doc.kind === "room" ? [RoomSchema.parse(doc.body)] : []) } }),
+    "room.list": () => ({ ok: true, payload: { rooms: roomsInOrder(rooms()) } }),
     "duck.list": () => ({ ok: true, payload: { ducks: ducks().map(({ id, name }) => ({ id, name })) } }),
     "message.list": ({ roomId, after, limit = 50 }) => {
       const messages = messagesOf(roomId)
@@ -653,14 +663,30 @@ export function openMock(
       ])
       return { ok: true, payload: room }
     },
-    "room.open": () => {
+    "room.direct.open": ({ duckId }) => {
+      const duck = ducks().find(({ id }) => id === duckId)
+      if (duck === undefined) throw new CommandError("invalid", "No such duck.")
+      const opened = directWith(rooms(), duckId)
+      if (opened !== undefined) return { ok: true, payload: opened }
+      const room = RoomSchema.parse({
+        id: `room_${crypto.randomUUID()}`,
+        kind: "direct",
+        name: duck.name,
+        duckIds: [duckId],
+        fanOutPerSave: 4,
+      })
+      commit("room", room.id, room)
+      return { ok: true, payload: room }
+    },
+    "room.open": ({ roomId }) => {
+      commitAll(unreadWrites(roomId, Date.now()))
       // The room's documents are already in the store; the snapshot is the
       // answer the contract names, and re-reading it cannot drift (§11).
       deliver()
       return { ok: true, payload: null }
     },
     "room.read": ({ roomId }) => {
-      // Reading moves each tab's mark to now; the patch carries the cursors (§4).
+      // Reading moves the chat's mark and each tab's to now; the patch carries the cursors (§4).
       commitAll(unreadWrites(roomId, Date.now()))
       return { ok: true, payload: null }
     },
@@ -686,7 +712,7 @@ export function openMock(
     "room.settings.set": ({ roomId, settings }) => {
       const room = roomBody(roomId)
       if (!room) throw new CommandError("unknown-room", "No room with that id")
-      const next: Room = { ...room, ...settings }
+      const next: Room = { ...requireChannel(room), ...settings }
       commit("room", room.id, next)
       return { ok: true, payload: next }
     },
@@ -696,7 +722,7 @@ export function openMock(
         return { ok: false, error: { code: "unknown-room", message: "no room with that id" } }
       }
       const next: Room = {
-        ...room,
+        ...requireChannel(room),
         duckIds: room.duckIds.includes(duckId) ? room.duckIds : [...room.duckIds, duckId],
       }
       commitAll([wrote("room", roomId, next)])
@@ -707,7 +733,7 @@ export function openMock(
       if (room === undefined) {
         return { ok: false, error: { code: "unknown-room", message: "no room with that id" } }
       }
-      const next: Room = { ...room, duckIds: room.duckIds.filter((id) => id !== duckId) }
+      const next: Room = { ...requireChannel(room), duckIds: room.duckIds.filter((id) => id !== duckId) }
       commit("room", roomId, next)
       return { ok: true, payload: next }
     },
@@ -743,7 +769,9 @@ export function openMock(
         if (!root || root.threadRoot) throw new CommandError("stale", "This thread no longer exists.")
         posted.threadRoot = root.id
       }
-      if (post.refs !== undefined) posted.refs = post.refs
+      if (post.refs !== undefined) {
+        posted.refs = post.refs.map(ref => ref.kind === "picture" ? { ...ref, mediaType: pictureType(ref.id) } : ref)
+      }
       // The post lands with the marks it raises, in the same patch (§4).
       commitMessage(posted, true)
       if (post.threadRoot === undefined) simulateRead(room.id)
