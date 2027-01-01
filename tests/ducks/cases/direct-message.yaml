@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: In a direct message a duck answers everything, also what it leaves alone in a channel.
+
+providers:
+  - id: file://../provider.ts
+    config:
+      name: direct-message
+      kind: direct
+      ducks: [syntax]
+
+prompts: ["{{send}}"]
+
+# The steps share one conversation, so they run one at a time, in order.
+evaluateOptions:
+  maxConcurrency: 1
+
+tests:
+  # The same words, in a channel, are not heard: see syntax-helper.yaml.
+  - description: a message that does not name it is heard and answered
+    vars:
+      send: "What should I work on next?"
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [syntax] }
+      - type: llm-rubric
+        value: >
+          Responds to someone asking what to work on next, for example with a question back or a
+          suggestion. It does not say that it was not told what the message says.
+
+  - description: a remark that asks for nothing still gets an answer
+    vars:
+      send: "My tests are green now, so I am taking a short break."
+    assert:
+      - type: javascript
+        value: file://../answered.ts
+        config: { ducks: [syntax] }
