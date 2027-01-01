@@ -32,6 +32,7 @@ const services = {
     rooms: `${DATA}/rooms`,
     market: `${DATA}/market`,
     pub: `${DATA}/pub`,
+    pictures: `${DATA}/pictures`,
     configDir: DATA,
     settingsFile: `${DATA}/settings.json`,
   }),
