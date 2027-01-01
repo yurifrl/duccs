@@ -124,6 +124,14 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # A tag that already carries its Nix sources is one commit past what was built. The notes end at
+      # the built commit, and a second sealing starts from it again.
+      - name: Check out the commit this release was built from
+        run: |
+          set -euo pipefail
+          source="$(bun scripts/nix-sources.ts --source-of "$VERSION")"
+          git checkout --quiet --detach "${source:-$(git rev-parse "$TAG^{commit}")}"
+
       - uses: actions/download-artifact@v8
         if: needs.plan.outputs.published != 'true'
         with:
@@ -135,7 +143,7 @@ jobs:
         if: needs.plan.outputs.published != 'true'
         run: |
           set -euo pipefail
-          bun scripts/release-notes.ts "$TAG" --releasing "$TAG" > notes.md
+          bun scripts/release-notes.ts HEAD --releasing "$TAG" > notes.md
           bun scripts/update-feed.ts --version "$VERSION" --notes notes.md dist/release
           (cd dist/release && sha256sum -- * > SHA256SUMS)
           cat dist/release/SHA256SUMS
@@ -180,10 +188,27 @@ jobs:
       - name: Read the published checksums
         run: gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/published"
 
-      # The flake is read from main and this job has the tag checked out, so the file is committed to
-      # main. An older tag must not move Nix back, so only the newest release does this.
       - name: Write the Nix sources for this release
-        run: bun scripts/nix-sources.ts --version "$VERSION" "$RUNNER_TEMP/published/SHA256SUMS"
+        run: bun scripts/nix-sources.ts --version "$VERSION" --commit "$(git rev-parse HEAD)" "$RUNNER_TEMP/published/SHA256SUMS"
+
+      # The hashes exist only once the release is built, so the commit it was built from cannot hold
+      # them. The tag moves to one commit past it that does, and `nix run github:<repo>/<tag>` runs
+      # this release. A push with the workflow's own token starts no second release.
+      - name: Put the Nix sources in the release's tag
+        run: |
+          set -euo pipefail
+          if git show "$TAG:packaging/nix/sources.json" 2>/dev/null | cmp -s - packaging/nix/sources.json; then
+            echo "$TAG already packages this release."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packaging/nix/sources.json
+          git commit --quiet -m "chore(nix): package $VERSION"
+          git tag --force -a "$TAG" -m "DUCCS $VERSION"
+          git push --force origin "refs/tags/$TAG"
+      # A flake named without a tag is read from main and installs the newest release, so the same file
+      # is committed there. An older tag must not move Nix back, so only the newest release does this.
       - name: Point the Nix packages at this release
         uses: ./.github/actions/commit-files
         with:

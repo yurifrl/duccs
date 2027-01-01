@@ -57,6 +57,11 @@ newest numbered one.
 
 Pushing a `v*` tag by hand starts the same release.
 
+After publishing, the Release workflow moves the tag `vX.Y.Z` once, to one commit past the commit that
+was built. That commit adds only this release's `packaging/nix/sources.json`, which records the built
+commit: the hashes exist only after the build, and with them in the tag
+`nix run github:yurifrl/duccs/vX.Y.Z` runs release X.Y.Z.
+
 A published numbered release's files stay as they are. A rebuild is not byte-identical
 (signatures and timestamps differ), so replacing them would break the checksums already in
 Homebrew and in `sources.json`, including the ones older commits pin. Running the Release
@@ -66,7 +71,7 @@ own `SHA256SUMS`. A step that failed after publishing, such as writing the cask 
 missing tap token, is fixed by running it again. A release still in draft, left by a job that
 died while uploading, is built, filled and published.
 
-A Tag run that failed can be run again. It keeps a tag that already names its commit, starts
+A Tag run that failed can be run again. It keeps a tag that already names its commit, or was sealed from it, starts
 the image again, and starts the release unless it is already published.
 
 An older tag can be released without moving anyone back. Only the newest numbered

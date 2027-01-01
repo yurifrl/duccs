@@ -5,11 +5,14 @@ import { parseArgs } from "node:util"
 import { TARGETS, assetUrl, cliFile, desktopFile, tagOf } from "../packages/contracts/src/distribution"
 import { channelOf } from "../packages/contracts/src/version"
 
-/** Where the flake reads what a release published. */
-const SOURCES = resolve(import.meta.dir, "../packaging/nix/sources.json")
+/** Where the flake reads what a release published, from the repository's root. */
+export const SOURCES_PATH = "packaging/nix/sources.json"
+const SOURCES = resolve(import.meta.dir, "..", SOURCES_PATH)
 
 export interface NixSources {
   version: string
+  /** The commit the release was built from. The release's tag ends up one commit past it. */
+  commit: string
   /** By Nix system, such as `aarch64-linux`. */
   systems: Record<string, Record<"desktop" | "cli", { url: string; hash: string }>>
 }
@@ -18,7 +21,7 @@ export interface NixSources {
  * The files of a release the Nix packages are built from, with the hash Nix checks each
  * download against. `sums` is the path of the release's published SHA256SUMS.
  */
-export async function nixSources(sums: string, version: string): Promise<NixSources> {
+export async function nixSources(sums: string, version: string, commit: string): Promise<NixSources> {
   // The nightly release replaces its files, so a hash of one is wrong by the next push.
   if (channelOf(version) === "nightly") throw new Error(`${version} is a nightly. Nix packages a numbered release.`)
   const tag = tagOf(version)
@@ -40,18 +43,36 @@ export async function nixSources(sums: string, version: string): Promise<NixSour
     // Nix names a system by the processor the Rust triple starts with, and the platform.
     return [`${target.rust.split("-")[0]}-${target.platform}`, { desktop, cli }] as const
   })
-  return { version, systems: Object.fromEntries(systems) }
+  return { version, commit, systems: Object.fromEntries(systems) }
+}
+
+/**
+ * The commit release `version` was built from, as the contents of a sources file record it. Nothing
+ * when the file is another release's, as in a tag that does not carry its own sources yet.
+ */
+export function sourceCommit(sources: unknown, version: string): string | undefined {
+  const recorded = sources as Partial<NixSources> | null | undefined
+  return recorded?.version === version ? recorded.commit : undefined
 }
 
 if (import.meta.main) {
   const { positionals, values } = parseArgs({
     args: Bun.argv.slice(2),
     allowPositionals: true,
-    options: { version: { type: "string" } },
+    options: { version: { type: "string" }, commit: { type: "string" }, "source-of": { type: "string" } },
   })
-  const [sums] = positionals
-  if (!sums || !values.version) throw new Error("Usage: nix-sources.ts --version <version> <SHA256SUMS>")
-  const sources = await nixSources(resolve(sums), values.version)
-  await writeFile(SOURCES, JSON.stringify(sources, null, 2) + "\n")
-  console.log(`${SOURCES} for ${sources.version}: ${Object.keys(sources.systems).join(", ")}`)
+  const [file] = positionals
+  const asked = values["source-of"]
+  if (asked) {
+    // A tag made before its release has no sources file, or an older release's.
+    const recorded = Bun.file(file ?? SOURCES)
+    const commit = sourceCommit((await recorded.exists()) ? await recorded.json() : undefined, asked)
+    if (commit) console.log(commit)
+  } else {
+    if (!file || !values.version || !values.commit)
+      throw new Error("Usage: nix-sources.ts --version <version> --commit <sha> <SHA256SUMS> | --source-of <version> [file]")
+    const sources = await nixSources(resolve(file), values.version, values.commit)
+    await writeFile(SOURCES, JSON.stringify(sources, null, 2) + "\n")
+    console.log(`${SOURCES} for ${sources.version}: ${Object.keys(sources.systems).join(", ")}`)
+  }
 }

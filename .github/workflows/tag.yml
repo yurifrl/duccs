@@ -39,8 +39,15 @@ jobs:
             git tag -a "$TAG" -m "DUCCS $VERSION"
             git push origin "$TAG"
           elif [[ "$tagged" != "$GITHUB_SHA" ]]; then
-            echo "::error::$TAG already names ${tagged:0:8}, so this commit needs another VERSION" >&2
-            exit 1
+            # A published release's tag is one commit past the commit it was built from, and says which.
+            git fetch --quiet --depth 1 origin "refs/tags/$TAG"
+            git show FETCH_HEAD:packaging/nix/sources.json > "$RUNNER_TEMP/sources.json" 2>/dev/null || rm "$RUNNER_TEMP/sources.json"
+            bun install --frozen-lockfile
+            source="$(bun scripts/nix-sources.ts --source-of "$VERSION" "$RUNNER_TEMP/sources.json")"
+            if [[ "$source" != "$GITHUB_SHA" ]]; then
+              echo "::error::$TAG already names ${tagged:0:8}, so this commit needs another VERSION" >&2
+              exit 1
+            fi
           fi
           # A run that failed below is run again with the tag in place. The image goes first
           # because building it again from the same tag is harmless. The release goes last,
