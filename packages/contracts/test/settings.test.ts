@@ -46,6 +46,7 @@ describe("ProjectPathsSchema", () => {
       rooms: "/home/u/Library/Application Support/DUCC/rooms",
       market: "/home/u/Library/Application Support/DUCC/market",
       pub: "/home/u/Library/Application Support/DUCC/pub",
+      pictures: "/home/u/Library/Application Support/DUCC/pictures",
       configDir: "/home/u/Library/Application Support/DUCC",
       settingsFile: "/home/u/Library/Application Support/DUCC/settings.json",
     })

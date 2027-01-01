@@ -2,10 +2,21 @@ import { describe, expect, test } from "bun:test"
 
 import {
   ChangeRecordSchema,
+  CHAT_MARK,
+  directDuckId,
+  directWith,
+  isChannel,
   isChannelTab,
+  markIdsOf,
+  requireChannel,
   RoomLayoutSchema,
   RoomSchema,
+  RoomSettingsSchema,
   readRoomLayout,
+  roomKindOf,
+  roomLabel,
+  roomPhrase,
+  roomsInOrder,
   updatedRoomLayout,
   TabSchema,
   tabsInOrder,
@@ -25,6 +36,65 @@ describe("RoomSchema", () => {
 
   test("rejects a non-positive fan-out", () => {
     expect(() => RoomSchema.parse({ id: "r", name: "r", duckIds: [], fanOutPerSave: 0 })).toThrow()
+  })
+})
+
+describe("room kinds", () => {
+  const stored = { id: "r", name: "Ada", duckIds: ["ada"], fanOutPerSave: 1 }
+  const channel = RoomSchema.parse(stored)
+  const direct = RoomSchema.parse({ ...stored, kind: "direct" })
+
+  test("a stored room with no kind is a channel", () => {
+    expect(channel.kind).toBeUndefined()
+    expect(roomKindOf(channel)).toBe("channel")
+    expect(isChannel(channel)).toBe(true)
+    expect(roomKindOf(undefined)).toBe("channel")
+    expect(roomKindOf(direct)).toBe("direct")
+    expect(isChannel(direct)).toBe(false)
+    expect(RoomSchema.safeParse({ ...stored, kind: "group" }).success).toBe(false)
+  })
+
+  test("the kind is not a setting", () => {
+    expect(RoomSettingsSchema.partial().safeParse({ kind: "direct" }).success).toBe(false)
+  })
+
+  test("channels come before direct messages, and each group keeps its order", () => {
+    const rooms = [
+      { id: "a", kind: "direct" as const },
+      { id: "b" },
+      { id: "c", kind: "direct" as const },
+      { id: "d", kind: "channel" as const },
+    ]
+    expect(roomsInOrder(rooms).map((room) => room.id)).toEqual(["b", "d", "a", "c"])
+  })
+
+  test("the direct message with a duck is not a channel that holds it, nor another duck's", () => {
+    const other = { ...direct, id: "other", duckIds: ["grace"] }
+    expect(directWith([channel, other, direct], "ada")).toBe(direct)
+    expect(directDuckId(other)).toBe("grace")
+    expect(directWith([channel, other], "ada")).toBeUndefined()
+  })
+
+  test("only a channel takes channel changes", () => {
+    expect(requireChannel(channel)).toBe(channel)
+    expect(() => requireChannel(direct)).toThrow("holds one duck")
+  })
+
+  test("the chat's mark comes before its tabs'", () => {
+    expect(markIdsOf([])).toEqual([CHAT_MARK])
+    expect(markIdsOf([{ id: "files" }])).toEqual([CHAT_MARK, "files"])
+  })
+
+  test("a channel is labelled by its name, a direct message by its duck's current name", () => {
+    expect(roomLabel(channel, () => "Grace")).toBe("#Ada")
+    expect(roomLabel(direct, (id) => (id === "ada" ? "Ada" : undefined))).toBe("Ada")
+    expect(roomLabel(direct, () => "Ada Lovelace")).toBe("Ada Lovelace")
+    expect(roomLabel(direct, () => undefined)).toBe("Ada")
+  })
+
+  test("a sentence about a direct message names the chat, not its duck", () => {
+    expect(roomPhrase("channel", "#Ada")).toBe("#Ada")
+    expect(roomPhrase("direct", "Ada")).toBe("direct message with Ada")
   })
 })
 

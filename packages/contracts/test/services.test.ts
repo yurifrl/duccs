@@ -108,6 +108,7 @@ describe("TurnPort", () => {
       conversationId: "conv-1",
       instruction: "look at src/a.ts",
       digest: "",
+      pictures: [],
       blind: true,
     })
     expect(written.map((entry) => entry.id)).toEqual(["e2"])

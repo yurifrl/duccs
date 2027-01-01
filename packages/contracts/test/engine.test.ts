@@ -18,7 +18,7 @@ describe("CommitUnit", () => {
       conversation: "conv-1",
       entry: { kind: "tool-result", callId: "call-1", content: "ok" },
       documents: [{ kind: "surface", id: "surf-1", body: { segments: [] } }],
-      admitted: { conversation: "conv-1", input: "look at src/a.ts", ref: "sub-1" },
+      admitted: { conversation: "conv-1", input: { text: "look at src/a.ts", pictures: [] }, ref: "sub-1" },
     }
     expect(unit.documents).toHaveLength(1)
     expect(unit.admitted?.ref).toBe("sub-1")

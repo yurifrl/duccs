@@ -158,6 +158,12 @@ describe("EVENT_PAYLOAD_SCHEMAS", () => {
     expect(payload.home).toBe("/Users/you")
   })
 
+  test("a snapshot says whether the core keeps pictures, and an older host says nothing", () => {
+    const snapshot = { documents: [], views: [], capabilities: [], tabTypes: [], renderers: [] }
+    expect(EVENT_PAYLOAD_SCHEMAS.snapshot.parse(snapshot).pictures).toBeUndefined()
+    expect(EVENT_PAYLOAD_SCHEMAS.snapshot.parse({ ...snapshot, pictures: true }).pictures).toBe(true)
+  })
+
   test("a tab type names its renderer by id, so a client never parses one out of a tab (§6, §11)", () => {
     const parsed = EVENT_PAYLOAD_SCHEMAS.snapshot.parse({
       documents: [],

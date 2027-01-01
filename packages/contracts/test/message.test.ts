@@ -1,14 +1,21 @@
 import { describe, expect, test } from "bun:test"
 
-import { MAX_ROOM_LINE_CHARS } from "../src/limits"
+import { MAX_MESSAGE_PICTURES, MAX_PICTURE_BYTES, MAX_ROOM_LINE_CHARS } from "../src/limits"
 import {
   type Message,
   type MessagePart,
   MessagePartSchema,
+  messageDigest,
+  MessageRefSchema,
   MessageSchema,
   roomLast,
   roomLine,
 } from "../src/message"
+import { operations } from "../src/operation"
+import { PICTURE_TYPES, pictureType } from "../src/picture"
+
+const pictureRef = (extension = "png") =>
+  ({ kind: "picture" as const, id: `pic_${crypto.randomUUID()}.${extension}`, name: "screen shot.png" })
 
 describe("MessagePart", () => {
   test("accepts text", () => {
@@ -78,8 +85,86 @@ describe("Message", () => {
     expect(MessageSchema.parse(message)).toEqual(message)
   })
 
+  test("refs stored before pictures still parse", () => {
+    const message: Message = {
+      id: "m1", roomId: "r1", author: "you", at: 1, parts: [],
+      refs: [{ kind: "file", id: "src/a.ts", version: 3 }, { kind: "file", id: "b" }, { kind: "duck", id: "d" },
+        { kind: "surface", id: "s" }],
+    }
+    expect(MessageSchema.parse(message)).toEqual(message)
+  })
+
+  test("a stored picture ref carries its media type", () => {
+    const message = { id: "m1", roomId: "r1", author: "you", at: 1, parts: [] }
+    const stored = { ...pictureRef(), mediaType: "image/png" as const }
+    expect(MessageSchema.parse({ ...message, refs: [stored] }).refs).toEqual([stored])
+    expect(MessageSchema.safeParse({ ...message, refs: [pictureRef()] }).success).toBe(false)
+  })
+
   test("rejects a message with no parts", () => {
     expect(() => MessageSchema.parse({ id: "m1", roomId: "r1", author: "you", at: 1 })).toThrow()
+  })
+})
+
+describe("picture refs", () => {
+  test("a posted ref keeps its name and loses a media type the client set", () => {
+    const ref = pictureRef()
+    expect(MessageRefSchema.parse({ ...ref, mediaType: "image/svg+xml" })).toEqual(ref)
+    expect(MessageRefSchema.parse({ ...ref, name: "  a.png " })).toEqual({ ...ref, name: "a.png" })
+  })
+
+  test("a name that is empty, too long, or holds a separator or control character is refused", () => {
+    for (const name of ["", "  ", "a/b.png", "a\\b.png", "a\nb.png", "a\0.png", "x".repeat(256)]) {
+      expect(MessageRefSchema.safeParse({ ...pictureRef(), name }).success).toBe(false)
+    }
+  })
+
+  test("an id names one of the four types, and nothing else is an id", () => {
+    for (const [extension, mediaType] of Object.entries(PICTURE_TYPES)) {
+      expect(pictureType(pictureRef(extension).id)).toBe(mediaType)
+    }
+    const { id } = pictureRef()
+    for (const bad of ["pic_1.png", `../${id}`, `${id}\n`, `${id}/x`, id.replace(".png", ".svg"), id.slice(4),
+      id.replace(".png", ""), id.replace("pic_", "pic_A")]) {
+      expect(MessageRefSchema.safeParse({ ...pictureRef(), id: bad }).success).toBe(false)
+      expect(() => pictureType(bad)).toThrow()
+    }
+  })
+
+  test("a retry with a different picture has a different digest", async () => {
+    const ref = pictureRef()
+    const digest = await messageDigest({ text: "", refs: [ref] })
+    expect(await messageDigest({ text: "", refs: [{ ...ref }] })).toBe(digest)
+    expect(await messageDigest({ text: "", refs: [pictureRef()] })).not.toBe(digest)
+  })
+
+  test("every client may post a picture ref, up to the message's limit", () => {
+    const { input, inputBySurface } = operations["message.post"]
+    const post = (count: number) => ({
+      roomId: "r1", text: "", sendId: crypto.randomUUID(), logEpoch: 0,
+      refs: [{ kind: "duck", id: "d" }, ...Array.from({ length: count }, () => pictureRef())],
+    })
+    for (const schema of [input, inputBySurface.tui]) {
+      expect(schema.safeParse(post(MAX_MESSAGE_PICTURES)).success).toBe(true)
+      expect(schema.safeParse(post(MAX_MESSAGE_PICTURES + 1)).success).toBe(false)
+    }
+  })
+})
+
+describe("picture operations", () => {
+  test("only the web client has them, and neither waits its turn", () => {
+    for (const id of ["picture.add", "picture.read"] as const) {
+      expect(operations[id]).toMatchObject({ expose: ["web"], execution: "parallel" })
+    }
+  })
+
+  test("an upload takes a picture at the size limit and refuses a larger one or other text", () => {
+    const { input } = operations["picture.add"]
+    const upload = (bytes: number) => ({ roomId: "r1", data: Buffer.alloc(bytes).toString("base64") })
+    expect(input.safeParse(upload(MAX_PICTURE_BYTES)).success).toBe(true)
+    expect(input.safeParse(upload(MAX_PICTURE_BYTES + 1)).success).toBe(false)
+    expect(input.safeParse({ roomId: "r1", data: "" }).success).toBe(false)
+    expect(input.safeParse({ roomId: "r1", data: "not base64!" }).success).toBe(false)
   })
 })
 
@@ -101,6 +186,16 @@ describe("roomLine", () => {
       ]),
     ).toBe("source")
     expect(lineOf([{ type: "data-hidden", data: { title: "reading", wraps: [] } }])).toBe("hidden")
+  })
+
+  test("with no text and no block, the line counts the pictures", () => {
+    const line = (count: number, parts: MessagePart[] = []) => roomLine({
+      id: "m1", roomId: "r1", author: "you", at: 1, parts,
+      refs: Array.from({ length: count }, () => ({ ...pictureRef(), mediaType: "image/png" as const })),
+    })
+    expect(line(1)).toBe("picture")
+    expect(line(3, [{ type: "text", text: "" }])).toBe("3 pictures")
+    expect(line(1, [{ type: "text", text: "look" }])).toBe("look")
   })
 
   test("with neither, the line says there is nothing to show (§6)", () => {
