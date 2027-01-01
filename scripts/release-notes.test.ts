@@ -45,6 +45,8 @@ describe("release notes from commits", () => {
 
 describe("the release before", () => {
   let repo: string
+  /** Each test here runs a few dozen git commands, which take seconds on a busy machine. */
+  const PATIENCE_MS = 30_000
 
   beforeEach(async () => { repo = await mkdtemp(join(tmpdir(), "ducc-notes-")) })
   afterEach(() => rm(repo, { recursive: true, force: true }))
@@ -82,7 +84,7 @@ describe("the release before", () => {
     await seal("1.0.1", second)
     expect(previousRelease(repo, second, "v1.0.1")).toEqual({ name: "v1.0.0", commit: first })
     expect(previousRelease(repo, commit("feat: three"))).toEqual({ name: "v1.0.1", commit: second })
-  })
+  }, PATIENCE_MS)
 
   test("may be a tag that is not sealed", () => {
     git("init", "--quiet", "-b", "main")
@@ -90,7 +92,7 @@ describe("the release before", () => {
     git("tag", "-a", "v0.9.0", "-m", "0.9.0")
 
     expect(previousRelease(repo, commit("feat: two"))).toEqual({ name: "v0.9.0", commit: first })
-  })
+  }, PATIENCE_MS)
 
   test("says what changed since it, or since the build before while history still holds that", async () => {
     git("init", "--quiet", "-b", "main")
@@ -107,5 +109,22 @@ describe("the release before", () => {
     const gone = git("rev-parse", "v1.0.0^{commit}")
     expect(changesSince(repo, third, { since: gone })).toEqual({ previous: "v1.0.0", commits: [three, two] })
     expect(changesSince(repo, first, { releasing: "v1.0.0" })).toEqual({ commits: [{ sha: short(first), subject: "feat: one" }] })
-  })
+  }, PATIENCE_MS)
+
+  test("leaves out what the release machinery commits about a release itself", async () => {
+    git("init", "--quiet", "-b", "main")
+    const first = commit("feat: one")
+    await seal("1.0.0", first)
+    // What main holds after a release: the Nix sources the release recorded, then the next version.
+    commit("chore(nix): package 1.0.0 [skip ci]")
+    expect(changesSince(repo, "HEAD")).toEqual({ previous: "v1.0.0", commits: [] })
+    const fix = commit("fix: two")
+    const end = commit("chore(release): 1.0.1")
+    commit("chore(deps): update a package")
+
+    const subjects = (to: string) => changesSince(repo, to).commits.map(({ subject }) => subject)
+    expect(subjects(end)).toEqual(["fix: two"])
+    expect(subjects("HEAD")).toEqual(["chore(deps): update a package", "fix: two"])
+    expect(fix).toHaveLength(40)
+  }, PATIENCE_MS)
 })

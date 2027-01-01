@@ -60,6 +60,15 @@ export function requote(text: string, version: string): string {
 /** What a refused release says. It is said as it is, without a stack. */
 class Refused extends Error {}
 
+/** The answer to a question whose "no" is for the person to read: a version that cannot be the next one. */
+function asking<T>(question: () => T): T {
+  try {
+    return question()
+  } catch (error) {
+    throw new Refused((error as Error).message)
+  }
+}
+
 interface Ran {
   code: number
   out: string
@@ -142,7 +151,7 @@ function release(repo: string, asked: string | undefined, options: { dryRun: boo
   if (channelOf(current) !== "stable") throw new Refused(`${VERSION_FILE} holds a nightly's name, ${current}. A checkout holds a release's.`)
   const { previous, commits } = changesSince(repo, "HEAD")
   if (!commits.length) throw new Refused(`Nothing has changed since ${previous}.`)
-  const next = nextVersion(current, commits, asked)
+  const next = asking(() => nextVersion(current, commits, asked))
   const tag = tagOf(next)
   if (remote(repo, "ls-remote", "origin", `refs/tags/${tag}`)) throw new Refused(`${tag} already exists on GitHub.`)
 

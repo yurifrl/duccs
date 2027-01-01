@@ -188,6 +188,33 @@ jobs:
       - name: Read the published checksums
         run: gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/published"
 
+      # Homebrew is told before Nix: a step that fails below leaves the cask written, and running
+      # the job again finishes the rest.
+      # The casks are kept in this repository, next to what they install, and the tap gets a copy.
+      # This one names this release's version and checksums; the nightly one is the Nightly
+      # workflow's to write. An older tag holds an older cask, so only the newest release writes it.
+      - name: Fill in the Homebrew cask
+        run: |
+          set -euo pipefail
+          checksum() { awk -v file="$1" '$2 == file { print $1 }' "$RUNNER_TEMP/published/SHA256SUMS"; }
+          arm="$(checksum DUCCS-macos-arm64.dmg)"
+          intel="$(checksum DUCCS-macos-x64.dmg)"
+          [[ -n "$arm" && -n "$intel" ]] || { echo "::error::the published SHA256SUMS does not list both disk images" >&2; exit 1; }
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
+            packaging/homebrew/yurifrl-duccs.rb > "$RUNNER_TEMP/yurifrl-duccs.rb"
+          if grep -n '@[A-Z0-9_]*@' "$RUNNER_TEMP/yurifrl-duccs.rb"; then
+            echo "::error::the pinned cask still has a value that was not filled in" >&2
+            exit 1
+          fi
+      - name: Write the Homebrew cask to the tap
+        uses: ./.github/actions/commit-files
+        with:
+          repository: yurifrl/homebrew-casks
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          message: yurifrl-duccs ${{ needs.plan.outputs.version }}
+          files: ${{ runner.temp }}/yurifrl-duccs.rb=Casks/yurifrl-duccs.rb
+          only-if: bash -c "$STILL_NEWEST"
+
       - name: Write the Nix sources for this release
         run: bun scripts/nix-sources.ts --version "$VERSION" --commit "$(git rev-parse HEAD)" "$RUNNER_TEMP/published/SHA256SUMS"
 
@@ -217,28 +244,4 @@ jobs:
           token: ${{ github.token }}
           message: 'chore(nix): package ${{ needs.plan.outputs.version }} [skip ci]'
           files: packaging/nix/sources.json=packaging/nix/sources.json
-          only-if: bash -c "$STILL_NEWEST"
-      # The casks are kept in this repository, next to what they install, and the tap gets a copy.
-      # This one names this release's version and checksums; the nightly one is the Nightly
-      # workflow's to write. An older tag holds an older cask, so only the newest release writes it.
-      - name: Fill in the Homebrew cask
-        run: |
-          set -euo pipefail
-          checksum() { awk -v file="$1" '$2 == file { print $1 }' "$RUNNER_TEMP/published/SHA256SUMS"; }
-          arm="$(checksum DUCCS-macos-arm64.dmg)"
-          intel="$(checksum DUCCS-macos-x64.dmg)"
-          [[ -n "$arm" && -n "$intel" ]] || { echo "::error::the published SHA256SUMS does not list both disk images" >&2; exit 1; }
-          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
-            packaging/homebrew/yurifrl-duccs.rb > "$RUNNER_TEMP/yurifrl-duccs.rb"
-          if grep -n '@[A-Z0-9_]*@' "$RUNNER_TEMP/yurifrl-duccs.rb"; then
-            echo "::error::the pinned cask still has a value that was not filled in" >&2
-            exit 1
-          fi
-      - name: Write the Homebrew cask to the tap
-        uses: ./.github/actions/commit-files
-        with:
-          repository: yurifrl/homebrew-casks
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          message: yurifrl-duccs ${{ needs.plan.outputs.version }}
-          files: ${{ runner.temp }}/yurifrl-duccs.rb=Casks/yurifrl-duccs.rb
           only-if: bash -c "$STILL_NEWEST"

@@ -58,6 +58,13 @@ function git(repo: string, ...args: string[]): string {
   return result.stdout.toString().trim()
 }
 
+/**
+ * What the release machinery commits about a release itself: the version it sets
+ * (`chore(release): 1.0.0`) and the Nix sources it records (`chore(nix): package 1.0.0`). They
+ * change nothing in the app, so they are not among the changes since a release.
+ */
+const BOOKKEEPING = /^chore\((release|nix)\): /
+
 /** Where a history starts: the name the notes give it, and the commit the log begins after. */
 interface Previous {
   name: string
@@ -109,7 +116,7 @@ export function changesSince(
   const commits = log ? log.split("\n").map(line => {
     const [sha, ...subject] = line.split("\t")
     return { sha: sha!, subject: subject.join("\t") }
-  }) : []
+  }).filter(({ subject }) => !BOOKKEEPING.test(subject)) : []
   return { previous: previous?.name, commits }
 }
 
