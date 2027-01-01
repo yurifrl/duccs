@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { VERSION_FILE, channelOf, nightlyVersion, readVersion, releaseOf } from "../src/version"
+import { VERSION_FILE, channelOf, isRelease, nightlyVersion, readVersion, releaseOf } from "../src/version"
 
 const roots: string[] = []
 afterEach(() => {
@@ -19,6 +19,11 @@ function rootWith(version: string): string {
 describe("the version a build carries", () => {
   test("a release is three numbers, read without the line ending", () => {
     expect(readVersion(rootWith("0.3.0\n"))).toBe("0.3.0")
+  })
+
+  test("only three plain numbers name a release", () => {
+    expect(["0.3.0", "1.0.0", "10.20.30"].every(isRelease)).toBe(true)
+    expect(["1.0", "v1.0.0", "1.0.0-nightly.202612311530", "01.0.0", "1.0.0 ", "minor"].some(isRelease)).toBe(false)
   })
 
   test("a build of main is named after its release and its minute", () => {

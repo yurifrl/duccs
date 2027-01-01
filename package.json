@@ -35,6 +35,7 @@
     "toolchains": "bun plugins/coding/scripts/toolchains.ts",
     "check:coding:web": "bun packages/app/scripts/drive-coding.ts",
     "check:release": "bun scripts/check-release.ts",
+    "release": "bun scripts/close-release.ts",
     "check:capabilities": "bun test packages/contracts/test packages/core/src/plugins packages/core/src/ducks packages/ui/src/shell packages/core/src/rooms/surfaces.test.ts plugins/market/src/definitions plugins/capabilities/src plugins/render-json-render/src plugins/render-openui/src plugins/render-html/src packages/ui/src/blocks packages/app/src/canvas.test.ts packages/app/src/alternatives.test.ts apps/web/src/App.test.tsx apps/tui/src",
     "check:operations": "bun run check:capabilities && bun test packages/client/src packages/core/src/client packages/core/src/core.test.ts packages/core/src/rooms/log.test.ts packages/app/src/operations.test.ts packages/app/src/local.test.ts packages/core/src/storage/lock.test.ts packages/app/src/manifests.test.ts packages/app/src/coding.test.ts apps/web/src/connection"
   },

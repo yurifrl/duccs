@@ -32,6 +32,11 @@ export function nightlyVersion(base: string, at: Date): string {
   return `${base}-${NIGHTLY}.${minute}`
 }
 
+/** Whether `version` is a release's own name, `X.Y.Z`, and not a nightly's or anything else. */
+export function isRelease(version: string): boolean {
+  return RELEASE.test(version)
+}
+
 export function channelOf(version: string): Channel {
   return version.includes(`-${NIGHTLY}.`) ? NIGHTLY : "stable"
 }
