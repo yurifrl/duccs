@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { CommandPayloads, ComposerContext } from "@duck/contracts"
+import { MAX_MESSAGE_PICTURES, MAX_PICTURE_BYTES, type CommandPayloads, type ComposerContext } from "@duck/contracts"
 
 import { createMessageDrafts } from "./drafts"
 import type { Reply } from "./socket"
@@ -151,4 +151,130 @@ test("a rejected send releases the pending lock and keeps each retry mode separa
   expect(sent[3]).toEqual(sent[1])
   expect(sent[1]).not.toHaveProperty("ticket")
   expect(room.draftFor().context?.ticket).toBe("secret")
+})
+
+/** Uploads that end when a test says so, in any order. */
+function uploading() {
+  const started: { payload: CommandPayloads["picture.add"]; gate: PromiseWithResolvers<Reply<"picture.add">> }[] = []
+  return {
+    started,
+    add(payload: CommandPayloads["picture.add"]) {
+      const gate = Promise.withResolvers<Reply<"picture.add">>()
+      started.push({ payload, gate })
+      return gate.promise
+    },
+    accept: (index: number) =>
+      started[index]!.gate.resolve({ ok: true, payload: { id: `pic_${index}.png`, mediaType: "image/png" } }),
+  }
+}
+const picture = (name: string, size = 3) => ({ name, bytes: new Uint8Array(size) })
+const unavailable = { ok: false as const, error: { code: "unavailable", message: "no picture store" } }
+
+test("pictures upload at once, and a failed one leaves the others in the draft that is current", async () => {
+  const { started, add, accept } = uploading()
+  let changes = 0
+  const drafts = createMessageDrafts(() => { changes++ })
+  const room = drafts.inRoom("r", async () => confirmed(0), add)
+  const other = drafts.inRoom("other", async () => confirmed(0), add)
+  other.updateDraft({ text: "elsewhere" })
+  room.updateDraft({ text: "main" })
+  const before = changes
+  const attached = room.attach!([picture(" a.png "), picture("b.png"), picture("c.png")], "root")
+  expect(started.map(({ payload }) => payload)).toEqual(Array(3).fill({ roomId: "r", data: "AAAA" }))
+  expect(changes).toBeGreaterThan(before)
+  expect(room.draftFor("root")).toEqual({ text: "", refs: [], attaching: 3 })
+
+  room.updateDraft({ text: "typed meanwhile" }, "root")
+  accept(2)
+  started[1]!.gate.resolve(unavailable)
+  accept(0)
+  expect(await attached).toEqual([
+    { ok: true, payload: { id: "pic_0.png", mediaType: "image/png" } },
+    unavailable,
+    { ok: true, payload: { id: "pic_2.png", mediaType: "image/png" } },
+  ])
+  expect(room.draftFor("root")).toEqual({
+    text: "typed meanwhile",
+    refs: [{ kind: "picture", id: "pic_2.png", name: "c.png" }, { kind: "picture", id: "pic_0.png", name: "a.png" }],
+  })
+  expect(room.draftFor()).toEqual({ text: "main", refs: [] })
+  expect(other.draftFor()).toEqual({ text: "elsewhere", refs: [] })
+})
+
+test("a post waits for the uploads and goes once, and a retry keeps the same pictures", async () => {
+  const { add, accept } = uploading()
+  const sent: Post[] = []
+  const room = createMessageDrafts().inRoom("r", async input => {
+    sent.push(input)
+    return sent.length === 1 ? offline : confirmed(1)
+  }, add)
+  const attached = room.attach!([picture("a.png"), picture("b.png")])
+  const posts = [room.post(1), room.post(1)]
+  accept(0)
+  await Bun.sleep(0)
+  expect(sent).toEqual([])
+  accept(1)
+  await attached
+  expect(await Promise.all(posts)).toEqual([offline, undefined])
+  expect(await room.post(2)).toEqual(confirmed(1))
+  expect(sent[0]?.refs).toEqual([
+    { kind: "picture", id: "pic_0.png", name: "a.png" }, { kind: "picture", id: "pic_1.png", name: "b.png" },
+  ])
+  expect(sent).toEqual([sent[0]!, sent[0]!])
+  expect(room.draftFor()).toEqual({ text: "", refs: [] })
+})
+
+test("a post that waited for a failed upload is not sent, and the next one is", async () => {
+  const { started, add } = uploading()
+  const sent: Post[] = []
+  const room = createMessageDrafts().inRoom("r", async input => {
+    sent.push(input)
+    return confirmed(1)
+  }, add)
+  room.updateDraft({ text: "see this" })
+  const attached = room.attach!([picture("a.png")])
+  const posting = room.post(1)
+  started[0]!.gate.resolve(unavailable)
+  expect(await attached).toEqual([unavailable])
+  expect(await posting).toBeUndefined()
+  expect(sent).toEqual([])
+  expect(room.draftFor()).toEqual({ text: "see this", refs: [] })
+  expect(await room.post(1)).toEqual(confirmed(1))
+})
+
+test("an upload that outlasts a send lands in the next draft", async () => {
+  const { add, accept } = uploading()
+  const gate = Promise.withResolvers<Reply<"message.post">>()
+  const room = createMessageDrafts().inRoom("r", () => gate.promise, add)
+  room.updateDraft({ text: "first" })
+  const sending = room.post(1)
+  const attached = room.attach!([picture("a.png")])
+  gate.resolve(confirmed(1))
+  await sending
+  expect(room.draftFor()).toEqual({ text: "", refs: [], attaching: 1 })
+  accept(0)
+  await attached
+  expect(room.draftFor()).toEqual({ text: "", refs: [{ kind: "picture", id: "pic_0.png", name: "a.png" }] })
+})
+
+test("a picture over a limit is refused before it is uploaded", async () => {
+  const { started, add, accept } = uploading()
+  const room = createMessageDrafts().inRoom("r", async () => confirmed(0), add)
+  const invalid = { ok: false, error: { code: "invalid" } }
+  expect(await room.attach!([picture("big.png", MAX_PICTURE_BYTES + 1), picture("a/b.png")])).toMatchObject([invalid, invalid])
+  expect(started).toEqual([])
+  const first = room.attach!([picture("first.png")])
+  accept(0)
+  await first
+  const rest = room.attach!(Array.from({ length: MAX_MESSAGE_PICTURES }, (_, i) => picture(`${i}.png`)))
+  expect(started).toHaveLength(MAX_MESSAGE_PICTURES)
+  for (let i = 1; i < MAX_MESSAGE_PICTURES; i++) accept(i)
+  expect((await rest).at(-1)).toMatchObject(invalid)
+  expect(room.draftFor().refs).toHaveLength(MAX_MESSAGE_PICTURES)
+})
+
+test("a caller that cannot add pictures has no attach", () => {
+  const drafts = createMessageDrafts()
+  expect(drafts.inRoom("r", async () => confirmed(0)).attach).toBeUndefined()
+  expect(drafts.inRoom(undefined, async () => confirmed(0), uploading().add).attach).toBeUndefined()
 })

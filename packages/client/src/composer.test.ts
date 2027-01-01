@@ -39,6 +39,8 @@ test("the /files shortcut can open the panel while the attachment button only li
   const menu = composerMenu("/fi", 3, [], files)!
   expect(menu.items.slice(1)).toEqual(fileChoices(files))
   expect(applyChoice("/fiText", [], menu, menu.items[0])).toEqual({ text: "Text", caret: 0, openFiles: true })
+  // With no files view to open, a bare command still lists what can be attached.
+  expect(composerMenu("/fi", 3, [], files, undefined, false)!.items).toEqual(fileChoices(files))
   expect(composerMenu("a\n/fi", 5, [], files)).toBeUndefined()
   expect(composerMenu("/other", 6, [], files)).toBeUndefined()
 })

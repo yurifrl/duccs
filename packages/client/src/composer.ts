@@ -1,7 +1,7 @@
 import { libraryFileId, type ComposerRef } from "@duck/contracts"
 
 export type MentionDuck = { id: string; name: string; role: string }
-export type MenuItem = (ComposerRef | { kind: "cmd"; id: "files" }) & { label: string; desc: string }
+export type MenuItem = (Exclude<ComposerRef, { kind: "picture" }> | { kind: "cmd"; id: "files" }) & { label: string; desc: string }
 export type ComposerMenu = { title: string; start: number; end: number; items: MenuItem[] }
 
 const maxMatches = 7
@@ -28,9 +28,12 @@ export function fileChoices(files: readonly string[], query = "", label: (path: 
     .map(id => ({ kind: "file", id, label: label(id), desc: "attach to this message" }))
 }
 
-/** Offsets are string indices. A renderer maps its own cursor to and from these indices. */
+/**
+ * `opensFiles` is whether the caller has a files view for the bare `/files` command to open.
+ * Offsets are string indices. A renderer maps its own cursor to and from these indices.
+ */
 export function composerMenu(text: string, caret: number, ducks: readonly MentionDuck[], files: readonly string[],
-  fileLabel?: (path: string) => string): ComposerMenu | undefined {
+  fileLabel?: (path: string) => string, opensFiles = true): ComposerMenu | undefined {
   const before = text.slice(0, caret)
   const mention = /(?:^|\s)@([^\s@]*)$/.exec(before)
   if (mention) {
@@ -46,7 +49,7 @@ export function composerMenu(text: string, caret: number, ducks: readonly Mentio
   if (!command || !"files".startsWith(command[1].toLowerCase())) return
   const query = command[2]
   const items = fileChoices(files, query, fileLabel)
-  if (!query) items.unshift(openFiles)
+  if (!query && opensFiles) items.unshift(openFiles)
   return { title: query ? "files matching" : "pick a file", start: 0, end: caret, items }
 }
 

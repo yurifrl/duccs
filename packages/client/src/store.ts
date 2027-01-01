@@ -16,6 +16,7 @@ import {
   type RegistrationHeader,
   type RegisteredTabType,
   type Room,
+  roomsInOrder,
   type Settings,
   type Surface,
   type Tab,
@@ -84,6 +85,8 @@ export type SnapshotHeader = {
    * it, and every path the app shows is absolute (§7, §11).
    */
   readonly storageMode?: StorageMode
+  /** Whether this core can keep pictures; absent from an older host, which cannot. */
+  readonly pictures?: boolean
   readonly home?: string
   /** The person's own folder of definition files, as the core names it (§9). */
   readonly definitionFolder?: string
@@ -139,6 +142,7 @@ export function applySnapshot(
     tabTypes?: readonly RegisteredTabType[]
     renderers?: readonly string[]
     storageMode?: StorageMode
+    pictures?: boolean
     home?: string
     definitionFolder?: string
   },
@@ -162,6 +166,7 @@ export function applySnapshot(
           tabTypes: snapshot.tabTypes ?? [],
           renderers: snapshot.renderers ?? [],
           storageMode: snapshot.storageMode,
+          pictures: snapshot.pictures,
           home: snapshot.home,
           definitionFolder: snapshot.definitionFolder,
         }
@@ -236,9 +241,9 @@ function bodiesOf<K extends DocumentKind>(
   return bodiesOfIn(store, kind, () => true)
 }
 
-/** Every room the core sent, in the order the snapshot carried them. */
+/** Every room the core sent: channels first, then direct messages, each in the snapshot's order. */
 export function rooms(store: Store): Room[] {
-  return bodiesOf(store, "room")
+  return roomsInOrder(bodiesOf(store, "room"))
 }
 
 /**
@@ -273,7 +278,7 @@ export function tabsOfRoom(store: Store, roomId: string | undefined): Tab[] {
   return tabsInOrder(bodiesOf(store, "tab").filter((tab) => tab.roomId === roomId))
 }
 
-/** The unread marks of one room, by tab id; the room's own dot is "any of them" (§4). */
+/** The unread marks of one room, by tab id or `CHAT_MARK`; the room's own dot is "any of them" (§4). */
 export function unreadOfRoom(store: Store, roomId: string | undefined): Map<string, number> {
   const marks = new Map<string, number>()
   if (!roomId) return marks
