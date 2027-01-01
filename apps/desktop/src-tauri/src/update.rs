@@ -229,8 +229,13 @@ fn managed() -> bool {
     std::env::current_exe().is_ok_and(|program| program.starts_with(NIX_STORE))
 }
 
+/// What the updater said, as a person reads it on the update card. It prints a network failure
+/// wrapped in backticks, which mean nothing there.
 fn said(error: tauri_plugin_updater::Error) -> String {
-    error.to_string()
+    match error {
+        tauri_plugin_updater::Error::Network(text) => text,
+        other => other.to_string(),
+    }
 }
 
 fn bar(app: &AppHandle, percent: Option<u64>) {
@@ -333,6 +338,13 @@ pub use menu::ask;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_failure_is_said_without_the_updaters_backticks() {
+        let failure = tauri_plugin_updater::Error::Network("Download request failed with status: 404 Not Found".into());
+        assert_eq!(said(failure), "Download request failed with status: 404 Not Found");
+        assert_eq!(said(tauri_plugin_updater::Error::EmptyEndpoints), "Updater does not have any endpoints set.");
+    }
 
     #[test]
     fn a_turn_is_refused_while_another_has_it_and_free_once_that_one_ends() {
