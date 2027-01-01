@@ -84,8 +84,10 @@ marketplace.
 | **Linux**, arm64 | [AppImage](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/latest/download/DUCCS-linux-arm64.deb) | [AppImage](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-arm64.AppImage) · [deb](https://github.com/yurifrl/duccs/releases/download/nightly/DUCCS-linux-arm64.deb) |
 
 **Stable** is a numbered release. **Nightly** is rebuilt from `main` on every push, so it has
-the newest work and can break. No stable release has been cut yet: until one is, install the
-nightly.
+the newest work and can break.
+
+> **Nothing is published yet.** The first builds are on their way. Until they are out, the links
+> above and the commands below find nothing.
 
 With Homebrew on macOS:
 
