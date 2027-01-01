@@ -44,16 +44,24 @@ newest numbered one.
 
 ## A release, when `VERSION` changes
 
-1. Change `VERSION` and push to `main`.
+1. Run `bun run release` on `main`. It picks the next version from the commits since the last
+   release: one marked breaking (`feat!:`) moves the first number, a `feat` the second, anything
+   else the third. `bun run release 1.2.0` names the version, and `major`, `minor` or `patch`
+   names the number to move. It writes `VERSION` and the places that quote the release, commits
+   them as `chore(release): X.Y.Z` and pushes. `--dry-run` shows what it would do. It refuses
+   when the last build of `main` failed, because the release is built the same way and would
+   leave a tag with nothing published. In an agent session, the `release` skill commits the
+   session's work first and then runs it.
 2. The [Tag workflow](../.github/workflows/tag.yml) creates the tag `vX.Y.Z` and starts the
    Release workflow and the [image workflow](../.github/workflows/image.yml) for it. A tag
    created by a workflow starts nothing by itself, which is why both are started by name.
 3. The [Release workflow](../.github/workflows/release.yml) builds the tag and publishes the
    GitHub Release. The notes are the commits since the release before, grouped by their type.
-4. The same workflow then points the two package managers at the release. It commits
-   `packaging/nix/sources.json` to `main`, with the address and hash of each Linux file, which
-   is what the flake's packages are built from. And it writes the pinned Homebrew cask, `yurifrl-duccs`, to
-   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks).
+4. The same workflow then points the two package managers at the release. It writes the
+   pinned Homebrew cask, `yurifrl-duccs`, to
+   [yurifrl/homebrew-casks](https://github.com/yurifrl/homebrew-casks). And it records the
+   address and hash of each Linux file in `packaging/nix/sources.json`, which is what the
+   flake's packages are built from: in the release's own tag, and on `main`.
 
 Pushing a `v*` tag by hand starts the same release.
 
