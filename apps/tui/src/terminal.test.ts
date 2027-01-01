@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createTestRenderer } from "@opentui/core/testing"
-import { operations, type CommandPayloads } from "@duck/contracts"
+import { duckForImport, operations, type CommandPayloads } from "@duck/contracts"
 import { mount } from "./index"
 import type { Client } from "./request"
 import { composeViews } from "./views"
@@ -33,6 +33,12 @@ async function session() {
       const current = rooms.find(room => room.id === roomId)!
       current.duckIds.push(duckId)
       return { ok: true, payload: current }
+    }
+    if (name === "room.direct.open") {
+      const { duckId } = operations[name].input.parse(input)
+      const direct = { ...room, id: "dm", kind: "direct" as const, name: "Old name", duckIds: [duckId] }
+      rooms.push(direct)
+      return { ok: true, payload: direct }
     }
     if (name === "room.create") {
       const created = { ...room, id: "c", ...operations[name].input.parse(input) }
@@ -247,6 +253,23 @@ test("Enter completes a mention, then retries an unconfirmed send with the same 
   expect(posts[1]).toMatchObject({ text: "@Syntax help\nhere", refs: [{ kind: "duck", id: "syntax" }] })
 })
 
+test("reusing a question keeps its picture and labels the draft with the picture's name", async () => {
+  await using chat = await session()
+  const picture = { kind: "picture" as const, id: "pic_00000000-0000-4000-8000-000000000001.png", name: "garden.png" }
+  chat.replies.set("message.list", { messages: [{ id: "q", author: "you", roomId: "a", at: 1, deliveries: [],
+    parts: [{ type: "text", text: "What grows here?" }], refs: [{ ...picture, mediaType: "image/png" }] }], logEpoch: 7 })
+  await chat.shortcut("r")
+  await chat.frame()
+  await chat.shortcut("u")
+  const reused = await chat.frame()
+  expect(reused).toContain("Message #First  garden.png")
+  expect(reused).not.toContain("pic_")
+  chat.keys.pressEnter()
+  await chat.frame()
+  expect(chat.posts[0].text).toBe("What grows here?")
+  expect(chat.posts[0].refs).toEqual([picture])
+})
+
 test("file searches do not post literal paths and retain files discovered by browsing", async () => {
   await using chat = await session()
   const { keys, frame, posts } = chat
@@ -309,6 +332,35 @@ test("Ctrl+D 2 opens Files without inserting the shortcut into the draft", async
   await chat.keys.typeText(" this")
   expect(await chat.frame()).toContain("review this")
   expect(chat.posts).toHaveLength(0)
+})
+
+test("messaging a duck from the workshop lands in its direct message, which offers no invite", async () => {
+  await using chat = await session()
+  const { keys, frame } = chat
+  const spec = duckForImport({ id: "syntax", name: "Syntax", instructions: "Ask" })
+  chat.replies.set("duck.get", { spec, version: 1 })
+  await keys.typeText("unsent")
+  await chat.shortcut("d")
+  await frame()
+  const choose = async (label: string) => {
+    for (let i = 0; i < 20 && !(await frame()).includes(`› ${label}`); i++) keys.pressArrow("down")
+    expect(await frame()).toContain(`› ${label}`)
+    keys.pressEnter()
+    await frame()
+  }
+  await choose("Syntax · syntax")
+  await choose("Message this duck")
+  const direct = await frame()
+  expect(direct).toContain("Message Syntax")
+  expect(direct).toContain(" › Syntax")
+  expect(direct).toContain("#First")
+  expect(direct).not.toContain("Old name")
+  expect(direct).not.toContain("unsent")
+  await chat.shortcut("i")
+  const panel = await frame()
+  expect(panel).toContain("Manage direct message with Syntax")
+  expect(panel).not.toContain("Invite")
+  expect(panel).not.toContain("Room settings")
 })
 
 test("room name input is isolated from the draft and no duck is invited implicitly", async () => {

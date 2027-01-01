@@ -1,12 +1,23 @@
 import { applyChoice, composerKey, composerMenu, hasMessage, type MentionDuck } from "@duck/client/composer"
 import { createMessageDrafts } from "@duck/client/drafts"
-import type { Message, Room } from "@duck/contracts"
+import type { ComposerRef, Message, Room } from "@duck/contracts"
 import type { TextareaRenderable } from "@opentui/core"
 import { safeText } from "./cells"
 import type { Panel } from "./panel"
 import { request, type Client } from "./request"
 import type { InputBar } from "./screen"
 import type { Thread } from "./threads"
+
+/** How each kind of reference reads in the input's label. */
+const refLabels: { [K in ComposerRef["kind"]]: (ref: Extract<ComposerRef, { kind: K }>) => string | undefined } = {
+  file: ref => ref.id.split("/").pop(),
+  duck: ref => `@${ref.id}`,
+  picture: ref => ref.name,
+}
+
+function refLabel<K extends ComposerRef["kind"]>(ref: Extract<ComposerRef, { kind: K }>) {
+  return refLabels[ref.kind as K](ref)
+}
 
 /** Native cursor offsets count cells. The shared client works in string indices. */
 export class Composer {
@@ -34,7 +45,7 @@ export class Composer {
   reuse(message: Message) {
     if (this.occupied || this.replying || this.room?.id !== message.roomId) return
     const text = message.parts.flatMap(part => part.type === "text" && "text" in part ? [part.text] : []).join("\n")
-    const refs = message.refs?.flatMap(({ kind, id }) => kind === "surface" ? [] : [{ kind, id }])
+    const refs = message.refs?.filter(ref => ref.kind !== "surface")
     this.editor().updateDraft({ text: safeText(text), refs })
     this.cursors.delete(this.destination)
     this.restore()
@@ -110,14 +121,14 @@ export class Composer {
     return menu
   }
 
-  bar(focused: boolean): InputBar {
+  bar(focused: boolean, title: string): InputBar {
     const { refs } = this.editor().draftFor(this.thread?.root)
-    const label = refs.map(ref => ref.kind === "duck" ? `@${ref.id}` : ref.id.split("/").pop()).join("  ")
+    const label = refs.map(ref => refLabel(ref)).join("  ")
     const menu = focused && this.menu()
     const items = menu ? menu.items.map(item => `${item.kind === "duck" ? "@" : ""}${item.label}  ${item.desc}`) : []
     if (menu && !items.length && this.prefix.startsWith("/")) items.push("No file selected · Enter to browse Files")
     return {
-      label: this.thread ? `Reply · ${this.thread.label}  ${label}` : `Message #${this.room?.name}  ${label}`,
+      label: this.thread ? `Reply · ${this.thread.label}  ${label}` : `Message ${title}  ${label}`,
       action: this.sending.has(this.destination) ? "Sending…" : focused ? "Send ↵" : "i Write",
       focused,
       suggestions: items.length ? { items, active: this.active } : undefined,

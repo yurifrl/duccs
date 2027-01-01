@@ -1,4 +1,4 @@
-import type { CommandPayloads, Room, WorkspaceCommand } from "@duck/contracts"
+import { roomKindOf, type CommandPayloads, type Room, type RoomKind, type WorkspaceCommand } from "@duck/contracts"
 import type { Panel } from "./panel"
 import type { Client } from "./request"
 import { newRoom } from "./controls"
@@ -20,6 +20,12 @@ interface Host {
   refreshDucks(): Promise<void>
 }
 
+/** What the room panel offers, named for the kind of room it opens on. */
+const manageRoom: Record<RoomKind, Pick<WorkspaceCommand, "title" | "detail">> = {
+  channel: { title: "Invite ducks", detail: "Manage room settings, members, history and deletion" },
+  direct: { title: "Manage direct message", detail: "Mark read, clear history or delete" },
+}
+
 /** Factories stay lazy. Searching the command palette never loads a panel or starts a request. */
 export function managementCommands(client: Client, room: Room | undefined, host: Host): WorkspaceCommand[] {
   const needRoom = room ? undefined : "Create a room first"
@@ -28,11 +34,11 @@ export function managementCommands(client: Client, room: Room | undefined, host:
   return [
     { shortcut: newRoomShortcut, title: "New room", detail: "Choose ducks and start a chat",
       run: () => show("New room", newRoom(client, refreshRoom)) },
-    { shortcut: inviteShortcut, title: "Invite ducks", detail: "Manage room settings, members, history and deletion",
+    { shortcut: inviteShortcut, ...manageRoom[roomKindOf(room)],
       disabled: needRoom ?? unavailable("room.roster.add"),
       run: () => room && show("Manage room", roomPanel(client, room, refreshRoom)) },
     { shortcut: shortcut("d"), title: "Duck workshop", detail: "Edit ducks, grants, memory, versions and routines",
-      disabled: unavailable("duck.get"), run: () => show("Ducks", ducksPanel(client, refreshDucks, room?.id)) },
+      disabled: unavailable("duck.get"), run: () => show("Ducks", ducksPanel(client, refreshDucks, refreshRoom, room?.id)) },
     { shortcut: shortcut("a"), title: "Activity", detail: "Duck reactions, tokens and cost",
       disabled: needRoom ?? unavailable("reactions.list"),
       run: () => room && show("Activity", activityPanel(client, room.id)) },

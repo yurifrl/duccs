@@ -144,6 +144,16 @@ test("native text bypasses alternatives and a failed or blank alternative gets o
   }
 })
 
+test("a message's references follow it: a path, a duck and a picture's name, never the picture's id", () => {
+  const picture = "pic_00000000-0000-4000-8000-000000000001.png"
+  const doc = new Document(80, views, new Set(), published)
+  doc.message({ id: "msg", roomId: surface.roomId, author: "you", at: 100, parts: [], refs: [
+    { kind: "file", id: "/project/notes.md" }, { kind: "duck", id: "syntax" }, { kind: "surface", id: surface.id },
+    { kind: "picture", id: picture, name: "garden.png", mediaType: "image/png" },
+  ] })
+  expect(doc.rows.slice(1).map(row => row.text)).toEqual(["  ↗ /project/notes.md", "  @syntax", "  picture · garden.png"])
+})
+
 test("the terminal neutralizes controls in author names, content, alternatives and surface labels", () => {
   const hostile = "x\u001b[2J\u001b]52;c;YWJj\u0007\u009b\r\u202ey"
   const doc = new Document(80, { ...views, alternative: () => ({ type: "text", text: hostile }) },

@@ -79,7 +79,7 @@ export function chatFeedback({ room, activity }: Frame, names: ReadonlyMap<strin
 }
 
 /** Paint only the visible rows. Resize and keyboard handlers replace this frame atomically. */
-export function screen(state: Frame, size: Size, mono = false) {
+export function screen(state: Frame, size: Size, labelOf: (room: Room) => string, mono = false) {
   const { width, height, rail, context, columns, lines } = size
   const { room, rows, top, focus, section, input } = state
   const plain = (text: string): TextChunk => ({ __isChunk: true, text, attributes: 0 })
@@ -91,7 +91,6 @@ export function screen(state: Frame, size: Size, mono = false) {
   if (width < 32 || height < 9) return new StyledText([ink(fit("Resize to 32×9 · q quit", width))])
 
   const chunks: TextChunk[] = []
-  const title = room ? `# ${room.name}` : "Inbox"
   const active = state.rooms.findIndex(item => item.id === room?.id)
   const start = Math.max(0, active - lines + 3)
   const info = ["", "IN THIS ROOM", ...room?.duckIds.map(name => `· ${name}`) ?? [], "", "PAGES", ...state.pageNames]
@@ -103,14 +102,14 @@ export function screen(state: Frame, size: Size, mono = false) {
   const menu = input?.suggestions
   const visible = Math.min(lines, menu?.items.length ?? 0)
   const offset = Math.max(0, (menu?.active ?? 0) - visible + 1)
-  chunks.push(bold(ink(fit(`  ${title}`, width - 18))), heading(fit(`▍ ${section}`, 17)), muted("\n"))
+  chunks.push(bold(ink(fit(`  ${room ? labelOf(room) : "Inbox"}`, width - 18))), heading(fit(`▍ ${section}`, 17)), muted("\n"))
   chunks.push(rule("─".repeat(width - 1) + "\n"))
   for (let i = 0; i < lines; i++) {
     if (rail) {
       const index = start + i - 2
       const item = i >= 2 ? state.rooms[index] : undefined
       const current = item && index === active
-      const label = item ? `${current ? " ›" : "  "} ${item.name}` : i === 1 ? `  ROOMS   ${state.rooms.length}` : ""
+      const label = item ? `${current ? " ›" : "  "} ${labelOf(item)}` : i === 1 ? `  ROOMS   ${state.rooms.length}` : ""
       const name = fit(label, rail - 1)
       chunks.push(current ? selected(name) : muted(name), rule("│"))
     }

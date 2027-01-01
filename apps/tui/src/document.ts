@@ -1,5 +1,5 @@
 import type {
-  CatalogBlock, Message, MessagePart, Surface, SurfaceReadReply, SurfaceRefBlock,
+  CatalogBlock, Message, MessagePart, StoredMessageRef, Surface, SurfaceReadReply, SurfaceRefBlock,
 } from "@duck/contracts"
 import { YOU_AUTHOR, type DeliveryStatus } from "@duck/contracts"
 import type { Views } from "./views"
@@ -76,6 +76,18 @@ function renderNative<K extends CatalogBlock["type"]>(part: Extract<CatalogBlock
   return draw !== undefined && draw(part, ctx) !== false
 }
 
+/** How each kind of reference reads under a message. A surface has its own block, so it adds no line. */
+const refLines: { [K in StoredMessageRef["kind"]]: (ref: Extract<StoredMessageRef, { kind: K }>) => string | undefined } = {
+  file: ref => `↗ ${ref.id}`,
+  duck: ref => `@${ref.id}`,
+  surface: () => undefined,
+  picture: ref => `picture · ${ref.name}`,
+}
+
+function refLine<K extends StoredMessageRef["kind"]>(ref: Extract<StoredMessageRef, { kind: K }>) {
+  return refLines[ref.kind as K](ref)
+}
+
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" })
 
 /** A fresh, side-effect-free layout pass. Only explicit user navigation can read another document. */
@@ -140,8 +152,8 @@ export class Document {
     const key = JSON.stringify([message.roomId, message.id])
     message.parts.forEach((part, i) => this.nested(() => this.part(part, `${key}/${i}`)))
     for (const ref of message.refs ?? []) {
-      if (ref.kind === "file") this.line(`  ↗ ${ref.id}`, "link")
-      if (ref.kind === "duck") this.line(`  @${ref.id}`, "link")
+      const line = refLine(ref)
+      if (line) this.line(`  ${line}`, "link")
     }
     if (message.author !== YOU_AUTHOR || !message.deliveries) return
     if (!message.deliveries.length) this.line("  No duck received this message.", "warning")

@@ -1,6 +1,7 @@
 import {
   DEFAULT_CHANNEL_CERTAINTY, MAX_PARALLEL_TURNS_PER_ROOM, ModelRefSchema, parallelLimitOf,
-  RoomSettingsUpdateSchema, type ChannelAgent, type CommandReplies, type ModelRef, type Room, type RoomSettings,
+  RoomSettingsUpdateSchema, roomKindOf, roomLabel, roomPhrase,
+  type ChannelAgent, type CommandReplies, type ModelRef, type Room, type RoomKind, type RoomSettings,
 } from "@duck/contracts"
 import { confirm as confirmation, field, link, modelName, type Panel, type PanelEdit, type PanelRow } from "./panel"
 import { request, type Client } from "./request"
@@ -135,9 +136,9 @@ export function roomPanel(client: Client, room: Room, changed: (room?: Room) => 
     return rows
   }
 
-  function rows(): PanelRow[] {
-    if (submitted) return [{ text: notice || "Updating room…", tone: notice ? "warning" : "subtle" }]
-    const names = new Map(ducks.map(duck => [duck.id, duck.name]))
+  const nameOf = (duckId: string) => ducks.find(duck => duck.id === duckId)?.name
+
+  function channelRows(): PanelRow[] {
     const members = new Set(room.duckIds)
     const rows: PanelRow[] = []
     for (const { name, id: duckId } of ducks) {
@@ -148,28 +149,44 @@ export function roomPanel(client: Client, room: Room, changed: (room?: Room) => 
     if (!rows.length) rows.push({ text: ducks.length ? "All ducks invited" : "No ducks available to invite", tone: "subtle" })
     rows.push({ text: `Members · ${members.size}`, tone: "heading" })
     for (const duckId of members) {
-      const name = names.get(duckId)
+      const name = nameOf(duckId)
       const label = name ? `${name}  ·  ${duckId}` : duckId
       rows.push({ text: `${label}  ·  Remove…`, edit: confirm("REMOVE", label,
         () => request(client, "room.roster.remove", { roomId, duckId }, signal)) })
     }
     if (members.size) rows.push({ text: "Removing a duck stops its turn and revokes its access here.", tone: "subtle" })
-    return rows.concat(settingsRows(),
-      { text: `Manage ${room.name}`, tone: "heading" },
+    return rows.concat(settingsRows())
+  }
+
+  function manageRows(): PanelRow[] {
+    const label = roomPhrase(roomKindOf(room), roomLabel(room, nameOf))
+    return [
+      { text: `Manage ${label}`, tone: "heading" },
       { text: "Mark as read", select: () => commit(() => refreshAfter("room.read")) },
       { text: "Clear history…  Erase messages and reset conversations.", tone: "warning",
-        edit: confirm("CLEAR", room.name, () => refreshAfter("room.clear")) },
+        edit: confirm("CLEAR", label, () => refreshAfter("room.clear")) },
       { text: "Delete room…  Permanently remove this room. Keep files.", tone: "warning",
-        edit: confirm("DELETE", room.name, async () => {
+        edit: confirm("DELETE", label, async () => {
           await request(client, "room.delete", { roomId }, signal)
           return undefined
         }) },
-    )
+    ]
+  }
+
+  // A direct message has one fixed duck and no channel settings, so only the shared rows remain.
+  const kinds: Record<RoomKind, { rows(): PanelRow[]; hint: string }> = {
+    channel: { rows: () => [...channelRows(), ...manageRows()], hint: "Enter invite or edit   Esc chat" },
+    direct: { rows: manageRows, hint: "Enter choose   Esc chat" },
+  }
+
+  function rows(): PanelRow[] {
+    if (submitted) return [{ text: notice || "Updating room…", tone: notice ? "warning" : "subtle" }]
+    return kinds[roomKindOf(room)].rows()
   }
 
   return {
     load, rows,
     key(key) { if (key === "s") return save() },
-    hints: () => notice || (dirty() ? "Unsaved settings · s save   r discard" : "Enter invite or edit   Esc chat"),
+    hints: () => notice || (dirty() ? "Unsaved settings · s save   r discard" : kinds[roomKindOf(room)].hint),
   }
 }

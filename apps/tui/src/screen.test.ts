@@ -84,10 +84,11 @@ test("monochrome retains selection and meaningful labels without assigning color
   const { chunks } = screen({
     rooms: [room], room, section: "Chat", top: 0, focus: 0, pageNames: [],
     count: "1 message", hints: "? keys", notice: "", rows: [{ text: "Warning", tone: "warning" }],
-  }, dimensions(96, 16), true)
+  }, dimensions(96, 16), room => `#${room.name}`, true)
   expect(chunks.every(chunk => !chunk.fg && !chunk.bg)).toBe(true)
   const output = chunks.map(chunk => chunk.text).join("")
-  expect(output).toContain("› Room")
+  expect(output).toContain("  #Room ")
+  expect(output).toContain("› #Room")
   expect(output).toContain("› Warning")
 })
 

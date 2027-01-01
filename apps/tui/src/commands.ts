@@ -2,6 +2,7 @@ import { commandChoices } from "@duck/client/commands"
 import type { WorkspaceCommand } from "@duck/contracts"
 import { InputRenderable, InputRenderableEvents, type CliRenderer } from "@opentui/core"
 import { fit, safeText } from "./cells"
+import { editingKeyBindings } from "./editing"
 import { fieldColors, type Frame, type Size } from "./screen"
 import { shortcuts, type Shortcuts } from "./shortcuts"
 
@@ -20,7 +21,8 @@ export class CommandMenu {
   ) {
     this.input = new InputRenderable(renderer, {
       id: "command-search", position: "absolute", top: 3, left: 10, zIndex: 2, visible: false,
-      placeholder: "Search commands and rooms…", maxLength: 256, ...fieldColors(!!process.env.NO_COLOR),
+      placeholder: "Search commands and rooms…", maxLength: 256,
+      keyBindings: editingKeyBindings, ...fieldColors(!!process.env.NO_COLOR),
     })
     this.input.on(InputRenderableEvents.INPUT, () => {
       this.selected = 0

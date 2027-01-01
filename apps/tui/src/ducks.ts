@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util"
 import {
   DuckInstallSpecSchema, duckForImport, grantChanges, publicRoutine, readDuckDefinition,
-  type CommandReplies, type DuckSpec, type ModelRef, type Routine,
+  type CommandReplies, type DuckSpec, type ModelRef, type Room, type Routine,
 } from "@duck/contracts"
 import { limits, profile, routineFields } from "./ducks/fields"
 import { grantEditor } from "./ducks/grants"
@@ -19,7 +19,9 @@ function personal(spec: DuckSpec): DuckSpec {
   return duckForImport({ ...spec, driver: undefined, capabilities: [], tabs: { names: {} }, routines })
 }
 
-export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?: string): Panel {
+export function ducksPanel(
+  client: Client, changed: () => Promise<void>, openRoom: (room: Room) => Promise<void>, roomId?: string,
+): Panel {
   let signal: AbortSignal
   let roster: CommandReplies["duck.list"]["ducks"] = []
   const pages: Page[] = []
@@ -62,6 +64,14 @@ export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?
     const saved = await request(client, "duck.get", { duckId }, signal)
     if (saved && saved.spec.id === duckId) edit(saved)
     else notice = "Duck unavailable · r reload"
+  }
+
+  async function message(duckId: string) {
+    let room: Room
+    try {
+      room = await request(client, "room.direct.open", { duckId }, signal)
+    } catch { notice = "Direct message unavailable · r reload"; return }
+    await openRoom(room)
   }
 
   function library(): PanelRow[] {
@@ -130,8 +140,12 @@ export function ducksPanel(client: Client, changed: () => Promise<void>, roomId?
     }
     open(() => {
       const rows: PanelRow[] = [{ text: `${spec.name} · ${version ? "v" + version : "new draft"} · ${spec.bundled ? "bundled · read-only" : spec.origin}`, tone: "heading" }]
-      if (version) rows.push({ text: `ID  ${spec.id}`, tone: "subtle" })
-      else {
+      if (version) {
+        rows.push({ text: `ID  ${spec.id}`, tone: "subtle" })
+        // Opening the chat closes this panel, and an unsaved draft with it.
+        rows.push(link("Message this duck", () => dirty()
+          ? confirm("Discard unsaved changes", () => message(spec.id)) : message(spec.id)))
+      } else {
         rows.push(field("ID", spec.id, text => { spec.id = text.trim() }))
         rows.push({ text: "Personal copies exclude grants, code drivers and private triggers.", tone: "subtle" })
         if (duplicate()) rows.push({ text: "ID in use · choose a new ID", tone: "warning" })

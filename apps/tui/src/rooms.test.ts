@@ -135,6 +135,16 @@ test("mark read and confirmed clear fetch current metadata, confirmed delete kee
   expect(remove.changed).toEqual([undefined])
 })
 
+test("a direct message offers only what every room has, under its duck's current name", async () => {
+  const { panel, edit, row, writes } = await session({ ...garden, kind: "direct", name: "Old name" })
+  expect(panel.rows().map(row => row.text.split("…")[0])).toEqual(["Manage direct message with Rose", "Mark as read", "Clear history", "Delete room"])
+  expect(panel.hints()).not.toContain("invite")
+  expect(row("Clear history").edit?.label).toBe("Type CLEAR · direct message with Rose")
+  expect(row("Delete room").edit?.label).toBe("Type DELETE · direct message with Rose")
+  await edit("Delete room", "DELETE")
+  expect(writes).toEqual([["room.delete", { roomId: garden.id }]])
+})
+
 test("lost replies are never replayed and closed panels do not submit", async () => {
   const failed = await session(garden, true)
   const invite = failed.row("Invite").select!

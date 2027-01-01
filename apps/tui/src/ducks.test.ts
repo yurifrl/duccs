@@ -10,6 +10,7 @@ const seed = duckForImport({
 async function workshop(spec: DuckSpec = seed, conflict = false) {
   let saved = { spec, version: 2 }
   let refreshes = 0
+  const opened: string[] = []
   const calls: { name: string; input: unknown }[] = []
   const panel = ducksPanel({ async invoke(name, input) {
     calls.push({ name, input })
@@ -46,6 +47,11 @@ async function workshop(spec: DuckSpec = seed, conflict = false) {
       tools: [{ name: "draw", description: "hidden", source: "canvas" }],
       input: { digest: "hidden", instruction: "hidden", blind: false }, estimate: { tokens: 3, costUsd: 0 },
     })
+    if (name === "room.direct.open") {
+      const { duckId } = operations[name].input.parse(input)
+      if (conflict) return { ok: false, error: { code: "invalid", message: "private failure details" } }
+      return ok({ id: "dm", kind: "direct", name: "Reader", duckIds: [duckId], fanOutPerSave: 1 })
+    }
     if (name === "replay.list") return ok({ changes: ["room", "other"].map(roomId => ({
       roomId, path: roomId + ".md", id: "change", hash: "h", at: 42, diff: "hidden",
     })) })
@@ -53,7 +59,7 @@ async function workshop(spec: DuckSpec = seed, conflict = false) {
       conversationId: "hidden", parts: [{ type: "text", text: "Answer" }], timings: {}, tokens: 9, costUsd: 1,
     })
     throw new Error(`Unexpected operation ${name}`)
-  } }, async () => { refreshes++ }, "room")
+  } }, async () => { refreshes++ }, async room => { opened.push(room.id) }, "room")
   await panel.load(new AbortController().signal)
   const rows = () => panel.rows().map(item => item.text).join("\n")
   const row = (label: string) => {
@@ -65,7 +71,7 @@ async function workshop(spec: DuckSpec = seed, conflict = false) {
   const submit = (label: string, value: string) => row(label).edit!.submit(value)
   const key = (name: string) => panel.key!(name, 0)
   const inputs = (operation: string) => calls.filter(call => call.name === operation).map(call => call.input)
-  return { panel, rows, row, select, submit, key, inputs, saved: () => saved, refreshes: () => refreshes }
+  return { panel, rows, row, select, submit, key, inputs, opened, saved: () => saved, refreshes: () => refreshes }
 }
 
 test("a personal draft saves once with the original revision and keeps its public grants", async () => {
@@ -243,6 +249,35 @@ test("failed writes keep the draft and never expose error detail or silently reb
   await key("b")
   await select("Cancel")
   expect(rows()).toContain("Unsent")
+})
+
+test("messaging a saved duck opens its direct message, asking first when a draft would be lost", async () => {
+  const { select, submit, key, inputs, opened, rows } = await workshop()
+  await select("Reader")
+  await select("Message this duck")
+  expect(inputs("room.direct.open")).toEqual([{ duckId: "reader" }])
+  expect(opened).toEqual(["dm"])
+  await submit("Name", "Unsent")
+  await select("Message this duck")
+  expect(rows()).toContain("Discard unsaved changes")
+  await select("Cancel")
+  expect(opened).toHaveLength(1)
+  await select("Message this duck")
+  await submit("Confirm", "yes")
+  expect(opened).toEqual(["dm", "dm"])
+  await key("b")
+  await submit("Confirm", "yes")
+  await submit("+ New duck", "extra")
+  expect(rows()).not.toContain("Message this duck")
+})
+
+test("a refused direct message opens nothing and keeps the error detail off the screen", async () => {
+  const { select, opened, panel } = await workshop(seed, true)
+  await select("Reader")
+  await select("Message this duck")
+  expect(opened).toEqual([])
+  expect(panel.hints()).toContain("Direct message unavailable")
+  expect(panel.hints()).not.toContain("private")
 })
 
 test("public prompt preview and confirmed replay or routine are scoped to the current room", async () => {

@@ -1,6 +1,6 @@
 import { TextareaRenderable, TextRenderable, type CliRenderer, type KeyEvent, type PasteEvent } from "@opentui/core"
 import { safeText } from "./cells"
-import { YOU_AUTHOR, type Room, type WorkspaceCommand } from "@duck/contracts"
+import { roomLabel, YOU_AUTHOR, type Room, type WorkspaceCommand } from "@duck/contracts"
 import { CommandMenu } from "./commands"
 import { shortcuts } from "./shortcuts"
 import type { Preferences } from "./config"
@@ -8,6 +8,7 @@ import { defaults } from "./preferences"
 import { preferencesPanel } from "./settings"
 import { Composer } from "./composer"
 import { Controls } from "./controls"
+import { editingKeyBindings } from "./editing"
 import { exportPanel } from "./exports"
 import { filesPanel } from "./files"
 import { libraryPanel } from "./library"
@@ -29,7 +30,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
   const pane = new TextRenderable(renderer, { id: "inbox", width: "100%", height: "100%", wrapMode: "none", bg: background })
   const field = new TextareaRenderable(renderer, {
     id: "draft", position: "absolute", zIndex: 1, visible: false, wrapMode: "word",
-    placeholder: "Write a message…", ...fieldColors(mono),
+    placeholder: "Write a message…", keyBindings: editingKeyBindings, ...fieldColors(mono),
   })
   renderer.root.add(pane)
   renderer.root.add(field)
@@ -41,6 +42,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
   let writing = true
   let names: { id: string; name: string }[] = []
   const displayNames = new Map<string, string>()
+  const labelOf = (room: Room) => roomLabel(room, id => displayNames.get(id))
   let supportedOperations: Set<string> | undefined
   const unavailable = (id: string) => supportedOperations && !supportedOperations.has(id)
     ? "Restart DUCCS to load updated controls" : undefined
@@ -77,7 +79,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
       if (field.focused) field.blur()
       field.visible = false
       const area = { ...view, rail: 0, context: 0, columns: view.width - 4 }
-      pane.content = screen(menu.frame(base, area), area, mono)
+      pane.content = screen(menu.frame(base, area), area, labelOf, mono)
       return
     }
     const { commandHint, inviteShortcut } = keys()
@@ -108,7 +110,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     else if (!typing && field.focused) field.blur()
     let frame = controls?.frame(base, area) ?? { ...base }
     if (shown) {
-      frame.input = edit ? { label: edit.label, action: "Apply ↵", focused: true } : composer.bar(typing)
+      frame.input = edit ? { label: edit.label, action: "Apply ↵", focused: true } : composer.bar(typing, base.room ? labelOf(base.room) : "")
       if (edit) frame.hints = "Enter apply  Esc cancel"
       else if (typing) {
         frame.top = Math.max(0, frame.rows.length - lines)
@@ -124,7 +126,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
     else if (feedback && !frame.notice) frame.notice = feedback.text
     if (notice || busy) frame.notice = busy ? "Working…" : notice
     else if (!feedback && !frame.notice && !controls && !edit) frame.notice = unavailable("room.roster.add") ?? ""
-    pane.content = screen(frame, area, mono)
+    pane.content = screen(frame, area, labelOf, mono)
   }
 
   const resize = () => reader.resize(size())
@@ -236,7 +238,7 @@ export function terminal(renderer: CliRenderer, client: Client, quit: () => void
         draw()
       } },
       ...rooms.filter(room => room.id !== base?.room?.id).map(room => ({
-        title: `# ${room.name}`, detail: "Switch room", run: () => { closePanel(); return reader.openRoom(room) },
+        title: labelOf(room), detail: "Switch room", run: () => { closePanel(); return reader.openRoom(room) },
       })),
     ]
   }
