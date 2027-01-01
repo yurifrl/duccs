@@ -74,6 +74,7 @@ function input(model = "m1", turnTimeoutMs = 5_000, instruction = "explain the l
     conversationId: "room_1#loop",
     instruction,
     digest: "",
+    pictures: [],
     blind: false,
   } as unknown as DuckInput
 }
