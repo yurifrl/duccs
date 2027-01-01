@@ -78,6 +78,7 @@ export function fixtures(): Fixtures {
       rooms: join(dataDir, "rooms"),
       market: join(dataDir, "market"),
       pub: join(dataDir, "pub"),
+      pictures: join(dataDir, "pictures"),
       configDir: dataDir,
       settingsFile: join(dataDir, "settings.json"),
     }
