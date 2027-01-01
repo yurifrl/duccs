@@ -23,6 +23,7 @@ function input(message = "where do i declare a vector?"): DuckInput {
     conversationId: `room_1#${CHANNEL_AGENT_ID}`,
     instruction: message,
     digest: "you: hello",
+    pictures: [],
     blind: false,
   }
 }
