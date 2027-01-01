@@ -90,6 +90,7 @@ export { Rail, RAIL_BAR_HEIGHT, type RailSection } from "./shell/Rail"
 export {
   Sidebar,
   type SidebarRoom,
+  type SidebarDirect,
   type SidebarDuck,
 } from "./shell/Sidebar"
 export { RoomHeader, PanelToggle, restorePanelFocus } from "./shell/RoomHeader"
@@ -133,6 +134,7 @@ export { useSurface, useSurfaceRead, usePluginSurface, useCanvas, type FindSurfa
 export { InlineSurface } from "./blocks/InlineSurface"
 export { ChannelDucks, type ChannelDuck } from "./shell/ChannelDucks"
 export { CreateChannel, type CreateChannelProps } from "./shell/CreateChannel"
+export { MessageDuck, type MessageDuckProps } from "./shell/MessageDuck"
 export { DebugDot, type DebugAction } from "./shell/DebugDot"
 export { UpdateControl, type UpdateControlProps } from "./shell/UpdateControl"
 export { DebugWorkspace, type DebugView, type DebugWorkspaceProps } from "./shell/DebugWorkspace"
