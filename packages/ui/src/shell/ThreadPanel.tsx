@@ -1,49 +1,45 @@
 import type { Message } from "@duck/contracts"
-import type { ReactNode } from "react"
-import { Input, Text, View } from "tamagui"
+import type { ComponentProps, ReactNode } from "react"
+import { Text, View } from "tamagui"
 
 import { palette } from "../theme"
 import { Avatar } from "./Avatar"
-import { authorTitle, DeliveryNotice, type MessageAuthorView, ReviewLabel, type ReviewLocation } from "./Message"
+import { Composer } from "./Composer"
+import { authorTitle, DeliveryNotice, type MessageAuthorView, Refs, ReviewLabel, type ReviewLocation } from "./Message"
 import { pressable } from "./pressable"
 
 export type ThreadReply = {
   author: MessageAuthorView
   text: string
+  refs?: Message["refs"]
   deliveries?: Message["deliveries"]
   when: string
 }
 
 export type ThreadPanelProps = {
   parent: { author: MessageAuthorView; when: string; excerpt: string } | undefined
-  roomName: string
+  /** The room's finished label, drawn as given. */
+  roomLabel: string
   /** How far the panel sits below the window's top edge, for a page that has a strip there (§6). */
   topInset?: number
   replies: ThreadReply[]
   review?: ReviewLocation & { onResolve?: () => void; onReopen?: () => void; onReattach?: () => void }
-  value: string
-  onChange: (text: string) => void
-  onReply: () => void
+  /** What the reply box is given: it is the room's own composer, and only its wording is the panel's. */
+  composer: Omit<ComponentProps<typeof Composer>, "label" | "placeholder" | "status">
   onClose: () => void
 }
 
 /** The thread's column at the right of the channel: one message, its replies, and a reply box. */
 export function ThreadPanel({
   parent,
-  roomName,
+  roomLabel,
   topInset,
   replies,
   review,
-  value,
-  onChange,
-  onReply,
+  composer,
   onClose,
 }: ThreadPanelProps) {
   if (!parent) return null
-
-  const send = () => {
-    if (value.trim()) onReply()
-  }
 
   return (
     <Panel
@@ -52,7 +48,7 @@ export function ThreadPanel({
         <>
           on{" "}
           <Text fontSize={11.5} fontWeight="500" color={palette.ink}>
-            {`#${roomName}`}
+            {roomLabel}
           </Text>
           {` · ${authorTitle(parent.author)} · ${parent.when}`}
         </>
@@ -61,51 +57,7 @@ export function ThreadPanel({
       topInset={topInset}
       onClose={onClose}
       footer={
-        <View flexDirection="row" alignItems="stretch" gap={8}>
-          <Input
-            flex={1}
-            minWidth={0}
-            aria-label="thread reply"
-            value={value}
-            onChangeText={onChange}
-            placeholder="reply in thread"
-            backgroundColor={palette.card}
-            borderWidth={1}
-            borderColor={palette.line2}
-            borderRadius={9}
-            paddingVertical={9}
-            paddingHorizontal={11}
-            fontSize={12}
-            lineHeight="16.8px"
-            color={palette.ink}
-            onKeyDown={(event: { key: string; preventDefault: () => void }) => {
-              if (event.key !== "Enter") return
-              event.preventDefault()
-              send()
-            }}
-          />
-
-          <View
-            {...pressable(send, "send reply")}
-            alignItems="center"
-            justifyContent="center"
-            borderRadius={8}
-            paddingHorizontal={12}
-            backgroundColor={palette.accent}
-          >
-            <Text
-              fontFamily="mono"
-              fontSize={9}
-              lineHeight="9px"
-              fontWeight="600"
-              letterSpacing={0.72}
-              textTransform="uppercase"
-              color={palette.sendOn}
-            >
-              send
-            </Text>
-          </View>
-        </View>
+        <Composer {...composer} label="reply" placeholder="reply in thread" />
       }
     >
       <View flexDirection="column" gap={13}>
@@ -208,9 +160,12 @@ export function ThreadPanel({
                     {reply.when}
                   </Text>
                 </View>
-                <Text marginTop={3} fontSize={12} lineHeight="18.6px" color={palette.slate}>
-                  {reply.text}
-                </Text>
+                {reply.text === "" ? null : (
+                  <Text marginTop={3} fontSize={12} lineHeight="18.6px" color={palette.slate}>
+                    {reply.text}
+                  </Text>
+                )}
+                <Refs refs={reply.refs ?? []} />
                 <DeliveryNotice deliveries={reply.deliveries} />
               </View>
             </View>
@@ -239,7 +194,7 @@ type PanelProps = {
   onClose: () => void
   /** The scrolling part between the header and the footer. */
   children: ReactNode
-  /** The row held under the body: the reply box. */
+  /** The row held under the body: the reply box, which brings its own space above and below. */
   footer?: ReactNode
 }
 
@@ -340,9 +295,7 @@ function Panel({
 
       {footer === undefined ? null : (
         <View
-          paddingTop={11}
           paddingHorizontal={14}
-          paddingBottom={14}
           borderTopWidth={1}
           borderTopColor={palette.line}
           backgroundColor={palette.paper}

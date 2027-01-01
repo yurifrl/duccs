@@ -79,6 +79,12 @@ function fieldOf(markup: string, name: string): string {
   return markup.slice(markup.lastIndexOf("<", at), markup.indexOf(">", at))
 }
 
+test("the sheet offers a message only when the caller can open one", () => {
+  const named = listed("message Syntax Helper Duck")
+  expect(render(<DuckSheet {...props} />)).not.toContain(named)
+  expect(render(<DuckSheet {...props} onMessage={() => {}} />)).toContain(named)
+})
+
 describe("the duck sheet's dialog", () => {
   test("it is a dialog whose list names every section, in the sheet's order", () => {
     const markup = render(<DuckSheet {...props} layout="dialog" />)

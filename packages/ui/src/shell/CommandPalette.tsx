@@ -4,6 +4,8 @@ import {
   type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState,
 } from "react"
 
+import { editsText } from "./line-editing"
+
 export interface PaletteProps {
   searchItems?: readonly { name: string; kind: string; open: () => void }[]
   onSearch?: (open: boolean) => void
@@ -49,7 +51,7 @@ export function CommandPalette({ searchItems = [], commands = empty, openCommand
     function handle(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.getModifierState("AltGraph")) return
       if (!event.ctrlKey && !event.metaKey && !event.altKey && !/^F\d+$/.test(event.key)) return
-      if (document.querySelector("dialog[open], [aria-modal=true]")) return
+      if (document.querySelector("dialog[open], [aria-modal=true]") || editsText(event)) return
       const keys = shortcut(event)
       if (["Ctrl+K", "Meta+K", "Ctrl+Shift+P", "Meta+Shift+P", "F1"].includes(keys)) {
         event.preventDefault()

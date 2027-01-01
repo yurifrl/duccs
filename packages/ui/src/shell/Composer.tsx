@@ -34,6 +34,7 @@ export function Composer({
   value,
   onChange,
   onSend,
+  label = "message",
   placeholder,
   hint,
   disabled,
@@ -50,6 +51,8 @@ export function Composer({
   value: string
   onChange: (next: string) => void
   onSend: () => void
+  /** What is being written, so a screen reader can tell two open composers apart. */
+  label?: string
   placeholder: string
   hint: string
   disabled?: boolean
@@ -57,6 +60,7 @@ export function Composer({
   files?: readonly string[]
   refs?: readonly ComposerRef[]
   onRefsChange?: (next: ComposerRef[]) => void
+  /** Opens the files view; absent, the `/files` command only lists files to attach. */
   onOpenFiles?: () => void
   home?: string
   /** What is happening in the channel right now, kept in view over the input: who is thinking. */
@@ -90,9 +94,10 @@ export function Composer({
     return () => observer.disconnect()
   }, [])
 
+  const opensFiles = onOpenFiles !== undefined
   const menu = useMemo(() => disabled || dismissed ? undefined
-    : composerMenu(value, caret, ducks, files, path => shortPath(path, home)),
-  [value, caret, ducks, files, disabled, dismissed, home])
+    : composerMenu(value, caret, ducks, files, path => shortPath(path, home), opensFiles),
+  [value, caret, ducks, files, disabled, dismissed, home, opensFiles])
 
   const shown = menu && menu.items.length > 0 ? menu : undefined
   const at = shown ? Math.min(active, shown.items.length - 1) : 0
@@ -215,7 +220,7 @@ export function Composer({
 
           <TextArea
             ref={area}
-            aria-label="message"
+            aria-label={label}
             aria-description={hint}
             value={value}
             onChangeText={change}
@@ -342,7 +347,7 @@ export function Composer({
           type="button"
           className="send-message"
           title={hint}
-          aria-label="send message"
+          aria-label={`send ${label}`}
           disabled={!canSend}
           onClick={onSend}
         >

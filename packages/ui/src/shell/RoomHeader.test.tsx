@@ -47,7 +47,7 @@ async function mount() {
     },
   }
   act(() => root.render(
-    <RoomHeader name="Test" commands={[source]} openCommands={open} onSearch={(value) => states.push(value)}
+    <RoomHeader title="Test" commands={[source]} openCommands={open} onSearch={(value) => states.push(value)}
       searchItems={[{ name: "main.c", kind: "File", open: () => actions.push("file") }]}>
       <textarea />
       <div data-editor-keys><div contentEditable /><input type="search" /></div>
@@ -57,6 +57,11 @@ async function mount() {
   const chosen = () => container.querySelector('[aria-selected="true"]')?.getAttribute("aria-label")
   return { open, actions, states, commands, listeners, input, chosen }
 }
+
+test("the heading draws the room's label as given", async () => {
+  await mount()
+  expect(container.querySelector("[role=heading]")?.textContent).toBe("Test")
+})
 
 test("the toolbar and search shortcut open one picker that skips unavailable commands and still finds files", async () => {
   const { open, actions, states, input, chosen, listeners } = await mount()
@@ -118,4 +123,13 @@ test("workspace shortcuts respect editor focus, other inputs, dialogs, compositi
   expect(key(modal, "F5")).toBe(false)
   expect(key(modal, "F1")).toBe(false)
   expect(actions).toEqual(["run", "debug"])
+})
+
+test("an editing key belongs to the text box under it, and Ctrl+K opens the picker elsewhere", async () => {
+  const { states } = await mount()
+  expect(key(container.querySelector("textarea")!, "k", { ctrlKey: true })).toBe(false)
+  expect(key(container.querySelector("[contenteditable]")!, "k", { ctrlKey: true })).toBe(false)
+  expect(states).toEqual([])
+  expect(key(window, "k", { ctrlKey: true })).toBe(true)
+  expect(states).toEqual([true])
 })

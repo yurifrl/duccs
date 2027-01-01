@@ -88,15 +88,16 @@ export function PanelToggle({
   )
 }
 
-/** One channel heading, with actions from the shell and results supplied by the room. */
+/** One room heading, with actions from the shell and results supplied by the room. */
 export function RoomHeader({
-  name,
+  title,
   project = "Duccs",
   navigation,
   children,
   ...palette
 }: PaletteProps & {
-  name: string
+  /** The room's finished label, drawn as given. */
+  title: string
   project?: string
   navigation?: ReactNode
   children?: ReactNode
@@ -115,7 +116,7 @@ export function RoomHeader({
         </div>
         <b>{project}</b>
         <span className="channel-name" role="heading" aria-level={1}>
-          # {name}
+          {title}
         </span>
       </div>
       <CommandPalette {...palette} />

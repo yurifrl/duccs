@@ -588,7 +588,7 @@ function AgentRow({
           color={palette.faint}
           style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
         >
-          #{agent.roomName} · {agent.phase}
+          {agent.roomName} · {agent.phase}
         </Text>
       </View>
       <View style={{ flex: "none", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
@@ -910,7 +910,7 @@ function AgentDetail({
             {agent.duckName}
           </Text>
           <Text fontFamily="mono" fontSize={10} lineHeight="13px" color={palette.faint}>
-            #{agent.roomName} · {agent.phase}
+            {agent.roomName} · {agent.phase}
           </Text>
         </View>
         <View style={pillStyle(tone)}>{tone.label}</View>

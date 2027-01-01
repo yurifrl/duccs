@@ -202,7 +202,7 @@ export function RoutingView({ routes, names }: { routes: readonly DebugRoute[]; 
               {...pressable(() => { setEventId(item.eventId); setStepId(undefined) }, `show where "${item.text}" went`, on)}
               style={{ padding: "8px 10px", marginBottom: 4, borderRadius: 9, cursor: "pointer", border: `1px solid ${on ? palette.accentLine : "transparent"}`, backgroundColor: on ? palette.accentSoft : "transparent" }}
             >
-              <div style={label}>#{item.roomName} · {clock(item.at)}</div>
+              <div style={label}>{item.roomName} · {clock(item.at)}</div>
               <div style={{ fontFamily: FAMILY.sans, fontSize: 12.5, lineHeight: "16px", color: palette.ink, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
                 {item.text || "a message"}
               </div>

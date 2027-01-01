@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { type ReviewState } from "@duck/contracts"
-import { act } from "react"
+import type { ComposerRef, ReviewState } from "@duck/contracts"
+import { act, useState } from "react"
 
 let unregister: () => Promise<void>
 beforeAll(async () => {
@@ -36,25 +36,75 @@ test("an anchored thread keeps its ordinary reply field and exposes lifecycle co
     root.render(<UiProvider>
       <Message message={{ id: "root", roomId: "r", at: 1, author: "you", parts: [] }}
         author={author} names={[]} replies={1} review={review} onReply={() => actions.push(state.rootId)} />
-      <ThreadPanel roomName="room" parent={{ author, when: "now", excerpt: "comment" }}
+      <ThreadPanel roomLabel="#room" parent={{ author, when: "now", excerpt: "comment" }}
         replies={[{ author, when: "then", text: "same reply" }]} review={review}
-        value="draft" onChange={() => {}} onReply={() => actions.push("reply")} onClose={() => {}} />
+        composer={{ value: "draft", hint: "", onChange: () => {}, onSend: () => actions.push("reply") }}
+        onClose={() => {}} />
     </UiProvider>)
   })
   const click = (label: string) => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click()
   try {
     await render(false)
     expect(container.textContent).toContain("same reply")
+    expect(container.textContent).toContain("on #room ·")
     expect(container.textContent).toContain("outdated")
     click("Open review on src/demo.ts")
     click("Resolve review")
     click("Reattach to selection")
     await render(true)
-    expect(container.querySelector<HTMLInputElement>('[aria-label="thread reply"]')!.value).toBe("draft")
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="reply"]')!.value).toBe("draft")
     click("Reopen review")
     click("send reply")
     expect(actions).toEqual(["root", "resolve", "reattach", "reopen", "reply"])
   } finally {
     await act(async () => root.unmount())
+  }
+})
+
+test("a reply is written with the composer: Enter sends, a mention becomes a ref, and a ref is enough", async () => {
+  const { createRoot } = await import("react-dom/client")
+  const { UiProvider, ThreadPanel, authorOf } = await import("../index")
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  const author = authorOf("you", undefined)
+  const sent: { text: string; refs: readonly ComposerRef[] }[] = []
+  function Thread() {
+    const [value, onChange] = useState("")
+    const [refs, onRefsChange] = useState<ComposerRef[]>([])
+    return <ThreadPanel roomLabel="#room" parent={{ author, when: "now", excerpt: "comment" }}
+      replies={[{ author, when: "then", text: "", refs: [{ kind: "file", id: "src/demo.ts" }, { kind: "duck", id: "mallard" }] }]}
+      composer={{
+        value, onChange, refs, onRefsChange, hint: "", onSend: () => sent.push({ text: value, refs }),
+        ducks: [{ id: "duck_1", name: "Mallard", role: "reviewer" }],
+      }}
+      onClose={() => {}} />
+  }
+  const field = () => container.querySelector<HTMLTextAreaElement>('textarea[aria-label="reply"]')!
+  const type = (text: string) => act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
+    setter.call(field(), text)
+    field().dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  const enter = () => act(async () => {
+    field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+  })
+  try {
+    await act(async () => root.render(<UiProvider><Thread /></UiProvider>))
+    expect(container.textContent).toContain("src/demo.ts")
+    expect(container.textContent).toContain("mallard")
+    await enter()
+    expect(sent).toEqual([])
+    await type("plain")
+    await enter()
+    await type("@mal")
+    await enter()
+    expect(field().value).toBe("@Mallard ")
+    await type("")
+    await enter()
+    expect(sent).toEqual([{ text: "plain", refs: [] }, { text: "", refs: [{ kind: "duck", id: "duck_1" }] }])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
   }
 })

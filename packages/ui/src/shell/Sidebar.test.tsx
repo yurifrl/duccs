@@ -20,7 +20,8 @@ function sidebar(kind: MarketListKind, counts: Record<MarketListKind, number>): 
     <UiProvider>
       <Sidebar
         section="market"
-        rooms={[]}
+        channels={[]}
+        directs={[]}
         ducks={[]}
         onOpenRoom={NOOP}
         onCreateRoom={NOOP}
@@ -35,6 +36,54 @@ function sidebar(kind: MarketListKind, counts: Record<MarketListKind, number>): 
   )
 }
 
+
+describe("the two lists of rooms", () => {
+  const draw = (props: Partial<Parameters<typeof Sidebar>[0]> = {}) => renderToString(
+    <UiProvider>
+      <Sidebar section="channels" ducks={[]} activeRoomId="dm"
+        channels={[{ id: "one", name: "duck", count: 1, preview: "hello", unread: false }]}
+        directs={[{ id: "dm", name: "duck", count: 2, preview: "quack", unread: true, tint: "syn" }]}
+        marketCounts={{ duck: 0, skill: 0 }} marketKind="duck" onOpenRoom={NOOP} onCreateRoom={NOOP}
+        onOpenDuck={NOOP} onCreateDuck={NOOP} onImportDuck={async () => undefined} onToggleDuck={NOOP}
+        onMarketKind={NOOP} {...props} />
+    </UiProvider>,
+  )
+
+  // A narrow drawer keeps both lists; only their shape changes.
+  for (const drawer of [false, true]) {
+    test(`a direct message has its own list and name${drawer ? " in a drawer" : ""}`, () => {
+      const markup = draw({ drawer })
+      const at = markup.indexOf('aria-label="direct messages"')
+      const channels = markup.slice(markup.indexOf('aria-label="channels"'), at)
+      const directs = markup.slice(at)
+      expect(row(channels, "open duck")).toContain('aria-pressed="false"')
+      expect(channels).not.toContain("quack")
+      expect(row(directs, "open direct message with duck, unread")).toContain('aria-pressed="true"')
+      expect(directs).toContain("quack")
+      expect(directs).not.toContain("hello")
+    })
+  }
+
+  test("an empty list says how a direct message starts", () => {
+    expect(draw({ directs: [] })).toContain("open a duck and press Message")
+  })
+
+  test("the direct messages have a + only when something answers it", () => {
+    expect(draw()).not.toContain('aria-label="start a direct message"')
+    expect(draw({ onCreateDirect: NOOP })).toContain('aria-label="start a direct message"')
+  })
+
+  test("the collapsed strip holds both, each told apart by name", () => {
+    const markup = draw({ collapsed: true })
+    const strip = markup.slice(0, markup.indexOf('id="channel-library"'))
+    const at = strip.indexOf('<nav aria-label="direct messages"')
+    expect(strip.indexOf('<nav aria-label="channels"')).toBeLessThan(strip.indexOf('aria-label="Go to duck"'))
+    expect(strip.indexOf('aria-label="Go to duck"')).toBeLessThan(at)
+    expect(strip.indexOf('aria-label="Go to direct message with duck, unread"')).toBeGreaterThan(at)
+    expect(row(markup, "Go to duck")).not.toContain("aria-current")
+    expect(row(markup, "Go to direct message with duck, unread")).toContain('aria-current="page"')
+  })
+})
 
 describe("the marketplace section of the sidebar", () => {
   test("lists every kind the screen can show, with its count", () => {
@@ -75,10 +124,10 @@ test("a collapsed sidebar exposes named channel icons and restores the previous 
     return <UiProvider>
       <PanelToggle controls="channel-library" expanded={open} label="Toggle navigation" onClick={() => setOpen(!open)} />
       <input aria-label="Editor" />
-      <Sidebar section="channels" collapsed={!open} rooms={[
+      <Sidebar section="channels" collapsed={!open} channels={[
         { id: "one", name: "One", count: 1, preview: "hello", unread: false },
         { id: "two", name: "Two", count: 1, preview: "world", unread: true },
-      ]} ducks={[]} activeRoomId="one" marketCounts={{ duck: 0, skill: 0 }} marketKind="duck"
+      ]} directs={[]} ducks={[]} activeRoomId="one" marketCounts={{ duck: 0, skill: 0 }} marketKind="duck"
         onOpenRoom={(id) => opened.push(id)} onCreateRoom={NOOP} onOpenDuck={NOOP}
         onCreateDuck={NOOP} onImportDuck={async () => undefined} onToggleDuck={NOOP} onMarketKind={NOOP} />
     </UiProvider>

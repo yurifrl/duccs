@@ -88,6 +88,8 @@ export type DuckSheetProps = {
   capabilityDefaults: Readonly<Record<string, unknown>>
 
   busy: boolean
+  /** Opens the direct message with this duck. Absent while there is no saved duck to write to. */
+  onMessage?: () => void
   onCancel: () => void
   /**
    * `sheet` slides over the channel it was opened from; `page` takes the whole main column, for
@@ -768,7 +770,7 @@ function SheetNav({
  * and every edit leaves through `onChange`.
  */
 export function DuckSheet(props: DuckSheetProps) {
-  const { draft, capabilities, skills, providers, capabilityDefaults, busy: saving, onCancel, layout = "sheet" } = props
+  const { draft, capabilities, skills, providers, capabilityDefaults, busy: saving, onMessage, onCancel, layout = "sheet" } = props
   /** The memories take the sheet's place while they are open, and hand it back. */
   const [view, setView] = useState<"definition" | "memories">("definition")
   /** The file types as typed, so a half-written list is not rewritten under the cursor. */
@@ -1513,6 +1515,7 @@ export function DuckSheet(props: DuckSheetProps) {
           ) : (
             <Button label="save duck" primary disabled={!canSave} onPress={props.onSave} />
           )}
+          {onMessage && <Button label="message" name={`message ${draft.name}`} disabled={saving} onPress={onMessage} />}
           <Button label={builtIn ? "close" : "cancel"} disabled={saving} onPress={onCancel} />
           <View flex={1} />
           {props.readOnly === true ? null : (

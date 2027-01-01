@@ -29,14 +29,15 @@ const KICKER = {
  */
 export function PageHero({
   tab,
-  roomName,
+  roomLabel,
   title,
   deck,
   owner,
   meta,
 }: {
   tab: string
-  roomName: string
+  /** The room's finished label, drawn as given. */
+  roomLabel: string
   title: string
   deck: string
   owner: { name: string; tint: Tint }
@@ -194,7 +195,7 @@ export function PageHero({
 
       <View marginTop={20}>
         <Text {...KICKER}>
-          {tab} · #{roomName}
+          {tab} · {roomLabel}
         </Text>
         <Text
           marginTop={9}

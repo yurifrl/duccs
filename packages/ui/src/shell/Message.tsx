@@ -139,7 +139,7 @@ export function Mentions({ text, names }: { text: string; names: readonly string
 }
 
 /** The chips a message carries for what it follows (§6): a file or a duck. */
-function Refs({ refs }: { refs: readonly MessageRef[] }) {
+export function Refs({ refs }: { refs: readonly MessageRef[] }) {
   if (refs.length === 0) return null
   return (
     <View flexDirection="row" flexWrap="wrap" gap={6} marginTop={9}>

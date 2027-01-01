@@ -1,7 +1,9 @@
-import type { StorageMode } from "@duck/contracts"
+import { roomPhrase, type StorageMode } from "@duck/contracts"
+import type { ReactNode } from "react"
 import { Text, View } from "tamagui"
 
 import { palette, marks } from "../theme"
+import { Avatar, type Tint } from "./Avatar"
 import { DuckActions, type DuckActionsProps } from "./DuckActions"
 import { NAME, NOTE as PREVIEW } from "./page-parts"
 import { DuckRow, libraryGroups, type LibraryDuck } from "./DuckRow"
@@ -19,6 +21,9 @@ export type SidebarRoom = {
   count: number
   unread: boolean
 }
+
+/** A direct message as the sidebar lists it: a room named after its duck and drawn in its tint. */
+export type SidebarDirect = SidebarRoom & { tint: Tint }
 
 /** A duck as the library lists it: name, title, family tint, and whether it is switched on (§3). */
 export type SidebarDuck = LibraryDuck & {
@@ -59,17 +64,35 @@ const FILL = {
   minHeight: 0,
 } as const
 
-function Chats({
+/** What a screen reader calls a direct message, since a channel can carry the same name. */
+const directName = ({ name }: SidebarRoom) => roomPhrase("direct", name)
+
+/** One list of rooms under its heading: the channels, or the direct messages. */
+function RoomList<T extends SidebarRoom>({
+  heading,
+  empty,
   rooms,
+  mark,
+  indent,
+  spokenName = (room) => room.name,
+  action,
   activeRoomId,
   onOpenRoom,
-  onCreateRoom,
   drawer,
 }: {
-  rooms: readonly SidebarRoom[]
+  heading: string
+  /** The note that stands in for the rows while there are none. */
+  empty: string
+  rooms: readonly T[]
+  /** What leads a row, before the name. */
+  mark: (room: T) => ReactNode
+  /** Where the preview starts, so it lines up with the name after the mark. */
+  indent: number
+  spokenName?: (room: T) => string
+  /** The + beside the heading; absent, the list has none. */
+  action?: { label: string; run: () => void }
   activeRoomId?: string
   onOpenRoom: (roomId: string) => void
-  onCreateRoom: () => void
   drawer: boolean
 }) {
   return (
@@ -81,27 +104,29 @@ function Chats({
         paddingHorizontal={8}
         marginBottom={8}
       >
-        <PanelKicker>channels</PanelKicker>
-        <View
-          width={22}
-          height={22}
-          borderRadius={6}
-          borderWidth={1}
-          borderColor={palette.line2}
-          backgroundColor={palette.card}
-          alignItems="center"
-          justifyContent="center"
-          {...pressable(onCreateRoom, "create a channel")}
-        >
-          <Text fontFamily="sans" fontSize={13} lineHeight="15px" fontWeight="600" color={palette.faint}>
-            +
-          </Text>
-        </View>
+        <PanelKicker>{heading}</PanelKicker>
+        {action && (
+          <View
+            width={22}
+            height={22}
+            borderRadius={6}
+            borderWidth={1}
+            borderColor={palette.line2}
+            backgroundColor={palette.card}
+            alignItems="center"
+            justifyContent="center"
+            {...pressable(action.run, action.label)}
+          >
+            <Text fontFamily="sans" fontSize={13} lineHeight="15px" fontWeight="600" color={palette.faint}>
+              +
+            </Text>
+          </View>
+        )}
       </View>
-      <View role="navigation" aria-label="channels" {...(drawer ? DOWN : ACROSS)}>
+      <View role="navigation" aria-label={heading} {...(drawer ? DOWN : ACROSS)}>
         {rooms.length === 0 ? (
           <Text fontFamily="sans" fontSize={11} color={palette.faint} paddingHorizontal={8}>
-            no channels yet
+            {empty}
           </Text>
         ) : (
           rooms.map((room) => {
@@ -121,14 +146,12 @@ function Chats({
                 }}
                 {...pressable(
                   () => onOpenRoom(room.id),
-                  `open ${room.name}${room.unread ? ", unread" : ""}`,
+                  `open ${spokenName(room)}${room.unread ? ", unread" : ""}`,
                   on,
                 )}
               >
                 <View flexDirection="row" alignItems="center" gap={4}>
-                  <Text fontFamily="sans" fontSize={14} lineHeight="18px" color={palette.faint}>
-                    #
-                  </Text>
+                  {mark(room)}
                   <Text {...NAME} flexShrink={1} numberOfLines={1}>
                     {room.name}
                   </Text>
@@ -160,7 +183,7 @@ function Chats({
                 <Text
                   display="block"
                   marginTop={3}
-                  marginLeft={16}
+                  marginLeft={indent}
                   {...PREVIEW}
                   fontSize={12}
                   lineHeight="17px"
@@ -174,6 +197,33 @@ function Chats({
         )}
       </View>
     </View>
+  )
+}
+
+/** One room of the collapsed strip, told by its mark alone. */
+function StripRoom({
+  room,
+  spokenName,
+  active,
+  onOpen,
+  children,
+}: {
+  room: SidebarRoom
+  spokenName: string
+  active: boolean
+  onOpen: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      title={room.name}
+      aria-label={`Go to ${spokenName}${room.unread ? ", unread" : ""}`}
+      aria-current={active ? "page" : undefined}
+      onClick={onOpen}
+    >
+      {children}
+    </button>
   )
 }
 
@@ -311,11 +361,13 @@ export function Sidebar({
   drawer = false,
   storageMode = "local",
   section,
-  rooms,
+  channels,
+  directs,
   ducks,
   activeRoomId,
   onOpenRoom,
   onCreateRoom,
+  onCreateDirect,
   onOpenDuck,
   onCreateDuck,
   onImportDuck,
@@ -329,11 +381,14 @@ export function Sidebar({
   drawer?: boolean
   storageMode?: StorageMode
   section: RailSection
-  rooms: readonly SidebarRoom[]
+  channels: readonly SidebarRoom[]
+  directs: readonly SidebarDirect[]
   ducks: readonly SidebarDuck[]
   activeRoomId?: string
   onOpenRoom: (roomId: string) => void
   onCreateRoom: () => void
+  /** Starts a direct message from its list; absent, the list has no + of its own. */
+  onCreateDirect?: () => void
   onOpenDuck: (duckId: string) => void
   onToggleDuck: (duckId: string) => void
   marketKind: MarketListKind
@@ -343,21 +398,30 @@ export function Sidebar({
   return (
     <>
       {collapsed && section === "channels" && (
-        <nav className="collapsed-channels" aria-label="Channels">
-          {rooms.map((room) => (
-            <button
-              type="button"
-              key={room.id}
-              title={room.name}
-              aria-label={`Go to ${room.name}${room.unread ? ", unread" : ""}`}
-              aria-current={room.id === activeRoomId ? "page" : undefined}
-              onClick={() => onOpenRoom(room.id)}
-            >
-              {Array.from(room.name)[0]?.toUpperCase() ?? "#"}
-            </button>
-          ))}
-          <button type="button" title="New chat" aria-label="New chat" onClick={onCreateRoom}>+</button>
-        </nav>
+        <div className="collapsed-channels">
+          <nav aria-label="channels">
+            {channels.map((room) => (
+              <StripRoom key={room.id} room={room} spokenName={room.name} active={room.id === activeRoomId}
+                onOpen={() => onOpenRoom(room.id)}>
+                {Array.from(room.name)[0]?.toUpperCase() ?? "#"}
+              </StripRoom>
+            ))}
+            <button type="button" title="New chat" aria-label="New chat" onClick={onCreateRoom}>+</button>
+          </nav>
+          <nav aria-label="direct messages">
+            {directs.map((room) => (
+              <StripRoom key={room.id} room={room} spokenName={directName(room)} active={room.id === activeRoomId}
+                onOpen={() => onOpenRoom(room.id)}>
+                <Avatar size="bub" tint={room.tint} name={room.name} />
+              </StripRoom>
+            ))}
+            {onCreateDirect && (
+              <button type="button" title="New direct message" aria-label="New direct message" onClick={onCreateDirect}>
+                +
+              </button>
+            )}
+          </nav>
+        </div>
       )}
     <View
       id="channel-library"
@@ -384,13 +448,35 @@ export function Sidebar({
     >
       <View flexDirection="column" {...FILL}>
         {section === "channels" ? (
-          <Chats
-            rooms={rooms}
-            activeRoomId={activeRoomId}
-            onOpenRoom={onOpenRoom}
-            onCreateRoom={onCreateRoom}
-            drawer={drawer}
-          />
+          <View gap={18} minWidth={0}>
+            <RoomList
+              heading="channels"
+              empty="no channels yet"
+              rooms={channels}
+              mark={() => (
+                <Text fontFamily="sans" fontSize={14} lineHeight="18px" color={palette.faint}>
+                  #
+                </Text>
+              )}
+              indent={16}
+              action={{ label: "create a channel", run: onCreateRoom }}
+              activeRoomId={activeRoomId}
+              onOpenRoom={onOpenRoom}
+              drawer={drawer}
+            />
+            <RoomList
+              heading="direct messages"
+              empty="none yet: open a duck and press Message"
+              rooms={directs}
+              mark={(room) => <Avatar size="bub" tint={room.tint} name={room.name} />}
+              indent={22}
+              spokenName={directName}
+              action={onCreateDirect && { label: "start a direct message", run: onCreateDirect }}
+              activeRoomId={activeRoomId}
+              onOpenRoom={onOpenRoom}
+              drawer={drawer}
+            />
+          </View>
         ) : section === "library" ? (
           <Library
             ducks={ducks}
