@@ -106,6 +106,11 @@ jobs:
       NEWEST_RELEASE: >-
         gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName
         --jq '.[].tagName | select(startswith("v"))' | sort -V | tail -1
+      # What is committed elsewhere is this tag's only while no newer release is out. Status 1 says
+      # no; a list that cannot be read is a failure, not a no.
+      STILL_NEWEST: >-
+        newest="$(bash -eo pipefail -c "$NEWEST_RELEASE")" || exit 2;
+        [[ "$newest" == "$TAG" ]] || { echo "$newest is newer than $TAG."; exit 1; }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -175,63 +180,42 @@ jobs:
       - name: Read the published checksums
         run: gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/published"
 
-      # The flake is read from main and this job has the tag checked out, so the file is
-      # committed in a fresh clone of main. An older tag must not move Nix back, so only the
-      # newest release does this. Asking after the clone settles a race between two
-      # releases: one that wrote since the clone makes the push fail, and the next attempt
-      # asks again.
+      # The flake is read from main and this job has the tag checked out, so the file is committed to
+      # main. An older tag must not move Nix back, so only the newest release does this.
+      - name: Write the Nix sources for this release
+        run: bun scripts/nix-sources.ts --version "$VERSION" "$RUNNER_TEMP/published/SHA256SUMS"
       - name: Point the Nix packages at this release
-        run: |
-          set -euo pipefail
-          bun scripts/nix-sources.ts --version "$VERSION" "$RUNNER_TEMP/published/SHA256SUMS"
-          for attempt in 1 2 3 4 5; do
-            main="$RUNNER_TEMP/main-$attempt"
-            git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$main"
-            newest="$(bash -eo pipefail -c "$NEWEST_RELEASE")"
-            [[ "$newest" == "$TAG" ]] || { echo "$newest is newer: Nix stays with it."; exit 0; }
-            mkdir -p "$main/packaging/nix"
-            cp packaging/nix/sources.json "$main/packaging/nix/"
-            git -C "$main" add packaging/nix/sources.json
-            git -C "$main" diff --cached --quiet && { echo "Nix is already at $VERSION."; exit 0; }
-            git -C "$main" config user.name "github-actions[bot]"
-            git -C "$main" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git -C "$main" commit -m "chore(nix): package $VERSION [skip ci]"
-            git -C "$main" push origin HEAD:main && exit 0
-          done
-          echo "::error::packaging/nix/sources.json could not be pushed to main" >&2
-          exit 1
-
-      # The casks are kept in this repository, next to what they install. The tap gets a
-      # copy: the pinned one with this release's version and checksums, the nightly one as it
-      # is. An older tag holds older copies of both, so only the newest release writes them,
-      # asked after the clone as above.
-      - name: Write the Homebrew casks to the tap
-        env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        uses: ./.github/actions/commit-files
+        with:
+          repository: ${{ github.repository }}
+          branch: main
+          token: ${{ github.token }}
+          message: 'chore(nix): package ${{ needs.plan.outputs.version }} [skip ci]'
+          files: packaging/nix/sources.json=packaging/nix/sources.json
+          only-if: bash -c "$STILL_NEWEST"
+      # The casks are kept in this repository, next to what they install. The tap gets a copy: the
+      # pinned one with this release's version and checksums, the nightly one as it is. An older tag
+      # holds older copies of both, so only the newest release writes them.
+      - name: Fill in the pinned Homebrew cask
         run: |
           set -euo pipefail
           checksum() { awk -v file="$1" '$2 == file { print $1 }' "$RUNNER_TEMP/published/SHA256SUMS"; }
           arm="$(checksum DUCCS-macos-arm64.dmg)"
           intel="$(checksum DUCCS-macos-x64.dmg)"
           [[ -n "$arm" && -n "$intel" ]] || { echo "::error::the published SHA256SUMS does not list both disk images" >&2; exit 1; }
-          for attempt in 1 2 3 4 5; do
-            tap="$RUNNER_TEMP/tap-$attempt"
-            git clone "https://x-access-token:${TAP_TOKEN}@github.com/yurifrl/homebrew-casks.git" "$tap"
-            newest="$(bash -eo pipefail -c "$NEWEST_RELEASE")"
-            [[ "$newest" == "$TAG" ]] || { echo "$newest is newer: the casks stay with it."; exit 0; }
-            sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
-              packaging/homebrew/yurifrl-duccs.rb > "$tap/Casks/yurifrl-duccs.rb"
-            cp packaging/homebrew/yurifrl-duccs@nightly.rb "$tap/Casks/"
-            if grep -n '@[A-Z0-9_]*@' "$tap/Casks/yurifrl-duccs.rb"; then
-              echo "::error::the pinned cask still has a value that was not filled in" >&2
-              exit 1
-            fi
-            git -C "$tap" config user.name "github-actions[bot]"
-            git -C "$tap" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git -C "$tap" add Casks/yurifrl-duccs.rb Casks/yurifrl-duccs@nightly.rb
-            git -C "$tap" diff --cached --quiet && { echo "The casks are already at $VERSION."; exit 0; }
-            git -C "$tap" commit -m "yurifrl-duccs $VERSION"
-            git -C "$tap" push origin HEAD && exit 0
-          done
-          echo "::error::the casks could not be pushed to the tap" >&2
-          exit 1
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_ARM64@/$arm/" -e "s/@SHA256_X64@/$intel/" \
+            packaging/homebrew/yurifrl-duccs.rb > "$RUNNER_TEMP/yurifrl-duccs.rb"
+          if grep -n '@[A-Z0-9_]*@' "$RUNNER_TEMP/yurifrl-duccs.rb"; then
+            echo "::error::the pinned cask still has a value that was not filled in" >&2
+            exit 1
+          fi
+      - name: Write the Homebrew casks to the tap
+        uses: ./.github/actions/commit-files
+        with:
+          repository: yurifrl/homebrew-casks
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          message: yurifrl-duccs ${{ needs.plan.outputs.version }}
+          files: |
+            ${{ runner.temp }}/yurifrl-duccs.rb=Casks/yurifrl-duccs.rb
+            packaging/homebrew/yurifrl-duccs@nightly.rb=Casks/yurifrl-duccs@nightly.rb
+          only-if: bash -c "$STILL_NEWEST"

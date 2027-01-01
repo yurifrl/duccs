@@ -1,0 +1,68 @@
+name: Commit files to a branch
+description: >-
+  Copy generated files into a fresh clone of a repository, commit what changed and push it. A push
+  that loses to someone else's is tried again from a new clone, up to five times.
+
+inputs:
+  repository:
+    description: Repository to commit to, as owner/name.
+    required: true
+  branch:
+    description: Branch to commit on. Left empty, the repository's default branch.
+    default: ''
+  token:
+    description: Token that may push to the repository.
+    required: true
+  message:
+    description: Commit message.
+    required: true
+  files:
+    description: One source=destination per line, the destination relative to the repository's root.
+    required: true
+  only-if:
+    description: >-
+      Shell command asked after each clone whether to still write. Status 1 ends the step quietly, so
+      the command says why. Any other failure ends it in an error, so that a question that could not
+      be answered never passes for a no.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Commit ${{ inputs.repository }}
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        BRANCH: ${{ inputs.branch }}
+        TOKEN: ${{ inputs.token }}
+        MESSAGE: ${{ inputs.message }}
+        FILES: ${{ inputs.files }}
+        ONLY_IF: ${{ inputs.only-if }}
+      run: |
+        set -euo pipefail
+        clones="$(mktemp -d "$RUNNER_TEMP/commit-files.XXXXXX")"
+        for attempt in 1 2 3 4 5; do
+          clone="$clones/$attempt"
+          git clone --depth 1 ${BRANCH:+--branch "$BRANCH"} "https://x-access-token:${TOKEN}@github.com/${REPOSITORY}.git" "$clone"
+          # Asked after the clone: whatever is pushed since then makes this push fail, and the next
+          # attempt asks again.
+          if [[ -n "$ONLY_IF" ]]; then
+            answer=0
+            bash -eo pipefail -c "$ONLY_IF" || answer=$?
+            if [[ "$answer" == 1 ]]; then echo "Nothing was written to $REPOSITORY."; exit 0; fi
+            [[ "$answer" == 0 ]] || { echo "::error::could not tell whether to write to $REPOSITORY" >&2; exit "$answer"; }
+          fi
+          while IFS='=' read -r source destination; do
+            [[ -n "$source" ]] || continue
+            mkdir -p "$(dirname "$clone/$destination")"
+            cp "$source" "$clone/$destination"
+            git -C "$clone" add -- "$destination"
+          done <<< "$FILES"
+          git -C "$clone" diff --cached --quiet && { echo "Already there: $REPOSITORY has these files."; exit 0; }
+          git -C "$clone" config user.name "github-actions[bot]"
+          git -C "$clone" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$clone" commit -m "$MESSAGE"
+          git -C "$clone" push origin HEAD && exit 0
+        done
+        echo "::error::could not push to $REPOSITORY: $MESSAGE" >&2
+        exit 1
