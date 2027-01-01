@@ -497,11 +497,14 @@
   background: var(--duck-railBg);
   border-right: 1px solid var(--duck-line);
 }
-.collapsed-channels {
+.collapsed-channels,
+.collapsed-channels nav {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+.collapsed-channels {
   overflow: auto;
   padding: 8px 4px;
   border-top: 1px solid var(--duck-line);

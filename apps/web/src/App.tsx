@@ -3,8 +3,7 @@ import { ChatDock, type DockPanel } from "./ChatDock"
 import { collapsePanel, useRoomLayout } from "./dock-layout"
 import "./workspace.css"
 import { usePluginWorkspace } from "./PluginWorkspace"
-import { ChannelSettings } from "./ChannelSettings"
-import { DeleteChat } from "./DeleteChat"
+import { ROOM_TOOLS } from "./RoomTools"
 import { Library as FileLibrary } from "./files/Library"
 import { useFiles } from "./files/use-files"
 import { useWorkspaces } from "./files/use-workspaces"
@@ -39,6 +38,8 @@ import {
   FILES_TAB_TYPE,
   libraryPath,
   libraryFileId,
+  directDuckId,
+  isChannel,
   isChannelTab,
   isEnabled,
   isTriggerAvailable,
@@ -46,6 +47,9 @@ import {
   pickableProviders,
   readRoomLayout,
   reviewStates,
+  roomKindOf,
+  roomsOfKind,
+  roomLabel,
   type ProviderCatalog,
   type ProviderEntry,
   type RegistryEntry,
@@ -57,7 +61,6 @@ import {
   authorOf,
   type MessageAuthorView,
   type ChannelDuck,
-  ChannelDucks,
   clock,
   Composer,
   CreateChannel,
@@ -76,6 +79,7 @@ import {
   type MarketListKind,
   MarketPane,
   Message as MessageRow,
+  MessageDuck,
   Markdown,
   PageHero,
   PluginTab,
@@ -91,6 +95,7 @@ import {
   SettingsPane,
   Drawer,
   Sidebar,
+  type SidebarDirect,
   type SidebarDuck,
   type SidebarRoom,
   SurfaceFrame,
@@ -119,6 +124,7 @@ import { useCore } from "./connection/use-core"
 import { ServerAccess, type WebSession } from "./connection/ServerAccess"
 import { useDebugButton } from "./debug-button"
 import { coreInstaller, shellInstaller, useAppUpdate } from "./update"
+import { useWindowVisible } from "./window-visible"
 import { ContextChip } from "./state/ContextChip"
 import { useMessageDrafts } from "./state/drafts"
 import { type LiveTurn, liveTurnsIn, partsOf } from "./state/live"
@@ -285,6 +291,12 @@ export function App() {
   )
 }
 
+/** What follows the duck editor once it closes: another duck in it, a step to take, or nothing. */
+interface DuckExit {
+  next?: DuckEditor
+  then?: () => void
+}
+
 /** The web client with its room, log, tabs and ducks. */
 function Workspace({ launch, session }: { launch: Launch; session?: WebSession }) {
   // Destructured so a dependency list can name one stable callback: the hook's
@@ -301,6 +313,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
 
   const [section, setSection] = useState<RailSection>(session?.openSettings ? "settings" : "channels")
   const [roomId, setRoomId] = useState<string | undefined>(undefined)
+  /** A room the core answered with, to open as soon as its document is here. */
+  const [arriving, setArriving] = useState<string>()
   // Choosing a room view can enlarge a panel. Focusing a panel in the split never does.
   const [{ tab, maximized }, selectTab] = useState<{ tab: string; maximized?: boolean }>(CHAT_ALONE)
   const [pickedPage, setPickedPage] = useState<string>()
@@ -316,13 +330,19 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   /** The watch list as the core answered it: each entry, its kind, and the files it covers (§6). */
   const [tree, setTree] = useState<WatchTree | undefined>(undefined)
   const [creating, setCreating] = useState(false)
+  /** The dialog that picks the duck to message is open. */
+  const [choosingDuck, setChoosingDuck] = useState(false)
   const [watchRevision, refreshWatches] = useState(0)
   const [thread, setThread] = useState<string | undefined>(undefined)
-  const [{ sheet, leavingDuck }, setDuckPane] = useState<{
+  const [pane, setDuckPane] = useState<{
     sheet?: DuckEditor
     /** A switch to another duck must protect the current draft just like closing the editor. */
-    leavingDuck?: { next?: DuckEditor }
+    leavingDuck?: DuckExit
   }>({})
+  const { sheet, leavingDuck } = pane
+  /** The pane as it is now: an import asks to leave the draft only after its file was read. */
+  const duckPane = useRef(pane)
+  duckPane.current = pane
   /** The refusal the person has to read, kept whole so its code says whether it describes an outage. */
   const [notice, setNotice] = useState<ReplyError | undefined>(undefined)
   const [catalog, setCatalog] = useState<ProviderCatalog | undefined>(undefined)
@@ -362,6 +382,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   /** The debug view the person has open, or undefined when the debug button is idle (§8). */
   const [debugView, setDebugView] = useState<DebugView | undefined>(undefined)
   const debugButton = useDebugButton()
+  const windowVisible = useWindowVisible()
   /**
    * The newer build of the app, while there is one; the rail keeps it in view until it is
    * installed. The desktop shell replaces its own copy, and a page in a browser asks the core.
@@ -424,6 +445,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const allRooms = rooms(store)
   const allDucks = ducks(store)
   const room = allRooms.find((item) => item.id === roomId)
+  const labelOf = (item: Room) => roomLabel(item, (duckId) => findDuck(store, duckId)?.name)
   const messages = messagesOfRoom(store, roomId)
   const mine = messages.filter((item) => item.author === YOU_AUTHOR).length
 
@@ -575,11 +597,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
 
   useEffect(() => {
     if (roomId === undefined) return
-    void (async () => {
-      const opened = await request("room.open", { roomId })
-      // Opening a room marks it read, which lifts its dot and its tabs' (§1, §4).
-      if (opened.ok) await request("room.read", { roomId })
-    })()
+    // The core marks a room read as it opens it, which lifts its dot and its tabs' (§1, §4).
+    void request("room.open", { roomId })
   }, [request, roomId])
 
   /** Reads the settings document; the pickers and the settings page both draw from it (§3, §11). */
@@ -656,12 +675,19 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     }
   }, [local, onFiles, searchOpen, roomId, request, watchKey, inRoom, state, revision, refreshTree])
   const openRoom = (next: string) => {
+    setArriving(undefined)
     showRoom(next)
     setSection("channels")
     setTree(undefined)
     setChannelListOpen(undefined)
     setThread(undefined)
   }
+
+  // A reply can come before the patch that carries its room. Opening waits for the document, or the
+  // first room would take the place of one that is not listed yet.
+  useEffect(() => {
+    if (arriving !== undefined && allRooms.some((item) => item.id === arriving)) openRoom(arriving)
+  }, [arriving, allRooms])
 
   const send = async (threadRoot?: string, withoutContext = false) => {
     if (roomId === undefined) return
@@ -687,8 +713,16 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     const made = await request("room.create", { name, duckIds })
     if (!made.ok) return made.error.message
     setCreating(false)
-    openRoom(made.payload.id)
+    setArriving(made.payload.id)
     return undefined
+  }
+
+  /** Opens the direct message with a duck; the core makes it the first time. */
+  const messageDuck = async (duckId: string) => {
+    setNotice(undefined)
+    const opened = await request("room.direct.open", { duckId })
+    if (opened.ok) setArriving(opened.payload.id)
+    else setNotice(opened.error)
   }
 
   /** Adds a duck to the open channel, or takes it out. */
@@ -811,21 +845,27 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     return () => { current = false }
   }, [request, versionedDuck, sheet?.expectedVersion])
 
-  const requestDuckExit = (next?: DuckEditor) => {
+  const leaveDuck = ({ next, then }: DuckExit = {}) => {
+    setDuckPane({ sheet: next })
+    then?.()
+  }
+
+  const requestDuckExit = (exit: DuckExit = {}) => {
     if (busy) return
-    setDuckPane((current) => current.sheet && hasUnsavedChanges(current.sheet)
-      ? { sheet: current.sheet, leavingDuck: { next } }
-      : { sheet: next })
+    const { sheet: open } = duckPane.current
+    if (open && hasUnsavedChanges(open)) setDuckPane({ sheet: open, leavingDuck: exit })
+    else leaveDuck(exit)
   }
 
   const openDuck = (duckId: string) => {
     const spec = findDuck(store, duckId)
     if (!spec || sheet?.duckId === duckId) return
-    requestDuckExit(existingDuck(spec, documentVersion(store, "duck-spec", duckId)))
+    requestDuckExit({ next: existingDuck(spec, documentVersion(store, "duck-spec", duckId)) })
   }
 
   const createDuck = (spec?: DuckSpec) => {
-    requestDuckExit(newDuck(allDucks, spec, inRoom ? room.id : undefined))
+    // Only a channel takes another duck.
+    requestDuckExit({ next: newDuck(allDucks, spec, inRoom && isChannel(room) ? room.id : undefined) })
   }
 
   const importDuck = async (file: File) => {
@@ -852,7 +892,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       setNotice(saved.error)
       return
     }
-    setDuckPane({ sheet: leavingDuck?.next })
+    leaveDuck(leavingDuck)
   }
 
   /** A duck leaves as one JSON file the project can import again (§9). */
@@ -1016,7 +1056,14 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
    * (§6, §11, §12).
    */
   const listings = roomListings(store)
-  const sidebarRooms: SidebarRoom[] = allRooms.map((item) => {
+  // What arrives in the room on screen is read as it lands. Only the client knows that the person
+  // is looking: the core sees a room held open behind another page or in a hidden window too (§4).
+  const readingUnread = inRoom && windowVisible && state === "live" && listings.get(room.id)?.unread === true
+  const newestAt = messages.at(-1)?.at
+  useEffect(() => {
+    if (readingUnread && roomId !== undefined) void request("room.read", { roomId })
+  }, [request, roomId, readingUnread, newestAt])
+  const sidebarRoom = (item: Room): SidebarRoom => {
     const listing = listings.get(item.id)
     return {
       id: item.id,
@@ -1025,7 +1072,13 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       count: listing?.count ?? 0,
       unread: listing?.unread ?? false,
     }
-  })
+  }
+  const sidebarChannels = roomsOfKind(allRooms, "channel").map(sidebarRoom)
+  const sidebarDirects: SidebarDirect[] = roomsOfKind(allRooms, "direct").map((item) => ({
+    ...sidebarRoom(item),
+    name: labelOf(item),
+    tint: tintOf(findDuck(store, directDuckId(item))?.color ?? ""),
+  }))
 
   const sidebarDucks: SidebarDuck[] = allDucks.map((spec) => ({
     id: spec.id,
@@ -1145,6 +1198,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       return {
         author,
         text: textOf(item.parts),
+        refs: item.refs,
         when: clock(item.at),
         deliveries: item.deliveries,
       }
@@ -1189,6 +1243,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           })
         }}
         busy={busy}
+        onMessage={sheet.duckId ? () => requestDuckExit({ then: () => void messageDuck(sheet.duckId) }) : undefined}
         onCancel={() => requestDuckExit()}
       />
     )
@@ -1199,6 +1254,20 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     ...files.library.linked.map(libraryPath),
     ...files.tabs.flatMap(file => libraryFileId(file.path) ? [] : [file.path]),
   ])]
+  const threadDraft = draftFor(thread)
+  /** What the channel's composer and the thread's share: both write to this room. */
+  const composing = {
+    hint: "enter sends · shift+enter for a new line",
+    disabled: state !== "live",
+    ducks: roomDucks.map((duck) => ({
+      id: duck.id,
+      name: duck.spec?.name ?? duck.id,
+      role: duck.spec?.title ?? "duck",
+    })),
+    files: [...new Set([...watched, ...visibleFiles])],
+    home,
+    onOpenFiles: filesTab && (() => setTab(filesTab.id)),
+  }
   const searchItems = searchOpen
     ? [
         ...directory.pages.map((page) => ({
@@ -1323,21 +1392,10 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         value={draft}
         onChange={(text) => updateDraft({ text })}
         onSend={() => void send()}
-        placeholder={`Message #${room.name}`}
-        hint="enter sends · shift+enter for a new line"
-        disabled={state !== "live"}
-        ducks={roomDucks.map((duck) => ({
-          id: duck.id,
-          name: duck.spec?.name ?? duck.id,
-          role: duck.spec?.title ?? "duck",
-        }))}
-        files={[...new Set([...watched, ...visibleFiles])]}
+        placeholder={`Message ${labelOf(room)}`}
+        {...composing}
         refs={refs}
-        home={home}
         onRefsChange={(refs) => updateDraft({ refs })}
-        onOpenFiles={() => {
-          if (filesTab !== undefined) setTab(filesTab.id)
-        }}
       />
     </View>
   )
@@ -1348,7 +1406,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
       key: "chat",
       title: "Chat",
       content: (
-        <section className="workspace-chat" aria-label="Channel chat">
+        <section className="workspace-chat" aria-label="Chat">
           <div className="conversation" ref={log}>{conversation}</div>
         </section>
       ),
@@ -1450,14 +1508,14 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
                 <View maxWidth={900} width="100%" paddingTop={22} paddingBottom={64} gap={10}>
                   <PageHero
                     tab={activeTab.type}
-                    roomName={room.name}
+                    roomLabel={labelOf(room)}
                     title="nothing here yet"
                     deck="The duck that owns this tab has not written into it."
                     owner={{
                       name: findDuck(store, activeTab.duckId)?.name ?? "duck",
                       tint: "duck",
                     }}
-                    meta={[{ k: "room", v: `#${room.name}` }]}
+                    meta={[{ k: "room", v: labelOf(room) }]}
                   />
                 </View>
               )
@@ -1480,7 +1538,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
             : [
                 {
                   label: "simulate a file save",
-                  note: "the mock core posts an edit card and a duck's reaction in this channel",
+                  note: "the mock core posts an edit card and a duck's reaction in this chat",
                   run: () => simulateSave(room.id),
                 },
               ]),
@@ -1489,7 +1547,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
             : [
                 {
                   label: "clear chat",
-                  note: `empties #${room.name} and starts its ducks' conversations over`,
+                  note: `empties ${labelOf(room)} and starts its ducks' conversations over`,
                   run: () => {
                     void request("room.clear", { roomId: room.id }).then((cleared) => {
                       if (!cleared.ok) setNotice(cleared.error)
@@ -1510,6 +1568,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
   const insetPage = !inRoom && !duckPage
   // A chat on a narrow screen has no room for the sidebar, so it opens over the page.
   const drawer = inRoom && narrow
+  const RoomTools = ROOM_TOOLS[roomKindOf(room)]
   const navigation = (
     <div className={inRoom ? "navigation channel-navigation" : "navigation"}>
       <Rail
@@ -1533,7 +1592,8 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
         collapsed={!sidebarOpen}
         drawer={drawer}
         section={section}
-        rooms={sidebarRooms}
+        channels={sidebarChannels}
+        directs={sidebarDirects}
         ducks={sidebarDucks}
         activeRoomId={roomId}
         onOpenRoom={openRoom}
@@ -1541,6 +1601,10 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           // The form opens over the page, which a modal drawer would cover.
           if (drawer) setChannelListOpen(undefined)
           setCreating(true)
+        }}
+        onCreateDirect={() => {
+          if (drawer) setChannelListOpen(undefined)
+          setChoosingDuck(true)
         }}
         onOpenDuck={openDuck}
         onCreateDuck={createDuck}
@@ -1568,7 +1632,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
     >
       {inRoom && (
         <RoomHeader
-          name={room.name}
+          title={labelOf(room)}
           searchItems={searchItems}
           commands={workspace.controllers}
           openCommands={openCommands}
@@ -1583,22 +1647,22 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           }
         >
           {launch.mock && <small>Sample data</small>}
-          <ChannelDucks
-            members={channelDucks.filter((duck) => room.duckIds.includes(duck.id))}
-            available={channelDucks.filter((duck) => !room.duckIds.includes(duck.id))}
-            onAdd={(duckId) => void setInChannel(duckId, true)}
-            onRemove={(duckId) => void setInChannel(duckId, false)}
-            onOpen={openDuck}
-            onCreateDuck={createDuck}
-            onImportDuck={importDuck}
+          <RoomTools
             key={room.id}
+            room={room}
+            label={labelOf(room)}
+            ducks={channelDucks}
+            files={files}
+            request={request}
+            report={setNotice}
+            onOpenDuck={openDuck}
+            channel={{
+              catalog,
+              onMember: (duckId, member) => void setInChannel(duckId, member),
+              onCreateDuck: createDuck,
+              onImportDuck: importDuck,
+            }}
           />
-
-          <ChannelSettings key={`settings-${room.id}`} room={room} catalog={catalog} request={request}
-            report={message => setNotice({ code: "settings", message })}>
-            <DeleteChat room={room} files={files} request={request}
-              report={message => setNotice({ code: "delete", message })} />
-          </ChannelSettings>
           {debugControl}
         </RoomHeader>
       )}
@@ -1720,7 +1784,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
             {catalogFiles.length > 0 && <FileLibrary files={files} />}
           </section>
         ) : (
-          <section className="room-workspace" aria-label="Channel workspace">
+          <section className="room-workspace" aria-label="Chat workspace">
             <ChatDock
               key={room.id}
               panels={panels}
@@ -1763,6 +1827,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
 
       {panelRoom === undefined ? null : (
         <ThreadPanel
+          key={thread}
           parent={
             threadRoot === undefined
               ? undefined
@@ -1772,13 +1837,20 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
                   excerpt: textOf(threadRoot.parts),
                 }
           }
-          roomName={panelRoom.name}
+          roomLabel={labelOf(panelRoom)}
           topInset={0}
           review={discussion && { ...discussion, ...reviewControls }}
           replies={threadReplies}
-          value={draftFor(thread).text}
-          onChange={(text) => updateDraft({ text }, thread)}
-          onReply={() => { if (thread !== undefined) void send(thread) }}
+          composer={{
+            ...composing,
+            value: threadDraft.text,
+            onChange: (text) => updateDraft({ text }, thread),
+            onSend: () => { if (thread !== undefined) void send(thread) },
+            refs: threadDraft.refs,
+            onRefsChange: (refs) => updateDraft({ refs }, thread),
+            // Narrow, the panel lies over the page, so files opened from it would stay out of sight.
+            onOpenFiles: narrow ? undefined : composing.onOpenFiles,
+          }}
           onClose={() => setThread(undefined)}
         />
       )}
@@ -1790,7 +1862,7 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           canSave={!!canSaveDuck}
           busy={busy}
           onSave={() => void saveDuck()}
-          onDiscard={() => setDuckPane({ sheet: leavingDuck.next })}
+          onDiscard={() => leaveDuck(leavingDuck)}
           onKeepEditing={() => setDuckPane({ sheet })}
         />
       ) : null}
@@ -1847,6 +1919,17 @@ function Workspace({ launch, session }: { launch: Launch; session?: WebSession }
           initialDuckIds={sidebarDucks.filter((duck) => duck.enabled).map((duck) => duck.id)}
           onCreate={createRoom}
           onClose={() => setCreating(false)}
+        />
+      ) : null}
+
+      {choosingDuck ? (
+        <MessageDuck
+          ducks={sidebarDucks}
+          onMessage={(duckId) => {
+            setChoosingDuck(false)
+            void messageDuck(duckId)
+          }}
+          onClose={() => setChoosingDuck(false)}
         />
       ) : null}
 

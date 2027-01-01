@@ -357,7 +357,7 @@ test("Files and Pages keep the room navigation, conversation and unsent draft mo
       return nodes.item(0)
     }
     const navigation = () => only('[aria-label="room views"]')
-    const workspace = () => only('[aria-label="Channel workspace"]')
+    const workspace = () => only('[aria-label="Chat workspace"]')
     const log = () => only('[role="log"][aria-label="room log"]')
     const composer = () => only<HTMLTextAreaElement>('textarea[aria-label="message"]')
     const strip = navigation()
@@ -547,6 +547,248 @@ test("deleting a chat asks for confirmation and removes it from the sidebar", as
       expect(page.container.querySelector(".channel-name")?.textContent?.trim()).not.toBe(heading)
     } finally {
       window.confirm = confirm
+    }
+  })
+})
+
+describe("a reply in the open room", () => {
+  const ROOM = "one-pass"
+  const landed = (at: number) => ({ type: "patch", payload: { changes: [
+    { kind: "room-log-segment", id: `${ROOM}:1`, version: at, body: { roomId: ROOM, index: 1, messages: [
+      { id: `m${at}`, roomId: ROOM, author: "duck", at, parts: [{ type: "text", text: "quack" }] },
+    ] } },
+    { kind: "room-log-index", id: ROOM, version: at, body: {
+      roomId: ROOM, segments: [{ index: 1, count: 1, bytes: 1 }], last: { messageId: `m${at}`, at, preview: "quack" },
+    } },
+    { kind: "unread", id: `${ROOM}:chat`, version: at, body: { roomId: ROOM, tabId: "chat", at } },
+  ] } })
+  const show = (state: "visible" | "hidden") => act(async () => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state })
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+
+  test("is marked read as it lands, each time, and not again for the same one", async () => {
+    const { receive, frames, close } = await mountDuckPanel(true)
+    const reads = () => frames().filter((frame) => frame.type === "room.read").map((frame) => frame.payload)
+    try {
+      expect(reads()).toEqual([])
+      await receive(landed(10))
+      expect(reads()).toEqual([{ roomId: ROOM }])
+      // A second reply before the core has answered the first read still gets its own.
+      await receive(landed(20))
+      await receive({ type: "patch", payload: { changes: [] } })
+      expect(reads()).toHaveLength(2)
+    } finally {
+      await close()
+    }
+  })
+
+  test("stays unread while the person looks elsewhere, and is read when they are back", async () => {
+    const { click, receive, frames, close } = await mountDuckPanel(true)
+    const reads = () => frames().filter((frame) => frame.type === "room.read")
+    try {
+      await show("hidden")
+      await receive(landed(10))
+      expect(reads()).toHaveLength(0)
+      await click("library of ducks")
+      await show("visible")
+      expect(reads()).toHaveLength(0)
+      await click("channels")
+      expect(reads()).toHaveLength(1)
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState")
+      await close()
+    }
+  })
+})
+
+test("a thread reply mentions a duck like the channel does, and keeps its own draft", async () => {
+  const { container, click, receive, frames, close } = await mountDuckPanel(true)
+  const field = (label: string) => container.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!
+  const message = (id: string, more: object) => ({ id, roomId: "one-pass", author: "you", at: 10, parts: [], ...more })
+  try {
+    await receive({ type: "patch", payload: { changes: [
+      { kind: "room-log-segment", id: "one-pass:1", version: 10, body: { roomId: "one-pass", index: 1, messages: [
+        message("root", { parts: [{ type: "text", text: "quack" }] }),
+        message("answer", { threadRoot: "root", refs: [{ kind: "file", id: "src/pond.ts" }] }),
+      ] } },
+      { kind: "room-log-index", id: "one-pass", version: 10, body: {
+        roomId: "one-pass", segments: [{ index: 1, count: 2, bytes: 1 }],
+        last: { messageId: "answer", at: 10, preview: "" },
+      } },
+    ] } })
+    await click("reply in thread")
+    expect(container.querySelector('[aria-label="thread panel"]')!.textContent).toContain("src/pond.ts")
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
+      setter.call(field("reply"), "@du")
+      field("reply").dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    const enter = () => act(async () => {
+      field("reply").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+    })
+    await enter()
+    expect(field("reply").value).toBe("@duck ")
+    expect(field("message").value).toBe("")
+    await enter()
+    await settle()
+    const posted = frames().filter((frame) => frame.type === "message.post").map((frame) => frame.payload)
+    expect(posted).toMatchObject([{ text: "@duck", threadRoot: "root", refs: [{ kind: "duck", id: "duck" }] }])
+  } finally {
+    await close()
+  }
+})
+
+describe("a direct message", () => {
+  const DIRECT = {
+    kind: "room", id: "room_dm", version: 1,
+    body: { id: "room_dm", kind: "direct", name: "old name", duckIds: ["duck"], fanOutPerSave: 4 },
+  }
+  const headingOf = (container: HTMLElement) => container.querySelector(".channel-name")?.textContent
+  const button = (container: HTMLElement, label: string) =>
+    Array.from(container.querySelectorAll("button")).find((node) => node.textContent?.trim() === label)
+
+  test("opens from a duck's sheet once its room arrives, even when the reply comes first", async () => {
+    const { container, click, receive, frames, close } = await mountDuckPanel(true)
+    try {
+      await click("library of ducks")
+      await click("open duck settings")
+      await click("message duck")
+      const open = frames().find((frame) => frame.type === "room.direct.open")!
+      expect(open.payload).toEqual({ duckId: "duck" })
+      await receive({ type: "reply", id: open.id, ok: true, payload: DIRECT.body })
+      expect(frames().some((frame) => frame.type === "room.open" && JSON.stringify(frame.payload).includes("room_dm"))).toBe(false)
+      await receive({ type: "patch", payload: { changes: [DIRECT] } })
+      // The duck's own name, not the one the room was stored under.
+      expect(headingOf(container)).toBe("duck")
+      expect(container.querySelector('[aria-label="duck sheet for duck"]')).toBeNull()
+      const last = frames().filter((frame) => frame.type === "room.open").at(-1)
+      expect(last?.payload).toEqual({ roomId: "room_dm" })
+    } finally {
+      await close()
+    }
+  })
+
+  test("one press in the list of ducks opens it, and closes the list", async () => {
+    const { container, click, receive, frames, close } = await mountDuckPanel(true)
+    const dialog = () => container.querySelector('[role="dialog"][aria-label="start a direct message"]')
+    try {
+      await click("start a direct message")
+      const search = container.querySelector<HTMLTextAreaElement>('[aria-label="search ducks"]')!
+      const type = async (text: string) => act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
+        setter.call(search, text)
+        search.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await type("no such duck")
+      expect(dialog()?.textContent).toContain("No duck matches.")
+      await type("DUCK")
+      await click("message duck")
+      expect(dialog()).toBeNull()
+      const open = frames().find((frame) => frame.type === "room.direct.open")!
+      expect(open.payload).toEqual({ duckId: "duck" })
+      await receive({ type: "patch", payload: { changes: [DIRECT] } })
+      await receive({ type: "reply", id: open.id, ok: true, payload: DIRECT.body })
+      expect(headingOf(container)).toBe("duck")
+    } finally {
+      await close()
+    }
+  })
+
+  test("a refusal is shown, and the person stays where they were", async () => {
+    const { container, click, receive, frames, close } = await mountDuckPanel(true)
+    try {
+      await click("library of ducks")
+      await click("open duck settings")
+      await click("message duck")
+      const open = frames().find((frame) => frame.type === "room.direct.open")!
+      await receive({ type: "reply", id: open.id, ok: false, error: { code: "invalid", message: "No such duck." } })
+      expect(container.querySelector(".app-notice")?.textContent).toContain("No such duck.")
+      await click("channels")
+      expect(headingOf(container)).toBe("#one-pass")
+    } finally {
+      await close()
+    }
+  })
+
+  test("leaving an edited duck for its direct message asks about the draft first", async () => {
+    const { container, click, socket, close } = await mountDuckPanel()
+    try {
+      await click("library of ducks")
+      await click("open duck settings")
+      const name = container.querySelector<HTMLTextAreaElement>('[aria-label="duck name"]')!
+      const type = async (text: string) => act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
+        setter.call(name, text)
+        name.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await type("Draft")
+      await click("message Draft")
+      await click("keep editing")
+      expect(name.value).toBe("Draft")
+      expect(socket.commands()).not.toContain("room.direct.open")
+      await click("message Draft")
+      await click("don't save")
+      expect(socket.commands()).toContain("room.direct.open")
+      expect(socket.commands()).not.toContain("duck.save")
+    } finally {
+      await close()
+    }
+  })
+
+  test("deleting it names the chat, not the duck, with and without linked files", async () => {
+    const { container, click, receive, close } = await mountDuckPanel(true)
+    const confirm = window.confirm
+    const asked: string[] = []
+    window.confirm = (text) => { asked.push(text ?? ""); return false }
+    const press = async () => {
+      await act(async () => button(container, "Delete chat")!.click())
+      await settle()
+    }
+    try {
+      await receive({ type: "patch", payload: { changes: [DIRECT] } })
+      await click("open direct message with duck")
+      await press()
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toStartWith("Delete direct message with duck? ")
+      const id = crypto.randomUUID()
+      await receive({ type: "patch", payload: { changes: [
+        { kind: "library-file", id, version: 1, body: { id, name: "draft.md", roomIds: ["room_dm"] } },
+      ] } })
+      await press()
+      expect(document.querySelector("dialog.file-dialog")?.textContent).toContain("Delete direct message with duck?")
+    } finally {
+      window.confirm = confirm
+      await close()
+    }
+  })
+
+  test("is not the first view while there is a channel, and has no channel controls", async () => {
+    const { MOCK_DOCUMENTS } = await import("./connection/fixture")
+    const page = await mountApp()
+    const { container, socket } = page
+    try {
+      const kept = MOCK_DOCUMENTS.filter(({ id }) => ["one-pass", "one-pass-files", "duck"].includes(id))
+      await act(async () => socket.open())
+      await act(async () => socket.onmessage?.({ data: JSON.stringify({
+        v: 1, type: "snapshot",
+        payload: { documents: [DIRECT, ...kept], views: [], capabilities: [], tabTypes: [], renderers: [], home: "/demo" },
+      }) }))
+      await settle()
+      expect(headingOf(container)).toBe("#one-pass")
+      expect(button(container, "Channel settings")).toBeDefined()
+      const list = container.querySelector('[role="navigation"][aria-label="direct messages"]')!
+      await act(async () => list.querySelector<HTMLElement>('[aria-label="open direct message with duck"]')!.click())
+      await settle()
+      expect(headingOf(container)).toBe("duck")
+      expect(button(container, "Channel settings")).toBeUndefined()
+      expect(container.querySelector(".channel-members")).toBeNull()
+      expect(button(container, "Delete chat")).toBeDefined()
+      await act(async () => button(container, "Duck settings")!.click())
+      await settle()
+      expect(container.querySelector('[aria-label="duck sheet for duck"]')).toBeTruthy()
+    } finally {
+      await page.close()
     }
   })
 })

@@ -3,7 +3,7 @@ import { readRoomLayout, type Room, type RoomLayoutUpdate, updatedRoomLayout } f
 import { act, useLayoutEffect, useRef, useState } from "react"
 
 import type { Core } from "./connection/use-core"
-import { defaultLayout, type LayoutControl, mergeLayout, positionPanel, useRoomLayout, visibleLayout } from "./dock-layout"
+import { collapsePanel, defaultLayout, type LayoutControl, mergeLayout, positionPanel, useRoomLayout, visibleLayout } from "./dock-layout"
 
 let unregister: () => Promise<void>
 beforeAll(async () => {
@@ -17,10 +17,10 @@ afterAll(async () => unregister())
 const room: Room = { id: "r", name: "Room", duckIds: [], fanOutPerSave: 1 }
 
 test("a missing contribution keeps its placement through regroup, compact projection and restart", () => {
-  const layout = defaultLayout()
+  const layout = defaultLayout("channel")
   layout.groups.push({ id: "plugin", edge: "bottom", order: 0, size: 0.2, panels: ["coding:problems"], active: "coding:problems" })
   const keys = ["chat", "files", "pages"]
-  const preset = visibleLayout(defaultLayout(), [...keys, "coding:problems", "coding:debug"], "files", false)
+  const preset = visibleLayout(defaultLayout("channel"), [...keys, "coding:problems", "coding:debug"], "files", false)
   expect(preset.groups.map(({ edge }) => edge)).toEqual(["center", "right", "bottom"])
   expect(preset.groups.at(-1)?.panels).toEqual(["coding:problems", "coding:debug"])
   const wide = visibleLayout(layout, keys, "files", false)
@@ -33,6 +33,32 @@ test("a missing contribution keeps its placement through regroup, compact projec
   expect(reopened.missing).toEqual([])
   expect(reopened.groups.find(({ panels }) => panels.includes("chat"))?.edge).toBe("left")
   expect(reopened.groups.find(({ id }) => id === "plugin")?.edge).toBe("bottom")
+})
+
+test("a direct message starts with its chat in the centre, and a saved layout still wins", async () => {
+  const keys = ["chat", "pages"]
+  const fresh = visibleLayout(defaultLayout("direct"), keys, "chat", false)
+  expect(fresh.groups.map(({ edge, panels }) => [edge, panels])).toEqual([["center", ["chat"]]])
+  const opened = visibleLayout(collapsePanel(defaultLayout("direct"), "pages", false), keys, "pages", false)
+  expect(opened.groups.map(({ edge, panels }) => [edge, panels])).toEqual([["center", ["chat"]], ["right", ["pages"]]])
+
+  const { createRoot } = await import("react-dom/client")
+  const root = createRoot(document.createElement("div"))
+  let control!: LayoutControl
+  function Layout({ room }: { room: Room }) {
+    control = useRoomLayout(room, (async () => ({ ok: true, payload: null })) as unknown as Core["request"], false)
+    return null
+  }
+  const direct: Room = { ...room, kind: "direct" }
+  const moved = { ...defaultLayout("direct"), collapsed: ["sidebar"] }
+  try {
+    await act(async () => root.render(<Layout room={direct} />))
+    expect(control.layout).toEqual(defaultLayout("direct"))
+    await act(async () => root.render(<Layout room={{ ...direct, layout: { ...moved, revision: 1 } }} />))
+    expect(control.layout).toEqual(moved)
+  } finally {
+    await act(async () => root.unmount())
+  }
 })
 
 test("moving a live editor, collapsing chat and compact regrouping retain the nodes, focus and undo stack", async () => {
@@ -154,7 +180,7 @@ test("folding the sidebar resizes the existing editor before the first paint", a
   const keys = ["files", "pages", "chat", "tool"]
   const hosts = new Map(keys.map((key) => [key, { title: key, element: document.createElement("div") }]))
   const dock = mountDock(container, parked, hosts, () => {}, () => {})
-  const { groups } = visibleLayout(defaultLayout(), keys, "files", false)
+  const { groups } = visibleLayout(defaultLayout("channel"), keys, "files", false)
   try {
     dock.sync(groups, "files")
     const editor = hosts.get("files")!.element
@@ -182,7 +208,7 @@ test("a split compact workspace can use the room strip and restore drag handles 
   const keys = ["files", "pages", "chat", "tool"]
   const hosts = new Map(keys.map((key) => [key, { title: key, element: document.createElement("div") }]))
   const dock = mountDock(container, parked, hosts, () => {}, () => {})
-  const { groups } = visibleLayout(defaultLayout(), keys, "files", false)
+  const { groups } = visibleLayout(defaultLayout("channel"), keys, "files", false)
   const hidden = (key: string) => container.querySelector(`[role="tab"][aria-label="${key}"]`)
     ?.closest<HTMLElement>(".dv-tabs-and-actions-container")?.style.display === "none"
   try {
@@ -232,7 +258,7 @@ test("unreadable layouts require intentional reset and conflicts retain both ver
     await act(async () => control.reset())
     expect(writes[0]?.expectedRevision).toBeNull()
     expect(control.unreadable).toBe(false)
-    server = { ...server, layout: { ...defaultLayout(), revision: 2, collapsed: ["sidebar"] } }
+    server = { ...server, layout: { ...defaultLayout("channel"), revision: 2, collapsed: ["sidebar"] } }
     await act(async () => control.save({ ...control.layout, collapsed: ["chat"] }))
     expect(control.error?.code).toBe("stale")
     expect(control.layout.collapsed).toEqual(["chat"])

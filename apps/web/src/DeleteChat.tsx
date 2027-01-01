@@ -1,12 +1,14 @@
-import { libraryPath, type LibraryFile, type Room } from "@duck/contracts"
+import { libraryPath, roomKindOf, roomPhrase, type LibraryFile, type Room } from "@duck/contracts"
 import { FileDialog, type RequestFn } from "@duck/ui"
 import { useState } from "react"
 import type { Files } from "./files/use-files"
 
 /** Confirm only identities and revisions the person saw. Edits, new links and
  * newly created files must never be swept into a pending deletion. */
-export function DeleteChat({ room, files, request, report }: {
+export function DeleteChat({ room, label, files, request, report }: {
   room: Room
+  /** What the person sees the room called. */
+  label: string
   files: Files
   request: RequestFn
   report(message: string): void
@@ -15,6 +17,7 @@ export function DeleteChat({ room, files, request, report }: {
   const [remove, setRemove] = useState(false)
   const [busy, setBusy] = useState(false)
   const exclusive = review?.filter(file => file.roomIds.length === 1) ?? []
+  const question = `Delete ${roomPhrase(roomKindOf(room), label)}?`
   const shared = (review?.length ?? 0) - exclusive.length
 
   async function confirm() {
@@ -39,7 +42,7 @@ export function DeleteChat({ room, files, request, report }: {
 
   async function reviewFiles() {
     if (!files.library.linked.length) {
-      if (window.confirm(`Delete #${room.name}? Its messages and pages will be deleted. Files will be kept.`)) {
+      if (window.confirm(`${question} Its messages and pages will be deleted. Files will be kept.`)) {
         await confirm()
       }
       return
@@ -52,7 +55,7 @@ export function DeleteChat({ room, files, request, report }: {
     <>
       <button type="button" className="danger" disabled={busy} onClick={() => void reviewFiles()}>Delete chat</button>
       {review && (
-        <FileDialog title={`Delete #${room.name}?`} dismiss={() => !busy && setReview(undefined)}>
+        <FileDialog title={question} dismiss={() => !busy && setReview(undefined)}>
           <p>Messages and pages will be deleted. Files stay in your library by default.</p>
           {shared > 0 && <p>{shared} shared {shared === 1 ? "file stays" : "files stay"} linked elsewhere.</p>}
           {exclusive.length > 0 && (

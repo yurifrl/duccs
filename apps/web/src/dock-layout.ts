@@ -1,5 +1,5 @@
 import {
-  readRoomLayout, type ReplyError, type Room, type RoomLayout, RoomLayoutSchema,
+  readRoomLayout, type ReplyError, type Room, type RoomKind, roomKindOf, type RoomLayout, RoomLayoutSchema,
 } from "@duck/contracts"
 import { useEffect, useReducer, useRef } from "react"
 
@@ -8,8 +8,8 @@ import type { Core } from "./connection/use-core"
 export type PanelGroup = RoomLayout["groups"][number]
 export type DockEdge = PanelGroup["edge"]
 
-export function defaultLayout(): RoomLayout {
-  return {
+const DEFAULT_LAYOUTS: Record<RoomKind, RoomLayout> = {
+  channel: {
     schema: 1,
     groups: [
       { id: "main", edge: "center", order: 0, size: 0.68, panels: ["files", "pages"], active: "files" },
@@ -17,7 +17,22 @@ export function defaultLayout(): RoomLayout {
     ],
     activeGroup: "main",
     collapsed: [],
-  }
+  },
+  // The chat is what a direct message is for; the duck's pages open beside it when asked for.
+  direct: {
+    schema: 1,
+    groups: [
+      { id: "main", edge: "center", order: 0, size: 0.5, panels: ["chat"], active: "chat" },
+      { id: "pages", edge: "right", order: 0, size: 0.5, panels: ["pages"], active: "pages" },
+    ],
+    activeGroup: "main",
+    collapsed: ["pages"],
+  },
+}
+
+/** The arrangement a room of this kind has until the person makes their own; a copy, free to change. */
+export function defaultLayout(kind: RoomKind): RoomLayout {
+  return structuredClone(DEFAULT_LAYOUTS[kind])
 }
 
 export function collapsePanel(layout: RoomLayout, key: string, collapsed: boolean): RoomLayout {
@@ -131,10 +146,11 @@ export function useRoomLayout(room: Room | undefined, request: Core["request"], 
   const drafts = useRef(new Map<string, LayoutDraft>())
   const [, render] = useReducer((version: number) => version + 1, 0)
   const saved = room && readRoomLayout(room)
+  const preset = defaultLayout(roomKindOf(room))
   const revision = saved === null ? null : saved?.revision ?? 0
   const stored = saved ? RoomLayoutSchema.parse({
     schema: saved.schema, groups: saved.groups, collapsed: saved.collapsed, activeGroup: saved.activeGroup,
-  }) : defaultLayout()
+  }) : preset
   const held = room && drafts.current.get(room.id)
   const current = held && (held.saving || held.error || held.revision === null ||
     (revision !== null && held.revision > revision)) ? held : undefined
@@ -183,7 +199,7 @@ export function useRoomLayout(room: Room | undefined, request: Core["request"], 
     unreadable: saved === null,
     error: current?.error,
     save,
-    reset: () => save(defaultLayout(), true),
+    reset: () => save(preset, true),
     discard() {
       if (room && !current?.saving) drafts.current.delete(room.id)
       render()
